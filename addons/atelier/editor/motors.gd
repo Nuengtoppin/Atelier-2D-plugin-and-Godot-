@@ -1,0 +1,404 @@
+@tool
+extends VBoxContainer
+
+const Art=preload("../runtime/art.gd")
+const Controller=preload("../runtime/motion/controller.gd")
+const Bank=preload("../runtime/motion/motor_bank.gd")
+var host
+var root
+var owner_motor
+var preview
+var entries=[]
+var data={}
+var picked=-1
+var request=[]
+var names=OptionButton.new()
+var low=SpinBox.new()
+var high=SpinBox.new()
+var seconds=SpinBox.new()
+var curve=OptionButton.new()
+var graph=preload("motor_curve.gd").new()
+var mode=OptionButton.new()
+var all_auto=CheckBox.new()
+var rows=VBoxContainer.new()
+var scroll=ScrollContainer.new()
+var hint=Label.new()
+var phase=HSlider.new()
+var busy=false
+var signature=""
+
+func row():
+	var r=HBoxContainer.new()
+	add_child(r)
+	return r
+
+func button(r,text,fn,tip=""):
+	var b=Button.new()
+	b.text=text
+	b.tooltip_text=tip
+	b.pressed.connect(fn)
+	r.add_child(b)
+	return b
+
+func spin(r,p,text,min_v,max_v,step):
+	p.prefix=text
+	p.min_value=min_v
+	p.max_value=max_v
+	p.step=step
+	p.custom_minimum_size.x=117
+	r.add_child(p)
+
+func setup(plugin):
+	host=plugin
+	graph.setup(self)
+	var a=row()
+	button(a,"▶  Пуск всех",command.bind("play",-1),"Запускает назначенные моторчики. Если назначений ещё нет, проверяет все входы.")
+	button(a,"Пауза всех",command.bind("pause",-1))
+	button(a,"Сброс всех",command.bind("reset",-1))
+	all_auto.text="При запуске сцены"
+	all_auto.tooltip_text="Запустить сохранённые моторчики вместо автоматического клипа."
+	a.add_child(all_auto)
+	all_auto.toggled.connect(func(on):
+		if not busy and is_instance_valid(owner_motor):host.change(owner_motor,"auto_motors",owner_motor.auto_motors,on,"Автопуск моторчиков"))
+	button(a,"Ключи формы",func():go_to(false))
+	button(a,"Клип",func():go_to(true))
+	button(a,"Кривая…",graph.open_editor)
+	button(a,"Поле XY",open_xy)
+	button(a,"На холсте",func():
+		host.clips.pad.enabled=not host.clips.pad.enabled
+		host.update_overlays())
+	var b=row()
+	names.custom_minimum_size.x=196
+	names.fit_to_longest_item=false
+	b.add_child(names)
+	names.item_selected.connect(select)
+	spin(b,low,"от",-180,180,0.1)
+	spin(b,high,"до",-180,180,0.1)
+	spin(b,seconds,"Сек",0.05,360,0.05)
+	for text in Bank.CURVES.values():curve.add_item(text)
+	for text in Bank.MODES.values():mode.add_item(text)
+	b.add_child(curve)
+	b.add_child(mode)
+	button(b,"Назначить",save)
+	button(b,"Снять",erase)
+	add_child(scroll)
+	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_vertical=SIZE_EXPAND_FILL
+	rows.size_flags_horizontal=SIZE_EXPAND_FILL
+	scroll.add_child(rows)
+	var c=row()
+	button(c,"▶  Пуск",command.bind("play",-2))
+	button(c,"Пауза",command.bind("pause",-2))
+	button(c,"Сброс",command.bind("reset",-2))
+	phase.size_flags_horizontal=SIZE_EXPAND_FILL
+	phase.max_value=1
+	phase.step=0.001
+	c.add_child(phase)
+	phase.value_changed.connect(scrub)
+	hint.clip_text=true
+	add_child(hint)
+	visibility_changed.connect(func():
+		if is_visible_in_tree():
+			host.workspace.stop()
+			sync(true)
+		else:stop())
+	host.workspace.add_page(self,"Моторчики")
+
+func close():
+	stop()
+	host.workspace.pages.remove_child(self)
+	queue_free()
+
+func stop():
+	if is_instance_valid(preview):
+		preview.stop()
+		preview.queue_free()
+	preview=null
+	signature=""
+	if host:host.update_overlays()
+
+func open_xy():
+	for i in entries.size():
+		if entries[i].kind=="axis_x":
+			select(i)
+			host.clips.pad.enabled=true
+			host.update_overlays()
+			return
+	hint.text="Создайте клип с дорожкой «Поза XY» и нажмите «Сетка 3×3»."
+
+func go_to(timed):
+	if picked<0:return
+	var e=entries[picked]
+	var node=e.node
+	if e.kind=="warp" and e.drawings:node=e.drawings[0]
+	host.focus(node)
+	host.workspace.run("clips" if timed else "keys")
+	if timed:
+		if e.clip!="":
+			host.clips.selected=e.clip
+			host.clips.sync()
+		for i in host.clips.entries.size():
+			var item=host.clips.entries[i]
+			if item.node==e.node and item.kind==e.kind:
+				host.clips.targets.select(i)
+				host.clips.pick_target()
+				break
+	elif e.kind=="manual" or e.kind.begins_with("angle/"):
+		for i in range(1,host.keys.overview.item_count):
+			var item=host.keys.overview.get_item_metadata(i)
+			if item[0]==e.node and ("manual" if item[1]==Art.Param.MANUAL else "angle/"+str(item[1]))==e.kind:
+				host.keys.jump(i)
+				break
+
+func add_target(node,kind,label,drawings,lo=0.0,hi=100.0,clip=""):
+	var uid=str(node.get_instance_id())+"/"+kind+"/"+clip
+	if data.has(uid):return
+	var id=node.get_meta(Controller.UID,"")
+	var key=str(id)+"/"+kind+"/"+clip
+	var config={"id":id,"kind":kind,"label":label,"clip":clip,"low":float(lo),"high":float(hi),"seconds":1.5,"mode":"swing","curve":"ease"}
+	var assigned=owner_motor and owner_motor.motors.has(key)
+	if assigned:config=owner_motor.motors[key].duplicate(true)
+	data[uid]=config
+	entries.append({"node":node,"kind":kind,"key":key,"uid":uid,"label":label,"drawings":drawings,"assigned":assigned,"clip":clip})
+
+func sync(force=false):
+	if not is_visible_in_tree() or busy:return
+	var figure=host.rig.root
+	var nodes=figure.find_children("*","Node2D",true,false) if is_instance_valid(figure) else []
+	var saved=null
+	if is_instance_valid(figure):
+		for child in figure.get_children():
+			if child is Controller:saved=child
+	var sig=str([figure,nodes,saved,hash(saved.motors) if saved else 0,hash(saved.clips) if saved else 0])
+	if not force and sig==signature:
+		all_auto.set_pressed_no_signal(saved and saved.auto_motors)
+		return
+	var last=entries[picked].uid if picked>=0 else ""
+	stop()
+	signature=sig
+	root=figure
+	owner_motor=saved
+	entries.clear()
+	names.clear()
+	data.clear()
+	picked=-1
+	for n in rows.get_children():
+		rows.remove_child(n)
+		n.queue_free()
+	all_auto.set_pressed_no_signal(owner_motor and owner_motor.auto_motors)
+	all_auto.disabled=not owner_motor or owner_motor.motors.is_empty()
+	for art in nodes:
+		if not art is Art or art.figure!=figure:continue
+		for token in art.parameters:
+			if token!=Art.Param.MANUAL and not Art.Param.find_source(figure,str(token)) is Bone2D:continue
+			var param=art.parameters[token]
+			var limits=[0]
+			for keys in param.tracks.values():limits.append_array(keys.keys())
+			var manual=token==Art.Param.MANUAL
+			var kind="manual" if manual else "angle/"+str(token)
+			var title=param.title+" · "+str(art.name)
+			add_target(art,kind,title,[art],limits.min(),limits.max() if limits.max()!=limits.min() else 100)
+		if art.effects.has("slide") and art.effects.slide.mode==1:add_target(art,"slide","Ход шва · "+str(art.name),[art])
+		if art.warp and is_instance_valid(art.warp_space):
+			var space=art.warp_space
+			add_target(space,"warp","Warp · "+str(space.name),nodes.filter(func(item):return item is Art and item.warp and item.warp_space==space))
+		if art.relief:add_target(art,"view","Объём · "+str(art.name),[art],-80,80)
+		if art.has_surface():
+			add_target(art,"offset_x","X · "+str(art.name),[art],-65,65)
+			add_target(art,"offset_y","Y · "+str(art.name),[art],-65,65)
+	if owner_motor:
+		var field=host.clips.selected if host.clips.figure==figure else ""
+		for config in owner_motor.motors.values():
+			if config.kind in ["axis_x","axis_y"] and owner_motor.clips.has(config.clip):
+				field=config.clip
+				break
+		for name in owner_motor.clips:
+			if field!="" and owner_motor.clips.has(field) and field!=name:continue
+			if not owner_motor.clips[name].tracks.values().any(func(t):return t.source=="xy"):continue
+			for axis in ["x","y"]:add_target(figure,"axis_"+axis,name+" · "+axis.to_upper(),[],-100,100,name)
+			break
+	if not entries:
+		request=[]
+		hint.text="Создайте параметр во вкладке «Ключи» или выберите рисунок с Warp, объёмом или швом по ходу."
+		return
+	preview=Controller.new()
+	figure.add_child(preview,false,Node.INTERNAL_MODE_BACK)
+	if owner_motor:preview.clips=owner_motor.clips
+	var links={}
+	var initial=0
+	var axis_index=-1
+	for i in entries.size():
+		var e=entries[i]
+		if e.kind=="axis_x":axis_index=i
+		names.add_item(e.label)
+		links[e.uid]=e.drawings
+		if e.uid==last or (last=="" and e.node==host.chosen):initial=i
+		add_row(i)
+	if axis_index>=0 and host.clips.figure==figure and host.clips.selected==entries[axis_index].clip and last=="":initial=axis_index
+	if request:
+		for i in entries.size():
+			if entries[i].node==request[0] and entries[i].kind==request[1]:initial=i
+		request=[]
+	preview.setup_motors(data,links)
+	scroll.custom_minimum_size.y=clampi(entries.size(),2,7)*37*EditorInterface.get_editor_scale()
+	select(initial)
+
+func add_row(i):
+	var e=entries[i]
+	var r=HBoxContainer.new()
+	rows.add_child(r)
+	var p=button(r,"▶",toggle.bind(i),"Запустить или приостановить этот моторчик")
+	p.custom_minimum_size.x=34
+	var name_button=button(r,e.label,select.bind(i),str(root.get_path_to(e.node)))
+	name_button.clip_text=true
+	name_button.alignment=HORIZONTAL_ALIGNMENT_LEFT
+	name_button.custom_minimum_size.x=201
+	name_button.toggle_mode=true
+	var meter=HSlider.new()
+	meter.size_flags_horizontal=SIZE_EXPAND_FILL
+	meter.min_value=0
+	meter.max_value=1
+	meter.step=0.001
+	meter.tooltip_text="Фаза хода. Перетаскивание ставит этот моторчик на паузу."
+	meter.value_changed.connect(func(v):
+		if picked!=i:select(i)
+		scrub(v))
+	r.add_child(meter)
+	var number=Label.new()
+	number.custom_minimum_size.x=73
+	number.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+	r.add_child(number)
+	var info=Label.new()
+	info.custom_minimum_size.x=305
+	info.clip_text=true
+	r.add_child(info)
+	button(r,"↺",command.bind("reset",i),"Вернуть исходное значение")
+	e.merge({"play":p,"button":name_button,"meter":meter,"number":number,"info":info})
+
+func select(i):
+	if i<0 or i>=entries.size():return
+	picked=i
+	names.select(i)
+	reveal.call_deferred()
+	for j in entries.size():entries[j].button.set_pressed_no_signal(j==i)
+	var e=entries[i]
+	var c=data[e.uid]
+	for p in [low,high]:
+		p.min_value=0 if c.kind in ["slide","warp"] else (-180 if c.kind.begins_with("angle/") else -100)
+		p.max_value=180 if c.kind.begins_with("angle/") else 100
+	low.value=c.low
+	high.value=c.high
+	seconds.value=c.seconds
+	curve.set_item_disabled(Bank.CURVES.keys().find("custom"),not c.has("path"))
+	curve.select(Bank.CURVES.keys().find(c.curve))
+	mode.select(Bank.MODES.keys().find(c.mode))
+	hint.text="Пуск проверяет движение. «Назначить» сохраняет настройки в сцене. Выход из вкладки возвращает исходную позу."
+	if c.kind.begins_with("angle/"):hint.text="Моторчик проверяет корректирующую форму по углу. Сам сустав остаётся в исходной позе."
+	if e.clip!="":hint.text="Ось поля XY · "+e.clip+"   Одновременно можно управлять двумя осями одного поля."
+	show_values()
+
+func reveal():
+	if picked>=0 and is_visible_in_tree():scroll.ensure_control_visible(entries[picked].button)
+
+func settings():
+	var c=data[entries[picked].uid].duplicate()
+	c.low=low.value
+	c.high=high.value
+	c.seconds=seconds.value
+	c.curve=Bank.CURVES.keys()[curve.selected]
+	c.mode=Bank.MODES.keys()[mode.selected]
+	return c
+
+func setup_current():
+	if picked<0:return
+	var c=settings()
+	var key=entries[picked].uid
+	data[key]=c
+	preview.active_motors[key]=c
+
+func toggle(i):
+	var running=preview.bank.states.get(entries[i].uid,{}).get("playing",false)
+	command("pause" if running else "play",i)
+
+func command(action,i):
+	if picked<0 or not is_instance_valid(preview):return
+	if i>=0 and i!=picked:select(i)
+	if action=="play":setup_current()
+	if action=="reset" and i==-1:
+		preview.preview_axes=false
+		preview.axes=Vector2.ZERO
+	for j in entries.size():
+		if i!=-1 and j!=picked:continue
+		if i==-1 and action=="play" and owner_motor and owner_motor.motors and not entries[j].assigned:continue
+		if i==-1 and action=="play" and entries[picked].clip!="" and not owner_motor.motors and entries[j].clip=="":continue
+		var uid=entries[j].uid
+		match action:
+			"play":preview.bank.start(uid)
+			"pause":preview.bank.pause(uid)
+			"reset":preview.bank.reset(uid)
+	preview.evaluate_motors()
+	show_values()
+
+func scrub(t):
+	if picked<0:return
+	setup_current()
+	preview.bank.seek(entries[picked].uid,t)
+	preview.evaluate_motors()
+	show_values()
+
+func show_values():
+	host.workspace.desk.meter()
+	if picked<0 or not is_instance_valid(preview):return
+	for e in entries:
+		var uid=e.uid
+		var c=data[uid]
+		var state=preview.bank.states.get(uid,{})
+		var playing=state.get("playing",false)
+		e.play.text="Ⅱ" if playing else "▶"
+		e.meter.set_value_no_signal(preview.bank.phase(uid))
+		e.number.text=(str(snappedf(preview.motor_values[uid],0.1))+("°" if e.kind.begins_with("angle/") else "%")) if preview.motor_values.has(uid) else "—"
+		e.info.text=("● " if e.assigned else "○ ")+str(c.seconds)+" с · "+Bank.MODES[c.mode]+" · "+Bank.CURVES[c.curve]
+		e.info.modulate=Color("69e5ca") if e.assigned else Color("afbed1")
+	phase.set_value_no_signal(preview.bank.phase(entries[picked].uid))
+	host.update_overlays()
+
+func _process(dt):
+	if not is_visible_in_tree() or not is_instance_valid(preview):return
+	if preview.bank.advance(preview.active_motors,dt):
+		preview.evaluate_motors()
+		show_values()
+
+func save():
+	if picked<0 or host.workspace.layers.protected(root,true):return
+	var e=entries[picked]
+	var config=settings()
+	var node=e.node
+	var fresh=not node.has_meta(Controller.UID)
+	var id=Resource.generate_scene_unique_id() if fresh else node.get_meta(Controller.UID)
+	config.id=id
+	var key=str(id)+"/"+e.kind+"/"+e.clip
+	var configs=owner_motor.motors.duplicate(true) if owner_motor else {}
+	configs[key]=config
+	var history=host.get_undo_redo()
+	history.create_action("Назначить моторчик",UndoRedo.MERGE_DISABLE,root)
+	if not owner_motor:
+		owner_motor=Controller.new()
+		owner_motor.name="AtelierMotion"
+		history.add_do_method(host,"attach",root,owner_motor,EditorInterface.get_edited_scene_root())
+		history.add_do_reference(owner_motor)
+		history.add_undo_method(root,"remove_child",owner_motor)
+	if fresh:
+		history.add_do_method(node,"set_meta",Controller.UID,id)
+		history.add_undo_method(node,"remove_meta",Controller.UID)
+	history.add_do_property(owner_motor,"motors",configs)
+	if owner_motor.is_inside_tree():history.add_undo_property(owner_motor,"motors",owner_motor.motors)
+	history.commit_action()
+	sync(true)
+
+func erase():
+	if picked<0 or not owner_motor or host.workspace.layers.protected(root,true):return
+	var configs=owner_motor.motors.duplicate(true)
+	configs.erase(entries[picked].key)
+	host.change(owner_motor,"motors",owner_motor.motors,configs,"Снять моторчик")
+	sync(true)
+

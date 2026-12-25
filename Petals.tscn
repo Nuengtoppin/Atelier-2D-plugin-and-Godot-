@@ -1,0 +1,413 @@
+[gd_scene format=3 uid="uid://b57jobf4jur8x"]
+
+[ext_resource type="Script" uid="uid://bsidl0aqr3y7v" path="res://addons/atelier/runtime/layer.gd" id="1_iij46"]
+[ext_resource type="Script" uid="uid://y66ohtysqi8g" path="res://addons/atelier/runtime/art.gd" id="2_esp3p"]
+[ext_resource type="Script" uid="uid://dutgv77ot30lm" path="res://addons/atelier/runtime/shape.gd" id="3_w7qk3"]
+[ext_resource type="Script" uid="uid://3vf5o5vej8xg" path="res://addons/atelier/runtime/motion/controller.gd" id="4_4a4le"]
+
+[sub_resource type="Resource" id="Resource_0u1g3"]
+resource_local_to_scene = true
+
+[sub_resource type="Curve2D" id="Curve2D_3h8b4"]
+_data = {
+"points": PackedVector2Array(0, 0, -15, -16, 180, 180, -11, 25, 7, -15, 151, 110, -8, -11, 8, -11, 180, 98, -7, -15, 11, 25, 209, 110, 15, -16, 0, 0, 180, 180)
+}
+point_count = 5
+
+[sub_resource type="Resource" id="Resource_ltkb2"]
+script = ExtResource("3_w7qk3")
+svg_id = "Petal"
+point_ids = PackedStringArray("4n30t", "m6ng3", "mbwpl", "4r128", "i21wy")
+curve = SubResource("Curve2D_3h8b4")
+closed = true
+fill = Color(1, 0.50980395, 0.45490196, 1)
+stroke = Color(0.3882353, 0.18039216, 0.3137255, 1)
+width = 4.0
+
+[sub_resource type="Curve2D" id="Curve2D_2j3th"]
+_data = {
+"points": PackedVector2Array(0, 0, 20, 0, 180, 144, 0, -20, 0, 20, 216, 180, 20, 0, -20, 0, 180, 216, 0, 20, 0, -20, 144, 180, -20, 0, 0, 0, 180, 144)
+}
+point_count = 5
+
+[sub_resource type="Resource" id="Resource_mt2dk"]
+script = ExtResource("3_w7qk3")
+svg_id = "Center"
+point_ids = PackedStringArray("oexmi", "i7jhg", "jiuxn", "flkvh", "qpxtv")
+curve = SubResource("Curve2D_2j3th")
+closed = true
+fill = Color(1, 0.8, 0.34117648, 1)
+stroke = Color(0.3882353, 0.18039216, 0.3137255, 1)
+width = 5.0
+
+[node name="Workspace" type="Node2D" unique_id=386128603]
+
+[node name="Figure" type="Node2D" parent="." unique_id=1725730135]
+metadata/atelier_group = true
+
+[node name="Skeleton2D" type="Skeleton2D" parent="Figure" unique_id=1383981914]
+
+[node name="Flower" type="Node2D" parent="Figure" unique_id=810215709]
+position = Vector2(190, -38)
+scale = Vector2(0.82, 0.82)
+script = ExtResource("1_iij46")
+metadata/artwork = true
+
+[node name="Petal" type="Node2D" parent="Figure/Flower" unique_id=1296236652]
+script = ExtResource("2_esp3p")
+parameters = {
+"@manual": {
+"title": "Лепесток 1",
+"tracks": {
+"Petal": {
+100: PackedVector2Array(0, 0, -15, -58, 0, -60, 15, -58, 0, 0)
+}
+}
+}
+}
+manual_value = 100.0
+symbol = SubResource("Resource_0u1g3")
+symbol_master = true
+document = {
+"shapes": [SubResource("Resource_ltkb2")]
+}
+metadata/artwork = true
+metadata/atelier_motion_id = "vw63c"
+
+[node name="Petal2" type="Node2D" parent="Figure/Flower" unique_id=1087019724]
+position = Vector2(208.50151, -72.95784)
+rotation = 0.8975979
+script = ExtResource("2_esp3p")
+parameters = {
+"@manual": {
+"title": "Лепесток 2",
+"tracks": {
+"Petal": {
+100: PackedVector2Array(0, 0, -15, -58, 0, -60, 15, -58, 0, 0)
+}
+}
+}
+}
+manual_value = 90.0
+symbol = SubResource("Resource_0u1g3")
+document = {
+"shapes": [SubResource("Resource_ltkb2")]
+}
+metadata/artwork = true
+metadata/atelier_motion_id = "imnbd"
+
+[node name="Petal3" type="Node2D" parent="Figure/Flower" unique_id=696943933]
+position = Vector2(395.5408, 44.566742)
+rotation = 1.7951958
+scale = Vector2(0.99999994, 0.99999994)
+script = ExtResource("2_esp3p")
+parameters = {
+"@manual": {
+"title": "Лепесток 3",
+"tracks": {
+"Petal": {
+100: PackedVector2Array(0, 0, -15, -58, 0, -60, 15, -58, 0, 0)
+}
+}
+}
+}
+manual_value = 80.0
+symbol = SubResource("Resource_0u1g3")
+document = {
+"shapes": [SubResource("Resource_ltkb2")]
+}
+metadata/artwork = true
+metadata/atelier_motion_id = "4cft2"
+
+[node name="Petal4" type="Node2D" parent="Figure/Flower" unique_id=1844675085]
+position = Vector2(420.2735, 264.07532)
+rotation = 2.6927936
+script = ExtResource("2_esp3p")
+parameters = {
+"@manual": {
+"title": "Лепесток 4",
+"tracks": {
+"Petal": {
+100: PackedVector2Array(0, 0, -15, -58, 0, -60, 15, -58, 0, 0)
+}
+}
+}
+}
+manual_value = 70.0
+symbol = SubResource("Resource_0u1g3")
+document = {
+"shapes": [SubResource("Resource_ltkb2")]
+}
+metadata/artwork = true
+metadata/atelier_motion_id = "7s86p"
+
+[node name="Petal5" type="Node2D" parent="Figure/Flower" unique_id=1540935653]
+position = Vector2(264.07532, 420.27347)
+rotation = -2.6927936
+script = ExtResource("2_esp3p")
+parameters = {
+"@manual": {
+"title": "Лепесток 5",
+"tracks": {
+"Petal": {
+100: PackedVector2Array(0, 0, -15, -58, 0, -60, 15, -58, 0, 0)
+}
+}
+}
+}
+manual_value = 60.0
+symbol = SubResource("Resource_0u1g3")
+document = {
+"shapes": [SubResource("Resource_ltkb2")]
+}
+metadata/artwork = true
+metadata/atelier_motion_id = "pp83l"
+
+[node name="Petal6" type="Node2D" parent="Figure/Flower" unique_id=648663782]
+position = Vector2(44.566742, 395.5408)
+rotation = -1.7951958
+script = ExtResource("2_esp3p")
+parameters = {
+"@manual": {
+"title": "Лепесток 6",
+"tracks": {
+"Petal": {
+100: PackedVector2Array(0, 0, -15, -58, 0, -60, 15, -58, 0, 0)
+}
+}
+}
+}
+manual_value = 50.0
+symbol = SubResource("Resource_0u1g3")
+document = {
+"shapes": [SubResource("Resource_ltkb2")]
+}
+metadata/artwork = true
+metadata/atelier_motion_id = "2dys8"
+
+[node name="Petal7" type="Node2D" parent="Figure/Flower" unique_id=317605746]
+position = Vector2(-72.957825, 208.50156)
+rotation = -0.8975981
+script = ExtResource("2_esp3p")
+parameters = {
+"@manual": {
+"title": "Лепесток 7",
+"tracks": {
+"Petal": {
+100: PackedVector2Array(0, 0, -15, -58, 0, -60, 15, -58, 0, 0)
+}
+}
+}
+}
+manual_value = 40.0
+symbol = SubResource("Resource_0u1g3")
+document = {
+"shapes": [SubResource("Resource_ltkb2")]
+}
+metadata/artwork = true
+metadata/atelier_motion_id = "3yj7l"
+
+[node name="Center" type="Node2D" parent="Figure/Flower" unique_id=108408953]
+script = ExtResource("2_esp3p")
+document = {
+"shapes": [SubResource("Resource_mt2dk")]
+}
+metadata/artwork = true
+
+[node name="AtelierMotion" type="Node" parent="Figure" unique_id=1825839512]
+script = ExtResource("4_4a4le")
+clips = {
+"Поза": {
+"duration": 4.0,
+"tracks": {
+"vw63c/manual": {
+"id": "vw63c",
+"kind": "manual",
+"label": "Лепесток 1 · Petal",
+"samples": {
+Vector2(0, 0): 0.0,
+Vector2(0, 100): 0.0,
+Vector2(100, 0): 0.0,
+Vector2(100, 100): 100.0
+},
+"source": "xy"
+}
+}
+},
+"Раскрытие": {
+"duration": 4.0,
+"tracks": {
+"2dys8/manual": {
+"id": "2dys8",
+"kind": "manual",
+"label": "Лепесток 6 · Petal6",
+"samples": {
+0.0: 0.0,
+1.25: 0.0,
+2.55: 100.0,
+3.65: 100.0,
+4.0: 0.0
+},
+"source": "time"
+},
+"3yj7l/manual": {
+"id": "3yj7l",
+"kind": "manual",
+"label": "Лепесток 7 · Petal7",
+"samples": {
+0.0: 0.0,
+1.45: 0.0,
+2.75: 100.0,
+3.85: 100.0,
+4.0: 0.0
+},
+"source": "time"
+},
+"4cft2/manual": {
+"id": "4cft2",
+"kind": "manual",
+"label": "Лепесток 3 · Petal3",
+"samples": {
+0.0: 0.0,
+0.65: 0.0,
+1.95: 100.0,
+3.05: 100.0,
+4.0: 0.0
+},
+"source": "time"
+},
+"7s86p/manual": {
+"id": "7s86p",
+"kind": "manual",
+"label": "Лепесток 4 · Petal4",
+"samples": {
+0.0: 0.0,
+0.85: 0.0,
+2.15: 100.0,
+3.25: 100.0,
+4.0: 0.0
+},
+"source": "time"
+},
+"imnbd/manual": {
+"id": "imnbd",
+"kind": "manual",
+"label": "Лепесток 2 · Petal2",
+"samples": {
+0.0: 0.0,
+0.45: 0.0,
+1.75: 100.0,
+2.85: 100.0,
+4.0: 0.0
+},
+"source": "time"
+},
+"pp83l/manual": {
+"id": "pp83l",
+"kind": "manual",
+"label": "Лепесток 5 · Petal5",
+"samples": {
+0.0: 0.0,
+1.05: 0.0,
+2.35: 100.0,
+3.45: 100.0,
+4.0: 0.0
+},
+"source": "time"
+},
+"vw63c/manual": {
+"id": "vw63c",
+"kind": "manual",
+"label": "Лепесток 1 · Petal",
+"samples": {
+0.0: 0.0,
+0.25: 0.0,
+1.55: 100.0,
+2.65: 100.0,
+4.0: 0.0
+},
+"source": "time"
+}
+}
+}
+}
+autoplay = "Раскрытие"
+motors = {
+"4cft2/manual/": {
+"clip": "",
+"curve": "ease",
+"high": 100.0,
+"id": "4cft2",
+"kind": "manual",
+"label": "Лепесток 3 · Petal3",
+"low": 0.0,
+"mode": "swing",
+"seconds": 1.7
+},
+"3yj7l/manual/": {
+"clip": "",
+"curve": "ease",
+"high": 100.0,
+"id": "3yj7l",
+"kind": "manual",
+"label": "Лепесток 7 · Petal7",
+"low": 0.0,
+"mode": "swing",
+"seconds": 3.0999999999999996
+},
+"2dys8/manual/": {
+"clip": "",
+"curve": "ease",
+"high": 100.0,
+"id": "2dys8",
+"kind": "manual",
+"label": "Лепесток 6 · Petal6",
+"low": 0.0,
+"mode": "swing",
+"seconds": 2.75
+},
+"7s86p/manual/": {
+"clip": "",
+"curve": "ease",
+"high": 100.0,
+"id": "7s86p",
+"kind": "manual",
+"label": "Лепесток 4 · Petal4",
+"low": 0.0,
+"mode": "swing",
+"seconds": 2.05
+},
+"pp83l/manual/": {
+"clip": "",
+"curve": "ease",
+"high": 100.0,
+"id": "pp83l",
+"kind": "manual",
+"label": "Лепесток 5 · Petal5",
+"low": 0.0,
+"mode": "swing",
+"seconds": 2.4
+},
+"imnbd/manual/": {
+"clip": "",
+"curve": "ease",
+"high": 100.0,
+"id": "imnbd",
+"kind": "manual",
+"label": "Лепесток 2 · Petal2",
+"low": 0.0,
+"mode": "swing",
+"seconds": 1.35
+},
+"vw63c/manual/": {
+"clip": "",
+"curve": "ease",
+"high": 100.0,
+"id": "vw63c",
+"kind": "manual",
+"label": "Лепесток 1 · Petal",
+"low": 0.0,
+"mode": "swing",
+"seconds": 1.0
+}
+}

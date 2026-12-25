@@ -1,0 +1,280 @@
+@tool
+extends RefCounted
+
+# Adapted from Controls/links/xy_editor.gd and blend/pad.gd.
+const Field=preload("../runtime/motion/pose_field.gd")
+const XY=Field.XY
+const GREEN=Color("70e3bf")
+const GOLD=Color("ffbc80")
+const DIM=Color("b1c2d6")
+var clips
+var enabled=true
+var panel=Rect2()
+var square=Rect2()
+var origin=Vector2(-1,-1)
+var mode=0
+var selected=-1
+var drag=""
+var press=Vector2.ZERO
+var ghost=Vector2.ZERO
+var field={}
+var tag=""
+var sc=1.0
+
+func slider_view():
+	var ui=clips.host.motors
+	return ui.is_visible_in_tree() and is_instance_valid(ui.preview) and ui.picked>=0 and ui.entries[ui.picked].clip==""
+
+# Controls/links/motor_editor.gd preview, with the current phase as a handle.
+func slider(o):
+	var ui=clips.host.motors
+	var e=ui.entries[ui.picked]
+	var cfg=ui.data[e.uid].duplicate()
+	cfg.low=0.0
+	cfg.high=1.0
+	sc=EditorInterface.get_editor_scale()
+	panel.size=Vector2(268,143)*sc
+	if origin.x<0:origin=Vector2(o.size.x-panel.size.x-32*sc,25*sc)
+	panel.position=origin.clamp(Vector2.ZERO,(o.size-panel.size).max(Vector2.ZERO))
+	square=Rect2(panel.position+Vector2(16,43)*sc,Vector2(236,58)*sc)
+	o.draw_rect(panel,Color("101a29f7"))
+	o.draw_rect(panel,Color("526781"),false,1)
+	o.draw_rect(Rect2(panel.position,Vector2(panel.size.x,30*sc)),Color("25364a"))
+	label(o,panel.position+Vector2(10,20)*sc,e.label,GREEN,222)
+	label(o,panel.position+Vector2(246,20)*sc,"×")
+	o.draw_rect(square,Color("26364a"))
+	var path=PackedVector2Array()
+	for j in 121:
+		var t=j/120.0
+		path.append(square.position+square.size*Vector2(t,1-ui.Bank.sample(cfg,t)))
+	o.draw_polyline(path,GOLD,2*sc,true)
+	var x=square.position.x+square.size.x*ui.preview.bank.phase(e.uid)
+	o.draw_line(Vector2(x,square.position.y),Vector2(x,square.end.y),Color.WHITE,1.5)
+	label(o,panel.position+Vector2(12,128)*sc,"Пауза" if ui.preview.bank.states.get(e.uid,{}).get("playing",false) else "▶ Пуск",GREEN)
+	label(o,panel.position+Vector2(101,128)*sc,e.number.text,Color.WHITE)
+	label(o,panel.position+Vector2(190,128)*sc,"Кривая…",GREEN)
+
+func motor_view():
+	var ui=clips.host.motors
+	return ui.is_visible_in_tree() and is_instance_valid(ui.preview) and ui.preview.player and ui.picked>=0 and ui.entries[ui.picked].clip!=""
+
+func active():
+	if enabled and (motor_view() or slider_view()):return true
+	return enabled and clips.is_visible_in_tree() and clips.source.selected==1 and clips.selected!="" and clips.targets.selected>=0 and is_instance_valid(clips.motor)
+
+func screen(q):
+	return square.position+(q+Vector2.ONE)*square.size/2
+
+func from_screen(p):
+	return ((p-square.position)*2/square.size-Vector2.ONE).clamp(-Vector2.ONE,Vector2.ONE)
+
+func center(i):
+	return screen(XY.point(field,i))
+
+func label(o,p,s,c=DIM,w=200):
+	o.draw_string(ThemeDB.fallback_font,p,s,HORIZONTAL_ALIGNMENT_LEFT,w*sc,roundi(13*sc),c)
+
+func draw(o):
+	if not active():
+		drag=""
+		return
+	if slider_view():
+		slider(o)
+		return
+	var live=motor_view()
+	var t={}
+	var title=""
+	var pos=Vector2(clips.x.value,clips.y.value)
+	if live:
+		var preview=clips.host.motors.preview
+		title=preview.current
+		for item in preview.clips[title].tracks.values():
+			if item.source=="xy":
+				t=item
+				break
+		pos=Vector2(preview.player.manual.x,preview.player.manual.y) if preview.preview_axes or preview.bank.states else Vector2.ZERO
+		mode=0
+	else:
+		title=clips.targets.get_item_text(clips.targets.selected)
+		t=clips.track()
+	field=Field.mesh(t if t else {"samples":{}})
+	var key=str([live,title,clips.figure,clips.selected,clips.selected_key,field.points])
+	if key!=tag:
+		selected=-1
+		drag=""
+		tag=key
+	sc=minf(EditorInterface.get_editor_scale(),o.size.y/330.0)
+	if sc<0.45:return
+	panel.size=Vector2(268,298)*sc
+	if origin.x<0:origin=Vector2(o.size.x-panel.size.x-32*sc,25*sc)
+	panel.position=origin.clamp(Vector2.ZERO,(o.size-panel.size).max(Vector2.ZERO))
+	square=Rect2(panel.position+Vector2(32,46)*sc,Vector2.ONE*204*sc)
+	o.draw_rect(panel,Color("101a29f7"))
+	o.draw_rect(panel,Color("526781"),false,1)
+	o.draw_rect(Rect2(panel.position,Vector2(panel.size.x,30*sc)),Color("25364a"))
+	label(o,panel.position+Vector2(10,20)*sc,"XY  ·  "+title,GREEN,223)
+	label(o,panel.position+Vector2(246,20)*sc,"×")
+	o.draw_rect(square,Color("182639"))
+	o.draw_rect(square,Color("618097"),false,1)
+	for axis in [Vector2.RIGHT,Vector2.DOWN]:
+		o.draw_line(screen(-axis),screen(axis),Color("415871"),1)
+	field.at=[pos.x/100.0,pos.y/100.0]
+	var weights=XY.weights(field)
+	if weights.size()==3:
+		var triangle=PackedVector2Array()
+		for i in weights:triangle.append(center(i))
+		o.draw_colored_polygon(triangle,Color("26564f"))
+	for e in XY.edges(field):
+		var manual=field.manual.has([e.x,e.y])
+		o.draw_line(center(e.x),center(e.y),GREEN if manual else Color("71869e"),2.5 if manual else 1.4,true)
+	for i in field.points.size():
+		var c=center(i)
+		o.draw_circle(c,5.5*sc,GREEN if weights.get(i,0)>0 else DIM,true,-1,true)
+		if weights.get(i,0)>0.001 and mode==0:
+			label(o,c+Vector2(-48 if c.x>square.get_center().x else 10,-10 if c.y>square.get_center().y else 20)*sc,"%.0f%%"%(100*weights[i]),GREEN)
+		if selected==i:o.draw_circle(c,10*sc,GOLD,false,2,true)
+	var at=screen(ghost if drag=="node" else XY.cursor(field).clamp(-Vector2.ONE,Vector2.ONE))
+	o.draw_circle(at,10*sc,GOLD,false,3,true)
+	o.draw_circle(at,2.5*sc,Color.WHITE)
+	label(o,panel.position+Vector2(12,271)*sc,"X %d     Y %d      ·     %d поз"%[pos.x,pos.y,field.points.size()],GOLD)
+	if live:
+		label(o,panel.position+Vector2(12,290)*sc,"Тянуть маркер · пауза X и Y",GREEN,245)
+		return
+	for i in 3:label(o,panel.position+Vector2(12+84*i,290)*sc,["Точки","Связи","Автосетка"][i],GREEN if mode==i else DIM)
+
+func seek(q):
+	var p=(q*100).round()
+	if motor_view():
+		var ui=clips.host.motors
+		for e in ui.entries:
+			if e.kind in ["axis_x","axis_y"]:ui.preview.bank.reset(e.uid)
+		ui.preview.axes=p
+		ui.preview.preview_axes=true
+		ui.preview.evaluate_motors()
+		ui.show_values()
+		return
+	clips.x.set_value_no_signal(p.x)
+	clips.y.set_value_no_signal(p.y)
+	clips.move_axes(0)
+	for j in clips.stops.item_count:
+		if clips.stops.get_item_metadata(j)==p:clips.stops.select(j)
+
+func commit_mesh(t,points):
+	Field.store_mesh(t,field,points)
+	var data=clips.motor.clips.duplicate(true)
+	data[clips.selected].tracks[clips.track_key()]=t
+	clips.commit(data,"Изменить поле XY")
+	clips.move_axes(0)
+	selected=-1
+
+func edge_click(hit,p):
+	var t=clips.track().duplicate(true)
+	if not t:return
+	if hit>=0:
+		if selected<0:
+			selected=hit
+			return
+		var e=XY.edge(selected,hit)
+		selected=-1
+		if e.x==e.y or not XY.connect_pair(field,e):return
+		XY.pin(field,e)
+	else:
+		var nearest=Vector2i(-1,-1)
+		var best=8*sc
+		for e in XY.edges(field):
+			var d=p.distance_to(Geometry2D.get_closest_point_to_segment(p,center(e.x),center(e.y)))
+			if d<best:
+				best=d
+				nearest=e
+		if nearest.x<0:return
+		var adjacent=XY.edges(field)[nearest]
+		var other=XY.opposite(field,nearest,adjacent)
+		if other.x<0 or not XY.crosses(field,nearest,other):return
+		XY.flip(field,nearest,adjacent)
+		XY.pin(field,other)
+	commit_mesh(t,t.samples.keys())
+
+func input(e):
+	if not active() or not e is InputEventMouse or (not field and not slider_view()):return false
+	var p=e.position
+	if e is InputEventMouseMotion:
+		match drag:
+			"slider":clips.host.motors.scrub(clampf((p.x-square.position.x)/square.size.x,0,1))
+			"window":origin=(p-press).max(Vector2.ZERO)
+			"cursor":seek(from_screen(p))
+			"node":ghost=from_screen(p)
+			_:return false
+		return true
+	if not e is InputEventMouseButton or e.button_index!=1:return false
+	if not e.pressed:
+		if drag=="":return false
+		if drag=="node" and selected>=0 and p.distance_to(press)>3:
+			var t=clips.track().duplicate(true)
+			var points=t.samples.keys()
+			var dest=(from_screen(p)*100).round()
+			if selected<points.size() and not t.samples.has(dest):
+				var old=points[selected]
+				t.samples[dest]=t.samples[old]
+				t.samples.erase(old)
+				points[selected]=dest
+				field.points[selected]=[dest.x/100.0,dest.y/100.0]
+				XY.rebuild(field)
+				commit_mesh(t,points)
+				seek(dest/100.0)
+		drag=""
+		selected=-1 if mode==0 else selected
+		return true
+	if not panel.has_point(p):return false
+	var local=(p-panel.position)/sc
+	if local.y<31:
+		if local.x>233:enabled=false
+		else:
+			drag="window"
+			press=p-panel.position
+	elif slider_view():
+		var ui=clips.host.motors
+		if local.y>107:
+			if local.x<90:ui.toggle(ui.picked)
+			elif local.x>173:ui.graph.open_editor()
+		else:
+			drag="slider"
+			ui.scrub(clampf((p.x-square.position.x)/square.size.x,0,1))
+	elif motor_view():
+		if square.grow(10*sc).has_point(p):
+			drag="cursor"
+			seek(from_screen(p))
+	elif local.y>273:
+		selected=-1
+		if local.x<173:mode=0 if local.x<90 else 1
+		elif clips.track():
+			field.manual=[]
+			XY.rebuild(field)
+			var t=clips.track().duplicate(true)
+			commit_mesh(t,t.samples.keys())
+	elif square.grow(10*sc).has_point(p):
+		var hit=-1
+		for i in field.points.size():
+			if center(i).distance_to(p)<9*sc:hit=i
+		if mode==1:
+			edge_click(hit,p)
+			drag="click"
+		elif hit>=0:
+			clips.jump(hit_index(hit))
+			if e.shift_pressed:
+				drag="node"
+				selected=hit
+				press=p
+				ghost=XY.point(field,hit)
+			else:drag="cursor"
+		else:
+			seek(from_screen(p))
+			if e.double_click:clips.record()
+			else:drag="cursor"
+	return true
+
+func hit_index(i):
+	var p=clips.track().samples.keys()[i]
+	for j in clips.stops.item_count:
+		if clips.stops.get_item_metadata(j)==p:return j
+	return -1
+

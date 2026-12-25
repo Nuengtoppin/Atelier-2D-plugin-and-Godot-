@@ -1,0 +1,531 @@
+@tool
+extends RefCounted
+
+const Art=preload("../runtime/art.gd")
+const FX=preload("../runtime/effects.gd")
+var soft=preload("soft_tool.gd").new()
+var heat=preload('line_brush.gd').new()
+var host
+var panel=VBoxContainer.new()
+var shapes=OptionButton.new()
+var guide=OptionButton.new()
+var mode=OptionButton.new()
+var row=OptionButton.new()
+var blend=OptionButton.new()
+var priority=SpinBox.new()
+var strength=SpinBox.new()
+var radius=SpinBox.new()
+var lo=SpinBox.new()
+var hi=SpinBox.new()
+var travel=HSlider.new()
+var enabled=CheckBox.new()
+var edit=Button.new()
+var hint=Label.new()
+var trace=Label.new()
+var index=0
+var art
+var shape
+var token=""
+var scrub=false
+var dragging=false
+var initial=0.0
+var scrub_art
+var last_preview=0.0
+var signature=""
+var pair_bar=HBoxContainer.new()
+var paired=CheckBox.new()
+var source_mobility=SpinBox.new()
+var target_mobility=SpinBox.new()
+
+func line():
+	var box=HBoxContainer.new()
+	panel.add_child(box)
+	return box
+
+func btn(box,name,cb):
+	var b=Button.new()
+	b.text=name
+	b.pressed.connect(cb)
+	box.add_child(b)
+
+func pick(box,picker,width):
+	picker.fit_to_longest_item=false
+	picker.custom_minimum_size.x=width
+	box.add_child(picker)
+
+func spin(box,s,label,maxval,value):
+	var l=Label.new()
+	l.text=label
+	box.add_child(l)
+	s.max_value=maxval
+	s.value=value
+	s.custom_minimum_size.x=70
+	box.add_child(s)
+
+func setup(plugin):
+	host=plugin
+	var a=line()
+	pick(a,shapes,155)
+	shapes.item_selected.connect(func(_i):select_shape())
+	edit.text="Точки"
+	edit.toggle_mode=true
+	a.add_child(edit)
+	edit.toggled.connect(func(on):
+		if not on:
+			heat.stop(self)
+			soft.stop()
+		if on:
+			host.stop_drawing()
+			host.stop_move()
+			host.keys.stop()
+			host.weights.stop()
+			host.patch_tool.stop()
+			host.rig.select(host.rig.OFF)
+		host.update_overlays())
+	pick(a,guide,190)
+	pick(a,mode,171)
+	for item in ["Ближайшая точка","По ходу","Выпуклая форма","Узел → узел","Свободная зона"]:mode.add_item(item)
+	mode.add_item("Внутри треугольника")
+	btn(a,"Назначить шов",bind_slide)
+	btn(a,"Снять шов",detach)
+	var b=line()
+	spin(b,lo,"От %",100,0)
+	spin(b,hi,"До %",100,100)
+	spin(b,radius,"Соседи",40,1)
+	var label=Label.new()
+	label.text="Ход"
+	b.add_child(label)
+	travel.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	travel.step=0.1
+	b.add_child(travel)
+	travel.drag_started.connect(func():
+		if writable() and channel_owner("slide")=="":begin_scrub())
+	travel.value_changed.connect(move_slide)
+	travel.drag_ended.connect(func(_changed):finish())
+	var c=line()
+	pick(c,row,158)
+	row.item_selected.connect(func(_i):select_row())
+	btn(c,"↑",func():reorder(-1))
+	btn(c,"↓",func():reorder(1))
+	enabled.text="Вкл"
+	c.add_child(enabled)
+	pick(c,blend,119)
+	blend.add_item("Добавить")
+	blend.add_item("Смешать")
+	spin(c,priority,"Приоритет",100,0)
+	spin(c,strength,"Сила %",100,100)
+	btn(c,"Применить",apply)
+	panel.add_child(pair_bar)
+	paired.text="Парная зона (эксп.)"
+	paired.tooltip_text="Внутри свободно, снаружи источник и опора делят поправку. Поддержана одна пара на Figure, простая выпуклая опора; без Warp, soft, поверхности, стыков и целевой сетки."
+	pair_bar.add_child(paired)
+	spin(pair_bar,source_mobility,"Податл. ист. %",100,100)
+	spin(pair_bar,target_mobility,"Опоры %",100,100)
+	for control in [source_mobility,target_mobility]:
+		control.tooltip_text="Относительная податливость, 0 — удерживать; общая сила задаёт долю полной поправки."
+	pair_bar.hide()
+	heat.setup(self)
+	soft.setup(self)
+	for label2 in [trace,hint]:
+		label2.clip_text=true
+		panel.add_child(label2)
+	plugin.workspace.add_page(panel,"Влияния")
+	panel.visibility_changed.connect(func():
+		if panel.is_visible_in_tree():sync(true)
+		else:stop())
+
+func stop():
+	soft.stop()
+	heat.stop(self)
+	dragging=false
+	if scrub:cancel_scrub()
+	edit.set_pressed_no_signal(false)
+	host.update_overlays()
+
+func close():
+	stop()
+	host.workspace.pages.remove_child(panel)
+	panel.queue_free()
+
+func ready():
+	return not host.group_keys.active and is_instance_valid(art) and art.is_inside_tree() and not host.workspace.layers.protected(art) and is_instance_valid(shape) and shape.curve and index<shape.curve.point_count
+
+func writable():
+	return ready() and panel.is_visible_in_tree() and art==host.chosen and host.workspace.layers.pose_lock_reason().is_empty() and art.document.get("shapes",[]).has(shape)
+
+func editing():
+	return writable() and edit.button_pressed
+
+func sync(force=false):
+	if not panel.is_visible_in_tree():return
+	var next=host.chosen if host.chosen is Art and is_instance_valid(host.rig.root) else null
+	var items=[]
+	var sig=str(next)
+	if next:
+		for node in host.rig.root.find_children("*","Node2D",true,false):
+			if not node is Art or node.figure!=next.figure:continue
+			for s in node.document.get("shapes",[]):
+				if not s.curve or s.curve.point_count<2:continue
+				sig+=str([node,s,s.curve.point_count])
+				items.append([node,s])
+	if not force and sig==signature:
+		refresh()
+		return
+	stop()
+	signature=sig
+	art=next
+	shapes.clear()
+	guide.clear()
+	for pair in items:
+		var list=shapes if pair[0]==art else guide
+		list.add_item(("Контур · " if list==shapes else str(pair[0].name)+" / ")+str(pair[1].svg_id))
+		list.set_item_metadata(list.item_count-1,pair)
+		list.set_item_tooltip(list.item_count-1,str(host.rig.root.get_path_to(pair[0])))
+		if list==shapes and art.effects.get("slide",{}).get("source")==pair[1].svg_id:shapes.select(shapes.item_count-1)
+	select_shape()
+	if ready():edit.button_pressed=true
+
+func select_shape():
+	soft.stop()
+	heat.stop(self)
+	shape=shapes.get_item_metadata(shapes.selected)[1] if shapes.selected>=0 else null
+	index=0
+	token=""
+	if has_slide():index=clampi(art.effects.slide.index,0,shape.curve.point_count-1)
+	refresh()
+
+# Compatible with named group property tracks; keep this dock a view of the
+# same canonical parameter. Legacy standalone scenes still read their slider.
+func channel_owners(kind):
+	if not is_instance_valid(art):return []
+	var ids=art.parameters.keys().filter(func(id):return art.parameters[id].get("channels",{}).has(kind))
+	ids.sort()
+	return ids
+
+func channel_owner(kind):
+	var ids=channel_owners(kind)
+	for id in ids:
+		if id==Art.Param.MANUAL or is_instance_valid(art.sources.get(str(id))):return str(id)
+	return str(ids[0]) if not ids.is_empty() else ""
+
+func param_name(id):
+	return art.parameter_name(id) if art.has_method("parameter_name") else str(art.parameters[id].get("title",id))
+
+func channel_notice(kind):
+	var id=channel_owner(kind)
+	if id=="":return ""
+	var msg="Параметр «%s»"%param_name(id)
+	if id!=Art.Param.MANUAL and not is_instance_valid(art.sources.get(id)):msg+=" (источник потерян)"
+	if channel_owners(kind).size()>1:msg+=" · конфликт нескольких назначений"
+	return msg
+
+func travel_value():
+	if not is_instance_valid(art):return 0.0
+	if art.has_method("parameter_value"):
+		art.refresh_values()
+		return art.parameter_value("slide",art.slide_position)
+	return art.slide_position
+
+func has_slide():
+	return ready() and art.effects.get("slide",{}).get("source")==shape.svg_id
+
+func refresh():
+	soft.refresh(self)
+	heat.refresh(self)
+	row.clear()
+	edit.disabled=not ready()
+	travel.editable=false
+	pair_bar.hide()
+	if not ready():
+		hint.text="Выберите в дереве векторный рисунок. Для шва нужен второй рисунок в той же Figure."
+		trace.text=""
+		return
+	var order=FX.ids(art,shape)
+	for i in order.size():
+		var id=order[i]
+		row.add_item(str(i+1)+" · "+param_name(id))
+		row.set_item_metadata(i,id)
+		if token==id:row.select(i)
+	if has_slide():
+		var r=art.effects.slide
+		for i in guide.item_count:
+			var pair=guide.get_item_metadata(i)
+			if pair[0]==art.slide_guide and pair[1].svg_id==r.guide:guide.select(i)
+		mode.select(r.mode)
+		lo.value=r.lo
+		hi.value=r.hi
+		radius.value=r.radius
+		var current=travel_value()
+		var owner_id=channel_owner("slide")
+		travel.editable=r.mode in [1,2] and owner_id==""
+		travel.tooltip_text=channel_notice("slide")+" · Измените в панели Параметры." if owner_id!="" else "Положение узла вдоль направляющей."
+		travel.set_value_no_signal(current)
+		row.add_item("Шов · №"+str(r.index+1))
+		row.set_item_metadata(row.item_count-1,FX.SEAM)
+		if token==FX.SEAM or token=="":row.select(row.item_count-1)
+	select_row()
+
+func select_row():
+	token=row.get_item_metadata(row.selected) if row.selected>=0 else ""
+	blend.disabled=token==FX.SEAM
+	pair_bar.visible=token==FX.SEAM and has_slide() and art.effects.slide.mode==FX.ZONE
+	if pair_bar.visible:
+		paired.set_pressed_no_signal(art.effects.slide.get("paired",false))
+		source_mobility.set_value_no_signal(art.effects.slide.get("source_mobility",100.0))
+		target_mobility.set_value_no_signal(art.effects.slide.get("target_mobility",100.0))
+	if token!="":
+		var r=FX.settings(art,shape,token)
+		priority.value=r.priority
+		strength.value=r.strength
+		enabled.button_pressed=r.enabled
+		blend.select(int(r.get("mix",false)))
+	inspect()
+
+func preview_parameter_values():
+	if not panel.is_visible_in_tree() or not ready():return
+	if has_slide() and channel_owner("slide")!="":travel.set_value_no_signal(travel_value())
+	inspect()
+
+func inspect():
+	host.workspace.desk.schedule()
+	host.effect_context.schedule()
+	if not ready():return
+	art.refresh_values()
+	var info=FX.solve(art,shape,index)
+	var p=shape.curve.get_point_position(index)
+	var base=art.base_anchors(shape)[index]
+	var text="№%d · Основа %s  →  Сетка %s" % [index+1,p.snapped(Vector2.ONE),(base-p).snapped(Vector2.ONE)]
+	for item in info.trace:
+		text+="  →  "+item[0]+" "+("уступил" if item[2] else str(item[1].snapped(Vector2(0.1,0.1))))
+	text+="  →  Итог "+str((base+info.delta[index]).snapped(Vector2(0.1,0.1)))
+	var m=FX.Heat.get_map(art,shape,heat.channel)
+	if heat.channel=="bones" and m and m.channels.has(heat.bone_id):
+		m=m.duplicate()
+		m.weights=m.channels[heat.bone_id]
+	if not m.is_empty():
+		text+="  ·  Линия %d%%" % roundi(100*FX.Heat.weight(m,index,heat.anchor(self)))
+	trace.text=text
+	trace.tooltip_text=text
+	hint.text=info.warning if info.warning!="" else "ЛКМ — выбрать узел. «Назначить шов» сохраняет точку, путь и пределы. «Применить» — настройки влияния."
+	if soft.grab.button_pressed:
+		hint.text="Тяните линию ЛКМ и отпускайте. Жёлтый — шов, белый — крепление. Esc при захвате — сброс."
+	elif heat.button.button_pressed:
+		hint.text="ЛКМ — кисть · ПКМ — охладить · Shift — сгладить · белый — крепление · жёлтый — шов"
+		if heat.channel=="physics":hint.text="Синий — плотнее · оранжевый — мягче · включите «Мягкий контур», чтобы потянуть."
+		elif heat.channel=="warp":hint.text="Синий — исходное положение · оранжевый — вся деформация Warp. ПКМ уменьшает влияние."
+		elif heat.channel=="bones":hint.text="ЛКМ усиливает выбранную кость, ПКМ ослабляет. Белое крепление возвращает влияние сетки."
+		elif not has_slide():
+			var pair=FX.contact_plan(art) if FX.has_contact(art) else {}
+			if pair.get("target")==art and pair.get("target_id")==shape.svg_id:hint.text="Опора парной зоны: карта ограничивает податливость исходных узлов. Без карты все узлы доступны."
+			else:hint.text="Карту можно покрасить заранее. Назначьте точечный шов, чтобы увидеть движение."
+		elif not art.effects.slide.enabled:hint.text="Шов отключён. Включите его, чтобы увидеть влияние."
+		elif info.warning!="":hint.text=info.warning
+		else:hint.text="Синий — не следует шву · оранжевый — следует шву · «Крепление» фиксирует точку на исходной форме."
+	elif has_slide() and art.effects.slide.mode==2 and info.warning=="":hint.text="Выпуклая форма движется целиком. Температура доступна для точечных швов."
+	elif not m.is_empty() and not heat.button.button_pressed and has_slide() and info.warning=="":hint.text="За влияние отвечает карта линии. «Сброс карты» вернёт настройку «Соседи»."
+	if has_slide() and art.effects.slide.mode in [1,2]:hint.text="Ход %.1f%%   " % travel_value()+hint.text
+	if has_slide() and art.effects.slide.mode==FX.ZONE:
+		hint.text=("Парная зона: податливость двух сторон; сила общей поправки. " if art.effects.slide.get("paired",false) else "Свободно внутри зоны; поправка только за границей. Направляющая неподвижна для этого шва. ")+hint.text
+	if has_slide() and channel_owner("slide")!="":hint.text=channel_notice("slide")+" управляет ходом. "+hint.text
+	host.update_overlays()
+
+func save(data,name):
+	if not writable():return
+	host.change(art,"effects",art.effects,data,name)
+	refresh()
+
+func link(data,node):
+	if not writable():return
+	var h=host.get_undo_redo()
+	h.create_action("Скользящий шов",UndoRedo.MERGE_DISABLE,art)
+	h.add_do_property(art,"slide_guide",node)
+	h.add_do_property(art,"effects",data)
+	h.add_undo_property(art,"slide_guide",art.slide_guide)
+	h.add_undo_property(art,"effects",art.effects)
+	h.commit_action()
+	refresh()
+
+func bind_slide():
+	if not writable() or guide.selected<0:return
+	if mode.selected in [FX.POINT,FX.ZONE,FX.MESH]:
+		hint.text="Для этого назначения: ПКМ по узлу → связь на холсте."
+		return
+	var pair=guide.get_item_metadata(guide.selected)
+	if not FX.safe(art,pair[0]):
+		hint.text="Связь отклонена: цикл или направляющая в другой Figure."
+		return
+	if hi.value<=lo.value:
+		hint.text="Конец пути должен быть больше начала."
+		return
+	if mode.selected==2 and (not shape.closed or not pair[1].closed):
+		hint.text="Для контакта целых форм нужны два замкнутых контура."
+		return
+	var data=art.effects.duplicate(true)
+	if not data.has("orders"):data.orders={}
+	data.orders[shape.svg_id]=FX.ids(art,shape)
+	var r=data.get("slide",{"priority":50,"strength":100.0})
+	r.merge({"source":shape.svg_id,"guide":pair[1].svg_id,"count":shape.curve.point_count,"index":index,"mode":mode.selected,"radius":radius.value,"lo":lo.value,"hi":hi.value,"enabled":true},true)
+	r.erase("mesh_anchor")
+	data.slide=r
+	r.anchor_id=shape.point_ids[index]
+	token=FX.SEAM
+	link(data,pair[0])
+
+func detach():
+	if not writable() or not has_slide():return
+	var data=art.effects.duplicate(true)
+	data.erase("slide")
+	token=""
+	link(data,null)
+
+func apply():
+	if not writable() or token=="":return
+	var data=art.effects.duplicate(true)
+	if not data.has("orders"):data.orders={}
+	data.orders[shape.svg_id]=FX.ids(art,shape)
+	var r={"enabled":enabled.button_pressed,"priority":int(priority.value),"strength":strength.value,"mix":blend.selected==1}
+	if token==FX.SEAM:
+		if (mode.selected in [FX.POINT,FX.ZONE,FX.MESH] or data.slide.mode==FX.MESH) and data.slide.mode!=mode.selected:
+			hint.text="Новое назначение делается через ПКМ по узлу на холсте."
+			return
+		if hi.value<=lo.value:
+			hint.text="Конец пути должен быть больше начала."
+			return
+		data.slide.merge({"radius":radius.value,"mode":mode.selected,"lo":lo.value,"hi":hi.value},true)
+		data.slide.merge(r,true)
+		if mode.selected!=FX.POINT:data.slide.erase("target_id")
+		if mode.selected!=FX.MESH:data.slide.erase("mesh_anchor")
+		if mode.selected==FX.ZONE and paired.button_pressed:
+			var target=art.slide_guide
+			var target_shape=FX.named_shape(target,data.slide.guide)
+			if not is_instance_valid(target) or target.owner!=EditorInterface.get_edited_scene_root() or host.workspace.layers.protected(target) or not target_shape:
+				hint.text="Парная зона: опора защищена или потеряна."
+				return
+			data.slide.paired=true
+			data.slide.source_mobility=source_mobility.value
+			data.slide.target_mobility=target_mobility.value
+			if not art.effects.slide.get("paired",false):data.slide.target_points=target_shape.point_ids.duplicate()
+			var records=FX.contact_figures.get(art.figure.get_instance_id(),{})
+			var total=records.size()+int(not records.has(art.get_instance_id()))
+			# Validate proposed settings on current snapshot before saving.
+			if data.slide.enabled:
+				var plan=FX.contact_snapshot(art,target,shape,target_shape,data.slide,total)
+				if not plan.warning.is_empty():
+					hint.text=plan.warning
+					return
+		else:
+			for field in ["paired","source_mobility","target_mobility","target_points"]:data.slide.erase(field)
+	else:
+		if not data.has("rules"):data.rules={}
+		if not data.rules.has(shape.svg_id):data.rules[shape.svg_id]={}
+		data.rules[shape.svg_id][token]=r
+	save(data,"Влияние · "+row.get_item_text(row.selected))
+
+func reorder(step):
+	if not writable() or token==FX.SEAM or token=="":return
+	var order=FX.ids(art,shape)
+	var i=order.find(token)
+	if i<0 or i+step<0 or i+step>=order.size():return
+	order.remove_at(i)
+	order.insert(i+step,token)
+	var data=art.effects.duplicate(true)
+	if not data.has("orders"):data.orders={}
+	data.orders[shape.svg_id]=order
+	save(data,"Порядок коррекций")
+
+func move_slide(x):
+	if not writable() or not has_slide() or art.effects.slide.mode not in [1,2] or channel_owner("slide")!="":return
+	if scrub:
+		if art!=scrub_art:return
+		art.slide_position=x
+		last_preview=art.slide_position
+	else:host.change(art,"slide_position",art.slide_position,x,"Ход шва")
+	inspect()
+
+func begin_scrub():
+	scrub_art=art
+	initial=art.slide_position
+	last_preview=initial
+	scrub=true
+
+func finish():
+	if not scrub:return
+	scrub=false
+	var n=scrub_art
+	scrub_art=null
+	if not is_instance_valid(n) or not is_equal_approx(n.slide_position,last_preview):return
+	if writable() and n==art and channel_owner("slide")=="":host.change(n,"slide_position",initial,n.slide_position,"Ход шва")
+	elif is_equal_approx(n.slide_position,last_preview):n.slide_position=initial
+
+func cancel_scrub():
+	if is_instance_valid(scrub_art) and is_equal_approx(scrub_art.slide_position,last_preview):scrub_art.slide_position=initial
+	scrub_art=null
+	scrub=false
+
+func xf():
+	return art.get_viewport_transform()*art.global_transform*shape.matrix
+
+func draw(overlay):
+	if not editing():return
+	if soft.grab.button_pressed:
+		soft.draw(self,overlay)
+		return
+	var info=FX.solve(art,shape,index)
+	var canvas=art.get_viewport_transform()
+	if info.has("path"):
+		overlay.draw_polyline(canvas*info.path,Color("f6ae45"),2,true)
+		overlay.draw_line(canvas*info.start,canvas*info.end,Color("f6ae45"),1.5,true)
+		overlay.draw_circle(canvas*info.end,8,Color("f6ae45"),false,2,true)
+		if info.has("guide_end"):
+			overlay.draw_dashed_line(canvas*info.guide_start,canvas*info.guide_end,Color("ca95e8"),1.5,5)
+			overlay.draw_arc(canvas*info.guide_end,6,0,TAU,20,Color("ca95e8"),1.5,true)
+	if heat.button.button_pressed:
+		heat.draw(self,overlay)
+		return
+	var pts=xf()*art.anchors(shape)
+	for i in pts.size():
+		overlay.draw_circle(pts[i],5,Color("132135"))
+		overlay.draw_circle(pts[i],3,Color("56e8cd"))
+	overlay.draw_circle(pts[index],6,Color.WHITE,false,2,true)
+
+func input(e):
+	if not writable():
+		if scrub:cancel_scrub()
+		dragging=false
+		return false
+	if soft.grab.button_pressed:return soft.input(self,e)
+	if heat.button.button_pressed:return heat.input(self,e)
+	if dragging:
+		if (e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE) or (e is InputEventMouseButton and e.pressed and e.button_index==2):
+			dragging=false
+			cancel_scrub()
+			refresh()
+			return true
+		if e is InputEventMouseMotion or (e is InputEventMouseButton and not e.pressed and e.button_index==1):
+			var info=FX.solve(art,shape,index)
+			if info.has("path"):
+				var t=FX.project(art.get_viewport_transform()*info.path,e.position,-1).fraction
+				travel.value=t*100
+			if e is InputEventMouseButton:
+				dragging=false
+				finish()
+			return true
+		return false
+	if e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE:
+		stop()
+		return true
+	if not e is InputEventMouseButton or e.button_index!=1:return false
+	if not e.pressed:return true
+	var pts=xf()*art.anchors(shape)
+	var best=11.0
+	for i in pts.size():
+		var d=e.position.distance_to(pts[i])
+		if d<best:
+			index=i
+			best=d
+	if best<11 and has_slide() and index==art.effects.slide.index and art.effects.slide.mode==1 and art.effects.slide.enabled and channel_owner("slide")=="" and not FX.solve(art,shape,index).blocked:
+		dragging=true
+		begin_scrub()
+	inspect()
+	return true
+

@@ -1,0 +1,540 @@
+@tool
+extends RefCounted
+
+const Layer=preload("../runtime/layer.gd")
+const Art=preload("../runtime/art.gd")
+const MeshData=preload("../runtime/weighted_mesh.gd")
+const Silhouette=preload("silhouette.gd")
+const ID=MeshData.ID
+var host
+var panel:=VBoxContainer.new()
+var name_tag:=Label.new()
+var hint:=Label.new()
+var pick:=MenuButton.new()
+var channel:=OptionButton.new()
+var density:=SpinBox.new()
+var radius:=SpinBox.new()
+var power:=SpinBox.new()
+var points=preload("mesh_points.gd").new()
+var cage_pose=preload("mesh_pose.gd").new()
+var paint:=Button.new()
+var grid:=CheckBox.new()
+var heat:=CheckBox.new()
+var target
+var bones:Array=[]
+var before:Dictionary={}
+var reference:PackedVector2Array
+var cursor:=Vector2.INF
+var last:=Vector2.ZERO
+var brush_button:=0
+var active_id=""
+var last_key:=""
+var prepared:=false
+
+func button(row,title,cb):
+	var b=Button.new()
+	b.text=title
+	b.pressed.connect(cb)
+	row.add_child(b)
+	return b
+
+func spin(row,control,title,minimum,maximum,value):
+	var l=Label.new()
+	l.text=title
+	row.add_child(l)
+	control.min_value=minimum
+	control.max_value=maximum
+	control.value=value
+	control.custom_minimum_size.x=76
+	row.add_child(control)
+
+func setup(plugin):
+	host=plugin
+	var row=HBoxContainer.new()
+	panel.add_child(row)
+	name_tag.custom_minimum_size.x=125
+	name_tag.clip_text=true
+	row.add_child(name_tag)
+	pick.text="Кости ▾"
+	row.add_child(pick)
+	pick.get_popup().hide_on_checkable_item_selection=false
+	pick.get_popup().index_pressed.connect(func(i):
+		var menu=pick.get_popup()
+		menu.set_item_checked(i,not menu.is_item_checked(i))
+		hint.text="Для изменения состава нажмите «Сетка»")
+	spin(row,density,"Плотность",4,48,22)
+	button(row,"Сетка",func():build(false)).tooltip_text="Создать или перестроить с сохранением весов"
+	button(row,"По контуру",func():build(false,true)).tooltip_text="Построить заново по силуэту, перенести температуру. Ручные точки будут заменены."
+	button(row,"Автовеса",func():build(true)).tooltip_text="Заново распределить веса по расстоянию до костей"
+	button(row,"Снять",clear_mesh)
+	button(row,"Поза",show_pose)
+	button(row,"В исходную",reset_pose)
+	var tools=HBoxContainer.new()
+	panel.add_child(tools)
+	paint.text="Кисть"
+	paint.toggle_mode=true
+	paint.toggled.connect(toggle)
+	points.button.text="Точки"
+	points.button.toggle_mode=true
+	points.button.disabled=true
+	points.button.toggled.connect(func(on):
+		if on:
+			stop()
+			if not available() or not target.field or target.field.rings.is_empty() or target.field.pose_active:return
+			host.stop_drawing()
+			host.stop_move()
+			host.rig.select(host.rig.OFF)
+			points.button.set_pressed_no_signal(true)
+			report()
+		else:stop()
+		host.update_overlays())
+	points.button.tooltip_text="Топология основы: изменить/добавить/удалить вершину. Это не деформация рисунка."
+	tools.add_child(points.button)
+	cage_pose.button.text="Гнуть сетку"
+	cage_pose.button.tooltip_text="Одна силуэтная сетка для всех рисунков группы: тяните вершины позы, не меняя основу, ключи или веса."
+	cage_pose.button.toggle_mode=true
+	cage_pose.button.disabled=true
+	cage_pose.button.toggled.connect(func(on):
+		stop()
+		if on and available() and target.field and not target.field.rings.is_empty():
+			host.stop_drawing()
+			host.stop_move()
+			host.rig.select(host.rig.OFF)
+			cage_pose.button.set_pressed_no_signal(true)
+			report()
+		host.update_overlays())
+	tools.add_child(cage_pose.button)
+	cage_pose.reset.text="Сброс изгиба"
+	cage_pose.reset.tooltip_text="Сбрасывает только сдвиги вершин общей сетки, не кости, ключи, форму основы или карты весов."
+	cage_pose.reset.disabled=true
+	cage_pose.reset.pressed.connect(reset_cage)
+	tools.add_child(cage_pose.reset)
+	tools.add_child(paint)
+	channel.custom_minimum_size.x=142
+	channel.fit_to_longest_item=false
+	tools.add_child(channel)
+	channel.item_selected.connect(func(_i):
+		cancel()
+		active_id=selected_id()
+		host.update_overlays())
+	spin(tools,radius,"Радиус",3,350,48)
+	spin(tools,power,"Сила %",1,100,45)
+	for item in [heat,grid]:
+		item.text="Цвет" if item==heat else "Рёбра"
+		item.button_pressed=true
+		item.toggled.connect(func(_v):host.update_overlays())
+		tools.add_child(item)
+	hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	hint.custom_minimum_size.y=36
+	panel.add_child(hint)
+	plugin.workspace.add_page(panel,"Веса")
+	panel.visibility_changed.connect(func():
+		if not panel.is_visible_in_tree():stop()
+		else:sync())
+
+func close():
+	stop()
+	host.workspace.pages.remove_child(panel)
+	panel.queue_free()
+
+func selected_id():
+	return channel.get_item_metadata(channel.selected) if channel.selected>=0 else ""
+
+func editing():
+	return paint.button_pressed or points.button.button_pressed or cage_pose.button.button_pressed
+
+func stop():
+	cage_pose.stop(self)
+	cage_pose.button.set_pressed_no_signal(false)
+	points.cancel()
+	points.button.set_pressed_no_signal(false)
+	cancel()
+	paint.set_pressed_no_signal(false)
+	cursor=Vector2.INF
+	host.update_overlays()
+
+# Multiple selected folders can share the existing silhouette skin owner only
+# when the chosen descendants exactly cover an existing common artistic group.
+# We do not reparent drawings or deform unselected sibling artwork silently.
+func art_cover(n):
+	var result=[]
+	if n is Art and n.is_visible_in_tree():result.append(n)
+	for a in n.find_children("*","Node2D",true,false):
+		if a is Art and a.is_visible_in_tree():result.append(a)
+	return result
+
+func selection_owner():
+	var roots=host.picking.roots
+	if roots.size()<2:return null
+	if roots.any(func(n):return not is_instance_valid(n) or not n is Layer or host.workspace.layers.protected(n,true)):return null
+	var selected={}
+	for n in roots:
+		for a in art_cover(n):selected[a]=true
+	if selected.is_empty():return null
+	var candidate=roots[0].get_parent()
+	while candidate is Layer:
+		if roots.all(func(n):return candidate.is_ancestor_of(n)):
+			var all=art_cover(candidate)
+			if all.size()==selected.size() and all.all(func(a):return selected.has(a)) and not host.workspace.layers.protected(candidate,true):return candidate
+			return null
+		candidate=candidate.get_parent()
+	return null
+
+func prepare_selection():
+	if host.picking.roots.size()<2:return true
+	var owner=selection_owner()
+	if not owner:
+		host.workspace.layers.status.text="Общая сетка требует полного набора рисунков одной существующей папки. Выберите папку или все её видимые части."
+		return false
+	host.focus(owner)
+	return true
+
+func available():
+	return not host.group_keys.active and is_instance_valid(target) and target.is_inside_tree() and not host.workspace.layers.protected(target,true) and is_instance_valid(host.rig.root) and host.rig.root.is_ancestor_of(target)
+
+func sync():
+	var root=host.rig.root
+	var selected=host.chosen
+	var next=null
+	if is_instance_valid(root):
+		if selected is Layer:
+			next=selected.skin_owner()
+			if next==null:next=selected
+		elif available():next=target
+		else:
+			var units=[]
+			for c in root.get_children():
+				if c is Layer:units.append(c)
+			if units.size()==1:next=units[0]
+	if next!=target:
+		stop()
+		target=next
+		active_id=""
+		prepared=false
+	var menu=pick.get_popup()
+	var current=host.rig.bones() if is_instance_valid(root) and root.has_node("Skeleton2D") else []
+	var key=str(current.map(func(b):return [b.get_instance_id(),b.name,b.get_meta(ID,"")]))
+	if available() and target.field:key+=str([target.field.maps.keys(),target.field.cells])
+	if available() and target.field:key+=str([target.field.rings.size(),target.field.rest.size(),target.skin_data.has("pose_offsets")])
+	if key==last_key and prepared:
+		if points.button.button_pressed:report()
+		return
+	prepared=true
+	last_key=key
+	bones=current
+	menu.clear()
+	channel.clear()
+	name_tag.text=str(target.name) if available() else "Нет рисунка"
+	var mesh=target.field if available() else null
+	if mesh:density.value=maxi(mesh.cells.x,mesh.cells.y)
+	for i in bones.size():
+		var b=bones[i]
+		var id=b.get_meta(ID,"")
+		menu.add_check_item(str(b.name),i)
+		menu.set_item_checked(i,mesh==null or mesh.maps.is_empty() or mesh.maps.has(id))
+		menu.set_item_tooltip(i,str(root.get_path_to(b)))
+		if mesh and mesh.maps.has(id):
+			channel.add_item(str(b.name))
+			channel.set_item_metadata(channel.item_count-1,id)
+			if active_id==id:channel.select(channel.item_count-1)
+	paint.disabled=not mesh or channel.item_count<2
+	active_id=selected_id()
+	points.button.disabled=not mesh or mesh.rings.is_empty() or target.skin_data.has("pose_offsets")
+	cage_pose.button.disabled=not mesh or mesh.rings.is_empty()
+	cage_pose.reset.disabled=not mesh or not target.skin_data.has("pose_offsets")
+	if cage_pose.button.disabled and cage_pose.button.button_pressed:stop()
+	if (paint.disabled and paint.button_pressed) or (points.button.disabled and points.button.button_pressed):stop()
+	if points.button.button_pressed or cage_pose.button.button_pressed:
+		report()
+		return
+	if not available():hint.text="Выберите импортированный SVG, папку или векторный рисунок в дереве."
+	elif mesh and channel.item_count<mesh.maps.size():hint.text="Не найдена кость. Проверьте назначение и перестройте сетку."
+	elif bones.is_empty():hint.text="Можно создать сетку без костей. Затем выберите «Новая цепь», нарисуйте кости и нажмите «Сетка» ещё раз."
+	elif mesh and mesh.maps.is_empty():hint.text="Сетка готова. Отметьте кости и нажмите «Сетка» для назначения."
+	elif mesh:report()
+	else:hint.text="Отметьте кости галочками и нажмите «Сетка». Для кисти нужны хотя бы две."
+
+func report():
+	if not available() or not target.field:return
+	var m=target.field
+	var status="%d вершин · %d треуг.   " % [m.rest.size(),m.triangles.size()/3]
+	if m.missing:status+="Нет кости. Обновите назначение. "
+	if m.safety<1.0:status+="Перегиб · влияние ограничено до %d%%. " % roundi(m.safety*100)
+	if cage_pose.button.button_pressed:
+		hint.text=status+"Позой сетки управляет один общий набор вершин. ЛКМ — тянуть, ПКМ/Esc — отменить; складки блокируются."
+		if cage_pose.clipped:hint.text+=" Сетка складывается: уменьшите сдвиг."
+		return
+	if points.button.button_pressed:
+		hint.text=status+"ЛКМ внутри или на краю — добавить · тянуть — двигать · ПКМ — удалить · Esc — отменить"
+		return
+	hint.text=status+("ЛКМ добавить · ПКМ стереть · Shift сгладить · Esc отменить" if m.maps.size()>1 else "Для кисти назначьте ещё одну кость.")
+
+func conflicts():
+	var n=target
+	while n is Layer:
+		if is_instance_valid(n.driver) or (n!=target and n.field):return true
+		n=n.get_parent()
+	for c in target.find_children("*","Node2D",true,false):
+		if c is Layer and (c.field or is_instance_valid(c.driver)):return true
+	return false
+
+func build(auto_weights,retrace=false):
+	stop()
+	if not available():return
+	if conflicts():
+		hint.text="Уберите жёсткую привязку или вложенную сетку перед назначением."
+		return
+	# Match Silhouette's rest coordinates even while previewing a bent pose.
+	var box=host.frame.geometry_bounds(target,false,true)
+	if box==null:
+		hint.text="Не найден видимый контур."
+		return
+	var selected=[]
+	for i in bones.size():
+		if pick.get_popup().is_item_checked(i) and is_instance_valid(bones[i]):selected.append(bones[i])
+	if selected.is_empty() and (auto_weights or (target.field and not target.field.maps.is_empty())):
+		hint.text="Отметьте хотя бы одну кость."
+		return
+	var maximum=maxf(box.size.x,box.size.y)
+	box=box.grow(maxf(maximum*0.02,0.5))
+	var cells=Vector2i((box.size*density.value/maxf(box.size.x,box.size.y)).round()).max(Vector2i(3,3))
+	var m=MeshData.new()
+	var data={"bounds":box,"cells":cells,"maps":{}}
+	var mesh=Silhouette.new()
+	var old=target.field
+	var preserve=old and not old.rings.is_empty() and not retrace and maxi(old.cells.x,old.cells.y)==int(density.value)
+	if old and target.skin_data.has("pose_offsets") and not preserve:
+		hint.text="Сначала сбросьте деформацию сетки: новый силуэт меняет её топологию."
+		return
+	if preserve:
+		data=target.skin_data.duplicate(true)
+		data.maps={}
+		data.erase("order")
+	else:
+		if not mesh.build(target,maximum/density.value):
+			hint.text=mesh.error
+			push_warning(mesh.error)
+			return
+		mesh.write(data)
+	m.configure(data)
+	if selected.is_empty():
+		host.change(target,"skin_data",target.skin_data,data,"Сетка без костей")
+		prepared=false
+		sync()
+		host.update_overlays()
+		return
+	var maps:Dictionary={}
+	var segments=[]
+	var ids=[]
+	var h=host.get_undo_redo()
+	h.create_action("Автовеса" if auto_weights else "Сетка рисунка",UndoRedo.MERGE_DISABLE,target)
+	for b in selected:
+		var id=b.get_meta(ID,"")
+		if id=="":
+			id=Resource.generate_scene_unique_id()+"_"+str(b.get_instance_id())
+			h.add_do_method(b,"set_meta",ID,id)
+			h.add_undo_method(b,"remove_meta",ID)
+		ids.append(id)
+		var xf=MeshData.rest_frame(b,host.rig.root)
+		segments.append([xf.origin,xf*Vector2(b.get_length(),0)])
+		var arr=PackedFloat32Array()
+		arr.resize(m.rest.size())
+		maps[id]=arr
+	var space=target.frame(target)
+	var softness=maxf(1.0,maximum*0.08*sqrt(absf(space.determinant())))
+	for i in m.rest.size():
+		var p=m.rest[i]
+		var total=0.0
+		if old and not auto_weights:
+			for id in ids:
+				if not old.maps.has(id):continue
+				maps[id][i]=old.maps[id][i] if preserve else clampf(old.sampled(old.maps[id],p),0,1)
+				total+=maps[id][i]
+		if total<0.000001:
+			total=0.0
+			var q=space*p
+			for j in ids.size():
+				var v=segments[j]
+				var near=Geometry2D.get_closest_point_to_segment(q,v[0],v[1])
+				var influence=1.0/(1.0+q.distance_squared_to(near)/(softness*softness))
+				maps[ids[j]][i]=influence
+				total+=influence
+		for id in ids:maps[id][i]/=total
+	data.maps=maps
+	data.order=ids
+	h.add_do_property(target,"skin_data",data)
+	h.add_undo_property(target,"skin_data",target.skin_data)
+	h.commit_action()
+	prepared=false
+	sync()
+	report()
+	if ids.size()>1:paint.button_pressed=true
+
+func reset_cage():
+	stop()
+	if not available() or not target.field or not target.skin_data.has("pose_offsets"):return
+	var data=target.skin_data.duplicate(true)
+	data.erase("pose_offsets")
+	host.change(target,"skin_data",target.skin_data,data,"Сброс деформации сетки")
+	prepared=false
+	sync()
+	report()
+
+func clear_mesh():
+	stop()
+	if available() and target.field:host.change(target,"skin_data",target.skin_data,{},"Снять сетку")
+
+func show_pose():
+	stop()
+	host.stop_drawing()
+	host.stop_move()
+	host.rig.select(host.rig.POSE)
+	host.update_overlays()
+
+func reset_pose():
+	if not available() or not target.field:return
+	stop()
+	var h=host.get_undo_redo()
+	h.create_action("Исходная поза",UndoRedo.MERGE_DISABLE,target)
+	for b in bones:
+		if target.field.maps.has(b.get_meta(ID,"")):
+			h.add_do_property(b,"transform",b.rest)
+			h.add_undo_property(b,"transform",b.transform)
+	h.commit_action()
+
+func toggle(on):
+	cage_pose.stop(self)
+	cage_pose.button.set_pressed_no_signal(false)
+	if not on:
+		stop()
+		return
+	if not available() or not target.field:
+		stop()
+		return
+	host.stop_drawing()
+	host.stop_move()
+	host.rig.select(host.rig.OFF)
+	points.cancel()
+	points.button.set_pressed_no_signal(false)
+	active_id=selected_id()
+	report()
+	host.update_overlays()
+
+func xf():
+	return target.get_viewport_transform()*target.global_transform
+
+func cancel():
+	if before.is_empty():return
+	if available():target.skin_data=before
+	before={}
+	brush_button=0
+	host.update_overlays()
+
+func dab(p,blur):
+	var m=target.field
+	var keys=m.order
+	var a=m.maps[active_id]
+	var prior=a.duplicate()
+	for i in reference.size():
+		var dist:float=p.distance_to(reference[i])
+		if dist>=radius.value:continue
+		var goal=0.0 if brush_button==2 else 1.0
+		if blur:
+			var sum=0.0
+			var num=0
+			for j in m.adjacent[i]:
+				sum+=prior[j]
+				num+=1
+			goal=sum/maxi(num,1)
+		var value=clampf(lerpf(a[i],goal,power.value*0.01*(1.0-smoothstep(0,radius.value,dist))),0,1)
+		var rest=0.0
+		for id in keys:
+			if id!=active_id:rest+=m.maps[id][i]
+		for id in keys:
+			if id==active_id:continue
+			m.maps[id][i]=(1.0-value)*(m.maps[id][i]/rest if rest>0.00001 else 1.0/(keys.size()-1))
+		m.maps[active_id][i]=value
+		a[i]=value
+
+func input(e):
+	if cage_pose.button.button_pressed:
+		if not available() or not target.field:stop()
+		else:return cage_pose.input(self,e)
+	if points.button.button_pressed and available() and target.field:return points.input(self,e)
+	if not paint.button_pressed or not available() or not target.field:return false
+	if e is InputEventKey and e.pressed:
+		if e.keycode==KEY_ESCAPE:
+			if before.is_empty():stop()
+			else:cancel()
+			return true
+		if e.ctrl_pressed and e.keycode==KEY_Z:cancel()
+	if not e is InputEventMouse:return false
+	cursor=e.position
+	if e is InputEventMouseButton and e.button_index in [1,2]:
+		if e.pressed:
+			if not before.is_empty():return true
+			if not target.field.maps.has(active_id):return false
+			before=target.skin_data
+			target.skin_data=before.duplicate(true)
+			reference=xf()*target.field.posed
+			brush_button=e.button_index
+			last=cursor
+			dab(cursor,e.shift_pressed)
+		elif not before.is_empty() and e.button_index==brush_button:
+			var old=before
+			before={}
+			brush_button=0
+			host.change(target,"skin_data",old,target.skin_data,"Мазок весов")
+		else:return true
+	elif e is InputEventMouseMotion:
+		if not before.is_empty():
+			var count=maxi(1,ceili(last.distance_to(cursor)/maxf(2,radius.value*0.2)))
+			for i in count:dab(last.lerp(cursor,float(i+1)/count),e.shift_pressed)
+			last=cursor
+		else:
+			host.update_overlays()
+			return false
+	else:return false
+	target.update_skin(true)
+	report()
+	host.update_overlays()
+	return true
+
+func draw(overlay):
+	if not available() or not target.field:return
+	var m=target.field
+	if not editing() and (not panel.is_visible_in_tree() or m.maps.size()>1):return
+	var pts=xf()*m.posed
+	if heat.button_pressed and editing() and m.maps.has(active_id):
+		var values=m.maps[active_id]
+		var colors=PackedColorArray()
+		for w in values:
+			var color=Color("205ee2").lerp(Color("20e5b3"),w*2) if w<0.5 else Color("20e5b3").lerp(Color("ff4d21"),w*2-1)
+			color.a=0.5
+			colors.append(color)
+		for j in range(0,m.triangles.size(),3):
+			var idx=m.triangles
+			var a=idx[j]
+			var b=idx[j+1]
+			var c=idx[j+2]
+			overlay.draw_polygon(PackedVector2Array([pts[a],pts[b],pts[c]]),PackedColorArray([colors[a],colors[b],colors[c]]))
+	if grid.button_pressed:
+		for i in range(0,m.triangles.size(),3):
+			var a=pts[m.triangles[i]]
+			var b=pts[m.triangles[i+1]]
+			var c=pts[m.triangles[i+2]]
+			overlay.draw_polyline(PackedVector2Array([a,b,c,a]),Color(0.06,0.14,0.23,0.52),1,true)
+	if cage_pose.button.button_pressed:
+		cage_pose.draw(self,overlay,pts)
+		return
+	if points.button.button_pressed:
+		points.draw(overlay,pts,m)
+		return
+	if not paint.button_pressed:return
+	for b in bones:
+		if not is_instance_valid(b) or b.get_meta(ID,"")!=active_id:continue
+		var x=b.get_viewport_transform()*b.global_transform
+		overlay.draw_line(x.origin,x*Vector2(b.get_length(),0),Color.WHITE,3,true)
+	if cursor.is_finite():
+		overlay.draw_arc(cursor,radius.value,0,TAU,48,Color.WHITE,1.5,true)
+

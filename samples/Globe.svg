@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="460">
+<path id="Globe" fill="#ec4666" stroke="#63234b" stroke-width="4" d="M300 38 C387 38 460 109 460 198 C460 301 373 382 300 382 C227 382 140 301 140 198 C140 109 213 38 300 38 Z"/>
+<path id="Shine" fill="#fffadc" d="M268 111 Q276 94 288 98 Q299 102 294 119 L283 148 Q277 162 264 158 Q252 153 258 137 Z"/>
+<path id="Stripe" fill="#ffb57d" d="M183 243 L416 243 L408 259 L190 259 Z"/>
+</svg>

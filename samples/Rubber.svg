@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="340">
+<g id="Guides" fill="none" stroke="#7093ab" stroke-width="4">
+<path id="Track" d="M66 70 L66 260"/>
+<path id="LoopTrack" d="M550 25 L550 165"/>
+</g>
+<path id="Cord" fill="none" stroke="#eb8552" stroke-width="10" d="M66 165 L363 165"/>
+<path id="Ring" fill="none" stroke="#21bba7" stroke-width="9" d="M550 95 C600 95 640 135 640 185 C640 235 600 275 550 275 C500 275 460 235 460 185 C460 135 500 95 550 95 Z"/>
+</svg>

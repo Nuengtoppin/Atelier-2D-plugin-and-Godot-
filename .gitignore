@@ -1,0 +1,15 @@
+/.godot/
+/.import/
+/.vs/
+/.idea/
+*.tmp
+*.log
+*.zip
+*.bin
+*.import
+__pycache__/
+/proof/*
+!/proof/*.svg
+!/proof/TieIntegrated_Run_6987185.tscn
+!/proof/Combined_PairedContact.tscn
+!/proof/Combined_SharedCage.tscn

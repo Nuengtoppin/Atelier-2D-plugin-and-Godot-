@@ -1,0 +1,288 @@
+@tool
+extends RefCounted
+
+const Heat=preload("../runtime/line_heat.gd")
+var button=Button.new()
+var mode=OptionButton.new()
+var radius=SpinBox.new()
+var power=SpinBox.new()
+var cursor=Vector2.INF
+var drag={}
+var last=Vector2.ZERO
+var reset_button=Button.new()
+const LineSkin=preload("../runtime/line_skin.gd")
+var target=OptionButton.new()
+var channel="seam"
+var bone_id=""
+var owner_key=""
+
+func choose(ui,i):
+	cancel(ui)
+	var key=target.get_item_metadata(i)
+	channel=key[0]
+	bone_id=key[1]
+	refresh(ui)
+	ui.inspect()
+
+func options(ui):
+	var layer=ui.art.skin_owner() if ui.ready() else null
+	var f=layer.field if layer else null
+	var key=str([ui.art,ui.shape,f,f.order if f else []])
+	if key==owner_key:return
+	owner_key=key
+	cancel(ui)
+	target.clear()
+	channel="seam"
+	bone_id=""
+	for item in [["Шов","seam"],["Физика","physics"],["Warp","warp"]]:
+		target.add_item(item[0])
+		target.set_item_metadata(target.item_count-1,[item[1],""])
+	if f and f.order.size()>1:
+		for j in f.order.size():
+			var b=f.sources[j] if j<f.sources.size() else null
+			target.add_item("Кость · "+(str(b.name) if is_instance_valid(b) else str(f.order[j])))
+			target.set_item_metadata(target.item_count-1,["bones",f.order[j]])
+	if ui.ready() and ui.art.dynamic(ui.shape) and not ui.has_slide():
+		target.select(1)
+		channel="physics"
+
+func separate(data,id):
+	if not data.has("line_split"):data.line_split={}
+	if data.line_split.has(id):return
+	data.line_split[id]=true
+	if data.get("line_maps",{}).has(id):
+		if not data.has("line_physics"):data.line_physics={}
+		if not data.line_physics.has(id):data.line_physics[id]=data.line_maps[id].duplicate(true)
+
+func setup(ui):
+	var row=ui.line()
+	button.text="Температура линии"
+	button.toggle_mode=true
+	row.add_child(button)
+	ui.pick(row,target,148)
+	target.item_selected.connect(func(i):choose(ui,i))
+	target.tooltip_text="Карты независимы. Кости доступны для сетки с двумя и более костями."
+	button.toggled.connect(func(on):
+		cancel(ui)
+		if on:
+			ui.soft.stop()
+			ui.edit.button_pressed=true
+		ui.inspect())
+	for name in ["Нагреть","Охладить","Сгладить","Крепление"]:mode.add_item(name)
+	ui.pick(row,mode,140)
+	ui.spin(row,radius,"Радиус",240,40)
+	radius.min_value=3
+	ui.spin(row,power,"Сила %",100,35)
+	power.min_value=1
+	reset_button.text="Сброс карты"
+	row.add_child(reset_button)
+	reset_button.pressed.connect(func():reset(ui))
+	mode.item_selected.connect(func(_i):cancel(ui))
+	radius.value_changed.connect(func(_v):ui.host.update_overlays())
+
+func cancel(ui):
+	if drag and is_instance_valid(drag.art):
+		drag.art.line_preview={}
+		drag.art.queue_redraw()
+	drag={}
+	cursor=Vector2.INF
+	ui.host.update_overlays()
+
+func stop(ui):
+	cancel(ui)
+	button.set_pressed_no_signal(false)
+
+func refresh(ui):
+	options(ui)
+	var rigid=ui.has_slide() and ui.art.effects.slide.mode==2
+	if channel=="warp":rigid=false
+	if channel=="bones":
+		var layer=ui.art.skin_owner() if ui.ready() else null
+		rigid=not layer or layer.field.missing or not layer.field.valid
+		if ui.ready() and Heat.get_map(ui.art,ui.shape,"bones") and not LineSkin.available(ui.art,ui.shape):rigid=true
+	button.disabled=not ui.ready() or rigid
+	if button.disabled:stop(ui)
+	target.disabled=not ui.ready()
+	reset_button.text="Сброс костей" if channel=="bones" else "Сброс карты"
+	reset_button.disabled=not ui.ready() or Heat.get_map(ui.art,ui.shape,channel).is_empty()
+	ui.radius.editable=not ui.ready() or Heat.get_map(ui.art,ui.shape).is_empty()
+
+func reset(ui):
+	cancel(ui)
+	if not ui.ready():return
+	var data=ui.art.effects.duplicate(true)
+	var key=Heat.storage(channel)
+	if channel in ["seam","physics"]:separate(data,ui.shape.svg_id)
+	if data.has(key):
+		data[key].erase(ui.shape.svg_id)
+		if data[key].is_empty():data.erase(key)
+		ui.save(data,"Сбросить карту · "+target.text)
+
+func profile(ui):
+	var m=Heat.get_map(ui.art,ui.shape,channel)
+	if not m.is_empty():return m
+	if channel=="bones":return LineSkin.create(ui.art,ui.shape)
+	m=Heat.create(ui.shape,ui.art.effects.get("slide",{}) if channel=="seam" else {})
+	if channel=="physics":m.weights.fill(0.5)
+	if channel=="warp":m.weights.fill(1.0)
+	return m
+
+func anchor(ui):
+	if channel!="seam":return -1
+	return ui.art.effects.slide.index if ui.has_slide() and ui.art.effects.slide.count==ui.shape.curve.point_count else -1
+
+func geometry(ui,m):
+	var marks=[]
+	var path=ui.xf()*ui.art.contour(ui.shape,marks)
+	var dense=Heat.expand(path,marks,m,Vector2.ZERO,-1,[])
+	var pts=dense.path
+	var arc=[0.0]
+	for i in range(1,pts.size()):arc.append(arc[-1]+pts[i-1].distance_to(pts[i]))
+	var distances=[]
+	var samples=PackedVector2Array()
+	var k=0
+	for t in m.knots:
+		while k+1<pts.size() and dense.marks[k]<t-0.00001:k+=1
+		if pts.is_empty():break
+		samples.append(pts[k])
+		distances.append(arc[k])
+	return {"pts":pts,"arc":arc,"distances":distances,"samples":samples,"marks":dense.marks}
+
+func nearest(g,p):
+	var best=INF
+	var at=0.0
+	for i in range(1,g.pts.size()):
+		var a=g.pts[i-1]
+		var q=Geometry2D.get_closest_point_to_segment(p,a,g.pts[i])
+		var d=p.distance_to(q)
+		if d<best:
+			best=d
+			at=g.arc[i-1]+q.distance_to(a)
+	return at if best<=maxf(8,minf(radius.value,24)) else -1.0
+
+func dab(p):
+	var m=drag.map
+	var g=drag.geometry
+	var center=nearest(g,p)
+	if center<0:return
+	var n=m.weights.size()-int(m.closed)
+	var closest=-1
+	var best=INF
+	for i in n:
+		var distance=absf(g.distances[i]-center)
+		if m.closed:distance=minf(distance,g.arc[-1]-distance)
+		if distance<best:
+			best=distance
+			closest=i
+		if distance>=radius.value or drag.kind==3:continue
+		var amount=(1.0-smoothstep(0.0,radius.value,distance))*power.value*0.01
+		if amount<=drag.strength[i]:continue
+		drag.strength[i]=amount
+		var prior=drag.prior
+		if drag.kind==2:
+			var a=posmod(i-1,n) if m.closed else maxi(0,i-1)
+			var b=(i+1)%n if m.closed else mini(n-1,i+1)
+			m.weights[i]=lerpf(prior[i],(prior[a]+prior[b])*0.5,amount)
+		else:
+			m.weights[i]=clampf(prior[i]+amount*(1 if drag.kind==0 else -1),0,1)
+		if channel=="bones":
+			LineSkin.redistribute(m,drag.channels,bone_id,i,m.weights[i])
+	if drag.kind==3 and closest>=0:
+		if closest==drag.fixed:return
+		if closest in m.pins:m.pins.erase(closest)
+		else:m.pins[closest]=maxf(0.001,radius.value*m.arc[-1]/maxf(0.0001,g.arc[-1]))
+	if m.closed:m.weights[-1]=m.weights[0]
+
+func preview(ui):
+	drag.map.channel=channel
+	ui.art.line_preview=drag.map
+	ui.art.queue_redraw()
+	ui.inspect()
+
+func input(ui,e):
+	if e is InputEventKey and e.pressed:
+		if e.keycode==KEY_ESCAPE:
+			if drag:cancel(ui)
+			else:stop(ui)
+			ui.inspect()
+			return true
+		if e.ctrl_pressed:cancel(ui)
+	if not e is InputEventMouse:return false
+	cursor=e.position
+	if e is InputEventMouseButton and e.button_index in [1,2]:
+		if e.pressed:
+			if drag:
+				cancel(ui)
+				return true
+			var m=profile(ui).duplicate(true)
+			var g=geometry(ui,m)
+			if nearest(g,cursor)<0:return true
+			var strength=PackedFloat32Array()
+			strength.resize(m.weights.size())
+			var idx=anchor(ui)
+			var fixed=m.starts[idx] if idx>=0 else -1
+			if m.closed and fixed==m.weights.size()-1:fixed=0
+			drag={"art":ui.art,"button":e.button_index,"map":m,"geometry":g,"strength":strength,
+				"prior":m.weights.duplicate(),"fixed":fixed,"pins":m.pins.duplicate(),
+				"kind":1 if e.button_index==2 else (2 if e.shift_pressed else mode.selected)}
+			if channel=="bones":
+				drag.channels=m.channels.duplicate(true)
+				drag.prior=m.channels[bone_id].duplicate()
+				drag.coverage=m.weights.duplicate()
+			last=cursor
+			dab(cursor)
+			preview(ui)
+		elif drag and drag.button==e.button_index:
+			var m=drag.map
+			var changed=m.weights!=drag.prior or m.pins!=drag.pins
+			if channel=="bones":changed=m.channels!=drag.channels or m.pins!=drag.pins or m.weights!=drag.coverage
+			cancel(ui)
+			if changed:
+				var data=ui.art.effects.duplicate(true)
+				if channel in ["seam","physics"]:separate(data,ui.shape.svg_id)
+				var key=Heat.storage(channel)
+				if not data.has(key):data[key]={}
+				m.erase("channel")
+				data[key][ui.shape.svg_id]=m
+				ui.save(data,"Температура линии · "+target.text)
+			else:ui.inspect()
+		return true
+	if e is InputEventMouseMotion:
+		if drag and drag.kind!=3:
+			var count=maxi(1,ceili(last.distance_to(cursor)/maxf(1.0,radius.value*0.25)))
+			for i in count:dab(last.lerp(cursor,float(i+1)/count))
+			last=cursor
+			preview(ui)
+		ui.host.update_overlays()
+		return not drag.is_empty()
+	return false
+
+func draw(ui,overlay):
+	var m=profile(ui)
+	var g=geometry(ui,m)
+	if g.pts.size()<2:return
+	var idx=anchor(ui)
+	if channel=="bones":
+		m=m.duplicate()
+		m.weights=m.channels[bone_id]
+	var colors=PackedColorArray()
+	for t in g.marks:
+		var v=Heat.weight(m,t,idx)
+		colors.append(Color("2866ed").lerp(Color("53ead4"),v*2) if v<0.5 else Color("53ead4").lerp(Color("ff7031"),v*2-1))
+	overlay.draw_polyline_colors(g.pts,colors,5,true)
+	for j in m.pins:
+		overlay.draw_circle(g.samples[j],6,Color("19304a"))
+		overlay.draw_circle(g.samples[j],4,Color.WHITE)
+	if idx>=0:
+		var at=g.samples[m.starts[idx]]
+		overlay.draw_circle(at,8,Color("142b46"))
+		overlay.draw_circle(at,6,Color("ffc654"))
+	if cursor.is_finite():
+		overlay.draw_arc(cursor,radius.value,0,TAU,48,Color.WHITE,1.3,true)
+		var d=nearest(g,cursor)
+		if d>=0:
+			var i=clampi(g.arc.bsearch(d),0,g.pts.size()-1)
+			var text="%d%%" % roundi(Heat.weight(m,g.marks[i],idx)*100)
+			overlay.draw_string_outline(ui.panel.get_theme_default_font(),cursor+Vector2(12,-10),text,HORIZONTAL_ALIGNMENT_LEFT,-1,15,4,Color("132135"))
+			overlay.draw_string(ui.panel.get_theme_default_font(),cursor+Vector2(12,-10),text,HORIZONTAL_ALIGNMENT_LEFT,-1,15,Color.WHITE)
+

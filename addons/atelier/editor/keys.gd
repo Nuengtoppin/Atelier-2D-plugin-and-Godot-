@@ -1,0 +1,459 @@
+@tool
+extends RefCounted
+
+const Controller=preload("../runtime/motion/controller.gd")
+const Art=preload("../runtime/art.gd")
+const Param=preload("../runtime/parameter.gd")
+const Gesture=preload("gesture.gd")
+var host
+var panel=VBoxContainer.new()
+var source=OptionButton.new()
+var track=OptionButton.new()
+var title=LineEdit.new()
+var edit=Button.new()
+var auto=CheckBox.new()
+var slider=HSlider.new()
+var number=SpinBox.new()
+var lane=preload("track_sheet.gd").new()
+var hint=Label.new()
+var art
+var bone
+var shape
+var id=""
+var list=[]
+var moving=-1
+var start=Vector2.ZERO
+var scrub=false
+var initial=0.0
+var signature=""
+var overview=OptionButton.new()
+var switching=false
+var quick=[]
+
+
+func action(row,caption,callback):
+	var b=Button.new()
+	b.text=caption
+	row.add_child(b)
+	b.pressed.connect(callback)
+
+func setup(plugin):
+	host=plugin
+	var row=HBoxContainer.new()
+	panel.add_child(row)
+	for picker in [track,source]:
+		picker.fit_to_longest_item=false
+		picker.custom_minimum_size.x=170
+		row.add_child(picker)
+	track.item_selected.connect(func(_i):choose())
+	source.item_selected.connect(func(_i):choose())
+	title.placeholder_text="Имя параметра"
+	title.custom_minimum_size.x=130
+	row.add_child(title)
+	action(row,"Назначить",assign)
+	edit.text="Править форму"
+	edit.toggle_mode=true
+	edit.toggled.connect(func(on):
+		cancel()
+		if on:
+			host.stop_drawing()
+			host.stop_move()
+			host.weights.stop()
+			host.rig.select(host.rig.OFF)
+		refresh())
+	row.add_child(edit)
+	auto.text="Автоключ"
+	auto.button_pressed=true
+	row.add_child(auto)
+	var bar=HBoxContainer.new()
+	panel.add_child(bar)
+	overview.custom_minimum_size.x=165
+	overview.tooltip_text="Выбрать дорожку фигуры"
+	overview.fit_to_longest_item=false
+	overview.item_selected.connect(jump)
+	bar.add_child(overview)
+	for direction in [-1,1]:
+		var step_button=Button.new()
+		step_button.text="‹" if direction<0 else "›"
+		step_button.tooltip_text="Предыдущий ключ" if direction<0 else "Следующий ключ"
+		step_button.pressed.connect(step_key.bind(direction))
+		bar.add_child(step_button)
+	bar.add_child(number)
+	number.custom_minimum_size.x=112
+	var stack=VBoxContainer.new()
+	stack.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	panel.add_child(stack)
+	stack.add_child(slider)
+	stack.add_child(lane)
+	lane.picked.connect(sheet_pick)
+	lane.moved.connect(sheet_move)
+	lane.motor.connect(func(i):
+		if not host.workspace.layers.guard("motors"):return
+		sheet_pick(i,null)
+		edit.button_pressed=false
+		host.motors.request=[art,"manual" if id==Param.MANUAL else "angle/"+str(id)]
+		host.workspace.run("motors")
+		host.motors.command("play",-2))
+	lane.scrubbing.connect(func(on):
+		if on and ready():
+			initial=read_raw()
+			scrub=true
+		else:finish_scrub())
+	stack.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	lane.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
+	slider.drag_started.connect(func():
+		if ready():
+			initial=read_raw()
+			scrub=true)
+	slider.drag_ended.connect(func(_changed):finish_scrub())
+	slider.value_changed.connect(set_angle)
+	number.value_changed.connect(set_angle)
+	action(bar,"0",func():set_angle(0))
+	for x in [45,90]:
+		action(bar,str(x)+"°",set_angle.bind(x))
+		quick.append(bar.get_child(-1))
+	action(bar,"+ Ключ",func():record({}))
+	action(bar,"Удалить",remove)
+	hint.clip_text=true
+	panel.add_child(hint)
+	plugin.workspace.add_page(panel,"Ключи")
+	panel.visibility_changed.connect(func():
+		if panel.is_visible_in_tree():
+			sync()
+			choose()
+		else:
+			host.workspace.capture_key()
+			stop())
+
+func close():
+	stop()
+	host.workspace.pages.remove_child(panel)
+	panel.queue_free()
+
+func cancel():
+	if host.group_keys.active:
+		moving=-1
+		return
+	if is_instance_valid(art) and not art.preview_key.is_empty():
+		art.preview_key={}
+		art.queue_redraw()
+	moving=-1
+	host.update_overlays()
+
+func stop():
+	finish_scrub()
+	cancel()
+	edit.set_pressed_no_signal(false)
+
+func ready():
+	return not host.group_keys.active and is_instance_valid(art) and art.is_inside_tree() and not host.workspace.layers.protected(art) and is_instance_valid(shape) and (id==Param.MANUAL or (is_instance_valid(bone) and bone.is_inside_tree()))
+
+func bound():
+	return ready() and id!="" and art.parameters.has(id)
+
+func editing():
+	return edit.button_pressed and bound() and panel.is_visible_in_tree()
+
+func rebuild_overview():
+	overview.clear()
+	overview.add_item("Дорожки фигуры")
+	if not is_instance_valid(host.rig.root):return
+	for node in host.rig.root.find_children("*","Node2D",true,false):
+		if not node is Art or node.figure!=host.rig.root:continue
+		for token in node.parameters:
+			var param=node.parameters[token]
+			if token!=Param.MANUAL and not Param.find_source(node.figure,str(token)) is Bone2D:continue
+			for name in param.tracks:
+				var marks=param.tracks[name].keys()
+				marks.sort()
+				var label=param.title+" · "+str(node.name)+" / "+name+"  "+str(marks)
+				overview.add_item(label)
+				var idx=overview.item_count-1
+				overview.set_item_tooltip(idx,str(host.rig.root.get_path_to(node))+"  "+label)
+				overview.set_item_metadata(idx,[node,token,name])
+				if node==art and token==id and is_instance_valid(shape) and name==shape.svg_id:
+					overview.select(idx)
+
+func sheet_pick(i,v):
+	if i+1>=overview.item_count:return
+	if overview.selected!=i+1:jump(i+1)
+	if bound() and v!=null:set_angle(v)
+
+func sheet_move(i,old,v):
+	if i+1!=overview.selected or not bound() or not keys().has(old):return
+	if v==0 or keys().has(v):
+		hint.text="Значение занято. Ноль защищён."
+		return
+	move_key(old,int(v))
+
+func update_sheet():
+	if not panel.is_visible_in_tree():return
+	var rows=[]
+	var saved={}
+	if is_instance_valid(host.rig.root):
+		for child in host.rig.root.get_children():
+			if child is Controller:saved=child.motors
+	for i in range(1,overview.item_count):
+		var data=overview.get_item_metadata(i)
+		var node=data[0]
+		if not is_instance_valid(node) or not node.parameters.has(data[1]):return
+		var param=node.parameters[data[1]]
+		if not param.tracks.has(data[2]):return
+		var marks=param.tracks[data[2]].keys()
+		if not marks.has(0):marks.append(0)
+		marks.sort()
+		node.refresh_values()
+		var manual=data[1]==Param.MANUAL
+		var val=node.values.get(data[1],0.0)
+		var caption=param.title+" · "+str(node.name)
+		if param.tracks.size()>1:caption+=" / "+data[2]
+		var key=str(node.get_meta("atelier_motion_id",""))+"/"+("manual" if manual else "angle/"+str(data[1]))+"/"
+		rows.append({"assigned":saved.has(key),"label":caption,"value":str(snappedf(val,0.1))+("%" if manual else "°"),"now":val,
+			"marks":marks,"limit":100.0 if manual else 180.0,"motor":true})
+	lane.set_tracks(rows,overview.selected-1)
+
+func step_key(direction):
+	if not bound():return
+	var marks=keys().keys()
+	if not marks.has(0):marks.append(0)
+	marks.sort()
+	if direction<0:marks.reverse()
+	for mark in marks:
+		if (mark-current())*direction>0.001:
+			set_angle(mark)
+			return
+
+func jump(i):
+	if host.group_keys.active or i<1:return
+	var data=overview.get_item_metadata(i)
+	if not is_instance_valid(data[0]):return
+	host.focus(data[0])
+	host.sync()
+	var found=false
+	for j in source.item_count:
+		var token=list[j].get_meta(Param.ID,"") if j<list.size() else Param.MANUAL
+		if token==data[1]:
+			source.select(j)
+			found=true
+	for j in track.item_count:
+		if track.get_item_metadata(j).svg_id==data[2] and found:
+			track.select(j)
+			choose()
+			return
+	hint.text="Проверьте исходную кость и контур этой дорожки."
+
+func sync():
+	var next=host.chosen if host.chosen is Art and is_instance_valid(host.rig.root) else null
+	var bones=host.rig.bones() if next and host.rig.root.has_node("Skeleton2D") else []
+	var sig=str([next,bones,next.document.get("shapes",[]) if next else []])
+	if sig==signature:
+		refresh()
+		return
+	stop()
+	signature=sig
+	art=next
+	track.clear()
+	source.clear()
+	list=bones
+	if art:
+		for s in art.document.get("shapes",[]):
+			if s.curve and s.curve.point_count>=2 and s.png.is_empty():
+				track.add_item(str(art.name)+" · "+s.svg_id)
+				track.set_item_metadata(track.item_count-1,s)
+		for b in bones:
+			source.add_item("Угол · "+str(b.name))
+			source.set_item_tooltip(source.item_count-1,str(host.rig.root.get_path_to(b)))
+		source.add_item("Вручную · %")
+		for i in source.item_count:
+			var token=bones[i].get_meta(Param.ID,"") if i<bones.size() else Param.MANUAL
+			if art.parameters.has(token):
+				source.select(i)
+				break
+	choose()
+
+func choose():
+	stop()
+	shape=track.get_item_metadata(track.selected) if track.selected>=0 else null
+	bone=list[source.selected] if source.selected>=0 and source.selected<list.size() else null
+	switching=true
+	var limit=180 if bone else 100
+	for control in [slider,number]:
+		control.min_value=-limit
+		control.max_value=limit
+		control.step=1
+	switching=false
+	number.suffix="°" if bone else "%"
+	for b in quick:b.text=str(45*(quick.find(b)+1))+number.suffix
+	refresh()
+	title.text=art.parameters[id].title if bound() else ("Сгиб" if bone else "Форма")
+	if bound() and panel.is_visible_in_tree() and not host.workspace.key_held():edit.button_pressed=true
+
+func assign():
+	if not ready():return
+	cancel()
+	var data=art.parameters.duplicate(true)
+	var token=id if id!="" else Resource.generate_scene_unique_id()+"_"+str(bone.get_instance_id())
+	var name=title.text.strip_edges()
+	if name=="":name="Сгиб" if bone else "Форма"
+	if not data.has(token):data[token]={"tracks":{}}
+	data[token].title=name
+	var h=host.get_undo_redo()
+	h.create_action("Назначить параметр",UndoRedo.MERGE_DISABLE,art)
+	if id=="":
+		h.add_do_method(bone,"set_meta",Param.ID,token)
+		h.add_undo_method(bone,"remove_meta",Param.ID)
+	h.add_do_property(art,"parameters",data)
+	h.add_undo_property(art,"parameters",art.parameters)
+	h.commit_action()
+	refresh()
+	edit.button_pressed=true
+
+func keys():
+	if not bound():return {}
+	return art.parameters[id].tracks.get(shape.svg_id,{})
+
+func read_raw():
+	return bone.rotation if bone else art.manual_value
+
+func current():
+	return Param.angle(bone) if bone else art.manual_value
+
+func refresh():
+	host.workspace.desk.schedule()
+	id=bone.get_meta(Param.ID,"") if is_instance_valid(bone) else Param.MANUAL
+	if not scrub and panel.is_visible_in_tree():rebuild_overview()
+	update_sheet()
+	edit.disabled=not bound()
+	if edit.disabled:edit.set_pressed_no_signal(false)
+	slider.editable=ready()
+	number.editable=ready()
+	lane.queue_redraw()
+	host.update_overlays()
+	if not ready():
+		hint.text="Выберите в дереве сам векторный рисунок внутри Figure. Затем выберите кость или ручной параметр."
+		return
+	art.refresh_values()
+	number.set_value_no_signal(current())
+	slider.set_value_no_signal(current())
+	if not bound():
+		hint.text="Укажите источник, введите имя и нажмите «Назначить». Угол измеряется от исходной позы кости."
+		return
+	var marks=keys().keys()
+	marks.sort()
+	hint.text=art.parameters[id].title+"  ·  "+str(marks)+" | 0 — основа · Ползунок записывает положение · Тяните опорные точки 1D"
+	if current()==0:hint.text+="   ·   Для коррекции выберите ненулевую позу"
+
+func set_angle(v):
+	if switching or not ready() or (is_instance_valid(bone) and host.workspace.layers.protected(bone)):return
+	cancel()
+	var x=clampf(roundf(v),slider.min_value,slider.max_value)
+	var old=read_raw()
+	var value=bone.rest.get_rotation()+deg_to_rad(x) if bone else x
+	var target=bone if bone else art
+	var prop="rotation" if bone else "manual_value"
+	if scrub:target.set(prop,value)
+	else:host.change(target,prop,old,value,"Поза параметра")
+	host.rig.solve()
+	var skin=art.skin_owner()
+	if skin:skin.update_skin()
+	refresh()
+
+func finish_scrub():
+	if not scrub:return
+	scrub=false
+	if ready():host.change(bone if bone else art,"rotation" if bone else "manual_value",initial,read_raw(),"Поза параметра")
+
+func record(delta):
+	if not bound():return
+	var x=roundi(current())
+	if x==0:
+		hint.text="Ноль защищён. Исходный рисунок меняется через «Узлы»."
+		return
+	if absf(x-current())>0.001:
+		hint.text="Выберите целое значение параметра перед правкой."
+		return
+	var data=art.parameters.duplicate(true)
+	var tracks=data[id].tracks
+	if not tracks.has(shape.svg_id):tracks[shape.svg_id]={}
+	var samples=tracks[shape.svg_id]
+	var offsets=Param.sample(samples,x,shape.curve.point_count)
+	for i in delta:offsets[i]+=delta[i]
+	samples[x]=offsets
+	host.change(art,"parameters",art.parameters,data,"Ключ контура "+str(x))
+	refresh()
+
+func remove():
+	if not bound() or not keys().has(roundi(current())):return
+	var data=art.parameters.duplicate(true)
+	data[id].tracks[shape.svg_id].erase(roundi(current()))
+	host.change(art,"parameters",art.parameters,data,"Удалить ключ")
+	refresh()
+
+func move_key(old,cursor):
+		if not bound() or not keys().has(old):return
+		if cursor!=old and cursor!=0 and not keys().has(cursor):
+			var data=art.parameters.duplicate(true)
+			var samples=data[id].tracks[shape.svg_id]
+			samples[cursor]=samples[old]
+			samples.erase(old)
+			var h=host.get_undo_redo()
+			h.create_action("Сдвинуть ключ",UndoRedo.MERGE_DISABLE,art)
+			h.add_do_property(art,"parameters",data)
+			h.add_undo_property(art,"parameters",art.parameters)
+			var target=bone if bone else art
+			var prop="rotation" if bone else "manual_value"
+			h.add_do_property(target,prop,bone.rest.get_rotation()+deg_to_rad(cursor) if bone else float(cursor))
+			h.add_undo_property(target,prop,read_raw())
+			h.commit_action()
+			refresh()
+			return
+		set_angle(old)
+
+func xf():
+	return art.get_viewport_transform()*art.global_transform*shape.matrix
+
+func draw(overlay):
+	if not editing():return
+	var pts=xf()*art.anchors(shape)
+	for i in pts.size():
+		if i==pts.size()-1 and Gesture.joined(shape):continue
+		overlay.draw_circle(pts[i],6,Color("132135"))
+		overlay.draw_circle(pts[i],4,Color("ffbb57") if i==moving else Color("6cf7d5"))
+
+func input(e):
+	if e is InputEventKey and e.pressed:
+		if e.keycode==KEY_ESCAPE:
+			cancel()
+			return true
+		if e.ctrl_pressed:cancel()
+	if not e is InputEventMouse:return false
+	if moving>=0:
+		if e is InputEventMouseButton and e.pressed and e.button_index==2:
+			cancel()
+			return true
+		var delta={moving:xf().affine_inverse().basis_xform(e.position-start)}
+		if moving==0 and Gesture.joined(shape):delta[shape.curve.point_count-1]=delta[0]
+		art.preview_key={"shape":shape.svg_id,"delta":delta,"id":id}
+		art.queue_redraw()
+		host.update_overlays()
+		if e is InputEventMouseButton and not e.pressed and e.button_index==1:
+			cancel()
+			if e.position.distance_to(start)>0.5:record(delta)
+		return true
+	if not e is InputEventMouseButton or not e.pressed or e.button_index!=1:return false
+	if absf(xf().determinant())<0.000001:return true
+	var pts=xf()*art.anchors(shape)
+	var best=10.0
+	for i in pts.size():
+		var d=pts[i].distance_to(e.position)
+		if d<best:
+			moving=i
+			best=d
+	if moving<0:return false
+	if roundi(current())==0 or absf(current()-roundi(current()))>0.001 or (not auto.button_pressed and not keys().has(roundi(current()))):
+		moving=-1
+		hint.text="Выберите ненулевое целое значение и включите автоключ или нажмите «+ Ключ»."
+		return true
+	start=e.position
+	return true
+

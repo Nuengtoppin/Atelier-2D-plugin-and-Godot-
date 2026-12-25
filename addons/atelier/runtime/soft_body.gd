@@ -1,0 +1,246 @@
+@tool
+extends RefCounted
+
+# Adapted from AtelierLabs/Vector/SoftContour. The current keyed/sewn curve
+# replaces the circular rest shape. Simulation state never enters the scene.
+const Heat=preload("line_heat.gd")
+const STEP=1.0/120.0
+const PASSES=5
+var closed=false
+var rest=PackedVector2Array()
+var p=PackedVector2Array()
+var velocity=PackedVector2Array()
+var mobility=PackedFloat32Array()
+var gradients=PackedVector2Array()
+var coordinates=PackedFloat32Array()
+var lengths=PackedFloat32Array()
+var arc=PackedFloat32Array()
+var end=0.0
+var perimeter=0.0
+var area0=0.0
+var held=-1
+var goal=Vector2.ZERO
+var grab_offset=Vector2.ZERO
+var sleeping=true
+var quiet=0
+var accumulator=0.0
+var limited=0
+var pull_scale=1.0
+var config={}
+var material={}
+var stamp=null
+
+static func area(points):
+	var a=0.0
+	for i in points.size():a+=points[i-1].cross(points[i])
+	return a*0.5
+
+func wake():
+	quiet=0
+	sleeping=false
+
+func reset():
+	p=rest.duplicate()
+	velocity.fill(Vector2.ZERO)
+	held=-1
+	accumulator=0.0
+	limited=0
+	pull_scale=1.0
+	quiet=0
+	sleeping=config.get("gravity",0)==0
+
+func release():
+	if held>=0:
+		held=-1
+		wake()
+
+func prepare(art,s,path,marks,settings):
+	var rule=art.effects.get("slide",{})
+	var m=Heat.get_map(art,s,"physics")
+	var seam=-1
+	if rule.get("source")==s.svg_id and rule.enabled and rule.count==s.curve.point_count and rule.strength>0 and is_instance_valid(art.slide_guide):
+		seam=rule.index
+	var key=hash([s.curve,s.closed,path,marks,m,seam,settings])
+	if stamp==key:return
+	stamp=key
+	config=settings
+	closed=s.closed
+	if m.is_empty():
+		var split=art.effects.get("line_split",{}).has(s.svg_id)
+		m=Heat.create(s,{} if split else rule)
+		if split or rule.get("source")!=s.svg_id:m.weights.fill(0.5)
+	material=m
+	end=float(m.starts.size()-1)
+	var limit=m.knots.size()-int(closed)
+	var stride=maxi(1,ceili(float(limit)/64.0))
+	var next=PackedVector2Array()
+	var coords=PackedFloat32Array()
+	var weights=PackedFloat32Array()
+	var j=1
+	for i in limit:
+		if i%stride and not m.pins.has(i) and not m.starts.has(i):continue
+		var t=m.knots[i]
+		while j<marks.size()-1 and marks[j]<t:j+=1
+		var u=clampf((t-marks[j-1])/maxf(0.000001,marks[j]-marks[j-1]),0,1)
+		next.append(path[j-1].lerp(path[j],u))
+		coords.append(t)
+		var pin=m.pins.has(i) or (seam>=0 and Heat.distance(m,i,m.starts[seam])<0.00001)
+		var heat=Heat.value(m,i,-1)
+		weights.append(0.0 if pin else 0.12+heat*0.88)
+	var old=rest
+	var rebuild=coordinates!=coords
+	rest=next
+	coordinates=coords
+	mobility=weights
+	velocity.resize(rest.size())
+	gradients.resize(rest.size())
+	lengths.clear()
+	arc=PackedFloat32Array([0])
+	perimeter=0.0
+	for i in rest.size()-int(not closed):
+		var length=rest[i].distance_to(rest[(i+1)%rest.size()])
+		lengths.append(length)
+		perimeter+=length
+		arc.append(perimeter)
+	area0=area(rest) if closed else 0.0
+	if rebuild:
+		reset()
+	else:
+		for i in rest.size():
+			if mobility[i]==0:
+				p[i]=rest[i]
+				velocity[i]=Vector2.ZERO
+				if held==i:held=-1
+			else:p[i]+=rest[i]-old[i]
+		wake()
+
+func offset(t):
+	if rest.is_empty():return Vector2.ZERO
+	if closed and t>=end:t=0.0
+	var j=coordinates.bsearch(t)
+	if j==0:return p[0]-rest[0]
+	if not closed and j==rest.size():return p[-1]-rest[-1]
+	var a=j-1
+	var b=j%rest.size()
+	var right=coordinates[b] if b else end
+	var u=clampf((t-coordinates[a])/maxf(0.000001,right-coordinates[a]),0,1)
+	var left=posmod(a-1,p.size()) if closed else maxi(0,a-1)
+	var next=(b+1)%p.size() if closed else mini(p.size()-1,b+1)
+	return (p[a]-rest[a]).cubic_interpolate(p[b]-rest[b],p[left]-rest[left],p[next]-rest[next],u)
+
+func deform(path,marks):
+	var result=Heat.expand(path,marks,material,Vector2.ZERO,-1,[])
+	for i in result.path.size():result.path[i]+=offset(result.marks[i])
+	if closed:
+		result.path[-1]=result.path[0]
+		if not sleeping and Geometry2D.triangulate_polygon(result.path.slice(0,result.path.size()-1)).is_empty():
+			reset()
+			limited+=1
+			return Heat.expand(path,marks,material,Vector2.ZERO,-1,[])
+	return result
+
+func pointer(e,xf):
+	if e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE and held>=0:
+		reset()
+		return true
+	if not e is InputEventMouse or absf(xf.determinant())<0.000001:return false
+	if held>=0:
+		if e is InputEventMouseButton and not e.pressed and e.button_index==1:release()
+		elif e is InputEventMouseButton and e.pressed and e.button_index==2:reset()
+		elif e is InputEventMouseMotion:goal=xf.affine_inverse()*e.position+grab_offset
+		return true
+	if not e is InputEventMouseButton or e.button_index!=1 or not e.pressed:return false
+	var best=14.0
+	var idx=-1
+	for i in lengths.size():
+		var j=(i+1)%p.size()
+		var q=Geometry2D.get_closest_point_to_segment(e.position,xf*p[i],xf*p[j])
+		var d=q.distance_to(e.position)
+		if d<best:
+			best=d
+			idx=i if q.distance_to(xf*p[i])<q.distance_to(xf*p[j]) else j
+	if idx<0 or mobility[idx]==0:return false
+	held=idx
+	goal=p[held]
+	grab_offset=goal-xf.affine_inverse()*e.position
+	wake()
+	return true
+
+func project_area():
+	if not closed or config.area<=0 or absf(area0)<0.001:return
+	var denominator=0.0
+	for i in p.size():
+		var v=p[(i+1)%p.size()]-p[i-1]
+		gradients[i]=Vector2(v.y,-v.x)*0.5
+		denominator+=gradients[i].length_squared()*mobility[i]
+	if denominator<0.0001:return
+	var fraction=1.0-pow(1.0-config.area,1.0/PASSES)
+	var factor=fraction*(area0-area(p))/denominator
+	for i in p.size():p[i]+=gradients[i]*factor*mobility[i]
+
+func step():
+	if sleeping or p.size()<2:return
+	var previous=p.duplicate()
+	var decay=exp(-config.damping*STEP)
+	var stiffness=config.elastic
+	for i in p.size():
+		if mobility[i]==0:continue
+		var spring=(rest[i]-p[i])*(65.0+stiffness*440.0)*(1.3-mobility[i]*0.77)
+		velocity[i]=(velocity[i]+(spring+Vector2(0,config.gravity*mobility[i]))*STEP)*decay
+		p[i]+=velocity[i]*STEP
+	if held>=0:
+		var pull=(goal-p[held]).limit_length(maxf(2,perimeter*0.035))*pull_scale
+		for i in p.size():
+			var d=absf(arc[i]-arc[held])
+			if closed:d=minf(d,perimeter-d)
+			var influence=1.0-smoothstep(0,maxf(1,perimeter*0.19),d)
+			p[i]+=pull*influence*mobility[i]*0.28
+	for iteration in PASSES:
+		for k in lengths.size():
+			var i=k if iteration%2==0 else lengths.size()-1-k
+			var j=(i+1)%p.size()
+			var w=mobility[i]+mobility[j]
+			if w<=0:continue
+			var edge=p[j]-p[i]
+			var length=edge.length()
+			if length<0.00001:continue
+			var strength=(0.22+stiffness*0.6)*(1.0-w*0.23)
+			var correction=edge*((length-lengths[i])/length*strength/w)
+			p[i]+=correction*mobility[i]
+			p[j]-=correction*mobility[j]
+		if iteration%2==0:
+			for i in range(int(not closed),p.size()-int(not closed)):
+				var j=(i+1)%p.size()
+				var bend=(p[i-1]+p[j]-2.0*p[i])-(rest[i-1]+rest[j]-2.0*rest[i])
+				var correction=bend*(0.032+stiffness*0.016)
+				p[i]+=correction*2.0*mobility[i]
+				p[i-1]-=correction*mobility[i-1]
+				p[j]-=correction*mobility[j]
+		project_area()
+	if closed and (area(p)*area0<=0 or Geometry2D.triangulate_polygon(p).is_empty() or (config.area==1.0 and absf(area(p)/area0-1.0)>0.025)):
+		p=previous
+		velocity.fill(Vector2.ZERO)
+		pull_scale*=0.25
+		limited+=1
+		if held<0:reset()
+		return
+	pull_scale=minf(1,pull_scale+0.03)
+	var motion=0.0
+	for i in p.size():
+		velocity[i]=((p[i]-previous[i])/STEP).limit_length(1450)
+		motion=maxf(motion,velocity[i].length_squared())
+	if held<0 and motion<0.25:
+		quiet+=1
+		if quiet>=45:
+			sleeping=true
+			velocity.fill(Vector2.ZERO)
+			if config.gravity==0:p=rest.duplicate()
+	else:quiet=0
+
+func advance(delta):
+	if sleeping:return
+	accumulator=minf(accumulator+delta,STEP*10)
+	while accumulator>=STEP and not sleeping:
+		accumulator-=STEP
+		step()
+

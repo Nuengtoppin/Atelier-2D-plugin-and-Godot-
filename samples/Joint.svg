@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="460" height="380">
+<path id="Base" fill="#40d5bd" stroke="#132d46" stroke-width="7" d="M75 132 C75 39 252 34 266 130 L270 255 Q256 320 185 322 Q97 322 71 264 Z"/>
+<path id="Panel" fill="#259aae" d="M79 256 Q168 297 263 250 Q250 313 184 314 Q107 313 79 256 Z"/>
+<path id="Badge" fill="#fff1ce" d="M112 110 L158 90 L136 125 L162 118 L119 157 L133 124 Z"/>
+<path id="Arm" fill="#40d5bd" stroke="#132d46" stroke-width="7" d="M229 121 Q280 126 367 170 C416 195 383 276 333 250 L200 207 Q163 186 184 147 Q199 122 229 121 Z"/>
+</svg>

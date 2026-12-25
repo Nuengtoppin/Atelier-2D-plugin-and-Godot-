@@ -1,0 +1,213 @@
+@tool
+extends RefCounted
+
+const Heat=preload("../runtime/line_heat.gd")
+const Contour=preload("contour.gd")
+
+# Coordinates of corresponding material landmarks before and after the edit.
+var old_marks=[]
+var new_marks=[]
+var blends={}
+var inserted=-1
+var source_a=0
+var source_b=0
+var fraction=0.0
+
+func material_position(x,from,to):
+	if from.is_empty():return x
+	if x<=from[0]:return to[0]
+	for i in range(1,from.size()):
+		if x<=from[i]:return remap(x,from[i-1],from[i],to[i-1],to[i])
+	return to[-1]+x-from[-1]
+
+static func segment_length(c,j):
+	var k=(j+1)%c.point_count
+	var seg=Curve2D.new()
+	seg.add_point(c.get_point_position(j),Vector2.ZERO,c.get_point_out(j))
+	seg.add_point(c.get_point_position(k),c.get_point_in(k))
+	return seg.get_baked_length()
+
+func split(host,art,s,j,t):
+	if j<0 or j>=Heat.count(s) or t<=0.001 or t>=0.999:return "Выберите место между узлами."
+	var next=Contour.copy_shape(s)
+	var c=next.curve
+	var k=(j+1)%c.point_count
+	var a=c.get_point_position(j)
+	var d=c.get_point_position(k)
+	var b=a+c.get_point_out(j)
+	var z=d+c.get_point_in(k)
+	var u=a.lerp(b,t)
+	var v=b.lerp(z,t)
+	var w=z.lerp(d,t)
+	var l=u.lerp(v,t)
+	var r=v.lerp(w,t)
+	var p=l.lerp(r,t)
+	c.set_point_out(j,u-a)
+	c.set_point_in(k,w-d)
+	inserted=j+1
+	c.add_point(p,l-p,r-p,inserted)
+	next.point_ids=next.point_ids.duplicate()
+	next.point_ids.insert(inserted,next.new_point_id())
+	source_a=j
+	source_b=k
+	var left=segment_length(c,j)
+	var right=segment_length(c,j+1)
+	if minf(left,right)<0.001:return "Слишком близко к соседнему узлу."
+	fraction=left/(left+right)
+	# Taper is stored on material anchors, not a resampled screen-space curve.
+	# The new material anchor receives the exact interpolated width.
+	if not s.closed and not s.width_profile.is_empty() and (s.width_profile.has(s.point_ids[j]) or s.width_profile.has(s.point_ids[k])):
+		next.width_profile=s.width_profile.duplicate(true)
+		var width_value=lerpf(float(s.width_profile.get(s.point_ids[j],100.0)),float(s.width_profile.get(s.point_ids[k],100.0)),fraction)
+		if not is_equal_approx(width_value,100.0):next.width_profile[next.point_ids[inserted]]=width_value
+	old_marks=[j,j+fraction,j+1]
+	new_marks=[j,j+1,j+2]
+	if j>0:
+		old_marks.push_front(0)
+		new_marks.push_front(0)
+	return commit(host,art,next,"Вставить узел")
+
+func erase(host,art,s,i):
+	var n=Contour.count(s)
+	if n<=(3 if s.closed else 2):return "Недостаточно узлов для удаления."
+	if i<0 or i>=n:return "Выберите узел."
+	if i==0 or (not s.closed and i==n-1):return "Начало и конец защищены. Можно удалить промежуточный узел."
+	var rule=art.effects.get("slide",{})
+	if rule.get("source")==s.svg_id and rule.index==i:return "Здесь шов. Сначала перенесите его на другой узел."
+	for param in art.parameters.values():
+		for values in param.tracks.get(s.svg_id,{}).values():
+			if i<values.size() and not values[i].is_zero_approx():return "Узел участвует в ключе. Чтобы не потерять поправку, оставьте его."
+	var next=Contour.copy_shape(s)
+	next.curve.remove_point(i)
+	next.point_ids=next.point_ids.duplicate()
+	next.point_ids.remove_at(i)
+	var a=segment_length(s.curve,i-1)
+	var b=segment_length(s.curve,i)
+	if minf(a,b)<0.001:return "Проверьте совпадающие узлы."
+	old_marks=[i-1,i,i+1]
+	new_marks=[i-1,i-1+a/(a+b),i]
+	if i>1:
+		old_marks.push_front(0)
+		new_marks.push_front(0)
+	return commit(host,art,next,"Удалить узел")
+
+func transfer_map(m,next):
+	var out=Heat.create(next,{})
+	var old_end=m.starts.size()-1
+	for i in out.knots.size():
+		var u=clampf(material_position(out.knots[i],new_marks,old_marks),0,old_end)
+		var j=mini(floori(u),old_end-1)
+		var pos=lerpf(m.starts[j],m.starts[j+1],u-j)
+		var k=mini(floori(pos),m.weights.size()-2)
+		out.weights[i]=lerpf(m.weights[k],m.weights[k+1],pos-k)
+	if next.closed:out.weights[-1]=out.weights[0]
+	for pin in m.pins:
+		var t=material_position(m.knots[pin],old_marks,new_marks)
+		var j=mini(floori(t),out.starts.size()-2)
+		var idx=roundi(lerpf(out.starts[j],out.starts[j+1],t-j))
+		if next.closed and idx==out.weights.size()-1:idx=0
+		if out.pins.has(idx):return {}
+		out.pins[idx]=m.pins[pin]
+	return out
+
+func commit(host,art,next,title):
+	if host.group_keys.active:return host.group_keys.lock_reason()
+	if host.workspace.layers.protected(art):return "Рисунок защищён или скрыт."
+	if art.symbol and not art.symbol_master:return "Откройте оригинал в библиотеке или отвяжите экземпляр."
+	var targets=[art]
+	if art.symbol:
+		for member in art.symbol_members():
+			if member==art:continue
+			if member.symbol_master:return "Два оригинала. Отвяжите лишний в библиотеке."
+			if member.owner!=EditorInterface.get_edited_scene_root():return "Недоступен экземпляр вложенной сцены."
+			if host.workspace.layers.protected(member):return "Связанный экземпляр защищён или скрыт."
+			var shapes=art.document.shapes
+			if member.document.shapes.size()!=shapes.size():return "Разные контуры у "+str(member.name)
+			for i in shapes.size():
+				var peer=member.document.shapes[i]
+				if peer.svg_id!=shapes[i].svg_id or peer.point_ids!=shapes[i].point_ids or peer.closed!=shapes[i].closed:
+					return "Проверьте контур "+str(member.name)
+			targets.append(member)
+	var plans=[]
+	next.ensure_ids()
+	for node in targets:
+		var changes=prepare(node,next)
+		if changes is String:return str(node.name)+" · "+changes
+		plans.append(changes)
+	var h=host.get_undo_redo()
+	h.create_action(title,UndoRedo.MERGE_DISABLE,art)
+	for i in targets.size():
+		for prop in plans[i]:
+			h.add_do_property(targets[i],prop,plans[i][prop])
+			h.add_undo_property(targets[i],prop,targets[i].get(prop))
+	h.commit_action()
+	return ""
+
+func prepare(art,next):
+	var s=null
+	for item in art.document.get("shapes",[]):
+		if item.svg_id==next.svg_id:s=item
+	next.ensure_ids()
+	var updates={"document":Contour.replace(art.document,next)}
+	if s and (s.point_ids!=next.point_ids or s.curve.point_count!=next.curve.point_count or s.closed!=next.closed):
+		if art.has_method("paired_target") and art.paired_target(s):return "Опора парной зоны: сначала отключите парный режим, затем измените топологию."
+		var id=s.svg_id
+		var n=s.curve.point_count
+		if s.point_ids.size()!=n or next.point_ids.size()!=next.curve.point_count:return "Несовместимые ID узлов."
+		for anchor in s.point_ids:
+			if not next.point_ids.has(anchor) and art.references_anchor(s,anchor):return "Узел закреплён в стыке. Сначала измените границы стыка."
+		var params=art.parameters.duplicate(true)
+		var effects=art.effects.duplicate(true)
+		var patch=art.patch_rule.duplicate(true)
+		var lookup=[]
+		for token in next.point_ids:lookup.append(s.point_ids.find(token))
+		for param in params.values():
+			var keys=param.tracks.get(id,{})
+			for key in keys:
+				var prior=keys[key]
+				if prior.size()!=n:return "У ключа нарушена привязка. Правка отменена."
+				for index in n:
+					if not lookup.has(index) and not prior[index].is_zero_approx():return "Узел участвует в ключе."
+				var values=PackedVector2Array()
+				for i in lookup.size():
+					if lookup[i]>=0:values.append(prior[lookup[i]])
+					elif blends.has(i):
+						var mix=blends[i]
+						values.append(prior[mix[0]].lerp(prior[mix[1]],mix[2]))
+					elif i==inserted:values.append(prior[source_a].lerp(prior[source_b],fraction))
+					elif next.closed and i==lookup.size()-1:values.append(prior[0])
+					else:values.append(Vector2.ZERO)
+				keys[key]=values
+		var rule=effects.get("slide",{})
+		if rule.get("source")==id:
+			if rule.count!=n or not lookup.has(rule.index) or rule.index<0 or rule.index>=n:return "Не удалось сохранить точку шва."
+			if rule.has("anchor_id") and rule.anchor_id!=s.point_ids[rule.index]:return "Проверьте привязку шва."
+			rule.index=lookup.find(rule.index)
+			rule.count=lookup.size()
+			rule.anchor_id=next.point_ids[rule.index]
+		for key in ["line_maps","line_physics","line_warp","line_bones"]:
+			var maps=effects.get(key,{})
+			if not maps.has(id):continue
+			var old=maps[id]
+			if old.count!=n or old.closed!=s.closed:return "Карта линии не соответствует контуру."
+			var result=transfer_map(old,next)
+			if result.is_empty():return "Два крепления совпадут. Правка отменена."
+			if key=="line_bones":
+				result.channels={}
+				for bone in old.channels:
+					var src=old.duplicate()
+					src.weights=old.channels[bone]
+					result.channels[bone]=transfer_map(src,next).weights
+			maps[id]=result
+		if patch.get("source")==id:
+			if patch.count!=n:return "Проверьте разметку автопатча."
+			for i in patch.spans.size():
+				var span=patch.spans[i]
+				patch.spans[i]=Vector3(material_position(span.x,old_marks,new_marks),material_position(span.y,old_marks,new_marks),span.z)
+			patch.count=lookup.size()
+			patch.closed=next.closed
+		updates.parameters=params
+		updates.effects=effects
+		updates.patch_rule=patch
+	return updates
+

@@ -1,0 +1,656 @@
+@tool
+extends "layer.gd"
+
+const Shape = preload("shape.gd")
+const Param=preload("parameter.gd")
+const FX=preload("effects.gd")
+const SoftBodySolver=preload("soft_body.gd")
+const Warp=preload("warp.gd")
+var warp_relative=Transform2D.IDENTITY
+@export var warp_space:Node2D:
+	set(value):
+		warp_space=value
+		warp_changed()
+@export_storage var warp:Warp:
+	set(value):
+		if warp and warp.changed.is_connected(warp_changed):warp.changed.disconnect(warp_changed)
+		warp=value
+		if warp:warp.changed.connect(warp_changed)
+		if is_inside_tree():rebase()
+		warp_changed()
+
+func warp_changed():
+	motion_version+=1
+	queue_redraw()
+
+func has_warp():
+	return warp and warp.active and is_instance_valid(warp_space) and warp_space.is_inside_tree() and absf(warp_space.global_transform.determinant())>0.000001
+var bodies={}
+var motion_version=0
+@export_storage var soft_settings:Dictionary={}:
+	set(value):
+		soft_settings=value
+		bodies.clear()
+		motion_version+=1
+		if is_inside_tree():rebase()
+		queue_redraw()
+
+func dynamic(s):
+	return soft_settings.get(s.svg_id,{}).get("enabled",false) and s.curve and s.curve.point_count>=2 and not (effects.get("slide",{}).get("source")==s.svg_id and effects.slide.enabled and effects.slide.mode==2)
+
+func body_for(s):
+	if not dynamic(s):return null
+	contour(s)
+	return bodies.get(s.svg_id)
+
+func pull(s,e):
+	if not dynamic(s) or not is_visible_in_tree():return false
+	var body=bodies.get(s.svg_id)
+	if body==null or (e is InputEventMouseButton and e.pressed and e.button_index==1):body=body_for(s)
+	if body==null:return false
+	if not body.pointer(e,get_viewport_transform()*global_transform*s.matrix):return false
+	motion_version+=1
+	queue_redraw()
+	return true
+
+func _unhandled_input(event):
+	if Engine.is_editor_hint():return
+	for s in document.get("shapes",[]):
+		if pull(s,event):
+			get_viewport().set_input_as_handled()
+			return
+
+func _notification(what):
+	if what==NOTIFICATION_EXIT_TREE:FX.contact_unregister(self)
+	if what==NOTIFICATION_WM_WINDOW_FOCUS_OUT or what==NOTIFICATION_EXIT_TREE:
+		for body in bodies.values():body.release()
+@export var slide_guide:Node2D:
+	set(value):
+		slide_guide=value
+		if is_inside_tree():FX.contact_sync(self)
+		queue_redraw()
+@export_range(0,100,0.1) var slide_position:=50.0:
+	set(value):
+		slide_position=clampf(value,0,100)
+		queue_redraw()
+@export_storage var effects:Dictionary={}:
+	set(value):
+		effects=value
+		if is_inside_tree():rebase()
+		queue_redraw()
+var guide_cache=PackedVector2Array()
+@export_storage var parameters:Dictionary={}:
+	set(value):
+		parameters=value
+		sources.clear()
+		values.clear()
+		if is_inside_tree():
+			rebase()
+			refresh_values()
+		queue_redraw()
+@export_range(-100,100,0.1) var manual_value:=0.0:
+	set(value):
+		manual_value=value
+		if is_inside_tree():refresh_values()
+var sources={}
+var values={}
+var preview_key={}
+# Transactional preview of effect-property keys; never serialized.
+var preview_channels={}
+var parameter_outputs={}
+var line_preview={}
+var textures := {}
+const Patch=preload("autopatch.gd")
+@export var patch_mask:Node2D:
+	set(value):
+		patch_mask=value
+		queue_redraw()
+@export_storage var patch_rule:Dictionary={}:
+	set(value):
+		patch_rule=value
+		if is_inside_tree():rebase()
+		queue_redraw()
+var mask_cache=PackedVector2Array()
+var mask_stamp=null
+
+func masked(s):
+	return patch_rule.get("enabled",false) and patch_rule.source==s.svg_id and s.curve and patch_rule.count==s.curve.point_count and patch_rule.closed==s.closed and (not patch_rule.spans.is_empty() or patch_rule.get("band",false))
+
+func mask_for(s):
+	return Patch.mask_path(self,s,patch_mask,patch_rule.mask)
+
+func mask_state():
+	if not is_instance_valid(patch_mask) or not patch_mask.is_inside_tree() or not patch_mask.has_method("contour"):return null
+	var other=patch_mask
+	other.refresh_values()
+	var skin=other.skin_owner()
+	return hash([global_transform,other.global_transform,other.is_visible_in_tree(),other.preview_layer,
+		other.document,other.motion_version,other.values,other.preview_key,other.line_preview,other.effects,other.slide_position,other.guide_cache,skin.field.posed if skin else null,
+		skin.global_transform if skin else null])
+
+const Relief=preload("relief.gd")
+var relief_field
+var relief_preview:Dictionary={}:
+	set(v):
+		relief_preview=v
+		motion_version+=1
+		queue_redraw()
+@export_storage var relief:Dictionary={}:
+	set(v):
+		relief=v
+		relief_preview={}
+		relief_field=null
+		if is_inside_tree():rebase()
+@export var surface_target:Node2D:
+	set(v):
+		surface_target=v
+		if is_inside_tree():rebase()
+		queue_redraw()
+@export_range(-100,100,0.1) var surface_x=0.0:
+	set(v):
+		surface_x=v
+		queue_redraw()
+@export_range(-100,100,0.1) var surface_y=0.0:
+	set(v):
+		surface_y=v
+		queue_redraw()
+var surface_stamp=null
+
+func has_surface():
+	return is_instance_valid(surface_target) and surface_target!=self and surface_target.is_inside_tree() and surface_target.has_method("surface_field") and not surface_target.relief.is_empty() and not is_instance_valid(surface_target.surface_target) and surface_target.figure==figure
+
+func surface_field():
+	if not relief_field:relief_field=Relief.new()
+	return relief_field
+
+const Seams=preload("seams.gd")
+const JOIN_ID=&"atelier_guide_id"
+var seam_guides:Array[Node2D]:
+	get:
+		var result:Array[Node2D]=[]
+		if seam_rules.is_empty() or not is_instance_valid(figure):return result
+		var ids={}
+		for child in figure.find_children("*","Node2D",true,false):
+			if child.has_meta(JOIN_ID) and child.has_method("seam_signature") and child.figure==figure:
+				var token=child.get_meta(JOIN_ID)
+				ids[token]=null if ids.has(token) else child
+		for r in seam_rules:result.append(ids.get(r.guide_id))
+		return result
+@export_storage var seam_rules:Array=[]:
+	set(v):
+		seam_rules=v
+		seam_stamp=null
+		if is_inside_tree():rebase()
+		queue_redraw()
+var seam_stamp=null
+var seam_warning=""
+var clip_warning=""
+
+func seam_signature():
+	var states=[global_transform]
+	for g in seam_guides:
+		if not is_instance_valid(g) or not g.is_inside_tree():
+			states.append(null)
+			continue
+		var field_owner=g.skin_owner()
+		states.append([g.global_transform,g.motion_version,g.values,g.effects,g.preview_key,g.line_preview,g.slide_position,g.guide_cache,field_owner.field.posed if field_owner else null])
+	return hash(states)
+
+func paired_target(s):
+	if not is_instance_valid(figure):return false
+	var record=FX.contact_record(self)
+	if record.is_empty() or record.target.get_ref()!=self:return false
+	var source=record.source.get_ref()
+	return is_instance_valid(source) and FX.paired_rule(source.effects.get("slide",{})) and source.effects.slide.guide==s.svg_id
+
+func references_anchor(s,id):
+	if not is_instance_valid(figure):return false
+	for node in figure.find_children("*","Node2D",true,false):
+		if not node.has_method("seam_signature") or node.figure!=figure:continue
+		var point_rule=node.effects.get("slide",{})
+		if node.slide_guide==self and point_rule.get("guide")==s.svg_id:
+			if point_rule.get("mode")==FX.POINT and point_rule.get("target_id")==id:return true
+			if FX.paired_rule(point_rule) and point_rule.get("target_points",PackedStringArray()).has(id):return true
+		for i in node.seam_rules.size():
+			var r=node.seam_rules[i]
+			if node==self and r.source==s.svg_id and id in [r.a,r.b]:return true
+			if i<node.seam_guides.size() and node.seam_guides[i]==self and r.shape==s.svg_id and id in [r.c,r.d]:return true
+	return false
+
+func rebase():
+	super.rebase()
+	FX.contact_sync(self)
+	set_process_unhandled_input(not Engine.is_editor_hint() and not soft_settings.is_empty())
+	if surface_target or warp or not seam_rules.is_empty() or not soft_settings.is_empty() or effects.has("slide") or not parameters.is_empty() or patch_rule.get("enabled",false):set_process(true)
+
+func _process(delta):
+	super._process(delta)
+	if has_warp():
+		var relative=warp_space.global_transform.affine_inverse()*global_transform
+		if not relative.is_equal_approx(warp_relative):
+			warp_relative=relative
+			warp_changed()
+	if not parameters.is_empty():refresh_values()
+	if has_surface():
+		var surf=surface_target.surface_field()
+		var active=surf.prepare(surface_target)
+		var check=[active,surf.stamp,surface_target.motion_version,surface_target.global_transform,global_transform]
+		if check!=surface_stamp:
+			surface_stamp=check
+			motion_version+=1
+			queue_redraw()
+	elif surface_stamp!=null:
+		surface_stamp=null
+		queue_redraw()
+	if seam_rules:
+		var sig=seam_signature()
+		if sig!=seam_stamp:
+			seam_stamp=sig
+			motion_version+=1
+			queue_redraw()
+	if FX.paired_rule(effects.get("slide",{})):FX.contact_plan(self)
+	if effects.has("slide"):
+		var path=FX.guide_path(self)
+		if path!=guide_cache:
+			guide_cache=path
+			queue_redraw()
+	for body in bodies.values():
+		if not body.sleeping:
+			body.advance(delta)
+			motion_version+=1
+			queue_redraw()
+	if patch_rule.get("enabled",false):
+		var stamp=mask_state()
+		if stamp==mask_stamp:return
+		mask_stamp=stamp
+		for s in document.get("shapes",[]):
+			if not masked(s):continue
+			var poly=mask_for(s)
+			if poly!=mask_cache:
+				mask_cache=poly
+				queue_redraw()
+
+# Transient motion never overwrites the artist's saved rest values.
+var driven={}
+func drive(state):
+	if driven==state:return
+	driven=state
+	motion_version+=1
+	refresh_values()
+	queue_redraw()
+
+# Existing clips/motors (explicit transient overrides) win over a named driver.
+func parameter_name(id):
+	var source=Param.find_source(figure,str(id)) if id!=Param.MANUAL and is_instance_valid(figure) else null
+	return source.parameter_title if source is Param.Shared else parameters.get(id,{}).get("title",str(id))
+
+func parameter_value(kind:String,base:float)->float:
+	return float(driven.get(kind,preview_channels.get(kind,parameter_outputs.get(kind,base))))
+
+func refresh_values():
+	if not is_instance_valid(figure):return
+	var changed=false
+	var output={}
+	var tokens=parameters.keys()
+	tokens.sort() # deterministic for externally authored ambiguous channels
+	if tokens.any(func(id):return id!=Param.MANUAL):sources=Param.source_map(figure)
+	for id in tokens:
+		var x=driven.get("manual",manual_value)
+		var b=null
+		if id!=Param.MANUAL:
+			b=sources.get(str(id))
+			x=0.0 if not is_instance_valid(b) else (Param.source_value(b) if b is Param.Shared else driven.get("angle/"+str(id),Param.source_value(b)))
+		if values.get(id)!=x:
+			values[id]=x
+			changed=true
+		# No source => no property override, and shape keys stay at neutral.
+		if id!=Param.MANUAL and not is_instance_valid(b):continue
+		for kind in parameters[id].get("channels",{}):
+			if output.has(kind):continue
+			var channel=parameters[id].channels[kind]
+			output[kind]=Param.scalar(channel.get("samples",{}),x,channel.get("base",0.0))
+	if output!=parameter_outputs:
+		parameter_outputs=output
+		changed=true
+	if changed:
+		motion_version+=1
+		queue_redraw()
+
+func offsets(shape):
+	if not effects.is_empty() or FX.has_contact(self):return FX.solve(self,shape).delta
+	var sum=PackedVector2Array()
+	sum.resize(shape.curve.point_count)
+	for id in parameters:
+		var keys=parameters[id].tracks.get(shape.svg_id,{})
+		if keys.is_empty():continue
+		var delta=Param.sample(keys,values.get(id,0.0),sum.size())
+		for j in sum.size():sum[j]+=delta[j]
+	if preview_key.get("shape")==shape.svg_id:
+		for j in preview_key.delta:sum[j]+=preview_key.delta[j]
+	return sum
+
+func project_path(shape,path,indices=null):
+	var skin=skin_owner()
+	if skin and skin.field:
+		var xf:Transform2D=skin.global_transform.affine_inverse()*global_transform*shape.matrix
+		if absf(xf.determinant())>0.000001:return xf.affine_inverse()*skin.field.deform(xf*path,indices)
+	return path
+
+func anchors(shape):
+	var result=base_anchors(shape)
+	var delta=offsets(shape)
+	var body=body_for(shape)
+	for i in result.size():
+		result[i]+=delta[i]
+		if body:result[i]+=body.offset(float(i))
+	return result
+
+const LineSkin=preload("line_skin.gd")
+
+func base_anchors(shape):
+	var bones=LineSkin.available(self,shape)
+	var result=PackedVector2Array()
+	result.resize(shape.curve.point_count)
+	var skin=skin_owner()
+	var xf=Transform2D.IDENTITY
+	if skin:xf=skin.global_transform.affine_inverse()*global_transform*shape.matrix
+	for i in result.size():
+		var p=shape.curve.get_point_position(i)
+		if skin and skin.field.valid and absf(xf.determinant())>0.000001:
+			var projected=xf.affine_inverse()*skin.field.map(xf*p)
+			p=LineSkin.position(bones,skin.field,xf,p,projected,i) if bones else projected
+		result[i]+=p
+	return result
+
+func contour(shape,marks=null,override_delta=null):
+	if override_delta!=null or seam_rules.is_empty():return free_contour(shape,marks,override_delta)
+	var material=[]
+	var path=free_contour(shape,material)
+	var rules=[]
+	var guides={}
+	seam_warning=""
+	var refs=seam_guides
+	for i in seam_rules.size():
+		var r=seam_rules[i]
+		if not r.enabled or r.source!=shape.svg_id:continue
+		var g=refs[i] if i<refs.size() else null
+		var xf=global_transform*shape.matrix
+		if not is_instance_valid(g) or not g.is_inside_tree() or g.figure!=figure or absf(xf.determinant())<0.000001:
+			seam_warning="Проверьте направляющую стыка."
+			continue
+		var s=null
+		for item in g.document.get("shapes",[]):
+			if item.svg_id==r.shape:s=item
+		if not s or not s.curve:
+			seam_warning="Контур направляющей отсутствует."
+			continue
+		var a=shape.point_ids.find(r.a)
+		var b=FX.Heat.count(shape) if r.end_wrap else shape.point_ids.find(r.b)
+		var c=s.point_ids.find(r.c)
+		var d=FX.Heat.count(s) if r.guide_wrap else s.point_ids.find(r.d)
+		if a<0 or b<a or c<0 or d<=c or not shape.closed:
+			seam_warning="Нарушена привязка концов стыка."
+			continue
+		var coords=[]
+		g.refresh_values()
+		var curve=xf.affine_inverse()*g.global_transform*s.matrix*g.free_contour(s,coords)
+		var segment=PackedVector2Array()
+		for j in coords.size():
+			if coords[j]>=c-0.00001 and coords[j]<=d+0.00001:segment.append(curve[j])
+		guides[i]=segment
+		rules.append({"id":i,"guide":i,"start":a,"end":b,"priority":r.priority,"reverse":r.reverse,"travel":r.travel})
+	if rules:
+		var result=Seams.solve(path,material,rules,guides)
+		if result.errors:seam_warning="Проверьте стыки · "+", ".join(result.errors)
+		path=result.path
+		material=result.marks
+	if marks!=null:marks.append_array(material)
+	return path
+
+func free_contour(shape,marks=null,override_delta=null):
+	if not has_surface():return planar(shape,marks,override_delta)
+	var ids=[] if marks==null else marks
+	var path=planar(shape,ids,override_delta)
+	return surface_target.surface_field().project(surface_target,self,shape,path,ids)
+
+func planar(shape,marks=null,override_delta=null):
+	if shape.curve_smoothing.is_empty() or not has_warp() or linked_slide_shape(shape):
+		return raw_planar(shape,marks,override_delta)
+	var material=[]
+	var path=raw_planar(shape,material,override_delta)
+	if marks!=null:marks.append_array(material)
+	return CurveCorrection.apply(shape,path,material) if parameter_value("warp",100.0)>0.0 else path
+
+func linked_slide_shape(s):
+	var own=effects.get("slide",{})
+	if own.get("enabled",false) and own.get("source","")==s.svg_id:return true
+	if is_instance_valid(figure):
+		for n in figure.find_children("*","Node2D",true,false):
+			if n.has_method("contour") and n.slide_guide==self:
+				var r=n.effects.get("slide",{})
+				if r.get("enabled",false) and r.get("guide","")==s.svg_id:return true
+	return false
+
+func raw_planar(shape,marks=null,override_delta=null):
+	var mask=FX.Heat.get_map(self,shape,"warp") if has_warp() else {}
+	if mask and marks==null:marks=[]
+	var path=before_warp(shape,marks,override_delta)
+	if not has_warp():return path
+	if mask:
+		var dense=FX.Heat.expand(path,marks,mask,Vector2.ZERO,-1,[])
+		path=dense.path
+		marks.assign(dense.marks)
+	return warp.deform(path,marks,(warp_space.global_transform*warp.basis).affine_inverse()*global_transform*shape.matrix,mask,parameter_value("warp",100.0)*0.01)
+
+func before_warp(shape,marks=null,override_delta=null):
+	if override_delta!=null or not dynamic(shape):return posed_contour(shape,marks,override_delta)
+	var material=[]
+	var path=posed_contour(shape,material)
+	if path.size()<2:
+		if marks!=null:marks.append_array(material)
+		return path
+	if not bodies.has(shape.svg_id):bodies[shape.svg_id]=SoftBodySolver.new()
+	var body=bodies[shape.svg_id]
+	body.prepare(self,shape,path,material,soft_settings[shape.svg_id])
+	var result=body.deform(path,material)
+	if marks!=null:marks.append_array(result.marks)
+	return result.path
+
+const CurveCorrection=preload("curve_correction.gd")
+# Correction is before soft dynamics and warp, so point constraints consume
+# the same geometry as the renderer. Neutral pose is kept exactly unchanged.
+func posed_contour(shape,marks=null,override_delta=null):
+	if shape.curve_smoothing.is_empty():return raw_posed_contour(shape,marks,override_delta)
+	var material=[]
+	var path=raw_posed_contour(shape,material,override_delta)
+	if marks!=null:marks.append_array(material)
+	var skin=skin_owner()
+	var active=skin and skin.field.valid and skin.field.posed!=skin.field.rest
+	var delta=override_delta if override_delta!=null else offsets(shape)
+	for v in delta:
+		if not v.is_zero_approx():active=true;break
+	return CurveCorrection.apply(shape,path,material) if active else path
+
+func raw_posed_contour(shape,marks=null,override_delta=null):
+	var c=shape.curve
+	var heat={}
+	var requested=marks
+	var delta=override_delta
+	if delta==null:
+		if effects.has("slide") and effects.slide.source==shape.svg_id:
+			heat=FX.solve(self,shape)
+			delta=heat.get("before",heat.delta)
+			if heat.has("line"):marks=[]
+		else:delta=offsets(shape)
+	var changed=false
+	for v in delta:
+		if not v.is_zero_approx():
+			changed=true
+			break
+	var bones=LineSkin.available(self,shape)
+	var layer=skin_owner() if bones else null
+	var local=Transform2D.IDENTITY
+	if bones:
+		local=layer.global_transform.affine_inverse()*global_transform*shape.matrix
+		if absf(local.determinant())<0.000001:bones={}
+		if marks==null:marks=[]
+	if not changed and marks==null:
+		var path=c.tessellate(8,0.65) if has_warp() and warp.grid.get("smooth",false) else c.tessellate(6,2.0)
+		if path.size()>1 and shape.closed and path[0]!=path[-1]:path.append(path[0])
+		return project_path(shape,path)
+	var out=PackedVector2Array()
+	var n=c.point_count
+	var close=shape.closed and n>1 and c.get_point_position(0)!=c.get_point_position(n-1)
+	for j in range(1,n+int(close)):
+		var k=j%n
+		var segment=Curve2D.new()
+		segment.add_point(c.get_point_position(j-1),Vector2.ZERO,c.get_point_out(j-1))
+		segment.add_point(c.get_point_position(k),c.get_point_in(k))
+		var original=segment.tessellate(8,0.65) if has_warp() and warp.grid.get("smooth",false) else segment.tessellate(6,2.0)
+		var indices=[] if marks!=null else null
+		var path=project_path(shape,original,indices)
+		if path.size()<2:continue
+		if marks!=null:
+			# Fraction of the undeformed segment, including cuts made by skinning.
+			var arc=[0.0]
+			for i in range(1,original.size()):arc.append(arc[-1]+original[i-1].distance_to(original[i]))
+			var coords=[]
+			for i in path.size():
+				var t=float(indices[i]) if not indices.is_empty() else float(i)
+				var a=mini(floori(t),arc.size()-2)
+				coords.append(j-1+lerpf(arc[a],arc[a+1],t-a)/maxf(arc[-1],0.000001))
+			if bones:
+				var dense=LineSkin.segment(bones,layer.field,local,original,path,coords,arc)
+				path=dense.path
+				coords=dense.marks
+			if not out.is_empty():coords.pop_front()
+			marks.append_array(coords)
+		var part=Param.displace(path,delta[j-1],delta[k]) if changed else path
+		if not out.is_empty():part.remove_at(0)
+		out.append_array(part)
+	if heat.has("line"):
+		var expanded=FX.Heat.expand(out,marks,heat.line,heat.shift,heat.anchor,heat.gates)
+		out=expanded.path
+		if requested!=null:requested.append_array(expanded.marks)
+	if shape.closed and out.size()>1:out[-1]=out[0]
+	return out
+var preview_layer := "":
+	set(value):
+		preview_layer = value
+		queue_redraw()
+
+# Shared identity within a scene. Pose and binding properties stay on each node.
+@export_storage var symbol:Resource
+@export_storage var symbol_master:=false
+
+func symbol_members():
+	var members=[]
+	if symbol and is_inside_tree():
+		var scene=get_tree().edited_scene_root
+		if scene:
+			for n in scene.find_children("*","Node2D",true,false):
+				if n.get_script()==get_script() and n.symbol==symbol:members.append(n)
+	return members
+
+func original():
+	for n in symbol_members():
+		if n.symbol_master:return n
+	return null
+
+@export_storage var document: Dictionary = {}:
+	set(value):
+		for s in value.get("shapes",[]):
+			if s is Shape:s.ensure_ids()
+		document = value
+		bodies.clear()
+		motion_version+=1
+		textures.clear()
+		queue_redraw()
+
+# The selection overlay consumes the exact fill/stroke geometry emitted by
+# the editor render instead of tessellating and cutting it again. The cache
+# is local to this CanvasItem and is never serialized or used by the solver.
+var overlay_paths=[]
+var overlay_ready=false
+
+func _draw() -> void:
+	render_to(self,Engine.is_editor_hint())
+
+func shade_triangles(indices,points,colors):
+	RenderingServer.canvas_item_add_triangle_array(get_canvas_item(),indices,points,colors)
+
+const VariableStroke=preload("variable_stroke.gd")
+
+func emit_stroke(sink,shape,path,marks,shape_index,record_overlay):
+	var r=VariableStroke.representation(shape,path,marks)
+	if r.kind=="none":return
+	if r.kind=="mesh":
+		sink.shade_triangles(r.ink.indices,r.ink.points,r.ink.colors)
+		if record_overlay:overlay_paths.append([shape.matrix,path,false,0.0,shape_index,VariableStroke.editor_ink(r.ink)])
+		return
+	sink.draw_polyline(path,shape.stroke,shape.width,true)
+	if record_overlay and path.size()>1:overlay_paths.append([shape.matrix,path,false,shape.width,shape_index])
+
+func render_to(sink,record_overlay=false):
+	if record_overlay:
+		overlay_paths=[]
+		overlay_ready=false
+	refresh_values()
+	for shape_index in document.get("shapes",[]).size():
+		var shape:Shape=document.shapes[shape_index]
+		if preview_layer != "" and (shape.layers.is_empty() or shape.layers[0] != preview_layer):
+			continue
+		if not shape.png.is_empty():
+			if not textures.has(shape.svg_id):
+				var image := Image.new()
+				if image.load_png_from_buffer(shape.png) != OK:
+					continue
+				textures[shape.svg_id] = ImageTexture.create_from_image(image)
+			sink.draw_set_transform_matrix(shape.matrix)
+			sink.draw_texture(textures[shape.svg_id], Vector2.ZERO)
+			continue
+		var varied=not shape.closed and not shape.width_profile.is_empty()
+		var widths=[] if varied else null
+		var points:PackedVector2Array=contour(shape,widths)
+		if points.size()<2:continue
+		sink.draw_set_transform_matrix(shape.matrix)
+		if shape.fill.a > 0 and points.size() >= 3:
+			var polygon := points.duplicate()
+			if polygon[0] == polygon[-1]:
+				polygon.resize(polygon.size() - 1)
+			if polygon.size() >= 3 and not Geometry2D.triangulate_polygon(polygon).is_empty():
+				clip_warning=""
+				var clipped=false
+				if patch_rule.get("band",false) and patch_rule.enabled and patch_rule.source==shape.svg_id and patch_rule.count==shape.curve.point_count:
+					var mask=mask_for(shape)
+					if mask.size()>=3:
+						var cut=Seams.clip_band(polygon,mask)
+						if cut.error=="":clipped=true
+						else:clip_warning="Отверстие или некорректное отсечение. Сохранена исходная заливка."
+						if clipped:
+							for piece in cut.pieces:
+									sink.draw_colored_polygon(piece,shape.fill)
+									if record_overlay:overlay_paths.append([shape.matrix,piece,true,0.0,shape_index])
+				if not clipped:
+					if relief.is_empty() or not surface_field().shade(self,shape,polygon,sink):sink.draw_colored_polygon(polygon, shape.fill)
+					if record_overlay:overlay_paths.append([shape.matrix,polygon.duplicate(),true,0.0,shape_index])
+				# Opaque uninked fills only. Never restore a masked ink segment.
+				if not clipped and has_warp() and warp.grid.get("smooth",false) and shape.fill.a==1.0 and (shape.stroke.a==0 or shape.width<=0):
+					polygon.append(polygon[0])
+					sink.draw_polyline(polygon,shape.fill,0.25,true)
+		if shape.stroke.a > 0 and shape.width > 0:
+			if shape.closed and points[0] != points[-1]:
+				points.append(points[0])
+			if masked(shape) and not patch_rule.spans.is_empty():
+				mask_cache=mask_for(shape)
+				if mask_cache.size()>=3:
+					var marks=[]
+					var path=contour(shape,marks)
+					var result=Patch.cut(path,marks,patch_rule.spans,mask_cache)
+					if result.removed>0:
+						for run_index in result.runs.size():
+							emit_stroke(sink,shape,result.runs[run_index],result.run_marks[run_index],shape_index,record_overlay)
+						continue
+			emit_stroke(sink,shape,points,widths,shape_index,record_overlay)
+	sink.draw_set_transform_matrix(Transform2D.IDENTITY)
+	if record_overlay:overlay_ready=true

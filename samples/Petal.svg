@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="360" viewBox="0 0 360 360">
+<path id="Petal" fill="#ff8274" stroke="#632e50" stroke-width="4" d="M180 180 C155 152 119 97 136 52 C147 25 168 19 180 38 C192 19 213 25 224 52 C241 97 205 152 180 180 Z"/>
+<path id="Center" fill="#ffcc57" stroke="#632e50" stroke-width="5" d="M180 144 C200 144 216 160 216 180 C216 200 200 216 180 216 C160 216 144 200 144 180 C144 160 160 144 180 144 Z"/>
+</svg>

@@ -1,0 +1,523 @@
+@tool
+extends RefCounted
+
+const Art=preload("../runtime/art.gd")
+const Layer=preload("../runtime/layer.gd")
+const Multi=preload("multi_frame.gd")
+var host
+var mode=""
+var target_kind=0 # Artwork, curve, fill, stroke, parent
+var picked_detail=[]
+var scope
+var levels=[]
+var back
+var multi=Multi.new()
+var roots=[]
+var trace=PackedVector2Array()
+var clicked
+var start=Vector2.ZERO
+var changing=false
+var canvas_scene
+var dragging_frame=false
+var pending_frame={}
+var swallow_release=false
+var watched_drawings=[]
+var repaint_queued=false
+const DRAG_THRESHOLD=5.0
+
+func setup(plugin):
+	host=plugin
+	back=host.button("‹ Назад",leave)
+	back.hide()
+
+func close():
+	watch_drawings([])
+	multi.close(host)
+	host=null
+
+func clear():
+	watch_drawings([])
+	mode=""
+	trace.clear()
+	clicked=null
+	dragging_frame=false
+	pending_frame={}
+	multi.cancel(host)
+	host.frame.cancel(host)
+
+func outside():
+	scope=null
+	levels.clear()
+	back.hide()
+
+func valid(n):
+	return is_instance_valid(n) and n.is_inside_tree() and (n==canvas_scene or n.owner==canvas_scene)
+
+func allowed(n):
+	if not valid(n) or not n.is_visible_in_tree():return false
+	var p=n
+	while p:
+		if p.get_meta("_edit_lock_",false):return false
+		if p==canvas_scene:return true
+		p=p.get_parent()
+	return false
+
+func inside(n):
+	return not is_instance_valid(scope) or scope==n or scope.is_ancestor_of(n)
+
+func sync(selected):
+	var scene=EditorInterface.get_edited_scene_root()
+	if scene!=canvas_scene:
+		clear()
+		outside()
+		canvas_scene=scene
+	if not valid(scope) or (not changing and selected.any(func(n):return not inside(n))):outside()
+	var targets=[]
+	for node in selected:
+		if not (node is Layer or node.has_meta("atelier_group")) or not allowed(node):
+			targets.clear()
+			break
+		if not selected.any(func(other):return other!=node and other.is_ancestor_of(node)):
+			targets.append(node)
+	if targets!=roots:
+		if dragging_frame and not roots.is_empty():active_frame().cancel(host)
+		dragging_frame=false
+		pending_frame={}
+	roots=targets
+	multi.sync(host,roots)
+	if scope:
+		back.text="‹ "+str(scope.name)
+		back.tooltip_text="Выйти на уровень выше · Esc"
+		back.show()
+
+func select_nodes(items):
+	var sel=EditorInterface.get_selection()
+	changing=true
+	sel.clear()
+	for node in items:
+		if valid(node):sel.add_node(node)
+	if items.size()==1:EditorInterface.edit_node(items[0])
+	host.sync()
+	changing=false
+
+func enter(art):
+	if not valid(art):return
+	var next=art
+	if art is Art and art.symbol:
+		next=art.original()
+		if not allowed(next):return
+	if not allowed(next) or next==scope:return
+	levels.append([scope,art])
+	scope=next
+	select_nodes([scope])
+	host.workspace.run("nodes" if scope is Art else "pick")
+	swallow_release=true
+
+func leave():
+	if levels.is_empty():return
+	var pair=levels.pop_back()
+	scope=pair[0] if valid(pair[0]) else null
+	back.visible=scope!=null
+	select_nodes([pair[1]] if valid(pair[1]) else [])
+	host.workspace.run("pick")
+
+func artwork():
+	var items=[]
+	if not is_instance_valid(canvas_scene):return items
+	for n in canvas_scene.find_children("*","Node2D",true,false):
+		if n is Art and allowed(n):items.append(n)
+	items.sort_custom(func(a,b):
+		var x=depth(a)
+		var y=depth(b)
+		return x>y if x!=y else a.is_greater_than(b))
+	return items
+
+func depth(n):
+	var z=0
+	while n is Node2D:
+		z+=n.z_index
+		if not n.z_as_relative:break
+		n=n.get_parent()
+	return z
+
+# Mirror the vector renderer, including cut stroke intervals.
+func screen_ink(xf,ink):
+	return {"points":xf*ink.points,"indices":ink.indices,"outlines":ink.outlines}
+
+func stroke_geometry(s,run,marks,xf,index):
+	if run.size()<2:return []
+	var r=Art.VariableStroke.representation(s,run,marks)
+	if r.kind=="none":return []
+	if r.kind=="mesh":
+		return [xf*run,false,0.0,index,screen_ink(xf,Art.VariableStroke.editor_ink(r.ink))]
+	return [xf*run,false,maxf(6.0,s.width*0.5*maxf(xf.x.length(),xf.y.length())+2.0),index]
+
+func geometry(art):
+	var paths=[]
+	art.refresh_values()
+	for i in art.document.shapes.size():
+		var s=art.document.shapes[i]
+		if not s.curve or (art.preview_layer!="" and (s.layers.is_empty() or s.layers[0]!=art.preview_layer)):continue
+		var xf=art.get_viewport_transform()*art.global_transform*s.matrix
+		var varied=not s.closed and not s.width_profile.is_empty()
+		var widths=[] if varied else null
+		var points=art.contour(s,widths)
+		if points.size()<2:continue
+		if s.fill.a>0 and points.size()>=3:
+			var polygon=points.duplicate()
+			if polygon[0]==polygon[-1]:polygon.resize(polygon.size()-1)
+			if polygon.size()>=3 and not Geometry2D.triangulate_polygon(polygon).is_empty():
+				# Exactly the same fill-band branch as Art.render_to:
+				# a legal clip may remove the *whole* polygon. Hole/invalid
+				# clips deliberately keep the original visible fill.
+				var pieces=[polygon]
+				var rule=art.patch_rule
+				if rule.get("band",false) and rule.enabled and rule.source==s.svg_id and rule.count==s.curve.point_count:
+					var fill_mask=art.mask_for(s)
+					if fill_mask.size()>=3:
+						var cut=Art.Seams.clip_band(polygon,fill_mask)
+						if cut.error=="":pieces=cut.pieces
+				for piece in pieces:paths.append([xf*piece,true,0.0,i])
+		if s.stroke.a<=0 or s.width<=0:continue
+		if s.closed and points[0]!=points[-1]:points.append(points[0])
+		var runs=[points]
+		var run_marks=[widths]
+		if art.masked(s):
+			var mask=art.mask_for(s)
+			if mask.size()>=3:
+				var marks=[]
+				var path=art.contour(s,marks)
+				var result=Art.Patch.cut(path,marks,art.patch_rule.spans,mask)
+				if result.removed>0:
+					runs=result.runs
+					run_marks=result.run_marks
+		for ri in runs.size():
+			var path=stroke_geometry(s,runs[ri],run_marks[ri],xf,i)
+			if not path.is_empty():paths.append(path)
+	return paths
+
+# Overlay preview uses the same local paths as the latest actual draw.
+# Hit testing always recomputes fresh geometry and includes its shape index.
+func visible_geometry(art):
+	if not art.overlay_ready:return geometry(art)
+	var result=[]
+	var world=art.get_viewport_transform()*art.global_transform
+	for item in art.overlay_paths:
+		var xf=world*item[0]
+		if item.size()>5:result.append([xf*item[1],false,0.0,item[4],screen_ink(xf,item[5])])
+		else:result.append([xf*item[1],item[2],0.0 if item[2] else maxf(6.0,item[3]*0.5*maxf(xf.x.length(),xf.y.length())+2.0),item[4]])
+	return result
+
+func watch_drawings(next):
+	for n in watched_drawings:
+		if is_instance_valid(n) and not next.has(n) and n.draw.is_connected(on_art_draw):n.draw.disconnect(on_art_draw)
+	for n in next:
+		if is_instance_valid(n) and not n.draw.is_connected(on_art_draw):n.draw.connect(on_art_draw)
+	watched_drawings=next
+
+func on_art_draw():
+	if repaint_queued:return
+	repaint_queued=true
+	finish_repaint.call_deferred()
+
+func finish_repaint():
+	repaint_queued=false
+	if is_instance_valid(host):host.update_overlays()
+
+func touches_ink(ink,p,poly):
+	var v=ink.points
+	for i in range(0,ink.indices.size(),3):
+		var tri=PackedVector2Array([v[ink.indices[i]],v[ink.indices[i+1]],v[ink.indices[i+2]]])
+		if poly.is_empty():
+			if Geometry2D.is_point_in_polygon(p,tri):return true
+		else:
+			for q in tri:
+				if Geometry2D.is_point_in_polygon(q,poly):return true
+			if Geometry2D.is_point_in_polygon(poly[0],tri):return true
+			for a in 3:
+				for j in poly.size():
+					if Geometry2D.segment_intersects_segment(tri[a-1],tri[a],poly[j-1],poly[j])!=null:return true
+	return false
+
+func draw_ink_fill(overlay,ink,color):
+	for i in range(0,ink.indices.size(),3):
+		overlay.draw_colored_polygon(PackedVector2Array([ink.points[ink.indices[i]],ink.points[ink.indices[i+1]],ink.points[ink.indices[i+2]]]),color)
+
+func draw_ink_outline(overlay,ink,color):
+	for ids in ink.outlines:
+		var line=PackedVector2Array()
+		for i in ids:line.append(ink.points[i])
+		if line.size()>1:overlay.draw_polyline(line,color,1.5,true)
+
+func touches(path,p,poly):
+	if path.size()>4:return touches_ink(path[4],p,poly)
+	var pts=path[0]
+	var fill=path[1]
+	if fill and Geometry2D.is_point_in_polygon(p,pts):return true
+	if poly.is_empty():
+		if not fill:
+			for i in range(1,pts.size()):
+				if p.distance_to(Geometry2D.get_closest_point_to_segment(p,pts[i-1],pts[i]))<=path[2]:return true
+		return false
+	if Geometry2D.is_point_in_polygon(pts[0],poly):return true
+	for i in range(0 if fill else 1,pts.size()):
+		for j in poly.size():
+			if Geometry2D.segment_intersects_segment(pts[i-1],pts[i],poly[j-1],poly[j])!=null:return true
+			if not fill and poly[j].distance_to(Geometry2D.get_closest_point_to_segment(poly[j],pts[i-1],pts[i]))<=path[2]:return true
+	return false
+
+func detail(p,kind=0):
+	for art in artwork():
+		if not inside(art):continue
+		var paths=geometry(art)
+		paths.reverse()
+		for path in paths:
+			if kind==2 and not path[1] or kind==3 and path[1]:continue
+			if touches(path,p,[]):return [art,path[3],path[1]]
+	return []
+
+func select_shape(hit):
+	if hit.is_empty() or host.chosen!=hit[0] or host.nodes.art!=hit[0]:return
+	var picker=host.nodes.picker
+	for i in picker.item_count:
+		if picker.get_item_metadata(i)==hit[1]:
+			if host.nodes.active!=hit[1]:
+				picker.select(i)
+				picker.item_selected.emit(i)
+			host.workspace.refresh()
+			return
+
+func ancestry(n):
+	var parents=[]
+	if not valid(n):return parents
+	var p=n.get_parent()
+	while valid(p):
+		if (p is Layer and not p is Art) or p.has_meta("atelier_group"):parents.append(p)
+		if p==canvas_scene:break
+		p=p.get_parent()
+	return parents
+
+func parent_choice(outer=false):
+	var selected=EditorInterface.get_selection().get_selected_nodes()
+	if selected.size()!=1:return
+	var parents=ancestry(selected[0])
+	if parents.is_empty():return
+	var next=parents[-1] if outer else parents[0]
+	if not allowed(next):return
+	outside()
+	select_nodes([next])
+	host.workspace.run("pick")
+
+# Passive panels retain their page; no transform and no interception of native nodes.
+func passive(e,keep_nodes=false):
+	if not e is InputEventMouseButton or e.button_index!=MOUSE_BUTTON_LEFT or not e.pressed:return false
+	var hit=detail(e.position,target_kind)
+	if hit.is_empty():
+		# In inactive Atelier panels, clicking empty canvas must not drop the
+		# native selection and with it Godot's canvas forwarding. Preserve panel.
+		if not host.workspace.native_selection and not roots.is_empty() and roots.all(func(n):return valid(n)):
+			swallow_release=true
+			return true
+		return false
+	var n=hit[0]
+	if e.alt_pressed or target_kind==4:
+		var parents=ancestry(n)
+		if not parents.is_empty():n=parents[0]
+	apply_click([n],e)
+	if keep_nodes and host.chosen is Art and allowed(host.chosen):
+		host.workspace.show_page(host.pen.panel)
+		host.nodes.toggle.button_pressed=true
+	select_shape(hit)
+	swallow_release=true
+	return true
+
+func hits(p,poly,folders,kind=0):
+	var found=[]
+	for art in artwork():
+		if not inside(art):continue
+		for path in geometry(art):
+			if kind==2 and not path[1] or kind==3 and path[1]:continue
+			if touches(path,p,poly):
+				var n=art
+				if folders and art!=scope and (art.get_parent() is Layer or art.get_parent().has_meta("atelier_group")):n=art.get_parent()
+				if not found.has(n):found.append(n)
+				if poly.is_empty():return found
+				break
+	return found
+
+func region():
+	if mode=="lasso":return trace
+	var a=trace[0]
+	var b=trace[-1]
+	return PackedVector2Array([a,Vector2(b.x,a.y),b,Vector2(a.x,b.y)])
+
+func active_frame():
+	return multi if roots.size()>1 else host.frame
+
+func subject():
+	return multi.proxy if roots.size()>1 else roots[0]
+
+func paint(overlay):
+	var watched=[]
+	if scope and valid(scope):
+		for n in artwork():
+			if inside(n):continue
+			watched.append(n)
+			for path in visible_geometry(n):
+				if path.size()>4:draw_ink_fill(overlay,path[4],Color(0.1,0.13,0.18,0.65))
+				elif path[1]:overlay.draw_colored_polygon(path[0],Color(0.1,0.13,0.18,0.59))
+				else:overlay.draw_polyline(path[0],Color(0.1,0.13,0.18,0.65),path[2]*2)
+	if mode=="":
+		watch_drawings(watched)
+		return
+	if not roots.is_empty() and roots.all(func(n):return valid(n)):
+		for root in roots:
+			var drawings=[root] if root is Art else root.find_children("*","Node2D",true,false)
+			for drawing in drawings:
+				if not drawing is Art or not drawing.is_visible_in_tree():continue
+				if not watched.has(drawing):watched.append(drawing)
+				for path in visible_geometry(drawing):
+					if target_kind in [1,2,3] and root is Art and host.nodes.art==root and host.nodes.active>=0 and path[3]!=host.nodes.active:continue
+					if target_kind==2 and not path[1] or target_kind==3 and path[1]:continue
+					if path.size()>4:draw_ink_outline(overlay,path[4],Color("72ffdc"))
+					else:
+						if path[1]:path[0].append(path[0][0])
+						overlay.draw_polyline(path[0],Color("72ffdc"),1.5,true)
+		if not host.workspace.key_held() and not roots.any(func(n):return host.workspace.layers.protected(n,true)):active_frame().paint(overlay,subject(),true)
+	watch_drawings(watched)
+	if trace.size()>1:
+		var poly=region().duplicate()
+		poly.append(poly[0])
+		overlay.draw_polyline(poly,Color("162b40"),3.0)
+		overlay.draw_polyline(poly,Color("78f5df"),1.4)
+
+func frame_allowed():
+	return host.workspace.layers.pose_lock_reason().is_empty() and not roots.is_empty() and roots.all(func(n):return allowed(n) and not host.workspace.layers.protected(n,true))
+
+func apply_click(items,e,area=false):
+	var chosen=roots.duplicate() if e.shift_pressed or e.ctrl_pressed else []
+	for n in items:
+		if e.ctrl_pressed or (chosen.has(n) and not area):chosen.erase(n)
+		elif not chosen.has(n):chosen.append(n)
+	# A neutral miss is a Figure-level selection in Atelier, not a fully
+	# unselected native editor. Multi-Figure selections never pick an arbitrary
+	# context; keep the prior valid rows. Held key context stays untouched.
+	if chosen.is_empty() and not host.workspace.native_selection:
+		if not host.workspace.key_held() and allowed(host.rig.root):chosen=[host.rig.root]
+		else:chosen=roots.filter(func(n):return valid(n))
+		if chosen==roots:return
+	select_nodes(chosen)
+
+func hold_frame(e):
+	pending_frame={"press":e.duplicate(),"roots":roots.duplicate()}
+	return true
+
+func handle(e):
+	# A double-click can switch to Nodes before its release. Eat only the
+	# corresponding release, never the next click in the node editor.
+	if swallow_release and e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT:
+		swallow_release=false
+		if not e.pressed:return true
+	if e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE:
+		if not pending_frame.is_empty():pending_frame={}
+		elif dragging_frame:clear_drag()
+		elif not trace.is_empty():trace.clear()
+		elif scope and not host.nodes.drag and not host.pen.draft and host.frame.drag.is_empty():leave()
+		else:return false
+		return true
+	if mode=="":return false
+	if not pending_frame.is_empty():
+		if e is InputEventKey and e.pressed and e.ctrl_pressed and e.keycode==KEY_Z:
+			pending_frame={}
+			return false
+		if e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_RIGHT and e.pressed:
+			pending_frame={}
+			return true
+		if e is InputEventMouseMotion:
+			if (e.button_mask&MOUSE_BUTTON_MASK_LEFT)==0:
+				pending_frame={}
+				return false
+			if not frame_allowed() or pending_frame.roots!=roots:
+				pending_frame={}
+				return true
+			if e.position.distance_to(start)>=DRAG_THRESHOLD and (e.button_mask&MOUSE_BUTTON_MASK_LEFT)!=0:
+				var press=pending_frame.press
+				pending_frame={}
+				var f=active_frame()
+				f.begin(host,subject(),press)
+				dragging_frame=not f.drag.is_empty()
+				if dragging_frame:f.input(host,subject(),e)
+			return true
+		if e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT and not e.pressed:
+			pending_frame={}
+			# Click-through on visible leaf; a stationary frame handle outside
+			# artwork simply retains the selection.
+			if valid(clicked):apply_click([clicked],e)
+			return true
+		if e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT and e.pressed:
+			# Recover if release was lost outside the canvas.
+			pending_frame={}
+		else:return false
+	if dragging_frame:
+		if roots.is_empty():return false
+		if e is InputEventMouseMotion and (e.button_mask&MOUSE_BUTTON_MASK_LEFT)==0:
+			clear_drag()
+			return false
+		if e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT and e.pressed:
+			clear_drag()
+		else:
+			var f=active_frame()
+			f.input(host,subject(),e)
+			dragging_frame=not f.drag.is_empty()
+			return true
+	if e is InputEventMouseMotion and not trace.is_empty():
+		if e.position.distance_to(trace[-1])>=2:trace.append(e.position)
+		return true
+	if not e is InputEventMouseButton:return false
+	if e.button_index==2 and e.pressed:
+		if not trace.is_empty():trace.clear()
+		elif scope:leave()
+		else:return false
+		return true
+	if e.button_index!=1:return false
+	if e.pressed:
+		start=e.position
+		trace.clear()
+		picked_detail=detail(start,target_kind)
+		clicked=picked_detail[0] if not picked_detail.is_empty() else null
+		if clicked and (e.alt_pressed or target_kind==4):
+			var parents=ancestry(clicked)
+			if not parents.is_empty() and inside(parents[0]):clicked=parents[0]
+		if e.double_click:
+			if not host.workspace.layers.pose_lock_reason().is_empty():
+				if clicked:apply_click([clicked],e)
+				swallow_release=true
+			elif clicked:
+				enter(clicked)
+				select_shape(picked_detail)
+			elif scope:leave()
+			return true
+		if mode=="pick" and target_kind in [0,4] and frame_allowed() and not e.shift_pressed and not e.ctrl_pressed and not e.alt_pressed:
+			var f=active_frame()
+			var data=f.layout(subject())
+			if f.hit(data,start)!=f.MOVE or (clicked and roots.any(func(n):return n==clicked or n.is_ancestor_of(clicked))):
+				return hold_frame(e)
+		trace.append(start)
+	elif not trace.is_empty():
+		trace.append(e.position)
+		var area=trace.size()>=3 and (start.distance_to(e.position)>4 or trace.size()>4)
+		var result=hits(start,region(),e.alt_pressed or target_kind==4,target_kind) if area else ([clicked] if valid(clicked) else [])
+		trace.clear()
+		if area:result=result.filter(func(n):return not result.any(func(other):return n!=other and other.is_ancestor_of(n)))
+		apply_click(result,e,area)
+		if not area and target_kind in [1,2,3]:select_shape(picked_detail)
+		if area and mode=="lasso" and not roots.is_empty():
+			mode="pick"
+			host.workspace.refresh()
+	return true
+
+func clear_drag():
+	active_frame().cancel(host)
+	dragging_frame=false
+
+

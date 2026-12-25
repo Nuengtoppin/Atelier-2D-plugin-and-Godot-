@@ -1,0 +1,88 @@
+<?xml version='1.0' encoding='utf-8'?>
+<ns0:DOMDocument xmlns:ns0="http://ns.adobe.com/xfl/2008/" width="300" height="240" currentTimeline="1" xflVersion="23.0" creatorInfo="Adobe Animate" platform="Windows" versionInfo="Saved by Animate Windows 24.0 build 28" majorVersion="24" buildNumber="28" viewAngle3D="31.7033311465608" vanishingPoint3DX="150" vanishingPoint3DY="120" nextSceneIdentifier="2" playOptionsPlayLoop="false" playOptionsPlayPages="false" playOptionsPlayFrameActions="false" filetypeGUID="DD0DDBBF-5BEF-45B2-9F24-A3048D2A676F" fileGUID="1ADE5CA16D35C34299D8C53FF789F67A">
+     <ns0:timelines>
+          <ns0:DOMTimeline name="Монтажный кадр 1" layerDepthEnabled="true">
+               <ns0:layers>
+                    <ns0:DOMLayer name="BadgeDetail" color="#9933CC" current="true" isSelected="true" autoNamed="false">
+                         <ns0:frames>
+                              <ns0:DOMFrame index="0" keyMode="9728">
+                                   <ns0:elements>
+                                        <ns0:DOMShape>
+                                             <ns0:strokes>
+                                                  <ns0:StrokeStyle index="1">
+                                                       <ns0:SolidStroke scaleMode="normal">
+                                                            <ns0:fill>
+                                                                 <ns0:SolidColor />
+                                                            </ns0:fill>
+                                                       </ns0:SolidStroke>
+                                                  </ns0:StrokeStyle>
+                                             </ns0:strokes>
+                                             <ns0:edges>
+                                                  <ns0:Edge strokeStyle="1" edges="!2000 3200|4220 1640" />
+                                             </ns0:edges>
+                                        </ns0:DOMShape>
+                                   </ns0:elements>
+                              </ns0:DOMFrame>
+                         </ns0:frames>
+                    </ns0:DOMLayer>
+                    <ns0:DOMLayer name="BadgeLight" color="#9933CC" autoNamed="false">
+                         <ns0:frames>
+                              <ns0:DOMFrame index="0" keyMode="9728">
+                                   <ns0:elements>
+                                        <ns0:DOMShape>
+                                             <ns0:fills>
+                                                  <ns0:FillStyle index="1">
+                                                       <ns0:SolidColor color="#993399" />
+                                                  </ns0:FillStyle>
+                                             </ns0:fills>
+                                             <ns0:strokes>
+                                                  <ns0:StrokeStyle index="1">
+                                                       <ns0:SolidStroke scaleMode="normal">
+                                                            <ns0:fill>
+                                                                 <ns0:SolidColor />
+                                                            </ns0:fill>
+                                                       </ns0:SolidStroke>
+                                                  </ns0:StrokeStyle>
+                                             </ns0:strokes>
+                                             <ns0:edges>
+                                                  <ns0:Edge fillStyle1="1" strokeStyle="1" edges="!2240 1530[2240 1766 2073 1933!2073 1933[1906 2100 1670 2100!1670 2100[1434 2100 1267 1933!1267 1933[1100 1766 1100 1530!1100 1530[1100 1294 1267 1127!1267 1127[1434 960 1670 960!1670 960[1906 960 2073 1127!2073 1127[2240 1294 2240 1530" />
+                                             </ns0:edges>
+                                        </ns0:DOMShape>
+                                   </ns0:elements>
+                              </ns0:DOMFrame>
+                         </ns0:frames>
+                    </ns0:DOMLayer>
+                    <ns0:DOMLayer name="BadgeBase" color="#00FFFF" autoNamed="false">
+                         <ns0:frames>
+                              <ns0:DOMFrame index="0" keyMode="9728">
+                                   <ns0:elements>
+                                        <ns0:DOMShape>
+                                             <ns0:fills>
+                                                  <ns0:FillStyle index="1">
+                                                       <ns0:SolidColor color="#227799" />
+                                                  </ns0:FillStyle>
+                                             </ns0:fills>
+                                             <ns0:strokes>
+                                                  <ns0:StrokeStyle index="1">
+                                                       <ns0:SolidStroke scaleMode="normal">
+                                                            <ns0:fill>
+                                                                 <ns0:SolidColor />
+                                                            </ns0:fill>
+                                                       </ns0:SolidStroke>
+                                                  </ns0:StrokeStyle>
+                                             </ns0:strokes>
+                                             <ns0:edges>
+                                                  <ns0:Edge fillStyle1="1" strokeStyle="1" edges="!940 600|4460 600!4460 600[4700 600 4700 840!4700 840|4700 3660!4700 3660[4700 3900 4460 3900!4460 3900|940 3900!940 3900[700 3900 700 3660!700 3660|700 840!700 840[700 600 940 600" />
+                                             </ns0:edges>
+                                        </ns0:DOMShape>
+                                   </ns0:elements>
+                              </ns0:DOMFrame>
+                         </ns0:frames>
+                    </ns0:DOMLayer>
+               </ns0:layers>
+          </ns0:DOMTimeline>
+     </ns0:timelines>
+     <ns0:scripts />
+     <ns0:PrinterSettings />
+     <ns0:publishHistory />
+</ns0:DOMDocument>
