@@ -1,45 +1,54 @@
 # Atelier 2D for Godot
 
-**Development preview 07** · Godot 4.7.2 · MIT
+**[Public beta · v0.26.0-beta.1](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/releases/tag/v0.26.0-beta.1)** · Godot 4.7.2 · English / Русский · [MIT](LICENSE)
 
-Atelier is a vector-art authoring and rigging add-on for Godot. Edit layered Bézier artwork in the 2D editor, attach it to bones, apply corrective shapes and deformers, and retain procedural deformation in the game runtime. The goal is a game-ready authoring workflow, not a replacement for every feature of a dedicated animation package.
+Draw Bézier curves, rig them with bones and refine the outline while the character is posed. Atelier adds an **Edit** workspace to Godot, with a frame-by-frame timeline and actions you can trigger from GDScript.
 
-![Atelier sleeve template, original and independent copy](docs/screenshots/sleeve-template.png)
+| Try the beta with sample scenes | Use Atelier in your own project |
+| --- | --- |
+| **[↓ Download test project · ZIP](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/releases/download/v0.26.0-beta.1/Atelier2D-0.26.0-beta.1-test-project.zip)** | **[↓ Download plugin only · ZIP](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/releases/download/v0.26.0-beta.1/Atelier2D-0.26.0-beta.1-plugin.zip)** |
+| Extract the ZIP, import `project.godot` and open a test scene. The plugin is enabled. | Copy `addons/atelier` into a **copy** of your project. Enable **Atelier 2D** in **Project Settings → Plugins**. |
 
-## What you can try
+**[Browse the beta source](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/tree/v0.26.0-beta.1)**. The **Code → Download ZIP** menu on `main` still gives you Preview 07.
 
-- Select artwork directly on the canvas, including overlapping objects; edit points, curves, fills, and strokes with contextual controls.
-- Build Bone2D rigs, weights, shared parameters, corrective keys, Warp and silhouette cages.
-- Attach points to curves or mesh triangles; use the supported seam and sliding attachment modes.
-- Inspect active effects, their evaluation stages and influence, and compare the source contour with the final one.
-- Duplicate a Figure template, replace its artwork, and adjust it independently of the original.
-- Import supported SVG paths as editable vector artwork rather than a raster texture.
+[Release notes](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/releases/tag/v0.26.0-beta.1) · [Artist guide](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/blob/v0.26.0-beta.1/docs/README.md) · [Tools and shortcuts](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/blob/v0.26.0-beta.1/docs/tools.md) · [SHA-256 checksums](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/releases/download/v0.26.0-beta.1/SHA256SUMS.txt) · [Русский](#русский)
 
-![Contour editing and effect inspection](docs/screenshots/contour-effects.png)
+## What you can do in Edit
 
-## Getting started
+- **Draw** — create layered vector artwork, edit anchors and handles, and import supported SVG paths as editable curves.
+- **Rig** — build bone chains with Godot’s `Skeleton2D` and `Bone2D`, bind artwork and preview a bend before applying it.
+- **Deform** — paint weights, bend several layers with a shared Warp grid and use seams to keep contours together.
+- **Motion** — correct a shape at one pose, swap drawings on the timeline and play actions such as `blink` in a game.
 
-1. Clone or download this repository, then open `project.godot` in Godot 4.7.2. The add-on is enabled in the demonstration project.
-2. Open `Workshop.tscn` for a blank workspace, `proof/TieIntegrated_Run_7590384.tscn` for a rigged tie, or `proof/SleeveStudio07.tscn` for the reusable sleeve template example. Use **Save Scene As** before editing the examples. F6 runs the current scene.
-3. For Windows launchers (`Workshop.bat`, `Tie.bat`, `Sleeve.bat`), set the `GODOT` environment variable to your Godot executable, or make `godot.exe` available on PATH.
-4. For a separate Godot project, copy only `addons/atelier/` (including `.uid` files), enable Atelier 2D in **Project Settings → Plugins**, and open your own Node2D scene. The full runtime folder must remain available for live deformations.
+## Two beta test scenes
 
-## Documentation and verification
+| [Tie · rigging and deformation](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/blob/v0.26.0-beta.1/docs/beta-tests.md#tie--rig-and-deformation) | [Mole · frames and game actions](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/blob/v0.26.0-beta.1/docs/beta-tests.md#mole--frames-and-game-actions) |
+| --- | --- |
+| [![Tie with a two-bone rig in Edit](https://raw.githubusercontent.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/v0.26.0-beta.1/docs/screenshots/beta-tie.png)](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/blob/v0.26.0-beta.1/docs/screenshots/beta-tie.png) | [![Mole on frame 13 with seven timeline tracks](https://raw.githubusercontent.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/v0.26.0-beta.1/docs/screenshots/beta-mole.png)](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/blob/v0.26.0-beta.1/docs/screenshots/beta-mole.png) |
+| `proof/TieIntegrated_Run_7590384.tscn` | `AnimateDemo/Studio.tscn` |
+| In **Rig**, preview a 15° bend on `Bone_2`. Reset the pose, then move the center of the Warp grid. Watch how the stripe follows the fabric. | Select `Знак`, open **Motion → Time clips** and compare frames **13** and **19**. Press **F5** to try two independently controlled instances. |
 
-- [Start here / Руководство](START_HERE_07.md)
-- [Artist workspace](ARTIST_WORKSPACE_07.md), [overlapping selection](CHOICE_07.md), [effects](EFFECTS_07.md)
-- [Sleeve template](SLEEVE_TEMPLATE_07.md), [portable add-on and runtime](PORTABLE_07.md)
-- [Preview 07 notes and limitations](RELEASE_NOTES_07.md)
-- `RunChecks.ps1` runs the regression suite in a disposable copy. The integrated build passed 233 Godot checks (one expected headless skip), 10 Python checks, and 16 additional portability checks. The runtime-only PCK was actually exported and launched with installed Godot; a standalone executable export was not verified.
+For a closer look at editing in a pose, [adjust the sleeve at 20°](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/blob/v0.26.0-beta.1/docs/beta-tests.md#sleeve--correct-one-pose) and compare the neighboring poses.
 
-## Status
+## Before you test
 
-This is a development preview, **not beta 1.0**. SVG support covers a subset of paths and styles; this is not a general FLA/SWF project reader. Some combined deformation and contact modes are limited, and full cloth physics, Android performance and all authoring workflows have not been verified. See the release notes for exact boundaries. No external game assets are included.
+Tested on **Windows 11 with Godot 4.7.2 .NET** and the Compatibility renderer. The plugin uses GDScript. The interface follows Godot’s editor language. Russian and English are supported, with English as the fallback. Scene and track names keep their original spelling.
+
+Use **Save Scene As…** before editing a sample. The Tie stripe can fall back to its original shape if a stitch fails. In Studio, eye variants may overlap until you select a frame. SVG import is partial and Animate import is experimental.
+
+[Known issues and workarounds](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/blob/v0.26.0-beta.1/docs/limitations.md) · [Report a bug](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/issues/new)
 
 ## Русский
 
-Atelier 2D — независимый инструмент для редактирования векторной графики, риггинга и деформаций в Godot. Открой `Workshop.tscn`, готовый пример галстука или рукава. [Краткая инструкция](START_HERE_07.md) и [заметки о версии](RELEASE_NOTES_07.md) на русском. Проект пока в разработке.
+**[Публичная бета v0.26.0-beta.1](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/releases/tag/v0.26.0-beta.1)** добавляет в Godot рабочий экран **Edit** для рисования, риггинга, правки кривых в позе и покадровой анимации. Язык интерфейса берётся из настроек редактора.
 
-## License and contributions
+[Скачать проект со стендами](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/releases/download/v0.26.0-beta.1/Atelier2D-0.26.0-beta.1-test-project.zip) · [Скачать только плагин](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/releases/download/v0.26.0-beta.1/Atelier2D-0.26.0-beta.1-plugin.zip)
 
-[MIT](LICENSE). Issues, feedback and pull requests are welcome. Please include a minimal reproducible example when reporting a problem.
+Для первой пробы распакуйте проект и импортируйте `project.godot`. На галстуке проверьте сгиб и деформацию, а на кроте сравните кадры **13** и **19**. **F5** запускает игровую сцену с двумя кротами. Работайте с копиями сцен.
+
+<details>
+<summary>Preview 07 · earlier version on main</summary>
+
+The files on `main` belong to the earlier development preview. Its [getting started guide](START_HERE_07.md), [artist workspace](ARTIST_WORKSPACE_07.md), [selection tools](CHOICE_07.md), [effects](EFFECTS_07.md), [sleeve template](SLEEVE_TEMPLATE_07.md), [portable runtime](PORTABLE_07.md) and [release notes](RELEASE_NOTES_07.md) apply to that version.
+
+</details>
