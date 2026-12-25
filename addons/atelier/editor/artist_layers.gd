@@ -131,11 +131,25 @@ func setup():
 	if "--workshop" in OS.get_cmdline_user_args():open_workshop.call_deferred()
 
 func open_workshop():
+	# The launcher runs asynchronously during editor layout restoration. Do
+	# not steal a different scene or an author's active grouped transaction.
+	var first_scene_id=0
 	for i in 45:
 		if not alive:return
+		var current=EditorInterface.get_edited_scene_root()
+		var current_id=current.get_instance_id() if is_instance_valid(current) else 0
+		if first_scene_id!=0 and current_id!=first_scene_id:return
+		if current_id!=0:first_scene_id=current_id
 		await host.get_tree().process_frame
-	if not alive:return
+	if not alive or host.group_keys.active or host.workspace.key_held():return
+	var current=EditorInterface.get_edited_scene_root()
+	if first_scene_id!=0 and (not is_instance_valid(current) or current.get_instance_id()!=first_scene_id):return
+	# Godot can detach a dock during loading/rebuilding layout. The launch
+	# helper must not call make_visible on a detached node; manual show()
+	# remains available via the normal Layers button and dock menu.
+	if not is_instance_valid(dock) or not dock.is_inside_tree():return
 	EditorInterface.set_main_screen_editor("2D")
+	if not dock.is_inside_tree():return
 	show()
 	host.workspace.run("pick")
 
