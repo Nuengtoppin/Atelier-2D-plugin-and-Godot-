@@ -25,6 +25,7 @@ var order=[]
 var selected=[]
 var signature=[]
 var commands=[]
+var context_groups={}
 var syncing=false
 var queued=false
 var pending_selection=false
@@ -78,10 +79,19 @@ func setup():
 	direct.add_child(help_button)
 	button(direct,"Warp","Общая сетка для выбранного рисунка или группы/групп",run.bind("warp"))
 	var actions=help_button.get_popup()
-	for a in [["Кости: создать цепь","chain"],["Кости: тянуть сустав / конец","joint"],["Кости: привязать рисунок","bind"],["Кости: повернуть позу","pose"],["Сетка и веса","weights"],["Влияния / приоритеты","fx"],["Скользящий шов","slide"],["Температура шва","seam"],["Температура Warp","linewarp"],["Температура костей","linebone"],["Температура физики","physics"],["Стыки","joins"],["Автопатч","patch"],["Ключи формы","keys"],["Групповой ключ","group_keys"],["Поле XY","xy"],["Моторчики","motors"]]:
-		actions.add_item(a[0])
-		actions.set_item_metadata(actions.item_count-1,a[1])
-	actions.index_pressed.connect(func(i):run(str(actions.get_item_metadata(i))))
+	for group in [
+		["Кости / сетка","HelpBones",[["Создать цепь","chain"],["Тянуть сустав / конец","joint"],["Привязать рисунок","bind"],["Повернуть позу","pose"],["Сетка и веса","weights"]]],
+		["Связи / маски","HelpLinks",[["Влияния / приоритеты","fx"],["Скользящий шов","slide"],["Стыки","joins"],["Автопатч","patch"]]],
+		["Кисти температуры","HelpPaint",[["Шов","seam"],["Warp","linewarp"],["Кости","linebone"],["Физика","physics"]]],
+		["Ключи / движение","HelpMotion",[["Ключи формы","keys"],["Групповой ключ","group_keys"],["Поле XY","xy"],["Моторчики","motors"]]]]:
+		var popup=PopupMenu.new()
+		popup.name=group[1]
+		actions.add_child(popup)
+		actions.add_submenu_item(group[0],group[1])
+		for a in group[2]:
+			popup.add_item(a[0])
+			popup.set_item_metadata(popup.item_count-1,a[1])
+		popup.index_pressed.connect(help_action.bind(popup))
 	list.columns=2
 	list.set_column_expand(0,true)
 	list.set_column_expand(1,false)
@@ -107,6 +117,12 @@ func setup():
 	list.item_mouse_selected.connect(on_mouse)
 	list.button_clicked.connect(on_layer_button)
 	context.id_pressed.connect(on_command)
+	for key in ["ArtistCreate","ArtistRig","ArtistBrush","ArtistKeys"]:
+		var sub=PopupMenu.new()
+		sub.name=key
+		context.add_child(sub)
+		sub.id_pressed.connect(on_command)
+		context_groups[key]=sub
 	host.menu.add_child(context)
 	host.add_dock(dock)
 	dock.visibility_changed.connect(schedule)
@@ -148,6 +164,9 @@ func close():
 	host.remove_dock(dock)
 	dock.queue_free()
 	context.queue_free()
+
+func help_action(i,popup):
+	if i>=0 and i<popup.item_count:run(str(popup.get_item_metadata(i)))
 
 func schedule():
 	if not alive or queued:return
@@ -381,16 +400,13 @@ func canvas_input(e):
 	if primitive_mode!="":return primitive_input(e)
 	if host.picking.mode=="" or host.picking.dragging_frame or not host.picking.trace.is_empty() or not host.picking.pending_frame.is_empty():return false
 	if not e is InputEventMouseButton or e.button_index!=MOUSE_BUTTON_RIGHT or not e.pressed or pose_drag():return false
-	var hit=host.picking.detail(e.position,host.picking.target_kind)
-	if hit.is_empty():return false
-	var n=hit[0]
-	if e.alt_pressed or host.picking.target_kind==4:
-		var parents=host.picking.ancestry(n)
-		if not parents.is_empty() and host.picking.inside(parents[0]):n=parents[0]
+	var overlap=host.picking.overlap_candidates(e.position,host.picking.target_kind,e.alt_pressed)
+	if overlap.is_empty():return false
+	var n=overlap[0].node
 	var sel=EditorInterface.get_selection().get_selected_nodes()
 	if not sel.any(func(other):return other==n or other.is_ancestor_of(n)):
 		host.picking.select_nodes([n])
-	show_context()
+	show_context(overlap,e.position,e.alt_pressed)
 	return true
 
 func pose_drag():
@@ -421,15 +437,22 @@ func pose_lock_reason():
 		return "Открыт просмотр клипа / XY. Вернитесь к основе перед правкой рисунка."
 	return ""
 
-func command(title,id,why=""):
+func command(title,id,why="",menu:PopupMenu=null):
 	var index=commands.size()
 	commands.append(id)
-	context.add_item(title,1000+index)
+	var destination=menu if menu!=null else context
+	destination.add_item(title,1000+index)
 	if not why.is_empty():
-		context.set_item_disabled(context.item_count-1,true)
-		context.set_item_tooltip(context.item_count-1,why)
+		destination.set_item_disabled(destination.item_count-1,true)
+		destination.set_item_tooltip(destination.item_count-1,why)
 
-func show_context():
+func context_group(title,key):
+	var sub=context_groups[key]
+	sub.clear()
+	context.add_submenu_item(title,key)
+	return sub
+
+func show_context(overlap=[],overlap_pos=Vector2.ZERO,overlap_alt=false):
 	var selection=EditorInterface.get_selection().get_selected_nodes()
 	var one=selection[0] if selection.size()==1 else null
 	var art=one if one is Art else null
@@ -443,33 +466,36 @@ func show_context():
 	context.clear()
 	commands.clear()
 	context.add_separator("Выбор · "+(str(one.name) if one else str(selection.size())))
+	host.picking.add_overlap_menu(context,overlap,overlap_pos,overlap_alt)
 	var ancestors=host.picking.ancestry(one)
 	if not ancestors.is_empty():
 		command("Родитель: "+str(ancestors[0].name),"parent")
 		if ancestors.size()>1:command("Верхняя группа: "+str(ancestors[-1].name),"outer")
-	command("Новая линия · открытая","line",lock)
-	command("Новый контур · замкнутый без заливки","outline",lock)
-	command("Новая фигура · заливка","form",lock)
-	command("Переключить заливку","fill",lock if not lock.is_empty() else ("" if is_instance_valid(closed_shape(art)) and usable else "Выберите замкнутый контур."))
-	command("Прямоугольник","rectangle",lock)
-	command("Эллипс","ellipse",lock)
 	command("Править узлы","nodes",lock if not lock.is_empty() else ("" if has_curve else need_curve))
 	command("Перо","pen",lock if not lock.is_empty() else ("" if usable else one_reason))
-	if host.workspace.key_held():command("Вернуться к удержанному ключу","keys")
-	else:command("Ключи формы","keys","" if has_curve else need_curve)
-	command("Групповой ключ…","group_keys",lock)
-	context.add_separator("Привязки и эффекты")
+	var create=context_group("Создать / оформление","ArtistCreate")
+	command("Новая линия · открытая","line",lock,create)
+	command("Новый контур · замкнутый без заливки","outline",lock,create)
+	command("Новая фигура · заливка","form",lock,create)
+	command("Прямоугольник","rectangle",lock,create)
+	command("Эллипс","ellipse",lock,create)
+	command("Переключить заливку","fill",lock if not lock.is_empty() else ("" if is_instance_valid(closed_shape(art)) and usable else "Выберите замкнутый контур."),create)
+	context.add_separator("Воздействия")
 	command("Воздействия… · назначения и порядок", "effects_context")
 	command("Назначить / открыть общий Warp","warp",lock if not lock.is_empty() else ("" if not host.warp_tool.drawings().is_empty() else "Выберите рисунки с кривыми или их папку."))
-	command("Общая сетка по силуэту (треугольники)","weights",lock if not lock.is_empty() else ("" if (selection.size()==1 or host.weights.selection_owner()!=null) else "Выберите одну группу или все её видимые части."))
-	command("Скользящий шов…","slide",lock if not lock.is_empty() else ("" if has_curve else need_curve))
-	command("Связать участки (Стыки)…","joins",lock if not lock.is_empty() else ("" if closed else "Выберите замкнутый контур."))
-	command("Поверхность рисунка…","surface",lock if not lock.is_empty() else ("" if filled else "Нужна замкнутая заливка."))
-	command("Кисть температуры шва…","seam",lock if not lock.is_empty() else ("" if has_curve else need_curve))
-	command("Кисть температуры Warp…","linewarp",lock if not lock.is_empty() else ("" if has_curve else need_curve))
-	command("Автопатч… · маска штриха","patch",lock if not lock.is_empty() else ("" if has_curve else need_curve))
-	command("Отделить дугу в складку","unavailable","В этой сборке не перенесено; существующий скользящий шов не заменяет отделение дуги.")
-	command("Сшить концы кривых","unavailable","В этой сборке нет постоянной связи концов векторных путей.")
+	var rig_menu=context_group("Сетка / связи / поверхность","ArtistRig")
+	command("Общая сетка по силуэту (треугольники)","weights",lock if not lock.is_empty() else ("" if (selection.size()==1 or host.weights.selection_owner()!=null) else "Выберите одну группу или все её видимые части."),rig_menu)
+	command("Скользящий шов…","slide",lock if not lock.is_empty() else ("" if has_curve else need_curve),rig_menu)
+	command("Связать участки (Стыки)…","joins",lock if not lock.is_empty() else ("" if closed else "Выберите замкнутый контур."),rig_menu)
+	command("Поверхность рисунка…","surface",lock if not lock.is_empty() else ("" if filled else "Нужна замкнутая заливка."),rig_menu)
+	command("Автопатч… · маска штриха","patch",lock if not lock.is_empty() else ("" if has_curve else need_curve),rig_menu)
+	var brushes=context_group("Кисти температуры","ArtistBrush")
+	command("Температура шва…","seam",lock if not lock.is_empty() else ("" if has_curve else need_curve),brushes)
+	command("Температура Warp…","linewarp",lock if not lock.is_empty() else ("" if has_curve else need_curve),brushes)
+	var keys_menu=context_group("Ключи формы / группы","ArtistKeys")
+	if host.workspace.key_held():command("Вернуться к удержанному ключу","keys","",keys_menu)
+	else:command("Ключи формы","keys","" if has_curve else need_curve,keys_menu)
+	command("Групповой ключ…","group_keys",lock,keys_menu)
 	context.popup(Rect2i(Vector2i(host.get_tree().root.get_mouse_position()),Vector2i.ZERO))
 
 func on_command(id):

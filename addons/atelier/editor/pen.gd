@@ -19,7 +19,7 @@ var panel := VBoxContainer.new()
 var enabled := CheckButton.new()
 var list := OptionButton.new()
 var fill := ColorPickerButton.new()
-var style_row:=HBoxContainer.new()
+var style_row:=HFlowContainer.new()
 var style_title:=Label.new()
 var fill_switch:=Button.new()
 var stroke_switch:=Button.new()
@@ -59,6 +59,9 @@ func setup(plugin):
 	close_btn.text = "Замкнуть"
 	close_btn.pressed.connect(_close)
 	row.add_child(close_btn)
+	style_row.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	style_row.add_theme_constant_override("h_separation",5)
+	style_row.add_theme_constant_override("v_separation",2)
 	host.add_control_to_container(EditorPlugin.CONTAINER_CANVAS_EDITOR_BOTTOM,style_row)
 	style_row.add_child(style_title)
 	style_title.text="Рисунок"
@@ -134,9 +137,13 @@ func _paint(row: HBoxContainer, title: String, picker: ColorPickerButton, color:
 	picker.tooltip_text = "Для отключения установите альфа-канал в 0"
 
 func _selection() -> void:
-	creation_kind=""
 	var selected := EditorInterface.get_selection().get_selected_nodes()
-	target = selected[0] as Art if selected.size() == 1 else null
+	var next=selected[0] as Art if selected.size()==1 else null
+	if next==target and is_instance_valid(next):
+		if not is_same(target.document,last_doc):_refresh()
+		return
+	creation_kind=""
+	target=next
 	active = ""
 	extending = true
 	enabled.disabled = not is_instance_valid(target)
@@ -184,7 +191,7 @@ func _refresh() -> void:
 	var s := _shape()
 	if s and creation_kind=="":
 		load_style(s)
-	close_btn.disabled = not s or s.closed or s.curve.point_count < 2
+	close_btn.disabled = creation_kind=="line" or not s or s.closed or s.curve.point_count < 2
 	_message()
 
 func _message() -> void:
@@ -199,6 +206,7 @@ func _message() -> void:
 		elif creation_kind=="outline":mode="Замкнутый контур: первая точка или Enter замкнуть, без заливки"
 		elif creation_kind=="form":mode="Форма: первая точка или Enter замкнуть и залить"
 		hint.text = mode + ". Тяните узлы и ручки. Shift от узла — пара ручек. Enter — завершить, Esc — отменить жест."
+	if host.workspace.draw_quick.alive:host.workspace.draw_quick.refresh()
 
 func _choose(i: int) -> void:
 	active = list.get_item_text(i) if i > 0 else ""
@@ -233,6 +241,7 @@ func _finish() -> void:
 	else:_message()
 
 func _close() -> void:
+	if creation_kind=="line":return
 	var s := _shape()
 	if not s or s.closed or s.curve.point_count < 2:
 		return

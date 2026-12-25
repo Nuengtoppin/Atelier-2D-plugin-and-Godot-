@@ -163,7 +163,6 @@ func setup():
 	alive=true
 	dock.visibility_changed.connect(schedule)
 	schedule()
-	if "--design" in OS.get_cmdline_user_args():open_scene.call_deferred()
 
 func close():
 	cancel_shared_drag()
@@ -171,38 +170,6 @@ func close():
 	host.remove_dock(dock)
 	dock.queue_free()
 	host=null
-
-func open_scene():
-	for i in 45:
-		if not alive:return
-		await host.get_tree().process_frame
-	if not alive:return
-	for arg in OS.get_cmdline_user_args():
-		if not arg.begins_with("--design-scene="):continue
-		var path="res://"+arg.get_slice("=",1).get_file()
-		if not path.ends_with(".tscn") or not FileAccess.file_exists(path):return
-		EditorInterface.open_scene_from_path(path)
-		for i in 4:
-			if not alive:return
-			await host.get_tree().process_frame
-		if not alive or not EditorInterface.get_edited_scene_root() or EditorInterface.get_edited_scene_root().scene_file_path!=path:return
-	var scene=EditorInterface.get_edited_scene_root()
-	if not scene:return
-	EditorInterface.set_main_screen_editor("2D")
-	var art=null
-	for n in scene.find_children("*","Node2D",true,false):
-		if n is Art and n.parameters:
-			art=n
-			break
-	if art:
-		host.focus(art)
-		show_dock()
-		if "--influence" in OS.get_cmdline_user_args():activate("fx")
-	elif scene.has_node("Figure"):
-		host.focus(scene.get_node("Figure"))
-		if "--field" in OS.get_cmdline_user_args():activate("xy")
-	if "--design-check" in OS.get_cmdline_user_args() and FileAccess.file_exists("res://design_check.gd"):
-		load("res://design_check.gd").check(host)
 
 func toggle_scope():
 	schedule()

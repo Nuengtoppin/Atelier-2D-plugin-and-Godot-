@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="300" viewBox="0 0 360 300">
+  <g id="Badge">
+    <path id="Shell" fill="#287d83" stroke="#173f4a" stroke-width="4" d="M75 48 L270 48 Q286 117 258 214 Q195 258 83 214 Z"/>
+    <path id="Motif" fill="#f3b35b" stroke="none" d="M106 112 L237 78 L241 105 L108 139 Z"/>
+  </g>
+</svg>

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="360" viewBox="0 0 240 360">
+  <g id="Sleeve">
+    <g id="Cloth">
+      <path id="Panel" d="M56 30 Q120 14 184 30 Q193 115 189 177 Q184 244 166 294 Q120 310 74 294 Q58 235 53 177 Q49 113 56 30 Z" fill="#287d83" stroke="#173541" stroke-width="4"/>
+      <path id="Shade" d="M67 43 Q74 104 73 175 Q76 240 90 291 L76 296 Q62 235 58 175 Q51 110 67 43 Z" fill="#14535e" fill-opacity="0.75"/>
+      <path id="Motif" d="M110 96 L159 125 L129 155 L80 125 Z" fill="#91d39c" stroke="#316c65" stroke-width="2"/>
+      <path id="PatternLine" d="M90 95 L162 132" fill="none" stroke="#a9e3cb" stroke-width="4"/>
+      <path id="Fold" d="M53 177 Q93 164 112 186 Q132 199 150 193" fill="none" stroke="#174c58" stroke-width="4" stroke-linecap="round"/>
+    </g>
+    <g id="Cuff">
+      <path id="Band" d="M71 282 Q120 299 169 282 L166 327 Q120 344 74 327 Z" fill="#e2bb79" stroke="#173541" stroke-width="4"/>
+      <path id="Trim" d="M75 310 Q120 326 166 310" fill="none" stroke="#ae774c" stroke-width="4"/>
+      <path id="Button" d="M116 309 Q120 305 124 309 Q128 313 124 317 Q120 321 116 317 Q112 313 116 309 Z" fill="#fff2c6" stroke="#6b554b" stroke-width="2"/>
+    </g>
+  </g>
+</svg>

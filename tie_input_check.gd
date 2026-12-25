@@ -130,6 +130,11 @@ static func check(host):
 	await tree.process_frame
 	host.sync()
 	assert(host.chosen==null and host.rig.root==unit.get_parent())
+	# The editor may recenter its viewport between these frames on a new
+	# project layout. Click the same world location, not stale screen pixels.
+	cap_xy=at(cap,Vector2(208,70))
+	stripe_xy=at(stripe,Vector2(210,228))
+	assert(host.picking.hits(cap_xy,[],false)==[cap])
 	host.picking.canvas_scene=null
 	assert(mouse(host,cap_xy,true))
 	assert(mouse(host,cap_xy,false))

@@ -29,6 +29,11 @@ static func button_data(c,action):
 		if c.data[i].action==action:return c.widgets[i]
 	return null
 
+static func diagnostic(c,action):
+	for r in c.data:
+		if r.action==action:return r
+	return {}
+
 static func click_action(c,action):
 	assert(c.actions.has(action) and not c.actions[action].disabled,"Disabled context action "+action+": "+c.notice.text)
 	c.actions[action].pressed.emit()
@@ -95,6 +100,11 @@ static func check(host):
 	c.menu_button.pressed.emit()
 	c.refresh()
 	assert(c.scope.size()==5 and c.art_pick.item_count==5)
+	assert(c.assignment_toggle and not c.assignment_toggle.button_pressed)
+	c.assignment_toggle.button_pressed=true
+	assert(c.actions.mesh.get_parent().visible)
+	c.assignment_toggle.button_pressed=false
+	assert(not c.actions.mesh.get_parent().visible)
 	var before_selection=EditorInterface.get_selection().get_selected_nodes()
 	choose(c.art_pick,index_of(c.art_pick,silk))
 	assert(c.art==silk and EditorInterface.get_selection().get_selected_nodes()==before_selection and c.data.is_empty())
@@ -139,6 +149,7 @@ static func check(host):
 	c.show()
 	c.refresh()
 	assert(c.actions.patch.disabled and c.reason().contains("поза"))
+	assert(c.notice.visible and c.notice.text.contains("чтения"))
 	k.edit.button_pressed=false
 	w.run("pick")
 
@@ -153,10 +164,17 @@ static func check(host):
 	assert(thread.slide_guide==edge and thread.effects.slide.source==s.svg_id and thread.effects.slide.anchor_id==s.point_ids[0])
 	# Interrupted live scrub must restore the prior raw value, not leak a pose
 	# outside Undo. Lock is a real layer-tree action, no forged final state.
+	c.refresh()
+	assert(button_data(c,"slide")!=null)
 	var start_raw=thread.slide_position
 	f.travel.drag_started.emit()
 	f.travel.value=65
 	assert(thread.slide_position!=start_raw and f.scrub)
+	var scrub_card=button_data(c,"slide")
+	var scrub_epoch=c.row_epoch
+	c.on_art_draw()
+	c.poll()
+	assert(diagnostic(c,"slide").detail.contains("65.0%") and c.row_epoch==scrub_epoch and button_data(c,"slide")==scrub_card)
 	l.refresh()
 	l.list.button_clicked.emit(l.items[thread],1,1,MOUSE_BUTTON_LEFT)
 	f.stop()
@@ -195,11 +213,43 @@ static func check(host):
 	c.show()
 	c.refresh()
 	assert(c.trace.text.contains("уступил") or c.trace.text.contains("уступ"))
+	var blocked=diagnostic(c,"slide")
+	assert(blocked.state==c.LIMITED and blocked.why.contains("приоритет"))
+	assert(diagnostic(c,"fx").state==c.ACTIVE)
+	var live_card=button_data(c,"slide")
+	var live_epoch=c.row_epoch
+	# Live refresh changes diagnostics in place rather than replacing cards.
+	c.on_art_draw()
+	c.poll()
+	assert(c.row_epoch==live_epoch and button_data(c,"slide")==live_card)
 	press(c.rows,"Приоритет и сила")
 	assert(f.token==Art.FX.SEAM)
 	f.priority.value=90
 	press(f.panel,"Применить")
 	assert(not Art.FX.solve(thread,s,0).blocked)
+	c.show()
+	c.refresh()
+	assert(diagnostic(c,"slide").state in [c.ACTIVE,c.QUIET] and diagnostic(c,"slide").why!="")
+	# Disabled and zero strength are different states. Use existing controls,
+	# and restore the authored rule through Undo.
+	press(c.rows,"Приоритет и сила")
+	f.enabled.button_pressed=false
+	press(f.panel,"Применить")
+	c.refresh()
+	assert(diagnostic(c,"slide").state==c.OFF)
+	history.undo()
+	assert(thread.effects.slide.enabled)
+	press(c.rows,"Приоритет и сила")
+	f.strength.value=0.0
+	press(f.panel,"Применить")
+	c.refresh()
+	assert(diagnostic(c,"slide").state==c.QUIET and diagnostic(c,"slide").why.contains("0%"))
+	history.undo()
+	c.refresh()
+	assert(thread.effects.slide.strength>0.0)
+	for state_label in c.card_states:
+		assert(not state_label.clip_text and state_label.get_combined_minimum_size().x>0)
+	print("PASS diagnostics07: priority warning, disabled vs zero strength, card identity through refresh, Undo")
 	print("PASS effects: context exposes actual competing key and seam priority/strength controls; higher priority blocks and releases seam, read-only while key edited")
 
 	click_action(c,"seam")
@@ -236,6 +286,34 @@ static func check(host):
 	c.show()
 	c.refresh()
 	assert(button_data(c,"warp")!=null)
+	assert(diagnostic(c,"warp").state in [c.ACTIVE,c.LIMITED])
+	# Switch the noninteractive comparison through its actual picker; the
+	# renderer's own cached visible polygons are the truth for final form.
+	var ss_preview=silk.document.shapes[0]
+	var undo_version=history.get_version()
+	var old_ids=ss_preview.point_ids.duplicate()
+	var old_doc=silk.document
+	var old_grid=silk.warp.grid.duplicate(true)
+	var sink=preload("res://curve_hit_checks.gd").Sink.new()
+	silk.render_to(sink,true)
+	choose(c.preview,1)
+	var raw=c.preview_geometry()
+	# At extreme zoom screen clipping limits dashed-line work to the viewport.
+	var visible=c.visible_interval(Vector2(-10000000,30),Vector2(10000000,30),Rect2(0,0,100,100))
+	assert(visible.x>=0 and visible.y>visible.x and visible.y-visible.x<0.00001)
+	assert(c.visible_interval(Vector2(-1,-1),Vector2(-1,500),Rect2(0,0,100,100)).x<0)
+	assert(raw.source.size()>2 and raw.source[0]==raw.source[-1] and raw.result.is_empty())
+	choose(c.preview,2)
+	var final=c.preview_geometry()
+	assert(final.source.is_empty() and not final.result.is_empty())
+	assert(final.result==host.picking.visible_geometry(silk).filter(func(it):return it[3]==0))
+	choose(c.preview,3)
+	assert(c.preview_geometry().source==raw.source and c.preview_geometry().result==final.result)
+	assert(final.result[0][0]!=raw.source)
+	choose(c.preview,0)
+	assert(c.preview_geometry().source.is_empty() and c.preview_geometry().result.is_empty())
+	assert(history.get_version()==undo_version and ss_preview.point_ids==old_ids and silk.document==old_doc and silk.warp.grid==old_grid)
+	print("PASS diagnostics07: actual comparison selector raw closed outline versus emitted Warp geometry, no Undo or resource change")
 	click_action(c,"linewarp")
 	assert(host.influences.heat.channel=="warp" and host.influences.heat.button.button_pressed)
 	f.heat.mode.select(1)
@@ -309,6 +387,34 @@ static func check(host):
 	assert(thread.patch_rule.is_empty())
 	history.redo()
 	assert(thread.patch_rule==patch)
+	# Exercise comparison against exact clipped variable-width ink. Taper
+	# through real point RMB, not a crafted resource.
+	w.run("pick")
+	host.focus(thread)
+	w.run("nodes")
+	var tip_id=s.point_ids[-1]
+	var tip_position=host.nodes.matrix()*s.curve.get_point_position(s.curve.point_count-1)
+	assert(Check.mouse(host,tip_position,MOUSE_BUTTON_RIGHT,true))
+	assert(host.nodes.node_menu.get_item_index(9)>=0)
+	host.nodes.node_menu.hide()
+	host.nodes.node_menu.id_pressed.emit(9)
+	var taper=thread.document.shapes[0]
+	assert(taper.width_profile.get(tip_id,-1)==0)
+	w.run("pick")
+	c.show()
+	c.refresh()
+	choose(c.preview,3)
+	thread.render_to(preload("res://curve_hit_checks.gd").Sink.new(),true)
+	var compare=c.preview_geometry()
+	assert(compare.result==host.picking.visible_geometry(thread).filter(func(it):return it[3]==0))
+	assert(compare.result.any(func(it):return it.size()>4))
+	assert(compare.source.size()>1 and compare.source[0]!=compare.source[-1])
+	preload("res://curve_hit_checks.gd").check_taper(host,thread) # actual cut and taper parity
+	choose(c.preview,0)
+	history.undo()
+	s=thread.document.shapes[0]
+	assert(s.width_profile.is_empty() and thread.patch_rule==patch)
+	print("PASS diagnostics07: preview result reuses actual visible AutoPatch/taper runs; raw outline stays authored")
 	print("PASS effects: AutoPatch routes exact source and fill, real brush removes stroke inside mask, context + Undo/Redo")
 
 	w.run("pick")
@@ -322,6 +428,11 @@ static func check(host):
 	assert(l.protected(thread))
 	c.refresh()
 	assert(c.actions.slide.disabled and c.actions.patch.disabled)
+	var locked_before=history.get_version()
+	choose(c.preview,1)
+	assert(c.preview_geometry().source.size()>1 and c.reason().contains("защищён"))
+	choose(c.preview,0)
+	assert(history.get_version()==locked_before)
 	f.link({},null)
 	pat.clear()
 	assert(thread.effects==saved and thread.patch_rule==saved_patch)

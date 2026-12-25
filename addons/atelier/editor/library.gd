@@ -16,6 +16,7 @@ var fallback
 var thumbnails={}
 var symbol_button=Button.new()
 var detach=Button.new()
+var copy_template=Button.new()
 var drop=preload("canvas_drop.gd").new()
 
 func setup(plugin,ui):
@@ -70,6 +71,10 @@ func setup(plugin,ui):
 	detach.tooltip_text="Оставить геометрию, кости и локальные настройки"
 	detach.pressed.connect(unlink)
 	actions.add_child(detach)
+	copy_template.text="Копировать шаблон (Figure)"
+	copy_template.tooltip_text="Независимая копия всей Figure с её внутренним ригом, ключами, швами и SVG-источником"
+	copy_template.pressed.connect(duplicate_template)
+	box.add_child(copy_template)
 	var canvas=EditorInterface.get_editor_viewport_2d().get_parent().get_parent()
 	canvas.add_child(drop)
 	drop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -163,6 +168,7 @@ func update_state():
 	symbol_button.text="Создать символ"
 	symbol_button.tooltip_text="Выберите рисунок в дереве сцены"
 	detach.visible=false
+	copy_template.disabled=not (is_instance_valid(art) and art is Node2D and art.has_meta("atelier_group") and art.owner==EditorInterface.get_edited_scene_root() and not host.workspace.layers.protected(art,true))
 	if ok:
 		symbol_button.tooltip_text=str(art.name)
 		if art.symbol:
@@ -180,6 +186,7 @@ func sync():
 		symbol_button.disabled=true
 		symbol_button.tooltip_text=reason
 		detach.tooltip_text=reason
+		copy_template.disabled=true
 	if source.selected>0 and not pending:
 		pending=true
 		rebuild.call_deferred()
@@ -233,6 +240,41 @@ func unlink():
 	h.add_do_property(art,"symbol_master",false)
 	h.add_do_property(art,"document",doc)
 	h.commit_action()
+
+
+func duplicate_template():
+	if not host.workspace.layers.guard("new"):return false
+	var source=host.chosen
+	var scene=EditorInterface.get_edited_scene_root()
+	if not source is Node2D or not source.has_meta("atelier_group") or source.owner!=scene or host.workspace.layers.protected(source,true):return false
+	# Stop editing a tool before copying serialized data. The normal guard
+	# rejects active held/draft key edits rather than silently dropping them.
+	host.workspace.stop()
+	var copier=preload("template_copy.gd").new()
+	var copy=copier.make(source,scene)
+	if not copy:
+		info.text=copier.error
+		info.tooltip_text=copier.error
+		return false
+	var parent=source.get_parent() as Node2D
+	if parent==null:
+		copy.free()
+		info.text="Родитель Figure должен быть Node2D."
+		info.tooltip_text=info.text
+		return false
+	var world_bounds=host.frame.bounds(source,true)
+	var gap=maxf(24,world_bounds.size.x*0.15) if world_bounds!=null else 24.0
+	var offset=Vector2((world_bounds.size.x if world_bounds!=null else 180)+gap,0)
+	if parent and absf(parent.global_transform.determinant())>0.000001:copy.position+=parent.global_transform.affine_inverse().basis_xform(offset)
+	else:copy.position+=offset
+	copy.name=source.name+"_Copy"
+	host.add_tree(parent,copy,"Копировать независимый шаблон")
+	host.focus(copy)
+	host.workspace.run("pick")
+	info.text="Независимый шаблон создан. Переносите SVG или правьте ключи в копии."
+	info.tooltip_text=info.text
+	return true
+
 
 func drag_data(pos):
 	if not host.workspace.layers.guard("new"):return null

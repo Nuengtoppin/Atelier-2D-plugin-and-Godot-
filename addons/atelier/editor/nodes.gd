@@ -25,6 +25,9 @@ var drag
 var selection := []
 var overlay: Control
 var snapshot := []
+var bookmarks={}
+var bookmark_scene
+var observed_history:UndoRedo
 var node_menu=PopupMenu.new()
 var coordinate_dialog=ConfirmationDialog.new()
 var sharpen_button=Button.new()
@@ -88,6 +91,7 @@ func setup(plugin):
 	bar.add_child(coordinate_dialog)
 
 func close():
+	watch_history(null)
 	links.cancel()
 	links.nodes=null
 	links.host=null
@@ -101,10 +105,36 @@ func _handles(object: Object) -> bool:
 func _edit(object: Object):
 	links.cancel()
 	cancel_drag()
+	var scene=EditorInterface.get_edited_scene_root()
+	if scene!=bookmark_scene:
+		bookmarks.clear()
+		bookmark_scene=scene
+	elif is_instance_valid(art):
+		for item in snapshot:
+			if item[0]!=active:continue
+			var token=""
+			var part=-1
+			if not selection.is_empty() and selection[0]>=0 and selection[0]<item[3].size():
+				token=item[3][selection[0]]
+				part=selection[1]
+			bookmarks[art.get_instance_id()]=[item[1],token,part]
+			break
 	art = object as Node2D
 	active = -1
 	selection.clear()
+	snapshot=[]
 	refresh_shapes()
+	if is_instance_valid(art) and bookmarks.has(art.get_instance_id()):
+		var mark=bookmarks[art.get_instance_id()]
+		for i in snapshot.size():
+			var item=snapshot[i]
+			if item[1]!=mark[0]:continue
+			active=item[0]
+			picker.select(i)
+			var index=item[3].find(mark[1]) if mark[1]!="" else -1
+			if index>=0:selection=[index,mark[2]]
+			break
+	if host.workspace.draw_quick.alive:host.workspace.draw_quick.refresh()
 	update_overlays()
 
 func _make_visible(show: bool):
@@ -126,32 +156,70 @@ func indices() -> Array:
 			continue
 		if filter!="" and (s.layers.is_empty() or s.layers[0]!=filter):
 			continue
-		items.append([i,s.svg_id,s.curve.point_count])
+		items.append([i,s.svg_id,s.curve.point_count,s.point_ids.duplicate()])
 	return items
 
 func refresh_shapes():
-	snapshot = indices()
+	var old=[]
+	for item in snapshot:
+		if item[0]==active:old=item;break
+	var token=""
+	var part=-1
+	if not old.is_empty() and not selection.is_empty() and selection[0]>=0 and selection[0]<old[3].size():
+		token=old[3][selection[0]]
+		part=selection[1]
+	snapshot=indices()
 	picker.clear()
+	var selected_item=[]
 	for item in snapshot:
 		picker.add_item("%s · %d" % [item[1] if item[1]!="" else "#"+str(item[0]+1),item[2]])
 		picker.set_item_metadata(picker.item_count-1,item[0])
-		if active==item[0]:
+		if (not old.is_empty() and item[1]==old[1]) or (old.is_empty() and item[0]==active):
 			picker.select(picker.item_count-1)
-	active = picker.get_item_metadata(picker.selected) if picker.selected>=0 else -1
-	picker.disabled = active<0
-	if active<0:
-		info.text = "Нет видимых контуров"
-	else:
-		info.text = "Двойной щелчок по линии — вставить узел"
+			selected_item=item
+	active=picker.get_item_metadata(picker.selected) if picker.selected>=0 else -1
+	picker.disabled=active<0
+	selection.clear()
+	if not selected_item.is_empty() and token!="":
+		var index=selected_item[3].find(token)
+		if index>=0:selection=[index,part]
+	if active<0:info.text="Нет видимых контуров"
+	else:info.text="Двойной щелчок по линии — вставить узел"
+	if host.workspace.draw_quick.alive:host.workspace.draw_quick.refresh()
+
+func watch_history(scene):
+	var next:UndoRedo
+	if is_instance_valid(scene):
+		var manager=get_undo_redo()
+		var id=manager.get_object_history_id(scene)
+		if id>=0:next=manager.get_history_undo_redo(id)
+	if next==observed_history:return
+	if is_instance_valid(observed_history) and observed_history.version_changed.is_connected(on_history):observed_history.version_changed.disconnect(on_history)
+	observed_history=next
+	if is_instance_valid(next):next.version_changed.connect(on_history)
+
+func on_history():
+	# UndoRedo may be called through the scene history instead of the editor
+	# manager (e.g. by another tool). Do not defer until the next canvas hit.
+	if not is_instance_valid(host) or not is_instance_valid(art):return
+	sync_document()
+	host.pen._history()
+	host.pen.style_sync()
+	host.workspace.draw_quick.refresh()
+
+func sync_document():
+	# History changes can add/remove/reorder contours without a canvas input.
+	# Rebuild immediately and resolve the selected contour and anchor by ID.
+	if indices()!=snapshot:
+		cancel_drag()
+		links.cancel()
+		refresh_shapes()
 
 func usable() -> bool:
 	if host.group_keys.active:return false
 	if not bar.visible or not toggle.button_pressed or not is_instance_valid(art) or not art.is_visible_in_tree() or host.workspace.layers.protected(art):
 		return false
-	if indices()!=snapshot:
-		cancel_drag()
-		selection.clear()
-		refresh_shapes()
+	sync_document()
 	return active>=0
 
 func matrix() -> Transform2D:
@@ -178,6 +246,7 @@ func erase_node():
 	var error=Topology.new().erase(host,art,art.document.shapes[active],selection[0])
 	if error!="":info.text=error
 	else:selection.clear()
+	host.workspace.draw_quick.refresh()
 	update_overlays()
 
 func insert_node(s,xf,p,check_only=false):
@@ -209,6 +278,7 @@ func insert_node(s,xf,p,check_only=false):
 	else:
 		refresh_shapes()
 		selection=[segment+1,Part.ANCHOR]
+	host.workspace.draw_quick.refresh()
 	update_overlays()
 	return true
 
@@ -278,6 +348,7 @@ func point_menu(shape,transform,p):
 				node_menu.add_item("Скользить по контуру…",31)
 				node_menu.add_item("Свободная зона…",32)
 				node_menu.add_item("Прикрепить к треугольнику сетки…",35)
+		host.workspace.draw_quick.refresh()
 		update_overlays()
 	elif insert_node(shape,transform,p,true):
 		node_menu.add_item("Смягчить деформацию участка",6)
@@ -442,6 +513,7 @@ func _forward_canvas_gui_input(event: InputEvent) -> bool:
 	selection = [hit[0],hit[1]]
 	drag = Gesture.new()
 	drag.begin(art.document,active,transform,hit,event.position,tangents.selected)
+	host.workspace.draw_quick.refresh()
 	update_overlays()
 	return true
 

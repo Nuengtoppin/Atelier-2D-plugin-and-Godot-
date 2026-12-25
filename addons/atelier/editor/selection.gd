@@ -23,6 +23,14 @@ var pending_frame={}
 var swallow_release=false
 var watched_drawings=[]
 var repaint_queued=false
+# Popup data is selection-only; neither hover nor choosing modifies resources.
+var overlap_menu:PopupMenu
+var overlap_rows=[]
+var overlap_position=Vector2.ZERO
+var overlap_scene
+var overlap_kind=0
+var overlap_alt=false
+var overlap_hover=-1
 const DRAG_THRESHOLD=5.0
 
 func setup(plugin):
@@ -31,11 +39,17 @@ func setup(plugin):
 	back.hide()
 
 func close():
+	overlap_rows.clear()
+	overlap_hover=-1
 	watch_drawings([])
 	multi.close(host)
 	host=null
 
 func clear():
+	overlap_rows.clear()
+	overlap_hover=-1
+	overlap_scene=null
+	if is_instance_valid(overlap_menu) and overlap_menu.visible:overlap_menu.hide()
 	watch_drawings([])
 	mode=""
 	trace.clear()
@@ -276,6 +290,113 @@ func detail(p,kind=0):
 			if touches(path,p,[]):return [art,path[3],path[1]]
 	return []
 
+# Same fresh deformed paths and visual ordering as detail(). Art/folder
+# choices collapse duplicate hits from fill+stroke and multiple contours.
+# Path modes retain distinct curve indices; masks remain part of geometry().
+func overlap_candidates(p,kind=0,alt=false):
+	var result=[]
+	var seen={}
+	var folder=kind==4 or alt
+	for art in artwork():
+		if not inside(art):continue
+		var paths=geometry(art)
+		paths.reverse()
+		for path in paths:
+			if kind==2 and not path[1] or kind==3 and path[1]:continue
+			if not touches(path,p,[]):continue
+			var node=art
+			if folder:
+				var parents=ancestry(art)
+				if not parents.is_empty() and allowed(parents[0]) and inside(parents[0]):node=parents[0]
+			var shape_mode=not folder and kind in [1,2,3]
+			var token=str(node.get_instance_id())+":"+str(path[3]) if shape_mode else str(node.get_instance_id())
+			if seen.has(token):continue
+			seen[token]=true
+			result.append({"node":node,"hit":[art,path[3],path[1]],"shape":art.document.shapes[path[3]],"shape_mode":shape_mode,"kind":kind})
+			if not shape_mode:break
+	return result
+
+func overlap_title(row):
+	var n=row.node
+	var folder=str(canvas_scene.get_path_to(n.get_parent())) if n!=canvas_scene else ""
+	if folder==".":folder=""
+	var caption=str(n.name)
+	if row.shape_mode:
+		var label=str(row.shape.svg_id)
+		if label.is_empty():label="Кривая"
+		caption+=" / "+label+" #"+str(row.hit[1]+1)
+	if not folder.is_empty():caption+=" · "+folder
+	return caption
+
+func add_overlap_menu(parent,rows,p,alt=false):
+	clear_overlap_hover()
+	overlap_rows=rows.duplicate()
+	overlap_position=p
+	overlap_scene=canvas_scene
+	overlap_kind=target_kind
+	overlap_alt=alt
+	if is_instance_valid(overlap_menu):overlap_menu.clear()
+	if rows.size()<2:return
+	if not is_instance_valid(overlap_menu):
+		overlap_menu=PopupMenu.new()
+		overlap_menu.name="AtelierUnderCursor"
+		parent.add_child(overlap_menu)
+		overlap_menu.id_focused.connect(preview_overlap)
+		overlap_menu.id_pressed.connect(choose_overlap)
+		overlap_menu.popup_hide.connect(clear_overlap_hover)
+		parent.popup_hide.connect(clear_overlap_hover)
+	for i in rows.size():
+		var title=overlap_title(rows[i])
+		var caption=title if title.length()<=64 else title.left(38)+"…"+title.right(23)
+		overlap_menu.add_item(caption,i)
+		overlap_menu.set_item_tooltip(i,title)
+	parent.add_submenu_item("Под курсором · "+str(rows.size()),str(overlap_menu.name))
+	parent.set_item_tooltip(parent.item_count-1,"Выбрать другой видимый рисунок под этой точкой; верхние в списке ближе к зрителю.")
+
+func clear_overlap_hover():
+	if overlap_hover<0:return
+	overlap_hover=-1
+	if is_instance_valid(host):host.update_overlays()
+
+func preview_overlap(id):
+	overlap_hover=id if id>=0 and id<overlap_rows.size() else -1
+	if is_instance_valid(host):host.update_overlays()
+
+func choose_overlap(id):
+	clear_overlap_hover()
+	if not is_instance_valid(host) or id<0 or id>=overlap_rows.size() or overlap_scene!=canvas_scene or overlap_scene!=EditorInterface.get_edited_scene_root():return
+	if mode=="" or host.workspace.native_selection or target_kind!=overlap_kind or host.group_keys.active or host.workspace.layers.pose_drag():return
+	var old=overlap_rows[id]
+	# A pose, lock, scope, topology, or scene may have changed while the
+	# submenu was open. Revalidate against fresh candidates, never a stale index.
+	for row in overlap_candidates(overlap_position,overlap_kind,overlap_alt):
+		if row.node!=old.node or row.shape_mode!=old.shape_mode:continue
+		if row.shape_mode and row.shape!=old.shape:continue
+		select_nodes([row.node])
+		if row.shape_mode:select_shape(row.hit)
+		host.workspace.refresh()
+		host.update_overlays()
+		return
+	host.workspace.layers.status.text="Рисунок больше не находится под курсором или защищён. Повторите выбор."
+
+func paint_overlap(overlay,watched):
+	if overlap_hover<0 or overlap_hover>=overlap_rows.size() or overlap_scene!=canvas_scene:return
+	var row=overlap_rows[overlap_hover]
+	var node=row.node
+	if not allowed(node) or not inside(node):return
+	var drawings=[node] if node is Art else node.find_children("*","Node2D",true,false)
+	for art in drawings:
+		if not art is Art or not allowed(art) or not inside(art):continue
+		if not watched.has(art):watched.append(art)
+		for path in visible_geometry(art):
+			if row.shape_mode and (path[3]!=row.hit[1] or path[3]>=art.document.shapes.size() or art.document.shapes[path[3]]!=row.shape):continue
+			if row.kind==2 and not path[1] or row.kind==3 and path[1]:continue
+			if path.size()>4:draw_ink_outline(overlay,path[4],Color("ffcb74"))
+			else:
+				var line=path[0].duplicate()
+				if path[1]:line.append(line[0])
+				overlay.draw_polyline(line,Color("ffcb74"),2.5,true)
+
 func select_shape(hit):
 	if hit.is_empty() or host.chosen!=hit[0] or host.nodes.art!=hit[0]:return
 	var picker=host.nodes.picker
@@ -384,6 +505,7 @@ func paint(overlay):
 						if path[1]:path[0].append(path[0][0])
 						overlay.draw_polyline(path[0],Color("72ffdc"),1.5,true)
 		if not host.workspace.key_held() and not roots.any(func(n):return host.workspace.layers.protected(n,true)):active_frame().paint(overlay,subject(),true)
+	paint_overlap(overlay,watched)
 	watch_drawings(watched)
 	if trace.size()>1:
 		var poly=region().duplicate()
@@ -405,6 +527,9 @@ func apply_click(items,e,area=false):
 	if chosen.is_empty() and not host.workspace.native_selection:
 		if not host.workspace.key_held() and allowed(host.rig.root):chosen=[host.rig.root]
 		else:chosen=roots.filter(func(n):return valid(n))
+		if chosen.is_empty() and not host.workspace.key_held() and valid(canvas_scene) and host.pick_anchor(canvas_scene)==canvas_scene:
+			if EditorInterface.get_selection().get_selected_nodes()==[canvas_scene]:return
+			chosen=[canvas_scene]
 		if chosen==roots:return
 	select_nodes(chosen)
 

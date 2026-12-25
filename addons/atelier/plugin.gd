@@ -34,6 +34,20 @@ var reset_button:Button
 var subject:Node2D
 var folder:Node2D
 var label:=Label.new()
+var dev_harness:RefCounted
+
+# Optional development entry point. Production only handles known, explicitly
+# provided command-line forms; the project-local harness is not a dependency.
+func setup_optional_dev_harness():
+	var path="res://atelier_dev_harness.gd"
+	if not FileAccess.file_exists(path):return
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--atelier-") or arg.ends_with("-check") or arg.ends_with("-test") or arg in ["--design","--workshop-drawing","--workshop-polish","--tie-workflow-integrated","--bake-editor","--demo20"]:
+			var script=load(path)
+			if script and script.can_instantiate():
+				dev_harness=script.new()
+				dev_harness.bootstrap(self)
+			return
 
 func button(text,callback):
 	var btn:=Button.new()
@@ -45,10 +59,7 @@ func button(text,callback):
 func _enter_tree():
 	set_input_event_forwarding_always_enabled()
 	set_force_draw_over_forwarding_enabled()
-	if "--mix-test" in OS.get_cmdline_user_args() and FileAccess.file_exists("res://mix/check.gd"):mix_test.call_deferred()
-	if "--atelier-tie" in OS.get_cmdline_user_args():open_tie.call_deferred()
-	if "--atelier-ball" in OS.get_cmdline_user_args():open_ball.call_deferred()
-	if "--ball-test" in OS.get_cmdline_user_args():ball_check.call_deferred()
+	setup_optional_dev_harness()
 	add_control_to_container(CONTAINER_CANVAS_EDITOR_MENU,menu)
 	workspace.setup(self)
 	picking.setup(self)
@@ -75,58 +86,7 @@ func _enter_tree():
 	brush_quick.setup(self)
 	workspace.ready()
 	effect_context.setup(self)
-	if "--animate-bridge-check" in OS.get_cmdline_user_args() and FileAccess.file_exists("res://animate_bridge_editor_check.gd"):load("res://animate_bridge_editor_check.gd").check(self)
-	if "--contact-check" in OS.get_cmdline_user_args() and FileAccess.file_exists("res://contact_check.gd"):load("res://contact_check.gd").check(self)
-	if "--import06-check" in OS.get_cmdline_user_args() and FileAccess.file_exists("res://import06_check.gd"):load("res://import06_check.gd").check(self)
-	if "--tie-workflow-integrated" in OS.get_cmdline_user_args() and FileAccess.file_exists("res://tie_workflow_integrated_check.gd"):load("res://tie_workflow_integrated_check.gd").check(self)
-	if "--links-check" in OS.get_cmdline_user_args() and FileAccess.file_exists("res://links_check.gd"):load("res://links_check.gd").check(self)
-	if "--effects-check" in OS.get_cmdline_user_args() and FileAccess.file_exists("res://effect_context_check.gd"):load("res://effect_context_check.gd").check(self)
-	if "--shared-parameter-check" in OS.get_cmdline_user_args() and FileAccess.file_exists("res://shared_parameter_check.gd"):load("res://shared_parameter_check.gd").check(self)
-	if "--rig-selection-check" in OS.get_cmdline_user_args() and FileAccess.file_exists("res://rig_selection_check.gd"):load("res://rig_selection_check.gd").check(self)
-	if "--group-keys-check" in OS.get_cmdline_user_args() and FileAccess.file_exists("res://group_keys_check.gd"):load("res://group_keys_check.gd").check(self)
-	if "--mesh-anchor-check" in OS.get_cmdline_user_args() and FileAccess.file_exists("res://mesh_anchor_check.gd"):load("res://mesh_anchor_check.gd").check(self)
-	if "--mesh-cage-check" in OS.get_cmdline_user_args() and FileAccess.file_exists("res://mesh_cage_check.gd"):load("res://mesh_cage_check.gd").check(self)
-	if "--tie-input-check" in OS.get_cmdline_user_args() and FileAccess.file_exists("res://tie_input_check.gd"):load("res://tie_input_check.gd").check(self)
-	if "--workshop-drawing" in OS.get_cmdline_user_args() and FileAccess.file_exists("res://workshop_drawing_check.gd"):load("res://workshop_drawing_check.gd").check(self)
-	if "--workshop-polish" in OS.get_cmdline_user_args() and FileAccess.file_exists("res://workshop_polish_check.gd"):load("res://workshop_polish_check.gd").check(self)
-	if "--workshop-check" in OS.get_cmdline_user_args() and FileAccess.file_exists("res://workshop_check.gd"):load("res://workshop_check.gd").check(self)
-	if "--motors-check" in OS.get_cmdline_user_args() and FileAccess.file_exists("res://motors_check.gd"):load("res://motors_check.gd").check(self)
-	if "--curve-check" in OS.get_cmdline_user_args() and FileAccess.file_exists("res://curve_check.gd"):load("res://curve_check.gd").check(self)
-	if "--xy-check" in OS.get_cmdline_user_args() and FileAccess.file_exists("res://xy_check.gd"):load("res://xy_check.gd").check(self)
-	if "--sheet-check" in OS.get_cmdline_user_args() and FileAccess.file_exists("res://sheet_check.gd"):load("res://sheet_check.gd").check(self)
-	if "--bake-editor" in OS.get_cmdline_user_args() and FileAccess.file_exists("res://bake_editor_check.gd"):load("res://bake_editor_check.gd").check(self)
-	if "--surface-check" in OS.get_cmdline_user_args() and FileAccess.file_exists("res://surface_check.gd"):load("res://surface_check.gd").check(self)
-	if "--join-check" in OS.get_cmdline_user_args() and FileAccess.file_exists("res://joins_check.gd"):load("res://joins_check.gd").check(self)
-	if "--clips-check" in OS.get_cmdline_user_args() and FileAccess.file_exists("res://clips_check.gd"):load("res://clips_check.gd").check(self)
-	if "--channels-check" in OS.get_cmdline_user_args() and FileAccess.file_exists("res://channels_check.gd"):load("res://channels_check.gd").check(self)
-	if "--demo20" in OS.get_cmdline_user_args() and FileAccess.file_exists("res://demo20_check.gd"):load("res://demo20_check.gd").check(self)
-	if "--source-test" in OS.get_cmdline_user_args() and FileAccess.file_exists("res://source_check.gd"):
-		load("res://source_check.gd").check(self)
-	if "--pin-test" in OS.get_cmdline_user_args() and FileAccess.file_exists("res://pin_check.gd"):
-		load("res://pin_check.gd").check(self)
-	if "--warp-test" in OS.get_cmdline_user_args() and FileAccess.file_exists("res://warp_check.gd"):
-		load("res://warp_check.gd").check(self)
-	if "--pick-test" in OS.get_cmdline_user_args() and FileAccess.file_exists("res://pick_check.gd"):
-		load("res://pick_check.gd").check(self)
-	if "--symbol-test" in OS.get_cmdline_user_args() and FileAccess.file_exists("res://symbol_check.gd"):
-		load("res://symbol_check.gd").check(self)
-	if "--workspace-test" in OS.get_cmdline_user_args() and FileAccess.file_exists("res://workspace_check.gd"):
-		load("res://workspace_check.gd").check(self)
-	if "--atelier-workspace" in OS.get_cmdline_user_args() or "--atelier-symbols" in OS.get_cmdline_user_args():open_workspace.call_deferred()
-	if "--atelier-document" in OS.get_cmdline_user_args():open_document.call_deferred()
-	if "--document-test" in OS.get_cmdline_user_args() and FileAccess.file_exists("res://document_check.gd"):document_check.call_deferred()
-	if "--soft-test" in OS.get_cmdline_user_args() and FileAccess.file_exists("res://soft_check.gd"):soft_check.call_deferred()
-	if "--atelier-soft" in OS.get_cmdline_user_args():open_soft.call_deferred()
-	if "--heat-test" in OS.get_cmdline_user_args() and FileAccess.file_exists("res://heat_check.gd"):heat_check.call_deferred()
-	if "--atelier-heat" in OS.get_cmdline_user_args():open_heat.call_deferred()
-	if "--slide-test" in OS.get_cmdline_user_args() and FileAccess.file_exists("res://slide_check.gd"):slide_check.call_deferred()
-	if "--atelier-slide" in OS.get_cmdline_user_args():open_slide.call_deferred()
-	if "--patch-check" in OS.get_cmdline_user_args() and FileAccess.file_exists("res://patch_check.gd"):patch_check.call_deferred()
-	if "--atelier-patch" in OS.get_cmdline_user_args():open_patch.call_deferred()
-	if "--keys-test" in OS.get_cmdline_user_args():key_test.call_deferred()
-	if "--atelier-keys" in OS.get_cmdline_user_args():open_keys.call_deferred()
-	if "--skin-test" in OS.get_cmdline_user_args() and FileAccess.file_exists("res://skin_check.gd"):skin_check.call_deferred()
-	if "--atelier-weights" in OS.get_cmdline_user_args():open_weights.call_deferred()
+	if dev_harness:dev_harness.ready()
 	pen.enabled.toggled.connect(func(on):
 		if on:
 			weights.stop()
@@ -152,9 +112,10 @@ func _enter_tree():
 	EditorInterface.get_selection().selection_changed.connect(sync)
 	scene_changed.connect(func(_node):sync.call_deferred())
 	sync.call_deferred()
-	if "--atelier-test" in OS.get_cmdline_user_args() and FileAccess.file_exists("res://verify.gd") and FileAccess.file_exists("res://frame_check.gd"):check.call_deferred()
+	if dev_harness:dev_harness.late()
 
 func _exit_tree():
+	dev_harness=null
 	effect_context.close()
 	brush_quick.close()
 	surface.close()
@@ -229,16 +190,27 @@ func sole_figure(scene):
 		if n.has_meta("atelier_group") and n.owner==scene:figures.append(n)
 	return figures[0] if figures.size()==1 and figures[0].is_visible_in_tree() and not workspace.layers.protected(figures[0]) else null
 
+# Multiple editable Figures need a neutral native selection for canvas input.
+# Selecting the scene root is not a Figure or Art selection, and does not
+# choose any arbitrary rig. Ordinary scenes and locked roots are untouched.
+func pick_anchor(scene):
+	var fig=sole_figure(scene)
+	if fig:return fig
+	if not is_instance_valid(scene) or not scene is Node2D or scene is Layer or scene.has_meta("atelier_group") or workspace.layers.protected(scene):return null
+	var visible_count=0
+	for n in scene.find_children("*","Node2D",true,false):
+		if n.has_meta("atelier_group") and n.owner==scene and n.is_visible_in_tree() and not workspace.layers.protected(n):visible_count+=1
+	return scene if visible_count>0 else null
+
 # Godot's 2D editor may not forward canvas GUI input without a native
-# object selection, despite forwarding-always. Activate only the sole Figure
-# on a new scene, after native restoration has had time to run. No global input.
+# selection. Wait for native restoration before supplying a neutral anchor.
 func bootstrap_scene_selection(scene):
 	for i in 2:await get_tree().process_frame
 	if not is_instance_valid(scene) or scene!=EditorInterface.get_edited_scene_root() or workspace.native_selection or not workspace.enabled.button_pressed or group_keys.active:return
 	if not EditorInterface.get_selection().get_selected_nodes().is_empty():return
-	var fig=sole_figure(scene)
-	if not fig:return
-	picking.select_nodes([fig])
+	var anchor=pick_anchor(scene)
+	if not anchor:return
+	picking.select_nodes([anchor])
 	workspace.run("pick")
 
 func sync():
@@ -256,8 +228,15 @@ func sync():
 	picking.sync(selected)
 	warp_tool.sync()
 	chosen=selected[0] if selected.size()==1 else null
+	# Native selection_changed can be deferred; sync the canonical Pen target
+	# before showing or routing a canvas-first tool in the new Art.
+	pen._selection()
 	if chosen!=nodes.art:
-		stop_drawing()
+		# Node editing survives an artist's deliberate change of visible Art.
+		# Always cancel the old gesture/link; no write into the newly selected
+		# document. Never carry the mode across a scene, lock or key transaction.
+		var keep_drawing=not first_canvas and chosen is Art and picking.allowed(chosen) and not workspace.native_selection and workspace.layers.pose_lock_reason().is_empty()
+		if not keep_drawing:stop_drawing()
 		nodes._edit(chosen if chosen is Art else null)
 		nodes._make_visible(chosen is Art)
 	if is_instance_valid(chosen) and workspace.layers.protected(chosen) and not workspace.key_held():
@@ -367,7 +346,6 @@ func choose():
 		new_group()
 	target=rig.root
 	folder=destination()
-	if DirAccess.dir_exists_absolute("res://samples"):dialog.current_dir=ProjectSettings.globalize_path("res://samples")
 	dialog.popup_centered_ratio(0.7)
 
 func item(name_in,parent,art=false):
@@ -533,8 +511,7 @@ func _forward_canvas_gui_input(e):
 	if menu.visible and clips.pad.input(e):
 		update_overlays()
 		return true
-	var example=EditorInterface.get_edited_scene_root()
-	if example and example.has_method("atelier_demo_input") and not warp_tool.active and picking.mode=="" and example.atelier_demo_input(e):return true
+	if dev_harness and dev_harness.input_before(e):return true
 	if warp_tool.active:
 		var used_warp=warp_tool.input(e)
 		if used_warp:update_overlays()
@@ -557,9 +534,7 @@ func _forward_canvas_gui_input(e):
 		if picking.passive(e,true):return true
 		if e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT and e.pressed:return true
 		return false
-	var scene=EditorInterface.get_edited_scene_root()
-	if scene and (scene.has_meta("atelier_ball") or scene.has_meta("atelier_tie")) and scene.has_method("pointer") and not move_tool.button_pressed and rig.mode.selected==rig.OFF:
-		return scene.pointer(e,self)
+	if dev_harness and dev_harness.has_after_input():return dev_harness.input_after(e)
 	if not move_tool.button_pressed and rig.mode.selected==rig.OFF and not workspace.native_selection:
 		if picking.passive(e):return true
 	if not is_instance_valid(rig.root):return false
@@ -572,439 +547,3 @@ func _forward_canvas_gui_input(e):
 	var used=rig.input(e)
 	update_overlays()
 	return used
-
-func open_workspace():
-	for i in 45:await get_tree().process_frame
-	var path="res://Symbols.tscn" if "--atelier-symbols" in OS.get_cmdline_user_args() else "res://Workspace.tscn"
-	if "--atelier-warp" in OS.get_cmdline_user_args():path="res://Warp.tscn"
-	if "--atelier-source" in OS.get_cmdline_user_args():path="res://Source.tscn"
-	if "--atelier-channels" in OS.get_cmdline_user_args():path="res://Channels.tscn"
-	if "--atelier-sail" in OS.get_cmdline_user_args():path="res://Sail.tscn"
-	if "--atelier-motors" in OS.get_cmdline_user_args():path="res://Motors.tscn"
-	if "--atelier-bloom" in OS.get_cmdline_user_args():path="res://Bloom.tscn"
-	if "--atelier-balloon" in OS.get_cmdline_user_args():path="res://Balloon.tscn"
-	for arg in OS.get_cmdline_user_args():
-		if arg.begins_with("--clip-example="):path="res://"+arg.get_slice("=",1).get_file()
-		if arg.begins_with("--warp-example="):path="res://"+arg.get_slice("=",1).get_file()
-	if not FileAccess.file_exists(path):return
-	EditorInterface.open_scene_from_path(path)
-	await get_tree().process_frame
-	var scene=EditorInterface.get_edited_scene_root()
-	if scene and scene.scene_file_path==path:
-		EditorInterface.set_main_screen_editor("2D")
-		workspace.library.dock.make_visible()
-		focus(scene)
-		if path in ["res://Petals.tscn","res://Wind.tscn","res://Stretch.tscn","res://Globe.tscn","res://GlobeXY.tscn"]:
-			var group=scene.get_node_or_null("Figure")
-			if group:
-				focus(group)
-				sync()
-				workspace.run("clips")
-				clips.sync()
-				if path=="res://GlobeXY.tscn":clips.open_pad()
-				else:clips.play(1)
-			return
-		if path=="res://Balloon.tscn":
-			workspace.run("select")
-			return
-		if path=="res://Motors.tscn":
-			focus(scene.get_node("Figure/Flower/Petal"))
-			sync()
-			workspace.run("motors")
-			motors.command("play",-1)
-			return
-		if path=="res://Bloom.tscn":
-			focus(scene.get_node("Figure/Flower/Petal"))
-			sync()
-			workspace.run("keys")
-			return
-		if path=="res://Sail.tscn":
-			var sail=scene.get_node_or_null("Figure/Sail/Sail")
-			if sail:
-				focus(sail)
-				sync()
-				workspace.run("joins")
-				if joins.rules.item_count>1:
-					joins.rules.select(1)
-					joins.choose(1)
-			return
-		if path=="res://Channels.tscn":
-			var art=scene.get_node_or_null("Figure/demo-tie/Tie/Blade/Silk")
-			if art:
-				focus(art)
-				sync()
-				workspace.run("fx")
-				influences.sync(true)
-				var brush=influences.heat
-				if brush.target.item_count>3:
-					brush.target.select(3)
-					brush.choose(influences,3)
-				brush.button.button_pressed=true
-			return
-		if path=="res://Source.tscn":
-			var silk=scene.get_node_or_null("Figure/demo-tie/Tie/Blade/Silk")
-			if silk:focus(silk)
-			sync()
-			workspace.run("keys")
-			if keys.overview.item_count>1:keys.jump(1)
-			return
-		if path not in ["res://Workspace.tscn","res://Symbols.tscn","res://Warp.tscn"]:
-			for child in scene.find_children("*","Node2D",true,false):
-				if child is Art and child.warp and is_instance_valid(child.warp_space):
-					focus(child.warp_space)
-					workspace.run("warp")
-					return
-		if scene.has_node("Figure/Flag"):
-			focus(scene.get_node("Figure/Flag"))
-			workspace.run("warp")
-			if "--check-open" in OS.get_cmdline_user_args():
-				await get_tree().process_frame
-				assert(warp_tool.active and warp_tool.valid() and warp_tool.members.size()==7 and warp_tool.points().size()==25)
-				print("PASS Warp restored in 2D")
-		if scene.has_node("Figure/Flower/Petal"):
-			focus(scene.get_node("Figure/Flower/Petal"))
-			workspace.library.source.select(2)
-			workspace.library.rebuild()
-			workspace.run("pick" if "--atelier-pick" in OS.get_cmdline_user_args() else "nodes")
-			if "--symbols-check-open" in OS.get_cmdline_user_args():
-				await load("res://symbol_check.gd").verify_open(self)
-
-func open_document():
-	for i in 45:await get_tree().process_frame
-	EditorInterface.open_scene_from_path("res://Document.tscn")
-	await get_tree().process_frame
-	var n=EditorInterface.get_edited_scene_root().get_node_or_null("Figure/Fold/Flap")
-	if n:
-		focus(n)
-		sync()
-		workspace.show_page(tree_tools.panel)
-		tree_tools.sync()
-		if "--check-open" in OS.get_cmdline_user_args():
-			assert(tree_tools.audit(rig.root).is_empty())
-			tree_tools.points.pressed.emit()
-			await get_tree().process_frame
-			assert(nodes.usable())
-			print("PASS document panel and contour editor")
-
-func document_check():
-	OS.low_processor_usage_mode=false
-	for i in 45:await get_tree().process_frame
-	EditorInterface.open_scene_from_path("res://Slide.tscn")
-	await get_tree().process_frame
-	await load("res://document_check.gd").check(self,EditorInterface.get_edited_scene_root())
-	get_tree().quit()
-
-func open_soft():
-	for i in 45:await get_tree().process_frame
-	EditorInterface.open_scene_from_path("res://Soft.tscn")
-	await get_tree().process_frame
-	var n=EditorInterface.get_edited_scene_root().get_node_or_null("Figure/Rubber/Cord")
-	if n:
-		focus(n)
-		sync()
-		workspace.show_page(influences.panel)
-		influences.sync(true)
-		influences.soft.grab.button_pressed=true
-		if "--check-open" in OS.get_cmdline_user_args():
-			await get_tree().process_frame
-			assert(influences.editing() and not influences.soft.grab.disabled and n.dynamic(influences.shape))
-			print("PASS Soft 2D ready")
-
-func soft_check():
-	OS.low_processor_usage_mode=false
-	for i in 45:await get_tree().process_frame
-	EditorInterface.open_scene_from_path("res://LineHeat.tscn")
-	await get_tree().process_frame
-	await load("res://soft_check.gd").check(self,EditorInterface.get_edited_scene_root())
-	get_tree().quit()
-
-func open_heat():
-	for i in 45:await get_tree().process_frame
-	EditorInterface.open_scene_from_path("res://LineHeat.tscn")
-	await get_tree().process_frame
-	var n=EditorInterface.get_edited_scene_root().get_node_or_null("Figure/Rubber/Cord")
-	if n:
-		focus(n)
-		sync()
-		workspace.show_page(influences.panel)
-		influences.sync(true)
-		influences.heat.button.button_pressed=true
-		if "--check-open" in OS.get_cmdline_user_args():
-			await get_tree().process_frame
-			assert(influences.editing() and influences.has_slide() and influences.heat.button.button_pressed)
-			print("PASS heat opened ",influences.trace.text)
-
-func heat_check():
-	OS.low_processor_usage_mode=false
-	for i in 45:await get_tree().process_frame
-	EditorInterface.open_scene_from_path("res://Studio.tscn")
-	await get_tree().process_frame
-	await load("res://heat_check.gd").check(self,EditorInterface.get_edited_scene_root())
-	get_tree().quit()
-
-func open_slide():
-	for i in 45:await get_tree().process_frame
-	var contact="--contact" in OS.get_cmdline_user_args()
-	EditorInterface.open_scene_from_path("res://Contact.tscn" if contact else "res://Slide.tscn")
-	await get_tree().process_frame
-	var n=EditorInterface.get_edited_scene_root().get_node_or_null("Figure/Fold/Flap")
-	if n:
-		focus(n)
-		sync()
-		workspace.show_page(influences.panel)
-		influences.sync(true)
-		if "--check-open" in OS.get_cmdline_user_args():
-			await get_tree().process_frame
-			assert(influences.editing() and influences.has_slide())
-			assert(influences.art.FX.solve(influences.art,influences.shape).has("path"))
-			print("PASS slide opened ",influences.trace.text)
-
-func slide_check():
-	OS.low_processor_usage_mode=false
-	for i in 45:await get_tree().process_frame
-	EditorInterface.open_scene_from_path("res://Studio.tscn")
-	await get_tree().process_frame
-	await load("res://slide_check.gd").check(self,EditorInterface.get_edited_scene_root())
-	get_tree().quit()
-
-func open_patch():
-	for i in 45:await get_tree().process_frame
-	EditorInterface.open_scene_from_path("res://Patch.tscn")
-	await get_tree().process_frame
-	var n=EditorInterface.get_edited_scene_root().get_node_or_null("Figure/Joint/Arm")
-	if n:
-		focus(n)
-		sync()
-		workspace.show_page(patch_tool.panel)
-		patch_tool.sync(true)
-		patch_tool.brush.button_pressed=true
-		if "--check-open" in OS.get_cmdline_user_args():
-			await get_tree().process_frame
-			assert(patch_tool.editing() and patch_tool.linked())
-			print("PASS patch open")
-
-func patch_check():
-	OS.low_processor_usage_mode=false
-	for i in 45:await get_tree().process_frame
-	EditorInterface.open_scene_from_path("res://Studio.tscn")
-	await get_tree().process_frame
-	await load("res://patch_check.gd").check(self,EditorInterface.get_edited_scene_root())
-	get_tree().quit()
-
-func open_keys():
-	for i in 45:await get_tree().process_frame
-	EditorInterface.open_scene_from_path("res://Keys.tscn")
-	await get_tree().process_frame
-	var n=EditorInterface.get_edited_scene_root().get_node_or_null("Figure/Bend/Ribbon")
-	if n:
-		focus(n)
-		sync()
-		workspace.show_page(keys.panel)
-		keys.choose()
-		if "--check-open" in OS.get_cmdline_user_args():
-			await get_tree().process_frame
-			assert(keys.editing() and keys.keys().has(90))
-			print("PASS Keys 2D ",keys.title.text," ",keys.current(),"°")
-
-func key_test():
-	OS.low_processor_usage_mode=false
-	for i in 45:await get_tree().process_frame
-	EditorInterface.open_scene_from_path("res://Studio.tscn")
-	await get_tree().process_frame
-	await load("res://key_check.gd").check(self,EditorInterface.get_edited_scene_root())
-	get_tree().quit()
-
-func skin_check():
-	OS.low_processor_usage_mode=false
-	for i in 45:await get_tree().process_frame
-	EditorInterface.open_scene_from_path("res://Studio.tscn")
-	await get_tree().process_frame
-	await load("res://skin_check.gd").check(self,EditorInterface.get_edited_scene_root())
-	get_tree().quit()
-
-func open_weights():
-	for i in 45:await get_tree().process_frame
-	var contour="--contour" in OS.get_cmdline_user_args()
-	EditorInterface.open_scene_from_path("res://Contour.tscn" if contour else "res://Weights.tscn")
-	await get_tree().process_frame
-	var unit=EditorInterface.get_edited_scene_root().get_node_or_null("Figure/Glider")
-	if unit:
-		focus(unit)
-		sync()
-		workspace.show_page(weights.panel)
-		if weights.channel.item_count>1:
-			weights.channel.select(1)
-			weights.active_id=weights.selected_id()
-		if contour:weights.points.button.button_pressed=true
-		else:weights.paint.button_pressed=true
-
-func open_tie():
-	for i in 45:await get_tree().process_frame
-	EditorInterface.open_scene_from_path("res://Tie.tscn")
-
-func mix_test():
-	OS.low_processor_usage_mode=false
-	await open_tie()
-	await get_tree().process_frame
-	await load("res://mix/check.gd").check(self,EditorInterface.get_edited_scene_root())
-	get_tree().quit()
-
-func open_ball():
-	for i in 180:
-		await get_tree().process_frame
-		if i<40 or EditorInterface.get_edited_scene_root()==null:continue
-		EditorInterface.open_scene_from_path("res://Ball.tscn")
-		await get_tree().process_frame
-		var demo=EditorInterface.get_edited_scene_root()
-		if demo and demo.has_meta("atelier_ball"):focus(demo)
-		return
-
-func ball_check():
-	OS.low_processor_usage_mode=false
-	print("BALL test entered")
-	for i in 400:
-		await get_tree().process_frame
-		var scene=EditorInterface.get_edited_scene_root()
-		if i==40:EditorInterface.open_scene_from_path("res://Ball.tscn")
-		if not scene or not scene.has_meta("atelier_ball"):continue
-		print("BALL scene found")
-		await load("res://ball/check.gd").check(scene,self)
-		get_tree().quit()
-		return
-
-func check():
-	OS.low_processor_usage_mode=false
-	print("ATELIER test entered")
-	for f in 500:
-		await get_tree().process_frame
-		var scene=EditorInterface.get_edited_scene_root()
-		if f==40:
-			print("ATELIER active ",scene)
-			EditorInterface.open_scene_from_path("res://Studio.tscn")
-		if not scene or scene.scene_file_path!="res://Studio.tscn":continue
-		focus(scene.get_node("Figure"))
-		target=rig.root
-		import_svg("res://samples/tie.svg")
-		var group=target
-		var blade=group.get_node("tie/Tie/Blade")
-		var silk=blade.get_node("Silk")
-		var knot=group.get_node("tie/Tie/Knot")
-		assert(blade.get_child_count()==3)
-		focus(group)
-		move_tool.button_pressed=true
-		moving()
-		var p:Vector2=group.position
-		rig.mouse(Vector2.ZERO,1)
-		rig.mouse(Vector2(32,18),0)
-		rig.mouse(Vector2.ZERO,-1)
-		assert(group.position.distance_to(p+Vector2(32,18))<0.01)
-		move_tool.button_pressed=false
-		rig.select(rig.CHAIN)
-		var a=Vector2(210,45)
-		var b=Vector2(210,84)
-		var c=Vector2(210,360)
-		rig.mouse(a,1)
-		rig.mouse(b,-1)
-		rig.mouse(c,1)
-		rig.mouse(c,-1)
-		var leaf=rig.chain
-		assert(rig.bones().size()==2)
-		var orig=silk.global_transform
-		rig.select(rig.BIND)
-		rig.layer.select(rig.targets.find(blade))
-		rig.mouse((b+c)/2,1)
-		assert(blade.driver==leaf and silk.global_transform.is_equal_approx(orig))
-		var h=get_undo_redo()
-		var history=h.get_history_undo_redo(h.get_object_history_id(group))
-		assert(history.undo() and blade.driver==null)
-		assert(history.redo() and blade.driver==leaf)
-		rig.select(rig.JOINT)
-		rig.mouse(b,1)
-		rig.mouse(b+Vector2(4,0),0)
-		rig.mouse(b,-1)
-		assert(silk.global_transform.origin.distance_to(orig.origin)<0.001)
-		var fixed=knot.global_transform
-		rig.select(rig.POSE)
-		rig.mouse((b+c)/2,1)
-		rig.mouse(Vector2(290,200),0)
-		rig.mouse(Vector2(290,200),-1)
-		assert(silk.global_transform.origin.distance_to(orig.origin)>1 and knot.global_transform==fixed)
-		var before=silk.global_transform
-		rig.select(rig.BIND)
-		rig.layer.select(rig.targets.find(blade))
-		var upper=leaf.get_parent()
-		rig.bind_layer(upper)
-		assert(blade.driver==upper and silk.global_transform.is_equal_approx(before))
-		rig.bind_layer(null)
-		assert(blade.driver==null and silk.global_transform.is_equal_approx(before))
-		assert(history.undo() and blade.driver==upper)
-		assert(history.undo() and blade.driver==leaf)
-		assert(group.get_node("tie/Tie/Blade")==blade and blade.get_index()==0 and knot.get_index()==1)
-		assert(silk.z_index==0 and knot.get_child(0).z_index==0)
-		print("PASS rebind detach history hierarchy order")
-		rig.layer.select(rig.targets.find(silk))
-		rig.bind_layer(upper)
-		var angle=leaf.rotation
-		leaf.rotation+=0.23
-		rig.solve()
-		assert(silk.global_transform.origin.distance_to(before.origin)<0.002)
-		assert(blade.global_transform.origin.distance_to(before.origin)>1)
-		leaf.rotation=angle
-		rig.solve()
-		assert(history.undo() and silk.driver==null)
-		print("PASS child overrides parent")
-		rig.select(rig.OFF)
-		focus(blade)
-		move_tool.button_pressed=true
-		moving()
-		rig.mouse(Vector2.ZERO,1)
-		rig.mouse(Vector2(15,27),0)
-		rig.mouse(Vector2.ZERO,-1)
-		assert(silk.global_position.distance_to(before.origin+Vector2(15,27))<0.003)
-		assert(knot.global_transform==fixed and history.undo())
-		stop_move()
-		assert(silk.global_position.distance_to(before.origin)<0.002)
-		print("PASS bound folder move and undo")
-		focus(group)
-		move_tool.button_pressed=true
-		moving()
-		var before_move=leaf.global_position
-		var shift=Vector2(41,-12)
-		rig.mouse(Vector2.ZERO,1)
-		rig.mouse(shift,0)
-		rig.mouse(Vector2.ZERO,-1)
-		assert(leaf.global_position.distance_to(before_move+shift)<0.002)
-		assert(silk.global_position.distance_to(before.origin+shift)<0.003)
-		assert(knot.global_position.distance_to(fixed.origin+shift)<0.003)
-		assert(history.undo())
-		stop_move()
-		print("PASS full figure moved once")
-		await load("res://frame_check.gd").run(self,scene,group,blade,silk,history)
-		new_folder()
-		var empty=chosen
-		assert(empty.get_parent()==group)
-		folder=empty
-		import_svg("res://samples/kite.svg")
-		assert(empty.get_child_count()==1 and empty.get_index()>group.get_node("tie").get_index())
-		for art in group.find_children("*","Node2D",true,false):
-			if art is Art:assert(art.z_index==0)
-		focus(group)
-		assert(history.undo() and history.undo())
-		print("PASS nested import and common stacking order")
-		var pack=PackedScene.new()
-		assert(pack.pack(scene)==OK)
-		assert(ResourceSaver.save(pack,"res://proof/checked.tscn")==OK)
-		await load("res://verify.gd").capture(scene,"editor")
-		await load("res://frame_check.gd").preview(self,scene)
-		await load("res://frame_check.gd").edited(self,scene,blade)
-		for i in 3:assert(history.undo())
-		print("PASS import move chain bind undo redo joint pose")
-		for i in 7:history.undo()
-		await get_tree().process_frame
-		get_tree().quit()
-		return
-
-
-
-
-

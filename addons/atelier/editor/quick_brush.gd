@@ -2,7 +2,7 @@
 extends RefCounted
 
 var host
-var bar=HBoxContainer.new()
+var bar=HFlowContainer.new()
 var title=Label.new()
 var radius_label=Label.new()
 var power_label=Label.new()
@@ -13,8 +13,11 @@ var power_source
 
 func setup(plugin):
 	host=plugin
+	bar.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	bar.add_theme_constant_override("h_separation",6)
 	host.add_control_to_container(EditorPlugin.CONTAINER_CANVAS_EDITOR_BOTTOM,bar)
 	bar.add_child(title)
+	title.tooltip_text="Кисть: быстрые настройки того же активного инструмента, что и в свойствах"
 	# Labels outside numeric fields never scroll out of a focused SpinBox.
 	radius_label.text="Радиус"
 	radius_label.tooltip_text="Радиус кисти в экранных пикселях"
@@ -63,7 +66,7 @@ func refresh():
 		if p:p.share(power)
 	power.visible=p!=null
 	power_label.visible=p!=null
-	title.text=caption
+	title.text="Кисть · "+caption if caption!="" else ""
 
 func close():
 	radius.unshare()

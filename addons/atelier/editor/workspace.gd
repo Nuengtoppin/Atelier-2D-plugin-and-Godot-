@@ -22,6 +22,7 @@ var leave_button:Button
 var key_notice=""
 var native_selection=false
 var target_choice=OptionButton.new()
+var draw_quick=preload("drawing_quick.gd").new()
 
 func icon(key):
 	var base=EditorInterface.get_base_control()
@@ -131,11 +132,12 @@ func ready():
 	host.nodes.picker.item_selected.connect(func(_i):
 		layers.schedule()
 		host.pen.style_sync())
+	draw_quick.setup(host)
 	pages.visibility_changed.connect(func():
 		if pages.is_visible_in_tree():
 			if host.picking.mode!="":host.picking.clear()
 			if not enabled.button_pressed:enabled.button_pressed=true
-		else:host.stop_drawing()
+		elif pages.get_current_tab_control()!=host.pen.panel:host.stop_drawing()
 		refresh.call_deferred())
 
 func tool(id,key,caption):
@@ -156,8 +158,21 @@ func add_page(panel,title):
 
 func show_page(panel):
 	if not enabled.button_pressed:enabled.button_pressed=true
+	var was_drawing=pages.is_visible_in_tree() and pages.get_current_tab_control()==host.pen.panel
 	pages.current_tab=panel.get_index()
-	host.make_bottom_panel_item_visible(bottom)
+	# Drawing modes are canvas-first. Only an explicit Details click opens
+	# the full pen panel; preserve it when switching Pen ↔ Nodes on that page.
+	if panel==host.pen.panel:
+		if pages.is_visible_in_tree() and not was_drawing:host.hide_bottom_panel()
+	else:host.make_bottom_panel_item_visible(bottom)
+	refresh()
+
+func toggle_drawing_details():
+	if not host.pen.enabled.button_pressed and not host.nodes.toggle.button_pressed:return
+	if pages.is_visible_in_tree() and pages.get_current_tab_control()==host.pen.panel:host.hide_bottom_panel()
+	else:
+		pages.current_tab=host.pen.panel.get_index()
+		host.make_bottom_panel_item_visible(bottom)
 	refresh()
 
 func key_held():
@@ -336,6 +351,8 @@ func toggle(on):
 
 func refresh():
 	if not is_instance_valid(side) or side.is_queued_for_deletion():return
+	host.nodes.watch_history(EditorInterface.get_edited_scene_root())
+	host.nodes.sync_document()
 	side.visible=enabled.button_pressed and host.menu.visible
 	target_choice.visible=side.visible
 	target_choice.disabled=host.group_keys.active
@@ -366,11 +383,13 @@ func refresh():
 	library.sync()
 	host.pen.style_sync()
 	host.brush_quick.refresh()
+	draw_quick.refresh()
 	desk.schedule()
 	layers.schedule()
 	host.effect_context.schedule()
 
 func close():
+	draw_quick.close()
 	layers.close()
 	desk.close()
 	library.close()

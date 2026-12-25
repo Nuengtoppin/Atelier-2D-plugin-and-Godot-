@@ -9,6 +9,15 @@ const Heat=preload("../runtime/line_heat.gd")
 const MINT=Color("69dfc4")
 const DIM=Color("aebfd1")
 const GOLD=Color("d9b477")
+const SOURCE=Color("ffd180")
+const FINAL=Color("73e5f3")
+const QUIET="В ПОКОЕ"
+const ACTIVE="ДЕЙСТВУЕТ"
+const OFF="ВЫКЛ."
+const WARN="ПРОВЕРИТЬ"
+const READY="НАЗНАЧЕНО"
+const LIMITED="ОГРАНИЧЕНО"
+const STAGES={0:"Входы · параметры",1:"1 · Привязка / сетка",2:"2 · Ключи и точечный шов",3:"3 · Мягкий контур",4:"4 · Warp",5:"5 · Поверхность",6:"6 · Стыки участков",7:"7 · Отрисовка"}
 var host
 var dock=EditorDock.new()
 var box=VBoxContainer.new()
@@ -19,6 +28,19 @@ var anchor=SpinBox.new()
 var notice=Label.new()
 var trace=Label.new()
 var rings=CheckBox.new()
+var preview=OptionButton.new()
+var preview_hint=Label.new()
+var scope_label=Label.new()
+var timer=Timer.new()
+var watched:Node2D
+var dirty=false
+var solution={}
+var card_details=[]
+var card_states=[]
+var card_reasons=[]
+var priority_buttons=[]
+var source_cache_key=[]
+var source_cache_path=PackedVector2Array()
 var art
 var shape
 var scope=[]
@@ -33,6 +55,7 @@ var row_key=""
 var row_epoch=0
 var widgets=[]
 var actions={}
+var assignment_toggle=Button.new()
 
 func setup(plugin):
 	host=plugin
@@ -49,9 +72,12 @@ func setup(plugin):
 		if not on:dock.close()
 		schedule())
 	var caption=Label.new()
-	caption.text="Объект / контур"
+	caption.text="Воздействия · объект / контур"
 	caption.modulate=MINT
 	box.add_child(caption)
+	scope_label.clip_text=true
+	scope_label.modulate=DIM
+	box.add_child(scope_label)
 	for p in [art_pick,shape_pick]:
 		p.fit_to_longest_item=false
 		p.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -80,14 +106,37 @@ func setup(plugin):
 	rings.tooltip_text="В режиме Выбор кольца показывают назначенные опоры, даже если воздействие выключено. Не перекрывают ручки редактирования."
 	line.add_child(rings)
 	rings.toggled.connect(func(_on):host.update_overlays())
-	var help=Label.new()
-	help.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	help.text="Откройте эффект или назначьте новый. Магнит — помощь рисованию, не динамическая связь."
-	help.modulate=DIM
-	box.add_child(help)
+	var preview_row=HBoxContainer.new()
+	box.add_child(preview_row)
+	var preview_title=Label.new()
+	preview_title.text="Контур:"
+	preview_row.add_child(preview_title)
+	preview.fit_to_longest_item=false
+	preview.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	for title in ["Без сравнения","Исходник","Результат","Оба контура"]:
+		preview.add_item(title)
+	preview.tooltip_text="Диагностика, не переключение данных: исходная кривая в текущей системе координат слоя; результат — видимая геометрия после воздействий и отсечений."
+	preview_row.add_child(preview)
+	preview.select(0)
+	preview.item_selected.connect(func(_i):
+		update_preview_hint()
+		host.update_overlays())
+	preview_hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	preview_hint.modulate=DIM
+	box.add_child(preview_hint)
+	update_preview_hint()
+	assignment_toggle.text="Добавить / открыть эффект  ▸"
+	assignment_toggle.toggle_mode=true
+	assignment_toggle.alignment=HORIZONTAL_ALIGNMENT_LEFT
+	assignment_toggle.tooltip_text="Показать существующие инструменты назначения. Это не новый порядок деформаций."
+	box.add_child(assignment_toggle)
 	var tools=GridContainer.new()
 	tools.columns=2
 	box.add_child(tools)
+	tools.hide()
+	assignment_toggle.toggled.connect(func(on):
+		assignment_toggle.text="Добавить / открыть эффект  "+("▾" if on else "▸")
+		tools.visible=on)
 	for pair in [["mesh","Сетка"],["keys","Ключ формы"],["slide","Точечный шов"],["joins","Стык участка"],["seam","Темп. шва"],["warp","Warp"],["linewarp","Темп. Warp"],["linebone","Темп. кости"],["surface","Поверхность"],["patch","Автопатч"]]:
 		var b=make_button(tools,pair[1],open_tool.bind(pair[0]))
 		b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -107,19 +156,68 @@ func setup(plugin):
 	trace.modulate=DIM
 	notice.modulate=GOLD
 	var legend=Label.new()
-	legend.text="Порядок этапов фиксирован. Приоритеты сравниваются внутри ключей / точечного шва либо внутри стыков, не между Warp и AutoPatch."
+	legend.text="1–7 — порядок расчёта. Приоритеты только внутри 2 и 6."
+	legend.tooltip_text="Порядок этапов фиксирован исполнителем. Приоритеты сравниваются внутри ключей и точечного шва (2), либо внутри стыков (6), не между Warp и AutoPatch."
 	legend.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	legend.modulate=DIM
 	box.add_child(legend)
+	timer.wait_time=0.16
+	timer.one_shot=false
+	box.add_child(timer)
+	timer.timeout.connect(poll)
 	host.add_dock(dock)
 	alive=true
 	for b in [host.group_keys.begin_button,host.group_keys.commit_button,host.group_keys.discard_button,host.group_keys.finish_button]:
 		b.pressed.connect(schedule)
 	host.group_keys.pose.value_changed.connect(func(_v):schedule())
 	dock.visibility_changed.connect(func():
+		if dock.is_visible_in_tree() and host.workspace.enabled.button_pressed:
+			timer.start()
+		else:
+			timer.stop()
+			watch_art(null)
 		schedule()
 		host.update_overlays())
+	if dock.is_visible_in_tree():timer.start()
 	schedule()
+
+func comparison_block_reason():
+	if not read_ready():return "Выберите контур."
+	if not art.is_visible_in_tree() or (art.preview_layer!="" and (shape.layers.is_empty() or shape.layers[0]!=art.preview_layer)):return "Контур скрыт."
+	if host.group_keys.active or host.keys.editing() or host.workspace.key_held() or host.influences.editing() or host.patch_tool.editing() or host.weights.editing() or host.pen.enabled.button_pressed or host.warp_tool.active:return "Сравнение вернётся в режим «Выбор»."
+	return ""
+
+func update_preview_hint():
+	var mode=preview.selected
+	var labels=["","Исходник: янтарная пунктирная линия.","Результат: голубая линия (видимый контур).","Янтарный пунктир — исходник; голубой — результат."]
+	preview_hint.text=labels[clampi(mode,0,3)]
+	if mode>0:
+		var why=comparison_block_reason()
+		if why!="":preview_hint.text+="\n"+why
+	preview_hint.visible=mode>0
+	preview_hint.tooltip_text="Исходник расположен в текущей системе координат слоя, без весовой деформации, ключей, Warp и швов; перемещение/поворот всего слоя сохраняется. Результат показывает видимый контур, а не освещение или ширину обычного штриха. Во время записи ключа, работы кистью или сеткой сравнение временно скрыто. Никаких изменений в ресурсе."
+
+# The editor redraw signal covers parameter scrub, skin updates and upstream
+# contact changes. Coalesce diagnostics instead of rebuilding cards per frame.
+func watch_art(n):
+	if n==watched:return
+	if is_instance_valid(watched) and watched.draw.is_connected(on_art_draw):
+		watched.draw.disconnect(on_art_draw)
+	watched=n
+	if is_instance_valid(watched):watched.draw.connect(on_art_draw)
+	dirty=true
+
+func on_art_draw():
+	dirty=true
+	if preview.selected>0 and alive and dock.is_visible_in_tree():
+		# Selection already observes visible Art draws; for inspected group
+		# members it may not yet be watching this exact contour.
+		host.update_overlays.call_deferred()
+
+func poll():
+	if dirty and alive and dock.is_visible_in_tree() and not busy:
+		dirty=false
+		refresh_rows()
 
 func make_button(parent,caption,fn):
 	var b=Button.new()
@@ -131,6 +229,8 @@ func make_button(parent,caption,fn):
 
 func close():
 	alive=false
+	timer.stop()
+	watch_art(null)
 	host.remove_dock(dock)
 	dock.queue_free()
 	host=null
@@ -173,6 +273,12 @@ func refresh():
 		var chosen=host.chosen if host.chosen is Art and scope.has(host.chosen) else art
 		art_pick.select(scope.find(chosen) if scope.has(chosen) else (0 if scope else -1))
 	choose_art(false)
+	var paths=[]
+	for selected in EditorInterface.get_selection().get_selected_nodes():
+		if is_instance_valid(selected):paths.append(str(selected.name))
+	var context="Выделение: "+(", ".join(paths) if not paths.is_empty() else "нет")
+	scope_label.text=context
+	scope_label.tooltip_text=context+" · рисунков в контексте: %d"%scope.size()
 	if host.influences.editing() and host.influences.art==art and host.influences.shape==shape:
 		anchor.set_value_no_signal(host.influences.index+1)
 	busy=false
@@ -196,6 +302,7 @@ func choose_art(update=true):
 			if s.svg_id==prev:idx=shape_pick.item_count-1
 		if next and idx<0:idx=0
 		shape_pick.select(idx)
+	watch_art(art if is_instance_valid(art) else null)
 	choose_shape(update)
 
 func choose_shape(update=true):
@@ -218,8 +325,9 @@ func reason():
 	if host.workspace.layers.protected(art):return "Слой скрыт или защищён. Назначения только для чтения."
 	return ""
 
-func add(name,detail,action="",extra={}):
-	var r={"name":name,"detail":detail,"action":action,"extra":extra}
+func add(name,detail,action="",extra={},state=READY,why=""):
+	var stage=int(name.get_slice(" · ",0))
+	var r={"name":name,"detail":detail,"action":action,"extra":extra,"stage":stage if stage in STAGES else 0,"state":state,"why":why}
 	data.append(r)
 	return r
 
@@ -259,7 +367,8 @@ func add_heat(channel,index,effective,action,name):
 	var detail=map_detail(channel,index)
 	if detail!="":
 		if channel=="physics" and not art.effects.get("line_split",{}).has(shape.svg_id) and not art.effects.get("line_physics",{}).has(shape.svg_id):detail+=" · унаследована от карты шва"
-		add(name,detail+(" · действует" if effective else " · подготовлена (нет активного воздействия)"),action)
+		var invalid=detail=="топология изменилась"
+		add(name,detail+(" · действует" if effective and not invalid else " · подготовлена (нет активного воздействия)"),action,{},WARN if invalid else (ACTIVE if effective else READY),"Перерисуйте карту на актуальном контуре." if invalid else ("Карта есть, но управляющий эффект сейчас не применяется." if not effective else ""))
 	
 func channel_owners(kind):
 	if not is_instance_valid(art):return []
@@ -303,85 +412,240 @@ func source_node(id):
 		found=candidate
 	return found
 
+# Status is about the selected material node for stage 2, otherwise about
+# the whole selected contour. Do not equate an enabled rule with a movement.
+func key_status(token,r,i):
+	if not r.enabled:return [OFF,"Включите правило в его свойствах."]
+	if r.strength<=0:return [QUIET,"Сила 0%. Увеличьте силу, чтобы правило влияло на форму."]
+	if token!=Param.MANUAL and not is_instance_valid(source_node(str(token))):
+		return [WARN,"Источник потерян или его ID неоднозначен. Исполнитель берёт нейтраль 0; восстановите назначение в Параметрах."]
+	var samples=art.parameters[token].tracks.get(shape.svg_id,{})
+	var invalid=samples.values().any(func(v):return v.size()!=shape.curve.point_count)
+	if invalid:return [WARN,"Некоторые ключи пропускаются: изменилось число узлов. Проверьте ключевые формы."]
+	var delta=Param.sample(samples,art.values.get(token,0.0),shape.curve.point_count)
+	if art.preview_key.get("shape")==shape.svg_id and art.preview_key.get("id")==token:
+		for j in art.preview_key.delta:delta[j]+=art.preview_key.delta[j]
+	if delta[i].is_zero_approx():return [QUIET,"На выбранном узле при текущем значении нет поправки."]
+	if solution.get("rank",PackedInt32Array()).size()>i and r.priority<solution.rank[i]:
+		return [LIMITED,"Этот узел уступает ключу с большим приоритетом (%d)."%solution.rank[i]]
+	return [ACTIVE,"Вклад выбранного узла в фазе 2, до Warp; последующие воздействия могут изменить итог."]
+
+func slide_status(rule,id_ok):
+	if not rule.enabled:return [OFF,"Включите шов в его свойствах."]
+	if rule.strength<=0:return [QUIET,"Сила 0%. Увеличьте силу, чтобы шов влиял."]
+	if not id_ok:return [WARN,"Исходный узел изменился. Снимите и назначьте связь заново."]
+	var problem=solution.get("warning","")
+	if problem!="":return [LIMITED if solution.get("blocked",false) else WARN,problem]
+	if not solution.has("path"):
+		if absf((art.global_transform*shape.matrix).determinant())<0.000001:return [WARN,"Нулевой масштаб. Восстановите масштаб рисунка."]
+		return [WARN,"Направляющая недоступна. Проверьте её контур и назначение."]
+	if rule.mode==FX.ZONE and not solution.get("contact",false):return [QUIET,"Точка внутри зоны: граница не пересечена."]
+	if rule.get("paired",false):return [ACTIVE,"Парная поправка ограничена поддерживаемой выпуклой парой. Податливость обеих сторон в свойствах шва."]
+	if solution.has("start") and solution.has("end") and solution.start.is_equal_approx(solution.end):
+		return [QUIET,"Опорная точка уже на направляющей."]
+	return [ACTIVE,"Шов действует до Warp."]
+
+func seam_problem(raw,index):
+	if raw.contains("invalid source"):return "Решатель не применил стыки: исходная форма не образует допустимый контур."
+	if raw.contains("unordered marks"):return "Решатель не применил стыки: нарушен порядок опор."
+	if raw.contains("invalid result"):return "Решатель сохранил исходную форму: результат стыков недопустим."
+	for error in raw.trim_prefix("Проверьте стыки · ").split(","):
+		var code=error.strip_edges()
+		if code==str(index)+" conflict":return "Этот стык уступил перекрывающемуся участку по приоритету/порядку."
+		if code==str(index)+" invalid binding":return "Решатель не нашёл допустимые опоры. Переназначьте участок."
+		if code==str(index)+" degenerate":return "Решатель не смог сопоставить дуги. Проверьте длину участка."
+	return ""
+
 func inspect_data():
 	data=[]
+	solution={}
 	if not read_ready():return
 	var i=clampi(int(anchor.value)-1,0,shape.curve.point_count-1)
-	var n=art
-	while n and n!=art.figure:
-		if n.has_method("rebase") and is_instance_valid(n.get("driver")):add("1 · Кость",str(n.name)+" → "+str(n.driver.name),"bind")
-		n=n.get_parent()
-	var skin=art.skin_owner()
-	if skin and skin.field:add("1 · Сетка костей","%s · костей %d · %s"%[skin.name,skin.field.order.size(),"готова" if skin.field.valid else "нужна проверка"],"mesh")
-	add_heat("bones",i,skin!=null and skin.field.valid,"linebone","1 · Температура костей")
-	if not art.parameters.is_empty():art.refresh_values()
-	for token in FX.ids(art,shape):
-		var r=FX.settings(art,shape,token)
-		var p=art.parameters[token]
-		var value=art.values.get(token,0.0)
-		var unit="°" if source_node(str(token)) is Bone2D else "%"
-		add("2 · "+param_name(token),("%s · %s%d%s · приоритет %d · сила %d%% · %s"%["вкл" if r.enabled else "выкл","+" if value>0 else "",roundi(value),unit,r.priority,roundi(r.strength),"смесь" if r.mix else "сложение"]),"fx",{"token":token})
+	art.refresh_values()
+	# This is the actual solver trace, including conflicts and neutral zones;
+	# it is shared by the cards and the node-level diagnostic line below.
+	solution=FX.solve(art,shape,i)
 	for token in art.parameters:
 		var p=art.parameters[token]
 		for kind in p.get("channels",{}):
 			if kind not in ["warp","slide"]:continue
 			var current=channel_value(kind,art.slide_position if kind=="slide" else 100.0)
-			var state=" · выбранное назначение" if channel_owner(kind)==str(token) else " · уступает другому назначению"
-			if token!=Param.MANUAL and not is_instance_valid(source_node(str(token))):state=" · источник потерян"
-			add("Параметр · "+param_name(token),"%s · итог %.1f%% · ключей %d"%["Ход шва" if kind=="slide" else "Сила Warp",current,p.channels[kind].get("samples",{}).size()]+state,"parameter",{"token":str(token)})
+			var owner=channel_owner(kind)==str(token)
+			var missing=token!=Param.MANUAL and not is_instance_valid(source_node(str(token)))
+			var override=art.driven.has(kind) or art.preview_channels.has(kind)
+			var note=" · выбранное назначение" if owner else " · уступает другому назначению"
+			var why=""
+			var state=ACTIVE if owner else LIMITED
+			if not owner:why="Один канал свойства принимает одно назначение."
+			if missing:
+				note=" · источник потерян"
+				state=WARN
+				why="Восстановите источник в Параметрах; его канал сейчас пропущен."
+			elif channel_owners(kind).size()>1:
+				why+=" Есть несколько назначений этого канала; проверьте владельца."
+			if owner and override:
+				state=LIMITED
+				why+=" Сейчас итог подменён клипом, мотором или черновиком ключа."
+			add("Параметр · "+param_name(token),"%s · итог %.1f%% · ключей %d"%["Ход шва" if kind=="slide" else "Сила Warp",current,p.channels[kind].get("samples",{}).size()]+note,"parameter",{"token":str(token)},state,why.strip_edges())
+	var n=art
+	while n and n!=art.figure:
+		if n.has_method("rebase") and is_instance_valid(n.get("driver")):
+			add("1 · Кость",str(n.name)+" → "+str(n.driver.name),"bind",{},ACTIVE if n.valid else WARN,"" if n.valid else "Проверьте Figure и ненулевой масштаб опорной кости.")
+		n=n.get_parent()
+	var skin=art.skin_owner()
+	if skin and skin.field:
+		var mesh_note="Опора: "+str(skin.name)+" · "+str(skin.field.rest.size())+" вершин"
+		var valid=skin.field.valid
+		var state=(ACTIVE if skin.field.posed!=skin.field.rest else READY) if valid else WARN
+		var why="" if valid else "Проверьте опоры, топологию и владельца сетки."
+		if skin.field.missing:
+			state=WARN
+			why="Потеряны или неоднозначны ID костей. Исполнитель использует для них исходное преобразование."
+		elif valid and skin.field.safety<1.0:
+			state=LIMITED
+			why="Защита от переворота треугольников: %d%% деформации."%roundi(skin.field.safety*100)
+		if skin.field.pose_active:mesh_note+=" · ручная поза"
+		add("1 · "+("Силуэтная сетка" if not skin.field.rings.is_empty() else "Сетка костей"),"%s · костей %d · %s"%[mesh_note,skin.field.order.size(),"готова" if valid else "нужна проверка"],"mesh",{},state,why)
+	add_heat("bones",i,skin!=null and skin.field.valid,"linebone","1 · Температура костей")
+	if not shape.curve_smoothing.is_empty():
+		var segments=[]
+		var wrong=0
+		for token in shape.curve_smoothing:
+			var at=shape.point_ids.find(token)
+			var r=shape.curve_smoothing[token]
+			if at<0 or not r is Dictionary or (at==shape.point_ids.size()-1 and not shape.closed) or shape.point_ids[(at+1)%shape.point_ids.size()]!=r.get("end",""):
+				wrong+=1
+				continue
+			segments.append("%d: %d%%"%[at+1,roundi(clampf(float(r.get("gain",0)),0,1)*100)])
+		add("2 · Коррекция кривой","Участки · "+", ".join(segments),"nodes",{},WARN if wrong else READY,"Часть ID утрачена. Проверьте назначение участка." if wrong else "Условная поправка после весов/ключей; после Warp только без активной точечной связи. Не меняет исходник и не исправляет уже гладкую кривую.")
+	for token in FX.ids(art,shape):
+		var r=FX.settings(art,shape,token)
+		var value=art.values.get(token,0.0)
+		var unit="°" if source_node(str(token)) is Bone2D else "%"
+		var status=key_status(token,r,i)
+		add("2 · "+param_name(token),("%s · %s%d%s · приоритет %d · сила %d%% · %s"%["вкл" if r.enabled else "выкл","+" if value>0 else "",roundi(value),unit,r.priority,roundi(r.strength),"смесь" if r.mix else "сложение"]),"fx",{"token":token},status[0],status[1])
+
 	var slide=art.effects.get("slide",{})
 	var has_slide=slide.get("source")==shape.svg_id
 	var live_slide=false
 	if has_slide:
 		var id_ok=slide.get("index",-1)>=0 and slide.index<shape.curve.point_count and slide.get("count")==shape.curve.point_count and shape.point_ids.size()==shape.curve.point_count and slide.get("anchor_id",shape.point_ids[slide.index])==shape.point_ids[slide.index]
 		var guide=guide_name(art.slide_guide,slide.guide)
-		live_slide=id_ok and slide.enabled and slide.strength>0 and slide.mode!=2 and is_instance_valid(art.slide_guide) and shape_of(art.slide_guide,slide.guide)!=null and FX.safe(art,art.slide_guide)
+		var status=slide_status(slide,id_ok)
+		live_slide=status[0]==ACTIVE or (status[0]==QUIET and id_ok and slide.enabled and slide.strength>0)
 		var details="%s · узел %d → %s\nсила %d%% · приоритет %d"%["вкл" if slide.enabled else "выкл",slide.index+1,guide,roundi(slide.strength),slide.priority]
-		if not id_ok:details+=" · узел изменён"
-		if live_slide and slide.mode in [FX.POINT,FX.ZONE,FX.MESH]:
-			var info=FX.solve(art,shape,slide.index)
-			if not info.warning.is_empty():details+=" · "+info.warning;live_slide=false
 		if slide.mode in [1,2]:details+=" · ход %.1f%%"%channel_value("slide",art.slide_position)
 		if slide.mode==FX.ZONE:
 			if slide.get("paired",false):
 				details+=" · парная зона · податливость %.0f/%.0f%%"%[slide.get("source_mobility",100.0),slide.get("target_mobility",100.0)]
 			else:details+=" · внутри свободно, направляющая неподвижна"
 		if slide.mode in [1,2]:details+=channel_status("slide")
-		add("2 · "+["Точечный шов","Скользящий шов","Контакт целых форм","Узел → узел","Свободная зона","Крепление внутри сетки"][clampi(slide.mode,0,5)],details,"slide")
+		add("2 · "+["Точечный шов","Скользящий шов","Контакт целых форм","Узел → узел","Свободная зона","Крепление внутри сетки"][clampi(slide.mode,0,5)],details,"slide",{},status[0],status[1])
 	var pair=FX.contact_plan(art) if FX.has_contact(art) else {}
 	if pair.get("target")==art and pair.get("target_id")==shape.svg_id:
 		var relation="Опора · "+str(pair.source.name) if is_instance_valid(pair.get("source")) else "Опора"
 		var note="Парная поправка · источник задаёт податливость обеих сторон"
-		if pair.get("warning","")!="":note=pair.warning
-		add("2 · "+relation,note,"seam")
-		live_slide=pair.get("warning","")=="" and pair.get("contact",false)
+		var warning=str(pair.get("warning",""))
+		var state=WARN if warning!="" else (LIMITED if pair.get("blocked",false) else (ACTIVE if pair.get("contact",false) else QUIET))
+		add("2 · "+relation,note,"seam",{},state,warning if warning!="" else ("Обе стороны удерживаются." if pair.get("blocked",false) else ("Граница не пересечена." if state==QUIET else "")))
+		live_slide=warning=="" and pair.get("contact",false) and not pair.get("blocked",false)
 	add_heat("seam",i,live_slide,"seam","2 · Температура шва")
 	var soft=art.soft_settings.get(shape.svg_id,{})
-	if not soft.is_empty():add("3 · Мягкий контур","%s · упругость %d%% · затухание %.1f"%["вкл" if art.dynamic(shape) else "выкл",roundi(soft.get("elastic",0.0)*100),soft.get("damping",0.0)],"soft")
+	if not soft.is_empty():
+		var dynamic=art.dynamic(shape)
+		var body=art.bodies.get(shape.svg_id)
+		var status=(ACTIVE if body!=null and not body.sleeping else READY) if dynamic else (WARN if soft.get("enabled",false) else OFF)
+		var why=("Мягкий контур не сочетается с контактом целых форм." if soft.get("enabled",false) and not dynamic else ("Готов к перетягиванию." if status==READY else ""))
+		add("3 · Мягкий контур","%s · упругость %d%% · затухание %.1f"%["вкл" if dynamic else "выкл",roundi(soft.get("elastic",0.0)*100),soft.get("damping",0.0)],"soft",{},status,why)
 	add_heat("physics",i,art.dynamic(shape),"physics","3 · Температура мягкого контура")
 	if art.warp:
 		var grid=art.warp.grid
 		var text="Опора: "+(str(art.warp_space.name) if is_instance_valid(art.warp_space) else "потеряна")
 		if not grid.is_empty():text+=" · %d × %d"%[grid.x.size(),grid.y.size()]
-		text+=" · "+("деформирует" if art.has_warp() else "решётка без изгиба")
-		if art.warp.limited:text+=" · линейный запасной режим"
-		text+=" · сила %.1f%%"%channel_value("warp",100.0)
+		var amount=channel_value("warp",100.0)
+		var state=ACTIVE
+		var why=""
+		if not is_instance_valid(art.warp_space) or not art.warp_space.is_inside_tree() or absf(art.warp_space.global_transform.determinant())<0.000001:
+			state=WARN
+			why="Восстановите опору Warp и ненулевой масштаб."
+		elif not art.has_warp() or amount<=0:
+			state=QUIET
+			why="Решётка без изгиба." if not art.has_warp() else "Сила Warp 0%."
+		elif art.warp.limited:
+			state=LIMITED
+			why="Плавная сетка ограничена; исполнитель использует линейный запасной режим."
+		text+=" · сила %.1f%%"%amount
 		text+=channel_status("warp")
-		add("4 · Warp",text,"warp")
-	add_heat("warp",i,art.has_warp(),"linewarp","4 · Температура Warp")
-	if not art.relief.is_empty():add("5 · Поверхность","%s · высота %d"%["вкл" if art.relief.get("enabled",true) else "выкл",roundi(art.relief.get("height",0))],"surface")
-	if is_instance_valid(art.surface_target):add("5 · Наложение",str(art.surface_target.name)+" · "+("готово" if art.has_surface() else "неактивно"),"surface")
+		add("4 · Warp",text,"warp",{},state,why)
+	add_heat("warp",i,art.has_warp() and channel_value("warp",100.0)>0.0,"linewarp","4 · Температура Warp")
+	var relief=art.relief_preview if art.relief_preview else art.relief
+	if not relief.is_empty() and relief.get("shape")==shape.svg_id:
+		var state=READY
+		var why="Объёмная опора для освещения и наложений; не обязательно меняет собственный контур."
+		if not relief.get("enabled",true):state=OFF;why="Поверхность отключена."
+		elif not shape.closed or shape.point_ids!=relief.get("ids"):
+			state=WARN;why="Изменены опоры. Перепривяжите поверхность."
+		elif relief.height==0:
+			state=QUIET;why="Высота 0."
+		elif art.relief_field!=null and art.relief_field.warning!="":
+			state=LIMITED;why="Последний расчёт: "+art.relief_field.warning
+		add("5 · Поверхность","%s · высота %d"%["вкл" if relief.get("enabled",true) else "выкл",roundi(relief.get("height",0))],"surface",{},state,why)
+	if is_instance_valid(art.surface_target):
+		var state=READY if art.has_surface() else WARN
+		var why="" if art.has_surface() else "Проверьте поверхностную опору (та же Figure, без цепочки наложений)."
+		if art.has_surface() and not art.surface_target.relief.get("enabled",true):state=OFF;why="Поверхность опоры отключена."
+		add("5 · Наложение",str(art.surface_target.name)+" · "+("готово" if art.has_surface() else "неактивно"),"surface",{},state,why)
 	var refs=art.seam_guides
+	var seam_diagnostic=""
+	if art.seam_rules.any(func(r):return r.source==shape.svg_id and r.enabled):
+		# Ask the actual stage for this contour, not art.seam_warning left
+		# over from the last path in a different contour of the same Art.
+		art.contour(shape)
+		seam_diagnostic=art.seam_warning
 	for k in art.seam_rules.size():
 		var r=art.seam_rules[k]
 		if r.source!=shape.svg_id:continue
 		var g=refs[k] if k<refs.size() else null
-		add("6 · Стык участка","%s · узлы %d → %d\n%s · приоритет %d"%["вкл" if r.enabled else "выкл",shape.point_ids.find(r.a)+1,shape.point_ids.find(r.b)+1,guide_name(g,r.shape),r.priority],"joins",{"join_index":k,"join_sig":join_signature(r)})
+		var target=shape_of(g,r.shape)
+		var idx_a=shape.point_ids.find(r.a)
+		var idx_b=Heat.count(shape) if r.end_wrap else shape.point_ids.find(r.b)
+		var state=READY
+		var why=""
+		if not r.enabled:state=OFF
+		elif not target or g.figure!=art.figure:state=WARN;why="Переназначьте направляющую стыка."
+		elif idx_a<0 or idx_b<idx_a or not shape.closed or target.point_ids.find(r.c)<0 or (Heat.count(target) if r.guide_wrap else target.point_ids.find(r.d))<=target.point_ids.find(r.c):
+			state=WARN;why="Нарушена привязка концов. Проверьте четыре опорных узла."
+		elif seam_diagnostic!="":
+			var own_issue=seam_problem(seam_diagnostic,k)
+			if own_issue!="":
+				state=LIMITED;why=own_issue
+		add("6 · Стык участка","%s · узлы %d → %d\n%s · приоритет %d"%["вкл" if r.enabled else "выкл",idx_a+1,idx_b+1,guide_name(g,r.shape),r.priority],"joins",{"join_index":k,"join_sig":join_signature(r)},state,why)
 	if not art.patch_rule.is_empty() and art.patch_rule.get("source")==shape.svg_id:
 		var r=art.patch_rule
 		var text="%s · %s\nобласть %s · участков %d"%["вкл" if r.enabled else "выкл","штрих + заливка" if r.get("band",false) else "штрих",guide_name(art.patch_mask,r.mask),r.spans.size()]
-		if not art.masked(shape) and r.enabled:text+=" · нет допустимой разметки"
-		add("7 · Автопатч",text,"patch")
+		var state=READY
+		var why="Отсечение при рисовании, не деформация формы."
+		if not r.enabled:state=OFF
+		elif not art.masked(shape) or not is_instance_valid(art.patch_mask) or not shape_of(art.patch_mask,r.mask) or art.patch_mask.figure!=art.figure:
+			state=WARN;why="Нет допустимой разметки или маски. Проверьте назначение и топологию."
+		else:
+			var polygon_mask=art.mask_for(shape)
+			if polygon_mask.size()<3:
+				state=WARN;why="Маска недоступна: нужна видимая замкнутая заливка в той же Figure."
+			elif r.get("band",false):
+				var polygon=art.contour(shape)
+				if polygon.size()>1 and polygon[0]==polygon[-1]:polygon.resize(polygon.size()-1)
+				if polygon.size()<3 or Geometry2D.triangulate_polygon(polygon).is_empty():
+					state=WARN;why="Исходная заливка не образует допустимую форму."
+				elif Art.Seams.clip_band(polygon,polygon_mask).error!="":
+					state=LIMITED;why="Отверстие или некорректное отсечение. Сохранена исходная заливка."
+		add("7 · Автопатч",text,"patch",{},state,why)
+
+func state_color(state):
+	match state:
+		ACTIVE:return MINT
+		WARN,LIMITED:return GOLD
+		_:return DIM
 
 func refresh_rows():
 	if not alive:return
@@ -392,7 +656,10 @@ func refresh_rows():
 		actions[a].tooltip_text=msg if msg!="" else ("Стык участка принимает замкнутый исходный контур. Для свободной линии нужен точечный шов." if a=="joins" and read_ready() and not shape.closed else "")
 	notice.text=msg
 	notice.visible=not msg.is_empty()
-	var sig=str([art,shape,data,msg])
+	# Rebuild only when identities/routes change, not during a numeric scrub.
+	# Stale callbacks keep the epoch guard and read_ready guard.
+	var structure=data.map(func(r):return [r.name,r.action,r.extra,r.stage])
+	var sig=str([art,shape,structure,read_ready()])
 	if sig!=row_key:
 		row_key=sig
 		row_epoch+=1
@@ -400,39 +667,75 @@ func refresh_rows():
 			rows.remove_child(old)
 			old.queue_free()
 		widgets=[]
+		card_details=[]
+		card_states=[]
+		card_reasons=[]
+		priority_buttons=[]
 		if data.is_empty():
 			var l=Label.new()
 			l.text="Нет назначенных воздействий." if read_ready() else "Здесь появятся назначения выбранного рисунка."
 			l.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 			rows.add_child(l)
+		var stage=-1
 		for r in data:
+			if stage!=r.stage:
+				stage=r.stage
+				var heading=Label.new()
+				heading.text=STAGES[stage]
+				heading.modulate=MINT
+				rows.add_child(heading)
 			var card=VBoxContainer.new()
+			card.add_theme_constant_override("separation",1)
 			rows.add_child(card)
-			var b=make_button(card,r.name+"  →",open_tool.bind(r.action,r.extra,row_epoch))
+			var title=r.name.substr(r.name.find(" · ")+3) if r.name.contains(" · ") else r.name
+			var head=HBoxContainer.new()
+			card.add_child(head)
+			var b=make_button(head,title+("  →" if r.action!="" else ""),open_tool.bind(r.action,r.extra,row_epoch))
+			b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 			b.alignment=HORIZONTAL_ALIGNMENT_LEFT
 			b.clip_text=true
 			b.flat=true
-			b.disabled=msg!=""
-			b.tooltip_text=r.detail
 			widgets.append(b)
+			var status_line=Label.new()
+			status_line.clip_text=false # reserve status text width; shrink title first
+			head.add_child(status_line)
+			card_states.append(status_line)
 			var l=Label.new()
-			l.text=r.detail
 			l.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 			l.modulate=DIM
 			card.add_child(l)
+			card_details.append(l)
+			var why_label=Label.new()
+			why_label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+			card.add_child(why_label)
+			card_reasons.append(why_label)
 			if r.action=="slide":
 				var priority_button=make_button(card,"Приоритет и сила",open_tool.bind("fx",{"token":FX.SEAM},row_epoch))
-				priority_button.disabled=msg!=""
+				priority_buttons.append(priority_button)
 			rows.add_child(HSeparator.new())
+	for i in data.size():
+		var r=data[i]
+		var button=widgets[i]
+		button.disabled=msg!="" or r.action==""
+		button.tooltip_text=r.name+"\n"+r.detail+("\n"+r.why if r.why!="" else "")+("\n"+msg if msg!="" else "")
+		card_states[i].text=r.state
+		card_states[i].modulate=state_color(r.state)
+		card_details[i].text=r.detail
+		card_reasons[i].text=r.why
+		card_reasons[i].modulate=GOLD if r.state in [WARN,LIMITED] else DIM
+		# Keep routine reasons in the tooltip; important limitations remain
+		# visible without consuming the entire canvas-side dock.
+		card_reasons[i].visible=r.why!="" and r.state in [WARN,LIMITED,OFF,QUIET]
+	for b in priority_buttons:b.disabled=msg!=""
 	trace.text=""
 	if read_ready():
-		var i=clampi(int(anchor.value)-1,0,shape.curve.point_count-1)
-		var result=FX.solve(art,shape,i)
 		var parts=[]
-		for r in result.trace:parts.append("%s: %s"%[r[0],"уступил" if r[2] else str(r[1].snapped(Vector2(0.1,0.1)))])
-		if not parts.is_empty():trace.text="Вклад в узел (до Warp): "+", ".join(parts)
-		if result.warning!="":trace.text+="\n"+result.warning
+		for r in solution.get("trace",[]):parts.append("%s: %s"%[r[0],"уступил" if r[2] else str(r[1].snapped(Vector2(0.1,0.1)))])
+		if not parts.is_empty():trace.text="Вклад узла до Warp: "+", ".join(parts)
+		if solution.get("warning","")!="":trace.text+=("\n" if trace.text!="" else "")+solution.warning
 	trace.visible=not trace.text.is_empty()
+	preview.disabled=not read_ready()
+	update_preview_hint()
 
 func explicit_guide():
 	var selected=EditorInterface.get_selection().get_selected_nodes()
@@ -476,6 +779,16 @@ func open_tool(action,extra={},epoch=-1):
 	# Explicit card click can focus a member of an inspected group. Merely
 	# selecting from the scope list above never changes the scene selection.
 	if host.chosen!=n:host.focus(n)
+	if action=="nodes":
+		host.workspace.run("nodes")
+		var nodes=host.nodes
+		var idx=n.document.get("shapes",[]).find(shape)
+		for j in nodes.picker.item_count:
+			if nodes.picker.get_item_metadata(j)==idx:
+				nodes.picker.select(j)
+				nodes.picker.item_selected.emit(j)
+				break
+		return
 	if action=="parameter":
 		var source=source_node(extra.get("token",""))
 		if is_instance_valid(source) and host.workspace.desk.has_method("shared_edit"):
@@ -567,9 +880,101 @@ func assigned_indices():
 				if idx>=0 and not result.has(idx):result.append(idx)
 	return result
 
+# The raw outline is deliberately in screen-space of the current Art. It
+# excludes skin, keys, joins, Warp and masks, but not layer/bone transforms.
+# Explicitly close the final material segment if the Curve2D omits it.
+func raw_outline():
+	var c=shape.curve
+	var key=[c,c.get_point_count(),shape.closed]
+	for i in c.point_count:key.append([c.get_point_position(i),c.get_point_in(i),c.get_point_out(i)])
+	if key==source_cache_key:return source_cache_path
+	var path=c.tessellate(6,2.0)
+	if shape.closed and c.point_count>1 and c.get_point_position(0)!=c.get_point_position(c.point_count-1):
+		var segment=Curve2D.new()
+		segment.add_point(c.get_point_position(c.point_count-1),Vector2.ZERO,c.get_point_out(c.point_count-1))
+		segment.add_point(c.get_point_position(0),c.get_point_in(0))
+		var tail=segment.tessellate(6,2.0)
+		if tail.size()>1:path.append_array(tail.slice(1))
+	source_cache_key=key
+	source_cache_path=path
+	return path
+
+func preview_geometry():
+	if not read_ready() or not art.is_visible_in_tree() or (art.preview_layer!="" and (shape.layers.is_empty() or shape.layers[0]!=art.preview_layer)):return {"source":PackedVector2Array(),"result":[]}
+	var result=[]
+	var source=PackedVector2Array()
+	if preview.selected in [1,3]:
+		source=art.get_viewport_transform()*art.global_transform*shape.matrix*raw_outline()
+	if preview.selected in [2,3]:
+		var index=art.document.get("shapes",[]).find(shape)
+		# Renderer-emitted fill polygons, masked stroke runs and exact tapered
+		# ink outlines. Do not draw the full centerline through a hidden interval.
+		for path in host.picking.visible_geometry(art):
+			if path[3]==index:result.append(path)
+	return {"source":source,"result":result}
+
+# Clip dashed stroke work to the viewport, including extreme zoom levels.
+func visible_interval(a:Vector2,b:Vector2,rect:Rect2):
+	var lo=0.0
+	var hi=1.0
+	var v=b-a
+	for axis in 2:
+		if absf(v[axis])<0.000001:
+			if a[axis]<rect.position[axis] or a[axis]>rect.end[axis]:return Vector2(-1,-1)
+			continue
+		var p=(rect.position[axis]-a[axis])/v[axis]
+		var q=(rect.end[axis]-a[axis])/v[axis]
+		lo=maxf(lo,minf(p,q))
+		hi=minf(hi,maxf(p,q))
+		if hi<=lo:return Vector2(-1,-1)
+	return Vector2(lo,hi)
+
+func draw_preview(overlay):
+	if preview.selected<=0:return
+	var geometry=preview_geometry()
+	for item in geometry.result:
+		if item.size()>4:
+			host.picking.draw_ink_outline(overlay,item[4],FINAL)
+		elif item[0].size()>1:
+			var path=item[0].duplicate()
+			if item[1] and path[0]!=path[-1]:path.append(path[0])
+			overlay.draw_polyline(path,FINAL,2.0,true)
+	# Overlay the thin dashed source on top, keeping coincident result visible.
+	# Dashed segment drawing is continuous in screen space, independent of
+	# tessellation density and zoom; don't add any interactive handles.
+	var path=geometry.source
+	var phase=0.0
+	var rect=Rect2(Vector2.ZERO,overlay.size).grow(2.0)
+	for i in range(1,path.size()):
+		var a=path[i-1]
+		var b=path[i]
+		var length=a.distance_to(b)
+		if not length>0.000001 or not is_finite(length):continue
+		var interval=visible_interval(a,b,rect)
+		var start_phase=phase
+		phase=fposmod(phase+fposmod(length,10.0),10.0)
+		if interval.x<0:continue
+		var d=length*interval.x
+		var end=length*interval.y
+		var dash_phase=fposmod(start_phase+fposmod(d,10.0),10.0)
+		while d<end:
+			var remaining=maxf(0.000001,(6.0 if dash_phase<6.0 else 10.0)-dash_phase)
+			var step=minf(end-d,remaining)
+			if step<=0.0000001 or d+step<=d:break
+			if dash_phase<6.0:
+				overlay.draw_line(a.lerp(b,d/length),a.lerp(b,(d+step)/length),SOURCE,1.3,true)
+			d+=step
+			if dash_phase+step>=9.9999:dash_phase=0.0
+			else:dash_phase+=step
+
 func draw(overlay):
-	if not alive or not rings.button_pressed or not dock.is_visible_in_tree() or not read_ready():return
-	if host.group_keys.active or host.keys.editing() or host.workspace.key_held() or host.influences.editing() or host.patch_tool.editing() or host.weights.editing() or host.nodes.toggle.button_pressed or host.pen.enabled.button_pressed or host.warp_tool.active:return
+	if not alive or not dock.is_visible_in_tree() or not read_ready():return
+	# Live edit controls always win. The comparison is noninteractive and
+	# shown in neutral effect inspection (and the regular Nodes view);
+	# grouped key drafts and dedicated brushes/cages retain their own overlays.
+	if comparison_block_reason()!="":return
+	draw_preview(overlay)
+	if not rings.button_pressed or host.nodes.toggle.button_pressed:return
 	var indices=assigned_indices()
 	if indices.is_empty():return
 	var marks=[]
