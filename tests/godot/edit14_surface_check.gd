@@ -1,0 +1,180 @@
+@tool
+extends RefCounted
+const LocaleText = preload("res://addons/atelier/editor/localization.gd")
+const I=preload("edit09_check.gd")
+const R=preload("edit10_rig_check.gd")
+const UI=preload("effect_context_check.gd")
+
+static func find_decal(panel,node):
+	for i in panel.decals.item_count:
+		if panel.decals.get_item_metadata(i)==node:return i
+	return -1
+
+static func drag(c,p,q,button=MOUSE_BUTTON_LEFT):
+	I.mouse(c,p,button,true)
+	I.motion(c,q,1<<(button-1))
+	I.mouse(c,q,button,false)
+
+static func check(h):
+	var tree=h.get_tree()
+	for i in 300:
+		await tree.process_frame
+		if EditorInterface.get_edited_scene_root()!=null:break
+	for i in 60:await tree.process_frame
+	var root=EditorInterface.get_edited_scene_root()
+	assert(root.scene_file_path=="res://Workshop.tscn" and root.get_child_count()==0)
+	EditorInterface.set_main_screen_editor("Edit")
+	for i in 15:await tree.process_frame
+	var w=h.edit_screen
+	var c=w.canvas
+	var lib=h.workspace.library
+	lib.dock.make_visible()
+	lib.source.select(0)
+	lib.search.text="tie.svg"
+	lib.rebuild()
+	for i in lib.list.item_count:
+		if lib.list.get_item_metadata(i)=="res://samples/tie.svg":lib.list.select(i);break
+	lib.insert.pressed.emit()
+	var fig=h.rig.root
+	var art=h.chosen.get_node("Tie/Blade/Silk")
+	var decal=h.chosen.get_node("Tie/Blade/Stripe")
+	var other=h.chosen.get_node("Tie/Blade/Light")
+	h.change(fig,"transform",fig.transform,Transform2D(0.13,Vector2(1.09,0.93),0.0,Vector2(27,18)),"Transformed parent")
+	c.fit()
+	c.zoom_at(c.size*0.5,1.15)
+	w.modes.pick.pressed.emit()
+	I.select_and_compare(h,c,art)
+	var ids=art.document.shapes[0].point_ids.duplicate()
+	var base_art=art.document
+	var base_decal=decal.document
+	var source=art.document.shapes[0]
+	var ds=decal.document.shapes[0]
+	var undo=h.get_undo_redo().get_history_undo_redo(h.get_undo_redo().get_object_history_id(root))
+	w.modes.surface.pressed.emit()
+	var surf=h.surface
+	assert(w.mode=="surface" and surf.is_visible_in_tree() and surf.leader==art and surf.shape==source and surf.decals.selected<0)
+	UI.press(surf,LocaleText.t("Создать"))
+	assert(not art.relief.is_empty() and art.relief.height==0.0 and art.relief.enabled)
+	var v=undo.get_version()
+	UI.press(surf,LocaleText.t("Наложить"))
+	assert(undo.get_version()==v and not decal.has_surface() and not other.has_surface())
+	print("PASS Edit14: actual canvas selection creates existing flat relief, no implicit decal assignment")
+	# Explicit pair through the same Actions → effects scope route.
+	w.choose("pick")
+	h.picking.select_nodes([art,decal])
+	w.actions_button.pressed.emit()
+	var actions=h.workspace.layers
+	assert(actions.context.visible and actions.commands.has("effects_context"))
+	actions.context.id_pressed.emit(1000+actions.commands.find("effects_context"))
+	actions.context.hide()
+	h.effect_context.refresh()
+	for i in h.effect_context.art_pick.item_count:
+		if h.effect_context.art_pick.get_item_text(i)==str(art.name):UI.choose(h.effect_context.art_pick,i);break
+	h.effect_context.actions.surface.pressed.emit()
+	assert(surf.leader==art and surf.decal==decal)
+	UI.press(surf,LocaleText.t("Наложить"))
+	assert(decal.surface_target==art and decal.has_surface() and not other.has_surface())
+	var flat_path=decal.contour(ds)
+	surf.amount.value=80
+	assert(art.relief.height==80 and art.surface_field().prepare(art))
+	var volume_path=decal.contour(ds)
+	assert(volume_path!=flat_path)
+	surf.view.value=35
+	assert(art.relief.view==35 and decal.contour(ds)!=volume_path)
+	var rotated=decal.contour(ds)
+	surf.sx.value=13
+	surf.sy.value=-7
+	assert(decal.surface_x==13 and decal.surface_y==-7 and decal.contour(ds)!=rotated)
+	surf.lighting.button_pressed=false
+	assert(not art.relief.light)
+	surf.lighting.button_pressed=true
+	assert(art.relief.light)
+	assert(art.surface_field().prepare(art) and art.surface_field().light.size()>0)
+	assert(art.document==base_art and decal.document==base_decal and source.point_ids==ids)
+	print("PASS Edit14: group context explicit decal, height, existing view, offsets and light change geometry without source modifications")
+	var surface_before=art.relief.duplicate(true)
+	var decal_before=decal.contour(ds)
+	surf.brush.button_pressed=true
+	surf.radius.value=30
+	surf.strength.value=65
+	var field=art.surface_field()
+	assert(field.prepare(art))
+	var q=surf.xf()*field.field.map(field.center)
+	var p=q+Vector2(6,4)
+	drag(c,q,p)
+	assert(art.relief.stamps.size()>0 and art.relief!=surface_before and art.relief_preview.is_empty())
+	var raised=art.relief.duplicate(true)
+	var raised_path=decal.contour(ds)
+	assert(raised_path!=decal_before)
+	EditorInterface.set_main_screen_editor("2D")
+	for i in 6:await tree.process_frame
+	undo.undo()
+	assert(art.relief==surface_before and decal.contour(ds)==decal_before)
+	EditorInterface.set_main_screen_editor("Edit")
+	for i in 6:await tree.process_frame
+	w.redo_button.pressed.emit()
+	assert(art.relief==raised and decal.contour(ds)==raised_path)
+	print("PASS Edit14: height brush actual transformed Edit input commits one action; native Undo/Edit Redo exact")
+	h.focus(art)
+	w.choose("surface")
+	surf.brush.button_pressed=true
+	field=art.surface_field()
+	assert(field.prepare(art))
+	q=surf.xf()*field.field.map(field.center)
+	v=undo.get_version()
+	I.mouse(c,q,MOUSE_BUTTON_RIGHT,true)
+	assert(not art.relief_preview.is_empty())
+	I.motion(c,q+Vector2(3,3),0)
+	assert(art.relief==raised and art.relief_preview.is_empty() and undo.get_version()==v)
+	I.mouse(c,q,MOUSE_BUTTON_LEFT,true)
+	assert(not art.relief_preview.is_empty())
+	R.key(c,KEY_ESCAPE)
+	assert(art.relief==raised and art.relief_preview.is_empty() and undo.get_version()==v)
+	I.mouse(c,q,MOUSE_BUTTON_LEFT,true)
+	assert(not art.relief_preview.is_empty())
+	decal.set_meta("_edit_lock_",true)
+	h.sync()
+	assert(art.relief==raised and art.relief_preview.is_empty() and not surf.active())
+	surf.amount.value=90
+	assert(art.relief==raised and undo.get_version()==v)
+	decal.remove_meta("_edit_lock_")
+	h.sync()
+	other.visible=false
+	h.sync()
+	assert(find_decal(surf,other)<0)
+	other.visible=true
+	h.sync()
+	assert(find_decal(surf,other)>=0)
+	print("PASS Edit14: lost release, Escape, locked dependent and hidden candidate reject writes")
+	# Existing link can be explicitly detached or restored without source overwrite.
+	UI.choose(surf.decals,find_decal(surf,decal))
+	assert(surf.decal==decal)
+	UI.press(surf,LocaleText.t("Отвязать"))
+	assert(not decal.has_surface())
+	w.undo_button.pressed.emit()
+	assert(decal.surface_target==art and decal.contour(ds)==raised_path)
+	UI.press(surf,LocaleText.t("Сброс высоты"))
+	assert(art.relief.stamps.is_empty())
+	w.undo_button.pressed.emit()
+	assert(art.relief==raised)
+	print("PASS Edit14: detach and reset preserve source; Undo restores the same surface and decal")
+	# Saving during a draft must cancel it rather than serialize an unsaved stroke.
+	h.focus(art)
+	w.choose("surface")
+	surf.brush.button_pressed=true
+	field=art.surface_field()
+	q=surf.xf()*field.field.map(field.center)
+	I.mouse(c,q,MOUSE_BUTTON_RIGHT,true)
+	assert(not art.relief_preview.is_empty())
+	var rel_art=str(root.get_path_to(art))
+	var rel_decal=str(root.get_path_to(decal))
+	EditorInterface.save_scene_as("res://tests/proof/Edit14Surface.tscn",false)
+	for i in 15:await tree.process_frame
+	assert(art.relief_preview.is_empty() and art.relief==raised)
+	var copy=ResourceLoader.load("res://tests/proof/Edit14Surface.tscn","PackedScene",ResourceLoader.CACHE_MODE_IGNORE).instantiate()
+	var cp_art=copy.get_node(rel_art)
+	var cp_decal=copy.get_node(rel_decal)
+	assert(cp_art.relief==raised and cp_decal.surface_target==cp_art and cp_decal.surface_x==13 and cp_decal.surface_y==-7)
+	assert(cp_art.document.shapes[0].point_ids==ids)
+	copy.free()
+	print("PASS Edit14: real Save Scene As cancels uncommitted height stroke; reopen retains relief, attachment, offsets and source IDs")

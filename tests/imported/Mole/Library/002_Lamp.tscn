@@ -1,0 +1,96 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://addons/atelier/runtime/layer.gd" id="1_orqu8"]
+[ext_resource type="Script" path="res://addons/atelier/runtime/art.gd" id="2_jter7"]
+[ext_resource type="Script" path="res://addons/atelier/runtime/shape.gd" id="3_a3l1i"]
+[ext_resource type="Script" path="res://addons/atelier/runtime/motion/controller.gd" id="4_or5gc"]
+
+[sub_resource type="Curve2D" id="Curve2D_23gjc"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 3.8666668, 14, 0, 2.7333336, -2.733333, -2.733333, 2.7333336, 9.9, 9.9, 3.8666668, 0, -3.8666668, 0, 0, 14, 2.733333, 2.7333336, -2.7333336, -2.733333, -9.9, 9.9, 0, 3.8666668, 0, -3.8666668, -14, 0, -2.7333336, 2.733333, 2.733333, -2.7333336, -9.9, -9.9, -3.8666668, 0, 3.8666668, 0, 0, -14, -2.733333, -2.7333336, 2.7333336, 2.733333, 9.9, -9.9, 0, -3.8666668, 0, 0, 14, 0)
+}
+point_count = 9
+
+[sub_resource type="Resource" id="Resource_cir36"]
+script = ExtResource("3_a3l1i")
+svg_id = "Path_1"
+point_ids = PackedStringArray("woqfe", "jratc", "1c13c", "48ids", "p27ly", "lhxny", "26jpl", "n7wq6", "lroc2")
+curve = SubResource("Curve2D_23gjc")
+closed = true
+fill = Color(1, 0.9490196, 0.8392157, 1)
+stroke = Color(1, 1, 1, 0)
+
+[sub_resource type="Curve2D" id="Curve2D_3psy8"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 3.8666668, 14, 0, 2.7333336, -2.733333, -2.733333, 2.7333336, 9.9, 9.9, 3.8666668, 0, -3.8666668, 0, 0, 14, 2.733333, 2.7333336, -2.7333336, -2.733333, -9.9, 9.9, 0, 3.8666668, 0, -3.8666668, -14, 0, -2.7333336, 2.733333, 2.733333, -2.7333336, -9.9, -9.9, -3.8666668, 0, 3.8666668, 0, 0, -14, -2.733333, -2.7333336, 2.7333336, 2.733333, 9.9, -9.9, 0, -3.8666668, 0, 0, 14, 0)
+}
+point_count = 9
+
+[sub_resource type="Resource" id="Resource_1cq3v"]
+script = ExtResource("3_a3l1i")
+svg_id = "Path_1"
+point_ids = PackedStringArray("m6tym", "h01c8", "gme0m", "s4pis", "2y3mo", "7sj5y", "n741s", "4e4og", "ip1y0")
+curve = SubResource("Curve2D_3psy8")
+closed = true
+fill = Color(1, 0.7411765, 0.27058825, 1)
+stroke = Color(1, 1, 1, 0)
+
+[node name="Figure" type="Node2D" unique_id=1291535210]
+metadata/atelier_group = true
+metadata/animate_name = "Lamp"
+metadata/animate_stage = Vector2(640, 360)
+
+[node name="Свет" type="Node2D" parent="." unique_id=1981868114]
+script = ExtResource("1_orqu8")
+metadata/animate_index = 0
+metadata/artwork = true
+
+[node name="Art_1" type="Node2D" parent="Свет" unique_id=1481153450]
+script = ExtResource("2_jter7")
+document = {
+"item_id": "wx0nt",
+"shapes": [SubResource("Resource_cir36")],
+"source_id": "5"
+}
+metadata/animate_slot = 5
+metadata/artwork = true
+
+[node name="Art_9" type="Node2D" parent="Свет" unique_id=1006487860]
+visible = false
+script = ExtResource("2_jter7")
+document = {
+"item_id": "rk4ow",
+"shapes": [SubResource("Resource_1cq3v")],
+"source_id": "6"
+}
+metadata/animate_slot = 6
+metadata/artwork = true
+
+[node name="AtelierMotion" type="Node" parent="." unique_id=395262185]
+script = ExtResource("4_or5gc")
+clips = {
+"Timeline": {
+"cels": [{
+"index": 0,
+"keys": [{
+"at": 0,
+"blank": false,
+"label": "",
+"slot": 5,
+"span": 8
+}, {
+"at": 8,
+"blank": false,
+"label": "",
+"slot": 6,
+"span": 4
+}],
+"label": "Свет"
+}],
+"duration": 0.5,
+"fps": 24.0,
+"frames": 12,
+"tracks": {}
+}
+}
+autoplay = "Timeline"

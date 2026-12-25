@@ -1,0 +1,143 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://addons/atelier/runtime/layer.gd" id="1_mjh8m"]
+[ext_resource type="Script" path="res://addons/atelier/runtime/art.gd" id="2_7xgrl"]
+[ext_resource type="Script" path="res://addons/atelier/runtime/shape.gd" id="3_qtd6n"]
+[ext_resource type="Script" path="res://addons/atelier/runtime/motion/controller.gd" id="4_tpxb3"]
+
+[sub_resource type="Curve2D" id="Curve2D_xmwt6"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, 47, 30, 0, 0, 8, 0, 223, 30, 0, -8, 0, 0, 235, 42, 0, 0, 0, 8, 235, 183, 8, 0, 0, 0, 223, 195, 0, 0, -8, 0, 47, 195, 0, 8, 0, 0, 35, 183, 0, 0, 0, -8, 35, 42, -8, 0, 0, 0, 47, 30)
+}
+point_count = 9
+
+[sub_resource type="Resource" id="Resource_72kog"]
+script = ExtResource("3_qtd6n")
+svg_id = "Path_1"
+point_ids = PackedStringArray("xolx0", "a1ewu", "q1usp", "prnq6", "fvfkb", "baoif", "ecpsr", "0b40o", "kx34y")
+curve = SubResource("Curve2D_xmwt6")
+closed = true
+fill = Color(0.6, 0.2, 0.6, 1)
+width = 1.0
+
+[sub_resource type="Curve2D" id="Curve2D_3h7xy"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 7.8666687, 112, 76.5, 5.5666656, -5.5666656, -5.5666656, 5.5666656, 103.65, 96.65, 7.8666687, 0, -7.8666687, 0, 83.5, 105, 5.5666656, 5.5666656, -5.5666656, -5.5666656, 63.35, 96.65, 0, 7.8666687, 0, -7.8666687, 55, 76.5, -5.5666656, 5.5666656, 5.5666656, -5.5666656, 63.35, 56.35, -7.8666687, 0, 7.8666687, 0, 83.5, 48, -5.5666656, -5.5666656, 5.5666656, 5.5666656, 103.65, 56.35, 0, -7.8666687, 0, 0, 112, 76.5)
+}
+point_count = 9
+
+[sub_resource type="Resource" id="Resource_gi1lx"]
+script = ExtResource("3_qtd6n")
+svg_id = "Path_1"
+point_ids = PackedStringArray("fssnh", "kq1u8", "icxl7", "iveem", "svvsh", "usfu0", "5a18n", "wxkjv", "orp7t")
+curve = SubResource("Curve2D_3h7xy")
+closed = true
+fill = Color(0.6, 0.2, 0.6, 1)
+width = 1.0
+
+[sub_resource type="Curve2D" id="Curve2D_r3lv5"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, 100, 160, 0, 0, 0, 0, 210, 82)
+}
+point_count = 2
+
+[sub_resource type="Resource" id="Resource_1pyr0"]
+script = ExtResource("3_qtd6n")
+svg_id = "Path_1"
+point_ids = PackedStringArray("iv4pc", "4w0pg")
+curve = SubResource("Curve2D_r3lv5")
+fill = Color(1, 1, 1, 0)
+width = 1.0
+
+[node name="Figure" type="Node2D" unique_id=1898717276]
+metadata/atelier_group = true
+metadata/animate_name = "Монтажный кадр 1"
+metadata/animate_stage = Vector2(300, 240)
+
+[node name="BadgeBase" type="Node2D" parent="." unique_id=748001363]
+script = ExtResource("1_mjh8m")
+metadata/animate_index = 2
+metadata/artwork = true
+
+[node name="Art_1" type="Node2D" parent="BadgeBase" unique_id=1220141290]
+script = ExtResource("2_7xgrl")
+document = {
+"item_id": "ivapj",
+"shapes": [SubResource("Resource_72kog")],
+"source_id": "3"
+}
+metadata/animate_slot = 3
+metadata/artwork = true
+
+[node name="BadgeLight" type="Node2D" parent="." unique_id=299684967]
+script = ExtResource("1_mjh8m")
+metadata/animate_index = 1
+metadata/artwork = true
+
+[node name="Art_1" type="Node2D" parent="BadgeLight" unique_id=1906657574]
+script = ExtResource("2_7xgrl")
+document = {
+"item_id": "3mwtt",
+"shapes": [SubResource("Resource_gi1lx")],
+"source_id": "2"
+}
+metadata/animate_slot = 2
+metadata/artwork = true
+
+[node name="BadgeDetail" type="Node2D" parent="." unique_id=1195966356]
+script = ExtResource("1_mjh8m")
+metadata/animate_index = 0
+metadata/artwork = true
+
+[node name="Art_1" type="Node2D" parent="BadgeDetail" unique_id=1985047242]
+script = ExtResource("2_7xgrl")
+document = {
+"item_id": "4yiqb",
+"shapes": [SubResource("Resource_1pyr0")],
+"source_id": "1"
+}
+metadata/animate_slot = 1
+metadata/artwork = true
+
+[node name="AtelierMotion" type="Node" parent="." unique_id=418410010]
+script = ExtResource("4_tpxb3")
+clips = {
+"Timeline": {
+"cels": [{
+"index": 0,
+"keys": [{
+"at": 0,
+"blank": false,
+"label": "",
+"slot": 1,
+"span": 1
+}],
+"label": "BadgeDetail"
+}, {
+"index": 1,
+"keys": [{
+"at": 0,
+"blank": false,
+"label": "",
+"slot": 2,
+"span": 1
+}],
+"label": "BadgeLight"
+}, {
+"index": 2,
+"keys": [{
+"at": 0,
+"blank": false,
+"label": "",
+"slot": 3,
+"span": 1
+}],
+"label": "BadgeBase"
+}],
+"duration": 0.041666666666666664,
+"fps": 24.0,
+"frames": 1,
+"tracks": {}
+}
+}
+autoplay = "Timeline"

@@ -1,0 +1,104 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://addons/atelier/runtime/layer.gd" id="1_xcyjq"]
+[ext_resource type="Script" path="res://addons/atelier/runtime/art.gd" id="2_5xqyt"]
+[ext_resource type="Script" path="res://addons/atelier/runtime/shape.gd" id="3_plkyl"]
+[ext_resource type="PackedScene" path="res://tests/imported/Mole/Library/001_Eye.tscn" id="4_4pwmr"]
+[ext_resource type="Script" path="res://addons/atelier/runtime/motion/controller.gd" id="5_t0pkd"]
+
+[sub_resource type="Curve2D" id="Curve2D_pji38"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 1.9333334, 70, 0, 13.666667, -1.3666666, -13.666667, 1.3666668, 49.5, 4.95, 19.333334, 0, -19.333334, 0, 0, 7, 13.666667, 1.3666668, -13.666667, -1.3666666, -49.5, 4.95, 0, 1.9333334, 0, -1.9333334, -70, 0, -13.666667, 1.3666666, 13.666667, -1.3666668, -49.5, -4.95, -19.333334, 0, 19.333334, 0, 0, -7, -13.666667, -1.3666668, 13.666667, 1.3666666, 49.5, -4.95, 0, -1.9333334, 0, 0, 70, 0)
+}
+point_count = 9
+
+[sub_resource type="Resource" id="Resource_kibsm"]
+script = ExtResource("3_plkyl")
+svg_id = "Path_1"
+point_ids = PackedStringArray("r6eyl", "trtq2", "a1ln2", "w6m51", "ipnn4", "s1yyy", "m1cqx", "rfemh", "84vfl")
+curve = SubResource("Curve2D_pji38")
+closed = true
+fill = Color(0.09411765, 0.12941177, 0.19607843, 1)
+stroke = Color(1, 1, 1, 0)
+
+[node name="Figure" type="Node2D" unique_id=509362935]
+metadata/atelier_group = true
+metadata/animate_name = "Glasses"
+metadata/animate_stage = Vector2(640, 360)
+
+[node name="Мостик" type="Node2D" parent="." unique_id=1411346897]
+script = ExtResource("1_xcyjq")
+metadata/animate_index = 1
+metadata/artwork = true
+
+[node name="Art_1" type="Node2D" parent="Мостик" unique_id=1201828926]
+script = ExtResource("2_5xqyt")
+document = {
+"item_id": "ecpp6",
+"shapes": [SubResource("Resource_kibsm")],
+"source_id": "8"
+}
+metadata/animate_slot = 8
+metadata/artwork = true
+
+[node name="Глаза" type="Node2D" parent="." unique_id=954843864]
+script = ExtResource("1_xcyjq")
+metadata/animate_index = 0
+metadata/artwork = true
+
+[node name="Eye" type="Node2D" parent="Глаза" unique_id=1902887433 instance=ExtResource("4_4pwmr")]
+position = Vector2(-39, 0)
+metadata/atelier_group = true
+metadata/animate_name = "Eye"
+metadata/animate_stage = Vector2(640, 360)
+metadata/animate_play = {
+"first": 0,
+"kind": "graphic",
+"mode": "loop"
+}
+metadata/animate_slot = 7
+
+[node name="Eye2" type="Node2D" parent="Глаза" unique_id=1923060860 instance=ExtResource("4_4pwmr")]
+position = Vector2(39, 0)
+metadata/atelier_group = true
+metadata/animate_name = "Eye"
+metadata/animate_stage = Vector2(640, 360)
+metadata/animate_play = {
+"first": 0,
+"kind": "graphic",
+"mode": "loop"
+}
+metadata/animate_slot = 7
+
+[node name="AtelierMotion" type="Node" parent="." unique_id=1573459508]
+script = ExtResource("5_t0pkd")
+clips = {
+"Timeline": {
+"cels": [{
+"index": 0,
+"keys": [{
+"at": 0,
+"blank": false,
+"label": "",
+"slot": 7,
+"span": 48
+}],
+"label": "Глаза"
+}, {
+"index": 1,
+"keys": [{
+"at": 0,
+"blank": false,
+"label": "",
+"slot": 8,
+"span": 48
+}],
+"label": "Мостик"
+}],
+"duration": 2.0,
+"fps": 24.0,
+"frames": 48,
+"tracks": {}
+}
+}
+autoplay = "Timeline"

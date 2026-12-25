@@ -1,0 +1,153 @@
+@tool
+extends RefCounted
+const I=preload("edit09_check.gd")
+const ReliefGeometry=preload("res://addons/atelier/runtime/relief_geometry.gd")
+
+static func frames(tree,n=12):
+	for i in n:await tree.process_frame
+
+static func assert_fitted(w,window):
+	var c=w.canvas
+	assert(w.get_combined_minimum_size()==Vector2.ZERO)
+	assert(w.size.is_equal_approx(w.get_parent().size) and w.layout.size.is_equal_approx(w.size))
+	assert(w.size.x<=window.x and w.size.y<=window.y and w.size.y>=window.y*0.68)
+	assert(w.body.size.x==w.size.x and c.size.x>100 and c.size.y>100 and c.size.y>=w.size.y*0.45)
+	assert(w.body.get_global_rect().encloses(c.get_global_rect()) and w.palette_scroll.size.x>0 and w.palette_scroll.size.x<100*EditorInterface.get_editor_scale())
+	assert(w.get_global_rect().encloses(c.get_global_rect()))
+	for child in w.layout.get_children():
+		if child is Control and child.visible and child!=w.body:
+			assert(child.size.y<80,"Toolbar extends vertically instead of scrolling")
+	print("LAYOUT window ",window," screen ",w.size," canvas ",c.size)
+
+static func check(h):
+	var tree=h.get_tree()
+	for i in 300:
+		await tree.process_frame
+		if EditorInterface.get_edited_scene_root()!=null:break
+	await frames(tree,60)
+	var root=EditorInterface.get_edited_scene_root()
+	assert(root.scene_file_path=="res://examples/Sleeve/SleeveStudio07.tscn")
+	var w=h.edit_screen
+	var c=w.canvas
+	var art=root.get_node("Figure_Copy/sleeve/Sleeve/Cloth/Motif")
+	var doc=art.document
+	var ids=art.document.shapes[0].point_ids.duplicate()
+	var undo=h.get_undo_redo().get_history_undo_redo(h.get_undo_redo().get_object_history_id(root))
+	var v=undo.get_version()
+	# Exercise the real editor root, not a standalone mock HBox. All four
+	# hidden plugin tabs must no longer contribute stale wrapped-label minima.
+	EditorInterface.set_main_screen_editor("2D")
+	await frames(tree,20)
+	for dock in [h.workspace.layers.dock,h.workspace.library.dock,h.workspace.desk.dock,h.effect_context.dock]:
+		assert(dock.get_combined_minimum_size().y<=100)
+	EditorInterface.set_main_screen_editor("Edit")
+	await frames(tree,40)
+	assert(c.draw_pass>0 and c.rendered_ids.has(art.get_instance_id()))
+	assert(Rect2(Vector2.ZERO,c.size).has_point(I.find_hit(h,art)),"Initial camera fit must show artwork in actual bounded canvas")
+	for d in [Vector2i(1920,1080),Vector2i(1366,768),Vector2i(1024,600)]:
+		tree.root.size=d
+		await frames(tree,40)
+		assert(tree.root.size==d)
+		assert_fitted(w,d)
+	print("PASS Edit19: actual main screen stays inside 1920x1080, 1366x768 and 1024x600; hidden Atelier docks have bounded minima")
+	tree.root.size=Vector2i(1920,1080)
+	await frames(tree,25)
+	# Programmatic reflow of the actual native splitter, in the disposable
+	# editor only. Production code never changes dock offsets. Physical drag
+	# remains a manual UI check.
+	var split=EditorInterface.get_base_control().find_child("DockHSplitMain",true,false)
+	assert(split is SplitContainer and split.dragging_enabled)
+	var offsets=split.split_offsets.duplicate()
+	assert(offsets.size()>=2)
+	var before_width=w.size.x
+	var shifted=offsets.duplicate()
+	shifted[0]+=70
+	shifted[-1]-=70
+	split.split_offsets=shifted
+	await frames(tree,25)
+	var narrow_width=w.size.x
+	assert(narrow_width<before_width and w.size.y<=tree.root.size.y and c.size.x<w.size.x and w.body.size.x==w.size.x)
+	split.split_offsets=offsets
+	await frames(tree,25)
+	assert(is_equal_approx(w.size.x,before_width))
+	print("PASS Edit19: native divider offsets reflow real canvas ",before_width," → ",narrow_width," → ",w.size.x,"; restored original offsets (not physical drag)")
+	# Initial fit must be in the actual canvas, and resizing must preserve
+	# the view center without writing the document or scene.
+	c.fit()
+	var hit=I.find_hit(h,art)
+	assert(Rect2(Vector2.ZERO,c.size).has_point(hit))
+	I.select_and_compare(h,c,art)
+	await frames(tree,10)
+	var view=c.camera().affine_inverse()*(c.size*0.5)
+	tree.root.size=Vector2i(1366,768)
+	await frames(tree,25)
+	assert((c.camera().affine_inverse()*(c.size*0.5)).is_equal_approx(view))
+	assert(h.chosen==art and art.document==doc and undo.get_version()==v)
+	print("PASS Edit19: view center preserved through actual editor resize; selected Art and scene history unchanged")
+	tree.root.size=Vector2i(1920,1080)
+	await frames(tree,20)
+	for id in w.category_buttons:
+		w.category_buttons[id].pressed.emit()
+		assert(w.category==id and w.category_buttons[id].button_pressed and h.chosen==art and w.mode=="pick")
+		for k in w.category_rows:assert(w.category_rows[k].visible==(k==id))
+		assert(undo.get_version()==v)
+	print("PASS Edit19: palette tabs change visibility only, preserve selected Art and do not write history")
+	w.category_buttons.draw.pressed.emit()
+	assert(w.modes.nodes.is_visible_in_tree() and w.modes.nodes.tooltip_text.contains("Alt+N"))
+	w.modes.nodes.pressed.emit()
+	assert(w.mode=="nodes" and w.node_tools.visible and w.category=="draw" and h.chosen==art)
+	w.category_buttons.rig.pressed.emit()
+	assert(w.mode=="nodes" and w.category=="rig" and h.chosen==art and w.node_tools.visible)
+	var key=InputEventKey.new()
+	key.alt_pressed=true
+	key.pressed=true
+	key.keycode=KEY_N
+	c._gui_input(key)
+	assert(w.mode=="nodes" and w.category=="draw" and h.chosen==art)
+	key.keycode=KEY_V
+	c._gui_input(key)
+	assert(w.mode=="pick" and h.chosen==art)
+	key.keycode=KEY_N
+	c._gui_input(key)
+	assert(w.mode=="nodes" and w.category=="draw" and w.modes.nodes.is_visible_in_tree())
+	print("PASS Edit19: existing Nodes and shortcut routes show relevant palette/context without changing authoring state")
+	w.modes.pick.pressed.emit()
+	w.category_buttons.motion.pressed.emit()
+	w.modes.motors.pressed.emit()
+	await frames(tree,15)
+	assert(w.mode=="motors" and w.locked and w.end_motion_button.is_visible_in_tree())
+	assert(h.workspace.bottom_view.get_combined_minimum_size().y<=100 and h.workspace.bottom_view.is_visible_in_tree() and c.size.y>100)
+	print("LAYOUT bottom open ",h.workspace.bottom_view.size," screen ",w.size," canvas ",c.size)
+	var version=undo.get_version()
+	w.category_buttons.draw.pressed.emit()
+	assert(w.motion_visible() and w.mode=="motors" and w.category=="draw" and w.end_motion_button.is_visible_in_tree())
+	assert(w.modes.nodes.disabled and undo.get_version()==version)
+	w.end_motion_button.pressed.emit()
+	await frames(tree,15)
+	assert(not w.motion_visible() and not w.locked and w.mode=="pick" and undo.get_version()==version and art.document==doc)
+	print("PASS Edit19: motion preview/lock survives browsing palettes; visible exit route returns to source without a write")
+	# Native dock content, not fake placeholders, stays accessible; using the
+	# actual widgets must not return to the stale oversized minimum problem.
+	for dock in [h.workspace.layers.dock,h.workspace.library.dock,h.workspace.desk.dock,h.effect_context.dock]:
+		dock.make_visible()
+		await frames(tree,15)
+		assert(dock.is_visible_in_tree() and dock.get_combined_minimum_size().y<=100 and dock.get_child(0) is ScrollContainer)
+		assert(w.size.y<=tree.root.size.y and w.get_global_rect().encloses(c.get_global_rect()))
+	print("PASS Edit19: actual Layers/Library/Parameters/Effects docks open inside bounded editor shell")
+	assert(art.document==doc and art.document.shapes[0].point_ids==ids)
+	# Reproduce a strict inverse miss on a triangle boundary after a small
+	# viewport round trip, and reject a point genuinely outside that triangle.
+	var field=ReliefGeometry.new()
+	field.field.posed=PackedVector2Array([Vector2.ZERO,Vector2(10,0),Vector2(0,10)])
+	field.field.rest=field.field.posed.duplicate()
+	field.field.triangles=PackedInt32Array([0,1,2])
+	var near=Vector2(4,-0.00001)
+	assert(not field.unmap(near).is_finite() and h.surface.cursor_material(field,near).is_equal_approx(Vector2(4,0)))
+	assert(not h.surface.cursor_material(field,Vector2(4,-0.1)).is_finite())
+	print("PASS Edit19: editor-only brush tolerance restores shared-edge cursor without modifying runtime inverse or accepting outside points")
+	EditorInterface.set_main_screen_editor("2D")
+	await frames(tree,15)
+	assert(not w.active and not w.visible and h.pen.style_row.get_parent()!=w.style_slot and h.brush_quick.bar.get_parent()!=w.brush_slot)
+	assert(undo.get_version()==v)
+	print("PASS Edit19: native 2D remains usable with shared controls restored; no scene or Art edits")
+	tree.quit()

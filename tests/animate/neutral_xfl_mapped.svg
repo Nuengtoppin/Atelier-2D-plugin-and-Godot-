@@ -1,0 +1,12 @@
+<?xml version='1.0' encoding='utf-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="300" height="240" viewBox="0 0 300 240">
+  <g id="badge_base" inkscape:label="BadgeBase">
+    <path fill="#993399" stroke="#000000" fill-opacity="1" stroke-opacity="1" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" d="M 47 30 L 223 30 Q 235 30 235 42 L 235 183 Q 235 195 223 195 L 47 195 Q 35 195 35 183 L 35 42 Q 35 30 47 30 Z" id="badge_base__shape" inkscape:label="BadgeBase" />
+  </g>
+  <g id="badge_light" inkscape:label="BadgeLight">
+    <path fill="#993399" stroke="#000000" fill-opacity="1" stroke-opacity="1" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" d="M 112 76.5 Q 112 88.3 103.65 96.65 Q 95.3 105 83.5 105 Q 71.7 105 63.35 96.65 Q 55 88.3 55 76.5 Q 55 64.7 63.35 56.35 Q 71.7 48 83.5 48 Q 95.3 48 103.65 56.35 Q 112 64.7 112 76.5 Z" id="badge_light__shape" inkscape:label="BadgeLight" />
+  </g>
+  <g id="badge_detail" inkscape:label="BadgeDetail">
+    <path fill="none" stroke="#000000" stroke-opacity="1" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" d="M 100 160 L 210 82" id="badge_detail__shape" inkscape:label="BadgeDetail" />
+  </g>
+</svg>

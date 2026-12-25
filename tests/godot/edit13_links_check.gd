@@ -1,0 +1,316 @@
+@tool
+extends RefCounted
+const LocaleText = preload("res://addons/atelier/editor/localization.gd")
+const I=preload("edit09_check.gd")
+const R=preload("edit10_rig_check.gd")
+const UI=preload("effect_context_check.gd")
+const FX=preload("res://addons/atelier/runtime/effects.gd")
+const Heat=preload("res://addons/atelier/runtime/line_heat.gd")
+
+static func point_menu(h,index,id):
+	var n=h.nodes
+	var s=n.art.document.shapes[n.active]
+	I.mouse(h.edit_screen.canvas,n.matrix()*s.curve.get_point_position(index),MOUSE_BUTTON_RIGHT,true)
+	assert(n.node_menu.get_item_index(id)>=0)
+	n.node_menu.hide()
+	n.node_menu.id_pressed.emit(id)
+
+static func drag(c,p,q,button=MOUSE_BUTTON_LEFT):
+	I.mouse(c,p,button,true)
+	I.motion(c,q,1<<(button-1))
+	I.mouse(c,q,button,false)
+
+static func candidate(n,target):
+	for c in n.links.candidates:
+		if c.node==target:return c
+	assert(false,"Missing eligible target")
+	return {}
+
+static func pick_pair(p,a):
+	for i in p.item_count:
+		if p.get_item_metadata(i)[0]==a:
+			UI.choose(p,i)
+			return
+	assert(false,"Missing target "+str(a))
+
+static func check(h):
+	var tree=h.get_tree()
+	for i in 300:
+		await tree.process_frame
+		if EditorInterface.get_edited_scene_root()!=null:break
+	for i in 60:await tree.process_frame
+	var root=EditorInterface.get_edited_scene_root()
+	assert(root.scene_file_path=="res://Workshop.tscn" and root.get_child_count()==0)
+	EditorInterface.set_main_screen_editor("Edit")
+	for i in 15:await tree.process_frame
+	var w=h.edit_screen
+	var c=w.canvas
+	var lib=h.workspace.library
+	lib.dock.make_visible()
+	lib.source.select(0)
+	lib.search.text="tie.svg"
+	lib.rebuild()
+	for i in lib.list.item_count:
+		if lib.list.get_item_metadata(i)=="res://samples/tie.svg":lib.list.select(i);break
+	lib.insert.pressed.emit()
+	var fig=h.rig.root
+	var tie=h.chosen.get_node("Tie")
+	var silk=tie.get_node("Blade/Silk")
+	var stripe=tie.get_node("Blade/Stripe")
+	var cap=tie.get_node("Knot/Cap")
+	h.change(fig,"transform",fig.transform,Transform2D(0.13,Vector2(1.09,0.93),0.0,Vector2(27,18)),"Transformed parent")
+	c.fit()
+	c.zoom_at(c.size*0.5,1.15)
+	h.focus(tie)
+	h.workspace.run("folder")
+	w.draw_buttons.line.pressed.emit()
+	var thread=h.chosen
+	var xf=h.canvas_for(silk)
+	for p in [Vector2(205,32),Vector2(215,142),Vector2(218,265),Vector2(205,398)]:
+		I.click(c,xf*p)
+	w.pen_finish.pressed.emit()
+	var s=thread.document.shapes[0]
+	var ids=s.point_ids.duplicate()
+	var undo=h.get_undo_redo().get_history_undo_redo(h.get_undo_redo().get_object_history_id(root))
+	w.modes.nodes.pressed.emit()
+	var n=h.nodes
+	point_menu(h,1,31)
+	var edge=candidate(n,silk)
+	var dest=edge.path[5].lerp(edge.path[6],0.5)
+	var expected=n.links.target_at(dest)
+	assert(expected.node==silk)
+	I.mouse(c,n.matrix()*s.curve.get_point_position(1),MOUSE_BUTTON_LEFT,true)
+	I.motion(c,dest,MOUSE_BUTTON_MASK_LEFT)
+	assert(n.links.hover.node==silk)
+	silk.set_meta("_edit_lock_",true)
+	I.mouse(c,dest,MOUSE_BUTTON_LEFT,false)
+	assert(not thread.effects.has("slide"))
+	silk.remove_meta("_edit_lock_")
+	h.sync()
+	point_menu(h,1,31)
+	drag(c,n.matrix()*s.curve.get_point_position(1),dest)
+	assert(thread.slide_guide==silk and thread.effects.slide.mode==1 and absf(thread.slide_position-expected.travel*100)<0.001)
+	assert(s.point_ids==ids and FX.solve(thread,s,1).end.distance_to(FX.project(FX.guide_path(thread),Vector2.ZERO,thread.slide_position*0.01).point)<0.001)
+	var rule=thread.effects.duplicate(true)
+	EditorInterface.set_main_screen_editor("2D")
+	for i in 6:await tree.process_frame
+	undo.undo()
+	assert(not thread.effects.has("slide"))
+	EditorInterface.set_main_screen_editor("Edit")
+	for i in 6:await tree.process_frame
+	w.redo_button.pressed.emit()
+	assert(thread.effects==rule)
+	print("PASS Edit13: actual context slide, target preview/arc travel, shared native Undo and Edit Redo")
+	h.focus(thread)
+	w.modes.nodes.pressed.emit()
+	point_menu(h,1,33)
+	var f=h.influences
+	assert(w.mode=="fx" and f.panel.is_visible_in_tree() and f.art==thread and f.index==1)
+	assert(f.soft.active.disabled and f.soft.grab.disabled)
+	var old_travel=thread.slide_position
+	f.travel.value=clampf(old_travel+20,0,100)
+	assert(thread.slide_position!=old_travel)
+	w.undo_button.pressed.emit()
+	assert(is_equal_approx(thread.slide_position,old_travel))
+	h.effect_context.show()
+	h.effect_context.refresh()
+	assert(h.effect_context.actions.seam.disabled==false)
+	h.effect_context.actions.seam.pressed.emit()
+	assert(f.heat.button.button_pressed and f.heat.channel=="seam" and w.mode=="fx")
+	var before=thread.effects.duplicate(true)
+	f.heat.mode.select(0)
+	f.heat.radius.value=45
+	f.heat.power.value=100
+	var p=f.xf()*thread.contour(s)[thread.contour(s).size()/2]
+	drag(c,p,p+Vector2(0,3))
+	assert(not Heat.get_map(thread,s).is_empty() and thread.effects!=before)
+	var painted=thread.effects.duplicate(true)
+	w.undo_button.pressed.emit()
+	assert(thread.effects==before)
+	w.redo_button.pressed.emit()
+	assert(thread.effects==painted)
+	print("PASS Edit13: shared link properties, travel edit and seam temperature brush; one Undo/Redo per operation")
+	f.heat.button.button_pressed=true
+	p=f.xf()*thread.contour(s)[thread.contour(s).size()/2]
+	I.mouse(c,p,MOUSE_BUTTON_RIGHT,true)
+	I.motion(c,p+Vector2(2,1),MOUSE_BUTTON_MASK_RIGHT)
+	I.motion(c,p+Vector2(2,1),0)
+	assert(thread.effects==painted and thread.line_preview.is_empty())
+	I.mouse(c,p,MOUSE_BUTTON_RIGHT,true)
+	I.motion(c,p+Vector2(2,1),MOUSE_BUTTON_MASK_RIGHT)
+	thread.set_meta("_edit_lock_",true)
+	h.sync()
+	assert(thread.effects==painted and thread.line_preview.is_empty())
+	thread.remove_meta("_edit_lock_")
+	h.sync()
+	print("PASS Edit13: temperature brush loss of release/protection cancel without map writes")
+	w.choose("pick")
+	h.focus(thread)
+	w.choose("nodes")
+	point_menu(h,1,34)
+	point_menu(h,1,32)
+	assert(n.links.pending.mode==FX.ZONE)
+	dest=h.canvas_for(silk)*Vector2(215,142)
+	assert(n.links.target_at(dest).node==silk)
+	drag(c,n.matrix()*s.curve.get_point_position(1),dest)
+	assert(thread.effects.slide.mode==FX.ZONE and FX.solve(thread,s,1).delta[1].is_zero_approx())
+	var start=n.matrix()*s.curve.get_point_position(1)
+	drag(c,start,start+n.matrix().basis_xform(Vector2(-150,0)))
+	s=thread.document.shapes[0]
+	assert(FX.solve(thread,s,1).contact and FX.solve(thread,s,1).delta[1].length()>1)
+	w.undo_button.pressed.emit()
+	assert(FX.solve(thread,thread.document.shapes[0],1).delta[1].is_zero_approx())
+	print("PASS Edit13: free convex zone stays quiet inside, projects outside, Undo restores original source")
+	# Existing opt-in paired mode uses the same restricted convex rule.
+	w.choose("nodes")
+	point_menu(h,1,33)
+	assert(f.pair_bar.visible)
+	f.paired.button_pressed=true
+	f.source_mobility.value=100
+	f.target_mobility.value=100
+	UI.press(f.panel,LocaleText.t("Применить"))
+	assert(thread.effects.slide.get("paired",false) and FX.contact_plan(thread).warning=="")
+	w.choose("nodes")
+	start=n.matrix()*thread.document.shapes[0].curve.get_point_position(1)
+	drag(c,start,start+n.matrix().basis_xform(Vector2(-55,0)))
+	var pair=FX.contact_plan(thread)
+	assert(pair.warning=="" and pair.contact and pair.source_shift.length()>0.001)
+	assert(Array(pair.target_delta).any(func(v):return v.length()>0.001))
+	w.undo_button.pressed.emit()
+	assert(not FX.contact_plan(thread).contact)
+	print("PASS Edit13: explicit paired convex projection yields both sides; no new solver")
+	# Separate triangle attachment on existing canonical weighted mesh.
+	w.choose("nodes")
+	point_menu(h,1,34)
+	w.choose("pick")
+	h.focus(tie)
+	w.choose("chain")
+	R.drag(h,Vector2(230,70),Vector2(230,145))
+	R.click(h,Vector2(220,245))
+	R.key(c,KEY_ENTER)
+	assert(h.rig.bones().size()==2)
+	w.choose("pick")
+	h.focus(tie.get_node("Blade"))
+	w.choose("weights")
+	var wt=h.weights
+	wt.density.value=10
+	wt.build(true)
+	assert(wt.target.field.maps.size()==2 and wt.target.field and wt.target.field.triangles.size()>0)
+	var mesh=wt.target
+	w.choose("pick")
+	h.focus(thread)
+	w.choose("nodes")
+	point_menu(h,1,35)
+	assert(n.links.pending.mode==FX.MESH)
+	var m=mesh.field
+	var t=m.triangles
+	var at=int(t.size()/2)
+	at-=at%3
+	dest=h.canvas_for(mesh)*((m.posed[t[at]]+m.posed[t[at+1]]+m.posed[t[at+2]])/3.0)
+	var mesh_hit=n.links.target_at(dest)
+
+	assert(not mesh_hit.is_empty() and mesh_hit.mesh==mesh,"No triangle hit; eligible "+str(n.links.candidates.size()))
+	s=thread.document.shapes[0]
+	drag(c,n.matrix()*s.curve.get_point_position(1),dest)
+	assert(thread.effects.slide.mode==FX.MESH and not FX.guide_data(thread).is_empty())
+	var point_before=FX.guide_data(thread).point
+	w.choose("pick")
+	h.focus(mesh)
+	w.choose("weights")
+	wt.cage_pose.button.button_pressed=true
+	var moved=false
+	for i in thread.effects.slide.mesh_anchor.face:
+		var k=wt.xf()*mesh.field.posed[i]
+		drag(c,k,k+Vector2(2,1))
+		if not FX.guide_data(thread).point.is_equal_approx(point_before):moved=true;break
+	assert(moved)
+	w.undo_button.pressed.emit()
+	assert(FX.guide_data(thread).point.is_equal_approx(point_before))
+	print("PASS Edit13: existing silhouette triangular material anchor assigned and follows real cage pose, Undo")
+	w.choose("pick")
+	h.focus(silk)
+	w.choose("linebone")
+	assert(f.heat.channel=="bones" and f.heat.button.button_pressed)
+	var t_shape=silk.document.shapes[0]
+	f.heat.mode.select(0)
+	f.heat.radius.value=45
+	f.heat.power.value=100
+	p=f.xf()*silk.contour(t_shape)[silk.contour(t_shape).size()/2]
+	drag(c,p,p+Vector2(1,2))
+	assert(not Heat.get_map(silk,t_shape,"bones").is_empty())
+	w.choose("pick")
+	h.focus(silk)
+	w.choose("warp")
+	p=h.warp_tool.points()[4]
+	drag(c,p,p+Vector2(3,2))
+	w.choose("linewarp")
+	assert(f.heat.channel=="warp" and f.heat.button.button_pressed)
+	f.heat.mode.select(1)
+	p=f.xf()*silk.contour(t_shape)[silk.contour(t_shape).size()/2]
+	drag(c,p,p+Vector2(1,2))
+	assert(not Heat.get_map(silk,t_shape,"warp").is_empty())
+	w.choose("pick")
+	h.focus(thread)
+	w.choose("physics")
+	assert(f.heat.channel=="physics" and f.heat.button.button_pressed and f.soft.active.disabled)
+	f.heat.mode.select(0)
+	p=f.xf()*thread.contour(s)[thread.contour(s).size()/2]
+	drag(c,p,p+Vector2(1,2))
+	assert(not Heat.get_map(thread,s,"physics").is_empty() and thread.soft_settings.is_empty())
+	print("PASS Edit13: independent bone, Warp and physics line maps, soft executor not activated")
+	# Join two actual drawing paths with explicit target and four canvas knots.
+	w.choose("pick")
+	h.focus(silk)
+	w.choose("joins")
+	var j=h.joins
+	assert(w.mode=="joins" and j.is_visible_in_tree() and j.guides.selected<0)
+	w.choose("pick")
+	h.picking.select_nodes([silk,thread])
+	w.actions_button.pressed.emit()
+	var actions=h.workspace.layers
+	assert(actions.context.visible and actions.commands.has("effects_context"))
+	actions.context.id_pressed.emit(1000+actions.commands.find("effects_context"))
+	actions.context.hide()
+	h.effect_context.refresh()
+	for i in h.effect_context.art_pick.item_count:
+		if h.effect_context.art_pick.get_item_text(i)==str(silk.name):UI.choose(h.effect_context.art_pick,i);break
+	h.effect_context.actions.joins.pressed.emit()
+	assert(j.valid() and j.pair(1)[0]==thread)
+	j.pick.button_pressed=true
+	for q in [j.points(0)[1],j.points(0)[2],j.points(1)[0],j.points(1)[2]]:I.click(c,q)
+	assert(not j.pick.button_pressed and int(j.nums[0].value)==2 and int(j.nums[1].value)==3 and int(j.nums[2].value)==1 and int(j.nums[3].value)==3)
+	UI.press(j,LocaleText.t("Сохранить стык"))
+	assert(silk.seam_rules.size()==1)
+	assert(silk.contour(silk.document.shapes[0]).size()>0)
+	var seam=silk.seam_rules.duplicate(true)
+	w.undo_button.pressed.emit()
+	assert(silk.seam_rules.is_empty())
+	w.redo_button.pressed.emit()
+	assert(silk.seam_rules==seam)
+	print("PASS Edit13: explicit four-point contour join and shared Undo/Redo")
+	# Patch existing line against designated closed mask.
+	w.choose("pick")
+	h.focus(thread)
+	w.choose("patch")
+	var patch=h.patch_tool
+	assert(w.mode=="patch" and patch.ink==thread and patch.mask.selected<0)
+	pick_pair(patch.mask,silk)
+	assert(patch.valid())
+	patch.brush.button_pressed=true
+	p=patch.xf()*thread.contour(s)[thread.contour(s).size()/2]
+	drag(c,p,p+Vector2(0,3))
+	assert(thread.patch_mask==silk and not thread.patch_rule.spans.is_empty())
+	var mask_rule=thread.patch_rule.duplicate(true)
+	w.undo_button.pressed.emit()
+	assert(thread.patch_rule.is_empty())
+	w.redo_button.pressed.emit()
+	assert(thread.patch_rule==mask_rule)
+	w.choose("pick")
+	var saved=PackedScene.new()
+	assert(saved.pack(root)==OK and ResourceSaver.save(saved,"res://tests/proof/Edit13Links.tscn")==OK)
+	var copy=ResourceLoader.load("res://tests/proof/Edit13Links.tscn","PackedScene",ResourceLoader.CACHE_MODE_IGNORE).instantiate()
+	var copy_thread=copy.get_node(str(root.get_path_to(thread)))
+	var copy_silk=copy.get_node(str(root.get_path_to(silk)))
+	assert(copy_thread.effects==thread.effects and copy_thread.patch_rule==mask_rule and copy_silk.seam_rules==seam)
+	copy.free()
+	print("PASS Edit13: explicit AutoPatch mask brush, Undo/Redo, save/reopen links, stitch and mask")
