@@ -1,0 +1,156 @@
+@tool
+extends RefCounted
+const L10n = preload("../localization.gd")
+
+# A single clock for drawing changes, numeric properties, events and audio.
+const Actions=preload("actions.gd")
+const Shared=preload("../shared_parameter.gd")
+const Layer=preload("../layer.gd")
+const Art=preload("../art.gd")
+static var NAMES={"drawing":L10n.t("Рисунок"),"rotation":L10n.t("Поворот °"),"x":"X","y":"Y","sx":L10n.t("Масштаб X"),"sy":L10n.t("Масштаб Y"),"visible":L10n.t("Видимость"),"alpha":L10n.t("Альфа %"),"color":L10n.t("Цвет"),"parameter":L10n.t("Параметр"),"event":L10n.t("Событие"),"audio":L10n.t("Звук")}
+const DISCRETE=["drawing","visible","event","audio"]
+var rest={}
+var masked={}
+var bindings=[]
+var speakers={}
+var previous=-1.0
+var skipped=[]
+
+static func compatible(n,kind):
+	if kind in ["event","audio"]:return true
+	if kind=="parameter":return n is Shared
+	if kind=="drawing":return n is Layer and not n is Art and not n.has_meta("animate_index")
+	return n is Node2D and kind in NAMES
+
+static func sample(track,t):
+	var keys=track["keys"]
+	var times=keys.keys()
+	times.sort()
+	var i=times.bsearch(t+0.000001,false)
+	if i==0:return null
+	var a=times[i-1]
+	if i==times.size() or track.kind in DISCRETE:return keys[a]
+	var u=clampf(inverse_lerp(a,times[i],t),0,1)
+	return lerp(keys[a],keys[times[i]],u)
+
+func remember(n):
+	if rest.has(n):return
+	if n is Shared:rest[n]=[n.value]
+	else:rest[n]=[n.transform,n.modulate]
+
+func bind(host,clip):
+	previous=-1.0
+	skipped.clear()
+	for t in clip.get("channels",[]):
+		var path=str(t.path)
+		if path.begins_with("/") or ".." in path.split("/") or ":" in path:continue
+		var n=host.get_parent().get_node_or_null(t.path)
+		if not n or not compatible(n,t.kind):
+			skipped.append(t.label)
+			continue
+		if t.kind=="audio":
+			var audio=AudioStreamPlayer.new()
+			host.add_child(audio,false,Node.INTERNAL_MODE_BACK)
+			speakers[bindings.size()]=[audio,null]
+		elif t.kind=="drawing":
+			for child in n.get_children():
+				if child is Node2D:remember(child)
+		elif t.kind!="event":remember(n)
+		bindings.append([n,t])
+
+func halt_audio():
+	for pair in speakers.values():
+		if is_instance_valid(pair[0]):pair[0].stop()
+		pair[1]=null
+
+# Visibility and drawing switches are temporary alpha masks, applied after tint.
+func unmask():
+	for n in masked:
+		if is_instance_valid(n) and n.modulate.a==0:n.modulate.a=masked[n]
+	masked.clear()
+
+func reset():
+	unmask()
+	# Other systems may animate different components of the same target.
+	for pair in bindings:
+		var n=pair[0]
+		if not is_instance_valid(n) or not rest.has(n):continue
+		var base=rest[n][0]
+		match pair[1].kind:
+			"parameter":n.value=base
+			"x":n.position.x=base.origin.x
+			"y":n.position.y=base.origin.y
+			"rotation":n.rotation=base.get_rotation()
+			"sx":n.scale.x=base.get_scale().x
+			"sy":n.scale.y=base.get_scale().y
+			"alpha":n.modulate.a=rest[n][1].a
+			"color":n.modulate=Color(rest[n][1],n.modulate.a)
+	for pair in speakers.values():
+		if is_instance_valid(pair[0]):
+			pair[0].stop()
+			pair[0].queue_free()
+	speakers.clear()
+	rest.clear()
+	bindings.clear()
+	previous=-1.0
+
+func sound(pair,t,clock):
+	var offset=-1.0
+	for k in t["keys"]:
+		if k<=clock.time and k>offset:offset=k
+	var p=pair[0]
+	if offset<0 or not clock.playing or clock.speed<=0:
+		p.stop()
+		pair[1]=null
+		return
+	if pair[1]==offset and previous<=clock.time and p.pitch_scale==clock.speed:return
+	p.stop()
+	pair[1]=offset
+	p.stream=t["keys"][offset]
+	p.pitch_scale=clock.speed
+	if clock.time-offset<p.stream.get_length():p.play(clock.time-offset)
+
+func apply_clock(clock,advance=false,local_times={}):
+	var signals=[]
+	var hidden=[]
+	unmask()
+	for idx in bindings.size():
+		var n=bindings[idx][0]
+		if not is_instance_valid(n):continue
+		var t=bindings[idx][1]
+		if t.kind=="audio":
+			sound(speakers[idx],t,clock)
+			continue
+		if t.kind=="event":
+			if advance and clock.speed>0:
+				var times=t["keys"].keys()
+				times.sort()
+				for k in times:
+					if (previous<k and k<=clock.time) or (clock.time<previous and (k>previous or k<=clock.time)):
+						signals.append(t["keys"][k])
+			continue
+		var v=sample(t,local_times.get(Actions.channel_id(t),clock.time))
+		if t.kind=="parameter":
+			n.value=rest[n][0] if v==null else v
+			continue
+		var base=rest[n][0] if rest.has(n) else Transform2D.IDENTITY
+		match t.kind:
+			"x":n.position.x=base.origin.x if v==null else v
+			"y":n.position.y=base.origin.y if v==null else v
+			"sx":n.scale.x=base.get_scale().x if v==null else v
+			"sy":n.scale.y=base.get_scale().y if v==null else v
+			"rotation":n.rotation=base.get_rotation() if v==null else deg_to_rad(v)
+			"alpha":n.modulate.a=rest[n][1].a if v==null else v*0.01
+			"color":
+				var c=rest[n][1] if v==null else v
+				n.modulate=Color(c,n.modulate.a)
+			"visible":
+				if v==false:hidden.append(n)
+			"drawing":
+				for child in n.get_children():
+					if child is Node2D and rest.has(child) and v!=null and str(child.name)!=v:hidden.append(child)
+	for n in hidden:
+		if not masked.has(n):masked[n]=n.modulate.a
+		n.modulate.a=0
+	previous=clock.time
+	return signals

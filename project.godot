@@ -10,14 +10,18 @@ config_version=5
 
 [application]
 
-config/name="Atelier 2D · мастерская UX"
-run/main_scene="res://Petals.tscn"
+config/name="Atelier 2D Beta Test Project"
+run/main_scene="res://Game/Playground.tscn"
 config/features=PackedStringArray("4.7")
 
 [display]
 
 window/size/viewport_width=960
 window/size/viewport_height=640
+
+[dotnet]
+
+project/assembly_name="Atelier 2D Beta Test Project"
 
 [editor_plugins]
 

@@ -15,7 +15,7 @@ func _notification(what):
 	elif what==NOTIFICATION_DRAG_END:hide()
 
 func accepts(data):
-	return data is Dictionary and data.get("atelier_library")==library and data.get("scene")==EditorInterface.get_edited_scene_root() and data.get("scene") is Node2D
+	return is_instance_valid(library) and not library.host.edit_screen.active and library.accepts_drag(data)
 
 func _can_drop_data(_pos,data):
 	return accepts(data)
@@ -27,5 +27,5 @@ func _drop_data(pos,data):
 	var viewport=EditorInterface.get_editor_viewport_2d()
 	var local=viewport.get_parent().get_global_transform_with_canvas().affine_inverse()*get_global_transform_with_canvas()*pos
 	var world=data.scene.get_viewport_transform().affine_inverse()*local
-	library.place(data.item,data.link,world)
+	library.drop_at(data,world)
 

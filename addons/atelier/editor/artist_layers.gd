@@ -1,6 +1,8 @@
 @tool
 extends RefCounted
+const L10n = preload("localization.gd")
 
+const SceneLink=preload("scene_link.gd")
 const Art=preload("../runtime/art.gd")
 const Layer=preload("../runtime/layer.gd")
 var host
@@ -18,6 +20,15 @@ var edit_button:Button
 var fill_button:Button
 var pick_button:Button
 var help_button:MenuButton
+var legacy_rows=[]
+var style_bar:HBoxContainer
+var edit_row:HBoxContainer
+var edit_new:Button
+var edit_folder:Button
+var edit_more:MenuButton
+var edit_controls=false
+var layer_filter=LineEdit.new()
+var filter_collapsed={}
 var scene
 var items={}
 var rows=[]
@@ -38,52 +49,55 @@ var primitive_scene
 
 func toolbar(plugin):
 	host=plugin
-	open_button=host.button("Слои",show)
+	open_button=host.button(L10n.t("Слои"),show)
 	open_button.icon=host.workspace.icon("CanvasLayer")
-	open_button.tooltip_text="Художественные слои Atelier · отдельно от дерева Godot"
+	open_button.tooltip_text=L10n.t("Художественные слои Atelier · отдельно от дерева Godot")
 
 func setup():
 	dock.name="AtelierArtwork"
-	dock.title="Слои Atelier"
+	dock.title=L10n.t("Слои Atelier")
 	dock.dock_icon=host.workspace.icon("CanvasLayer")
 	dock.default_slot=EditorDock.DOCK_SLOT_LEFT_UR
-	dock.add_child(box)
-	header.text="Слои Atelier · верхние ближе к зрителю"
+	host.workspace.wrap_dock(dock,box)
+	header.text=L10n.t("Слои Atelier · верхние ближе к зрителю")
+	header.clip_text=true
+	header.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	header.tooltip_text=header.text
 	box.add_child(header)
-	var bar=HBoxContainer.new()
-	box.add_child(bar)
-	var add=button(bar,"+ Линия","Новая открытая линия: без заливки",run.bind("line"))
-	button(bar,"+ Контур","Замкнутый контур без заливки",run.bind("outline"))
-	button(bar,"+ Форма","Замкнутый контур с заливкой и штрихом",run.bind("form"))
+	var bar=toolbar_row()
+	legacy_rows.append(bar.get_parent())
+	var add=button(bar,L10n.t("+ Линия"),L10n.t("Новая открытая линия: без заливки"),run.bind("line"))
+	button(bar,L10n.t("+ Контур"),L10n.t("Замкнутый контур без заливки"),run.bind("outline"))
+	button(bar,L10n.t("+ Форма"),L10n.t("Замкнутый контур с заливкой и штрихом"),run.bind("form"))
 	add.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	var style_bar=HBoxContainer.new()
-	box.add_child(style_bar)
+	style_bar=toolbar_row()
+	legacy_rows.append(style_bar.get_parent())
 	var shapes=MenuButton.new()
-	shapes.text="Фигуры"
-	shapes.tooltip_text="Прямоугольник или эллипс · протяните рамку на холсте"
-	shapes.get_popup().add_item("Прямоугольник",0)
-	shapes.get_popup().add_item("Эллипс",1)
+	shapes.text=L10n.t("Фигуры")
+	shapes.tooltip_text=L10n.t("Прямоугольник или эллипс · протяните рамку на холсте")
+	shapes.get_popup().add_item(L10n.t("Прямоугольник"),0)
+	shapes.get_popup().add_item(L10n.t("Эллипс"),1)
 	shapes.get_popup().id_pressed.connect(func(id):run("rectangle" if id==0 else "ellipse"))
 	style_bar.add_child(shapes)
-	fill_button=button(style_bar,"Заливка","Включить / выключить заливку выбранного замкнутого контура, не меняя точки",toggle_fill)
+	fill_button=button(style_bar,L10n.t("Заливка"),L10n.t("Включить / выключить заливку выбранного замкнутого контура, не меняя точки"),toggle_fill)
 	fill_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	earlier=button(style_bar,"↑","Поднять перед соседним рисунком, не меняя родителя",shift_layer.bind(-1))
-	later=button(style_bar,"↓","Опустить за соседний рисунок, не меняя родителя",shift_layer.bind(1))
-	var direct=HBoxContainer.new()
-	box.add_child(direct)
-	pick_button=button(direct,"Выбор","Щёлкайте по рисункам прямо в 2D; Shift добавляет",run.bind("pick"))
-	edit_button=button(direct,"Узлы","Править выбранный контур. Щелчок по другому рисунку переключает узлы.",run.bind("nodes"))
+	earlier=button(style_bar,"↑",L10n.t("Поднять перед соседним рисунком, не меняя родителя"),shift_layer.bind(-1))
+	later=button(style_bar,"↓",L10n.t("Опустить за соседний рисунок, не меняя родителя"),shift_layer.bind(1))
+	var direct=toolbar_row()
+	legacy_rows.append(direct.get_parent())
+	pick_button=button(direct,L10n.t("Выбор"),L10n.t("Щёлкайте по рисункам прямо в 2D; Shift добавляет"),run.bind("pick"))
+	edit_button=button(direct,L10n.t("Узлы"),L10n.t("Править выбранный контур. Щелчок по другому рисунку переключает узлы."),run.bind("nodes"))
 	help_button=MenuButton.new()
-	help_button.text="Инструменты…"
-	help_button.tooltip_text="Короткие маршруты действий для выбранного рисунка"
+	help_button.text=L10n.t("Инструменты…")
+	help_button.tooltip_text=L10n.t("Короткие маршруты действий для выбранного рисунка")
 	direct.add_child(help_button)
-	button(direct,"Warp","Общая сетка для выбранного рисунка или группы/групп",run.bind("warp"))
+	button(direct,"Warp",L10n.t("Общая сетка для выбранного рисунка или группы/групп"),run.bind("warp"))
 	var actions=help_button.get_popup()
 	for group in [
-		["Кости / сетка","HelpBones",[["Создать цепь","chain"],["Тянуть сустав / конец","joint"],["Привязать рисунок","bind"],["Повернуть позу","pose"],["Сетка и веса","weights"]]],
-		["Связи / маски","HelpLinks",[["Влияния / приоритеты","fx"],["Скользящий шов","slide"],["Стыки","joins"],["Автопатч","patch"]]],
-		["Кисти температуры","HelpPaint",[["Шов","seam"],["Warp","linewarp"],["Кости","linebone"],["Физика","physics"]]],
-		["Ключи / движение","HelpMotion",[["Ключи формы","keys"],["Групповой ключ","group_keys"],["Поле XY","xy"],["Моторчики","motors"]]]]:
+		[L10n.t("Кости / сетка"),"HelpBones",[[L10n.t("Создать цепь"),"chain"],[L10n.t("Тянуть сустав / конец"),"joint"],[L10n.t("Привязать рисунок"),"bind"],[L10n.t("Повернуть позу"),"pose"],[L10n.t("Сетка и веса"),"weights"]]],
+		[L10n.t("Связи / маски"),"HelpLinks",[[L10n.t("Влияния / приоритеты"),"fx"],[L10n.t("Скользящий шов"),"slide"],[L10n.t("Стыки"),"joins"],[L10n.t("Автопатч"),"patch"]]],
+		[L10n.t("Кисти температуры"),"HelpPaint",[[L10n.t("Шов"),"seam"],["Warp","linewarp"],[L10n.t("Кости"),"linebone"],[L10n.t("Физика"),"physics"]]],
+		[L10n.t("Ключи / движение"),"HelpMotion",[[L10n.t("Ключи формы"),"keys"],[L10n.t("Групповой ключ"),"group_keys"],[L10n.t("Поле XY"),"xy"],[L10n.t("Моторчики"),"motors"]]]]:
 		var popup=PopupMenu.new()
 		popup.name=group[1]
 		actions.add_child(popup)
@@ -92,6 +106,30 @@ func setup():
 			popup.add_item(a[0])
 			popup.set_item_metadata(popup.item_count-1,a[1])
 		popup.index_pressed.connect(help_action.bind(popup))
+	# Edit owns artist tools beside its canvas; the layer dock is for layer
+	# creation/order/search and the same existing eye/lock/context operations.
+	edit_row=toolbar_row()
+	edit_new=button(edit_row,L10n.t("Новый рисунок"),L10n.t("Создать рисунок в выбранной группе; открывает Перо."),func():host.edit_screen.choose("new"))
+	layer_icon(edit_new,"Add")
+	edit_folder=button(edit_row,L10n.t("Новая папка"),L10n.t("Создать художественную группу в выбранной Figure или папке."),func():host.edit_screen.choose("folder"))
+	layer_icon(edit_folder,"Folder")
+	edit_more=MenuButton.new()
+	edit_more.text="…"
+	edit_more.accessibility_name=L10n.t("Дополнительные операции слоя")
+	edit_more.tooltip_text=L10n.t("Дублирование, универсальная маска и удаление пока не имеют безопасной команды Atelier.")
+	edit_row.add_child(edit_more)
+	for title in [L10n.t("Дублировать слой · позже"),L10n.t("Создать маску слоя · позже"),L10n.t("Удалить слой · позже")]:
+		var popup=edit_more.get_popup()
+		popup.add_item(title)
+		popup.set_item_disabled(popup.item_count-1,true)
+	edit_row.get_parent().hide()
+	layer_filter.placeholder_text=L10n.t("Поиск слоя…")
+	layer_filter.accessibility_name=L10n.t("Фильтр художественных слоёв")
+	layer_filter.tooltip_text=L10n.t("Фильтр по именам, сохраняет текущее выделение и его родителей. Сцена и Z-порядок не меняются.")
+	layer_filter.clear_button_enabled=true
+	layer_filter.text_changed.connect(func(_value):apply_filter())
+	box.add_child(layer_filter)
+	layer_filter.hide()
 	list.columns=2
 	list.set_column_expand(0,true)
 	list.set_column_expand(1,false)
@@ -129,6 +167,81 @@ func setup():
 	alive=true
 	schedule()
 	if "--workshop" in OS.get_cmdline_user_args():open_workshop.call_deferred()
+
+# Keep the layer Tree itself at the viewport width; overflow is confined to
+# each command row. Focusing a Tree row must not pan the entire dock sideways.
+func toolbar_row()->HBoxContainer:
+	var scroll=ScrollContainer.new()
+	scroll.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_AUTO
+	scroll.vertical_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus=true
+	box.add_child(scroll)
+	var row=HBoxContainer.new()
+	row.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	scroll.add_child(row)
+	return row
+
+func layer_icon(b:Button,key:String):
+	b.accessibility_name=b.text
+	b.accessibility_description=b.tooltip_text
+	var base=EditorInterface.get_base_control()
+	if base.has_theme_icon(key,"EditorIcons"):
+		b.icon=base.get_theme_icon(key,"EditorIcons")
+		b.text=""
+	b.custom_minimum_size=Vector2(24,24)*EditorInterface.get_editor_scale()
+
+func set_edit_controls(on:bool):
+	if not alive or edit_controls==on:return
+	edit_controls=on
+	for row in legacy_rows:row.visible=not on
+	edit_row.get_parent().visible=on
+	layer_filter.visible=on
+	for b in [earlier,later]:
+		b.reparent(edit_row if on else style_bar)
+		if on:layer_icon(b,"MoveUp" if b==earlier else "MoveDown")
+		else:
+			b.icon=null
+			b.text="↑" if b==earlier else "↓"
+		b.accessibility_name=L10n.t("Поднять слой") if b==earlier else L10n.t("Опустить слой")
+	if not on:
+		layer_filter.text=""
+		apply_filter()
+	schedule()
+
+# Search is a presentation filter of the existing TreeItem hierarchy, not a
+# second layer model. Keep selected rows visible and preserve folding state.
+func apply_filter():
+	if not alive:return
+	var query=layer_filter.text.strip_edges().to_lower() if edit_controls else ""
+	var was_syncing=syncing
+	syncing=true
+	if query.is_empty():
+		for n in items:
+			items[n].visible=true
+			if filter_collapsed.has(n):items[n].collapsed=filter_collapsed[n]
+		filter_collapsed.clear()
+	else:
+		var matched={}
+		var shown={}
+		var expanded={}
+		var selection=EditorInterface.get_selection().get_selected_nodes()
+		for row in rows:
+			var n=row[0]
+			var parent=row[1]
+			if not filter_collapsed.has(n):filter_collapsed[n]=items[n].collapsed
+			matched[n]=str(n.name).to_lower().contains(query) or matched.get(parent,false)
+			shown[n]=matched[n] or n in selection
+		for i in range(rows.size()-1,-1,-1):
+			var n=rows[i][0]
+			var parent=rows[i][1]
+			if shown.get(n,false) and parent:
+				shown[parent]=true
+				expanded[parent]=true
+		for n in items:
+			items[n].visible=shown.get(n,false)
+			items[n].collapsed=false if expanded.get(n,false) else filter_collapsed.get(n,false)
+	syncing=was_syncing
 
 func open_workshop():
 	# The launcher runs asynchronously during editor layout restoration. Do
@@ -193,7 +306,7 @@ func collect(n,parent_row):
 		if child is Art or (child is Layer and not child is Art) or (child is Node2D and child.has_meta("atelier_group")):
 			rows.append([child,parent_row])
 			if child is Art:order.append(child)
-			collect(child,child)
+			if not SceneLink.root(child,scene):collect(child,child)
 		else:collect(child,parent_row)
 
 func depth(n,changed):
@@ -218,6 +331,9 @@ func refresh():
 	var next=EditorInterface.get_edited_scene_root()
 	var same=scene==next
 	scene=next
+	if not same:
+		filter_collapsed.clear()
+		layer_filter.text=""
 	rows=[]
 	order=[]
 	if scene is Node2D:
@@ -242,7 +358,7 @@ func refresh():
 		var old={}
 		if same:
 			for n in items:
-				if is_instance_valid(n):old[n]=items[n].collapsed
+				if is_instance_valid(n):old[n]=filter_collapsed.get(n,items[n].collapsed)
 		signature=identity
 		rebuild(rank,old)
 	for n in items:
@@ -251,6 +367,7 @@ func refresh():
 			if not item.is_selected(0):item.select(0)
 		elif item.is_selected(0):item.deselect(0)
 	selected=requested.filter(func(n):return items.has(n))
+	apply_filter()
 	var first=selected[0] if selected.size()==1 else null
 	var before=stack_plan(first,-1)
 	var after=stack_plan(first,1)
@@ -258,21 +375,23 @@ func refresh():
 	edit_button.disabled=not lock.is_empty() or not (first is Art and host.picking.allowed(first))
 	var shape=closed_shape(first)
 	fill_button.disabled=not lock.is_empty() or not is_instance_valid(shape) or protected(first)
-	fill_button.text=("Без заливки" if shape.fill.a>0 else "Залить") if is_instance_valid(shape) else "Заливка"
-	fill_button.tooltip_text="У замкнутого рисунка можно отдельно переключить заливку. Если кривых несколько, выберите нужную в «Узлах»." if fill_button.disabled else "Переключить заливку, не меняя контур и связи."
+	fill_button.text=(L10n.t("Без заливки") if shape.fill.a>0 else L10n.t("Залить")) if is_instance_valid(shape) else L10n.t("Заливка")
+	fill_button.tooltip_text=L10n.t("У замкнутого рисунка можно отдельно переключить заливку. Если кривых несколько, выберите нужную в «Узлах».") if fill_button.disabled else L10n.t("Переключить заливку, не меняя контур и связи.")
 	earlier.disabled=not lock.is_empty() or not before.has("changes")
 	later.disabled=not lock.is_empty() or not after.has("changes")
-	earlier.tooltip_text=lock if not lock.is_empty() else before.get("why","Поднять на один видимый уровень")
-	later.tooltip_text=lock if not lock.is_empty() else after.get("why","Опустить на один видимый уровень")
+	earlier.tooltip_text=lock if not lock.is_empty() else before.get("why",L10n.t("Поднять на один видимый уровень"))
+	later.tooltip_text=lock if not lock.is_empty() else after.get("why",L10n.t("Опустить на один видимый уровень"))
 	if not lock.is_empty():note.text=lock
-	elif rows.is_empty():note.text="Нет рисунков. Нажмите «+ Линия», «+ Форма» или импортируйте SVG."
-	elif host.rig.mode.selected==host.rig.JOINT:note.text="Суставы: тяните за круг в начале или конце звена. Последний конец обведён золотым. Меняется rest и длина, не поза."
-	elif host.rig.mode.selected==host.rig.POSE:note.text="Поза: потяните середину кости, чтобы повернуть её. Длину меняет инструмент «Суставы»."
-	elif host.nodes.toggle.button_pressed:note.text="Узлы: тяните точки и ручки. Щёлкните на другом рисунке, чтобы переключиться; ПКМ точки — точные операции."
-	elif host.picking.mode=="pick":note.text="ЛКМ — рисунок; Shift — добавить/снять; Ctrl — снять; Alt — папка. Двойной щелчок — узлы, Alt+двойной — внутрь группы. Перетаскивание выделенного от 5 px — рамка."
-	elif host.picking.mode=="lasso":note.text="Лассо: обведите рисунки; Shift — добавить, Ctrl — снять, Esc отменить область."
-	elif host.move_tool.button_pressed:note.text="Рамка: перенос и ручки. Shift — пропорции / 15°, Ctrl — опора; Esc отменить. Alt+V — снова выбор."
-	else:note.text="Выбор или Узлы — прямо на холсте. Глаз и замок действуют на ветку. Стрелки — безопасный порядок рисунков и групп."
+	elif SceneLink.root(first,scene):note.text=L10n.t("Связанный экземпляр: откройте оригинал или сделайте независимым. Положение — в штатном Inspector Godot.")
+	elif rows.is_empty():note.text=L10n.t("Нет рисунков. Создайте рисунок или импортируйте SVG.") if edit_controls else L10n.t("Нет рисунков. Нажмите «+ Линия», «+ Форма» или импортируйте SVG.")
+	elif host.rig.mode.selected==host.rig.JOINT:note.text=L10n.t("Суставы: тяните за круг в начале или конце звена. Последний конец обведён золотым. Меняется rest и длина, не поза.")
+	elif host.rig.mode.selected==host.rig.POSE:note.text=L10n.t("Поза: потяните середину кости, чтобы повернуть её. Длину меняет инструмент «Суставы».")
+	elif host.nodes.toggle.button_pressed:note.text=L10n.t("Узлы: тяните точки и ручки. Щёлкните на другом рисунке, чтобы переключиться; ПКМ точки — точные операции.")
+	elif host.picking.mode=="pick":note.text=L10n.t("ЛКМ — рисунок; Shift — добавить/снять; Ctrl — снять; Alt — папка. Двойной щелчок — узлы, Alt+двойной — внутрь группы. Перетаскивание выделенного от 5 px — рамка.")
+	elif host.picking.mode=="lasso":note.text=L10n.t("Лассо: обведите рисунки; Shift — добавить, Ctrl — снять, Esc отменить область. Действия… — команды выделения.")
+	elif host.picking.mode=="marquee":note.text=L10n.t("Прямоугольник выбора: протяните рамку с любой точки; Shift — добавить, Ctrl — снять. Действия… — команды выделения.")
+	elif host.move_tool.button_pressed:note.text=L10n.t("Рамка: перенос и ручки. Shift — пропорции / 15°, Ctrl — опора; Esc отменить. Alt+V — снова выбор.")
+	else:note.text=L10n.t("Выбор или Узлы — прямо на холсте. Глаз и замок действуют на ветку. Стрелки — безопасный порядок рисунков и групп.")
 	syncing=false
 
 func rebuild(rank,old):
@@ -294,15 +413,17 @@ func build_group(parent,tree_parent,children,rank,old):
 	for n in branches:
 		var item=list.create_item(tree_parent)
 		item.set_metadata(0,n)
-		item.set_text(0,str(n.name))
-		item.set_icon(0,host.workspace.icon("Curve2D" if n is Art else "Folder"))
-		var tip="Рисунок · порядок "+str(order.find(n)+1)+" · Z "+str(depth(n,{})) if n is Art else "Группа рисунков (не меняет родителей Godot)"
-		if not n.is_visible_in_tree():tip+=" · скрыт"
-		if effective_locked(n):tip+=" · защищён"
+		var linked=SceneLink.root(n,scene)!=null
+		item.set_text(0,str(n.name)+(L10n.t(" · экземпляр") if linked else ""))
+		item.set_icon(0,host.workspace.icon("PackedScene" if linked else ("Curve2D" if n is Art else "Folder")))
+		var tip=L10n.t("Рисунок · порядок ")+str(order.find(n)+1)+" · Z "+str(depth(n,{})) if n is Art else L10n.t("Группа рисунков (не меняет родителей Godot)")
+		if linked:tip=L10n.t("Связанный экземпляр · ")+n.scene_file_path+L10n.t(" · правка внутри исходной сцены")
+		if not n.is_visible_in_tree():tip+=L10n.t(" · скрыт")
+		if effective_locked(n):tip+=L10n.t(" · защищён")
 		item.set_tooltip_text(0,tip)
 		item.set_selectable(1,false)
-		item.add_button(1,host.workspace.icon("GuiVisibilityVisible" if n.visible else "GuiVisibilityHidden"),0,false,"Скрыть ветку" if n.visible else "Показать ветку")
-		item.add_button(1,host.workspace.icon("Lock" if effective_locked(n) else "Unlock"),1,false,"Снять собственный замок" if n.get_meta("_edit_lock_",false) else "Защитить ветку от правки")
+		item.add_button(1,host.workspace.icon("GuiVisibilityVisible" if n.visible else "GuiVisibilityHidden"),0,linked,L10n.t("Скрыть ветку") if n.visible else L10n.t("Показать ветку"))
+		item.add_button(1,host.workspace.icon("Lock" if effective_locked(n) else "Unlock"),1,linked,L10n.t("Снять собственный замок") if n.get_meta("_edit_lock_",false) else L10n.t("Защитить ветку от правки"))
 		if not n.is_visible_in_tree():item.set_button_color(1,0,Color("8593a6"))
 		if effective_locked(n):item.set_button_color(1,1,Color("ffb64f"))
 		item.collapsed=old.get(n,false)
@@ -319,10 +440,10 @@ func effective_locked(n):
 
 func protected(n,descendants=false):
 	if not is_instance_valid(n):return false
-	if effective_locked(n) or (n is CanvasItem and not n.is_visible_in_tree()):return true
+	if SceneLink.root(n,EditorInterface.get_edited_scene_root()) or effective_locked(n) or (n is CanvasItem and not n.is_visible_in_tree()):return true
 	if descendants:
 		for child in n.find_children("*","Node2D",true,false):
-			if (child is Layer or child.has_meta("atelier_group") or child is Bone2D) and effective_locked(child):return true
+			if SceneLink.root(child,EditorInterface.get_edited_scene_root()) or ((child is Layer or child.has_meta("atelier_group") or child is Bone2D) and effective_locked(child)):return true
 	return false
 
 func closed_shape(n):
@@ -339,31 +460,31 @@ func toggle_fill():
 	var n=host.chosen
 	var shape=closed_shape(n)
 	if not is_instance_valid(shape):
-		status.text="Выберите замкнутый контур. Открытая линия не получает заливку."
+		status.text=L10n.t("Выберите замкнутый контур. Открытая линия не получает заливку.")
 		return
 	var next=preload("contour.gd").copy_shape(shape)
 	if next.fill.a>0:
 		next.set_meta("_atelier_fill_alpha",next.fill.a)
 		next.fill.a=0
 	else:next.fill.a=clampf(float(next.get_meta("_atelier_fill_alpha",1.0)),0.01,1.0)
-	var err=preload("topology.gd").new().commit(host,n,next,"Переключить заливку")
-	status.text=err if err!="" else "Заливка изменена; контур, точки и связи не менялись."
+	var err=preload("topology.gd").new().commit(host,n,next,L10n.t("Переключить заливку"))
+	status.text=err if err!="" else L10n.t("Заливка изменена; контур, точки и связи не менялись.")
 	schedule()
 
 func on_layer_button(item,_column,id,mouse_button):
 	if mouse_button!=MOUSE_BUTTON_LEFT:return
 	var n=item.get_metadata(0)
-	if not is_instance_valid(n) or not items.has(n):return
+	if not is_instance_valid(n) or not items.has(n) or SceneLink.root(n,scene):return
 	var reason=pose_lock_reason()
 	if not reason.is_empty():
 		status.text=reason
 		return
 	if protected(n.get_parent()):
-		status.text="Сначала снимите замок или откройте видимость родительской папки."
+		status.text=L10n.t("Сначала снимите замок или откройте видимость родительской папки.")
 		return
 	host.workspace.stop()
 	var h=host.get_undo_redo()
-	h.create_action("Видимость слоя" if id==0 else "Защита слоя",UndoRedo.MERGE_DISABLE,scene)
+	h.create_action(L10n.t("Видимость слоя") if id==0 else L10n.t("Защита слоя"),UndoRedo.MERGE_DISABLE,scene)
 	if id==0:
 		h.add_do_property(n,"visible",not n.visible)
 		h.add_undo_property(n,"visible",n.visible)
@@ -386,7 +507,7 @@ func apply_selection():
 	pending_selection=false
 	if not alive:return
 	if pose_drag():
-		status.text="Завершите или отмените правку ключа перед сменой выделения."
+		status.text=L10n.t("Завершите или отмените правку ключа перед сменой выделения.")
 		schedule()
 		return
 	var targets=[]
@@ -400,7 +521,7 @@ func on_mouse(_position,mouse_button):
 	var at=list.get_item_at_position(_position)
 	if not at:return
 	if pose_drag():
-		status.text="Завершите или отмените правку ключа."
+		status.text=L10n.t("Завершите или отмените правку ключа.")
 		return
 	var n=at.get_metadata(0)
 	if not is_instance_valid(n):return
@@ -415,7 +536,11 @@ func canvas_input(e):
 	if host.picking.mode=="" or host.picking.dragging_frame or not host.picking.trace.is_empty() or not host.picking.pending_frame.is_empty():return false
 	if not e is InputEventMouseButton or e.button_index!=MOUSE_BUTTON_RIGHT or not e.pressed or pose_drag():return false
 	var overlap=host.picking.overlap_candidates(e.position,host.picking.target_kind,e.alt_pressed)
-	if overlap.is_empty():return false
+	if overlap.is_empty():
+		# After an area selection, RMB on a blank point opens commands
+		# for the existing selection, rather than picking a different Art.
+		if host.picking.area_mode() and not host.picking.scope:return show_selection_context()
+		return false
 	var n=overlap[0].node
 	var sel=EditorInterface.get_selection().get_selected_nodes()
 	if not sel.any(func(other):return other==n or other.is_ancestor_of(n)):
@@ -436,22 +561,23 @@ func inspect_key():
 	a.refresh_values()
 	var info=Art.FX.solve(a,s[0],0)
 	var trace=[]
-	for row in info.trace:trace.append(str(row[0])+": "+("уступил" if row[2] else str(row[1].snapped(Vector2(0.1,0.1)))))
-	status.text="Влияния · только чтение · опорная точка 0 (до последующих деформеров)\n"+("\n".join(trace) if not trace.is_empty() else "Нет записанных воздействий.")
+	for row in info.trace:trace.append(str(row[0])+": "+(L10n.t("уступил") if row[2] else str(row[1].snapped(Vector2(0.1,0.1)))))
+	status.text=L10n.t("Влияния · только чтение · опорная точка 0 (до последующих деформеров)\n")+("\n".join(trace) if not trace.is_empty() else L10n.t("Нет записанных воздействий."))
 
 func pose_lock_reason():
 	if host.group_keys.active:return host.group_keys.lock_reason()
 	if host.workspace.key_held():
-		return host.workspace.key_description()+"\n↶ К ключу — продолжить. В основу — закончить режим."
+		return host.workspace.key_description()+L10n.t("\n↶ К ключу — продолжить. В основу — закончить режим.")
 	if pose_drag() or host.keys.editing():
-		return "Правится ключ формы. Завершите жест и отключите «Править форму», чтобы изменить основу."
+		return L10n.t("Правится ключ формы. Завершите жест и отключите «Править форму», чтобы изменить основу.")
 	if host.motors.is_visible_in_tree() and is_instance_valid(host.motors.preview):
-		return "Идёт просмотр моторчиков. Выйдите из просмотра перед правкой основы."
+		return L10n.t("Идёт просмотр моторчиков. Выйдите из просмотра перед правкой основы.")
 	if host.clips.is_visible_in_tree() and is_instance_valid(host.clips.motor) and is_instance_valid(host.clips.motor.player):
-		return "Открыт просмотр клипа / XY. Вернитесь к основе перед правкой рисунка."
+		return L10n.t("Открыт просмотр клипа / XY. Вернитесь к основе перед правкой рисунка.")
 	return ""
 
 func command(title,id,why="",menu:PopupMenu=null):
+	if host.edit_screen.active and not host.edit_screen.supports(id):why=L10n.t("Пока в обычном 2D.")
 	var index=commands.size()
 	commands.append(id)
 	var destination=menu if menu!=null else context
@@ -466,6 +592,12 @@ func context_group(title,key):
 	context.add_submenu_item(title,key)
 	return sub
 
+func show_selection_context():
+	if not alive or host.workspace.native_selection or host.group_keys.active or pose_drag() or not host.picking.mode in ["pick","lasso","marquee"] or host.picking.dragging_frame or not host.picking.trace.is_empty() or not host.picking.pending_frame.is_empty():return false
+	if host.picking.roots.is_empty() or not host.picking.roots.all(func(n):return host.picking.allowed(n)):return false
+	show_context()
+	return true
+
 func show_context(overlap=[],overlap_pos=Vector2.ZERO,overlap_alt=false):
 	var selection=EditorInterface.get_selection().get_selected_nodes()
 	var one=selection[0] if selection.size()==1 else null
@@ -475,41 +607,48 @@ func show_context(overlap=[],overlap_pos=Vector2.ZERO,overlap_alt=false):
 	var filled=usable and art.document.get("shapes",[]).any(func(s):return s.curve and s.closed and s.fill.a>0)
 	var has_curve=usable and art.document.get("shapes",[]).any(func(s):return s.curve and s.curve.point_count>1)
 	var lock=pose_lock_reason()
-	var one_reason="Выберите один видимый, незаблокированный рисунок."
-	var need_curve=one_reason if not usable else "Сначала нарисуйте или импортируйте кривую."
+	var one_reason=L10n.t("Выберите один видимый, незаблокированный рисунок.")
+	var need_curve=one_reason if not usable else L10n.t("Сначала нарисуйте или импортируйте кривую.")
 	context.clear()
 	commands.clear()
-	context.add_separator("Выбор · "+(str(one.name) if one else str(selection.size())))
+	context.add_separator(L10n.t("Выбор · ")+(str(one.name) if one else str(selection.size())))
 	host.picking.add_overlap_menu(context,overlap,overlap_pos,overlap_alt)
+	if SceneLink.root(one,scene):
+		command(L10n.t("Открыть исходную сцену"),"linked_open")
+		command(L10n.t("Сделать независимым"),"linked_unique")
+		context.popup(Rect2i(Vector2i(host.get_tree().root.get_mouse_position()),Vector2i.ZERO))
+		return
 	var ancestors=host.picking.ancestry(one)
 	if not ancestors.is_empty():
-		command("Родитель: "+str(ancestors[0].name),"parent")
-		if ancestors.size()>1:command("Верхняя группа: "+str(ancestors[-1].name),"outer")
-	command("Править узлы","nodes",lock if not lock.is_empty() else ("" if has_curve else need_curve))
-	command("Перо","pen",lock if not lock.is_empty() else ("" if usable else one_reason))
-	var create=context_group("Создать / оформление","ArtistCreate")
-	command("Новая линия · открытая","line",lock,create)
-	command("Новый контур · замкнутый без заливки","outline",lock,create)
-	command("Новая фигура · заливка","form",lock,create)
-	command("Прямоугольник","rectangle",lock,create)
-	command("Эллипс","ellipse",lock,create)
-	command("Переключить заливку","fill",lock if not lock.is_empty() else ("" if is_instance_valid(closed_shape(art)) and usable else "Выберите замкнутый контур."),create)
-	context.add_separator("Воздействия")
-	command("Воздействия… · назначения и порядок", "effects_context")
-	command("Назначить / открыть общий Warp","warp",lock if not lock.is_empty() else ("" if not host.warp_tool.drawings().is_empty() else "Выберите рисунки с кривыми или их папку."))
-	var rig_menu=context_group("Сетка / связи / поверхность","ArtistRig")
-	command("Общая сетка по силуэту (треугольники)","weights",lock if not lock.is_empty() else ("" if (selection.size()==1 or host.weights.selection_owner()!=null) else "Выберите одну группу или все её видимые части."),rig_menu)
-	command("Скользящий шов…","slide",lock if not lock.is_empty() else ("" if has_curve else need_curve),rig_menu)
-	command("Связать участки (Стыки)…","joins",lock if not lock.is_empty() else ("" if closed else "Выберите замкнутый контур."),rig_menu)
-	command("Поверхность рисунка…","surface",lock if not lock.is_empty() else ("" if filled else "Нужна замкнутая заливка."),rig_menu)
-	command("Автопатч… · маска штриха","patch",lock if not lock.is_empty() else ("" if has_curve else need_curve),rig_menu)
-	var brushes=context_group("Кисти температуры","ArtistBrush")
-	command("Температура шва…","seam",lock if not lock.is_empty() else ("" if has_curve else need_curve),brushes)
-	command("Температура Warp…","linewarp",lock if not lock.is_empty() else ("" if has_curve else need_curve),brushes)
-	var keys_menu=context_group("Ключи формы / группы","ArtistKeys")
-	if host.workspace.key_held():command("Вернуться к удержанному ключу","keys","",keys_menu)
-	else:command("Ключи формы","keys","" if has_curve else need_curve,keys_menu)
-	command("Групповой ключ…","group_keys",lock,keys_menu)
+		command(L10n.t("Родитель: ")+str(ancestors[0].name),"parent")
+		if ancestors.size()>1:command(L10n.t("Верхняя группа: ")+str(ancestors[-1].name),"outer")
+	command(L10n.t("Править узлы"),"nodes",lock if not lock.is_empty() else ("" if has_curve else need_curve))
+	command(L10n.t("Перо"),"pen",lock if not lock.is_empty() else ("" if usable else one_reason))
+	var create=context_group(L10n.t("Создать / оформление"),"ArtistCreate")
+	command(L10n.t("Новая линия · открытая"),"line",lock,create)
+	command(L10n.t("Новый контур · замкнутый без заливки"),"outline",lock,create)
+	command(L10n.t("Новая фигура · заливка"),"form",lock,create)
+	command(L10n.t("Прямоугольник"),"rectangle",lock,create)
+	command(L10n.t("Эллипс"),"ellipse",lock,create)
+	command(L10n.t("Переключить заливку"),"fill",lock if not lock.is_empty() else ("" if is_instance_valid(closed_shape(art)) and usable else L10n.t("Выберите замкнутый контур.")),create)
+	context.add_separator(L10n.t("Воздействия"))
+	command(L10n.t("Воздействия… · назначения и порядок"), "effects_context")
+	command(L10n.t("Назначить / открыть общий Warp"),"warp",lock if not lock.is_empty() else ("" if not host.warp_tool.drawings().is_empty() else L10n.t("Выберите рисунки с кривыми или их папку.")))
+	var rig_menu=context_group(L10n.t("Сетка / связи / поверхность"),"ArtistRig")
+	command(L10n.t("Общая сетка по силуэту (треугольники)"),"weights",lock if not lock.is_empty() else ("" if (selection.size()==1 or host.weights.selection_owner()!=null) else L10n.t("Выберите одну группу или все её видимые части.")),rig_menu)
+	command(L10n.t("Скользящий шов…"),"slide",lock if not lock.is_empty() else ("" if has_curve else need_curve),rig_menu)
+	command(L10n.t("Связать участки (Стыки)…"),"joins",lock if not lock.is_empty() else ("" if closed else L10n.t("Выберите замкнутый контур.")),rig_menu)
+	command(L10n.t("Поверхность рисунка…"),"surface",lock if not lock.is_empty() else ("" if filled else L10n.t("Нужна замкнутая заливка.")),rig_menu)
+	command(L10n.t("Автопатч… · маска штриха"),"patch",lock if not lock.is_empty() else ("" if has_curve else need_curve),rig_menu)
+	var brushes=context_group(L10n.t("Кисти температуры"),"ArtistBrush")
+	command(L10n.t("Температура шва…"),"seam",lock if not lock.is_empty() else ("" if has_curve else need_curve),brushes)
+	command(L10n.t("Температура Warp…"),"linewarp",lock if not lock.is_empty() else ("" if has_curve else need_curve),brushes)
+	command(L10n.t("Температура весов костей…"),"linebone",lock if not lock.is_empty() else ("" if has_curve else need_curve),brushes)
+	command(L10n.t("Температура физики…"),"physics",lock if not lock.is_empty() else ("" if has_curve else need_curve),brushes)
+	var keys_menu=context_group(L10n.t("Ключи формы / группы"),"ArtistKeys")
+	if host.workspace.key_held():command(L10n.t("Вернуться к удержанному ключу"),"keys","",keys_menu)
+	else:command(L10n.t("Ключи формы"),"keys","" if has_curve else need_curve,keys_menu)
+	command(L10n.t("Групповой ключ…"),"group_keys",lock,keys_menu)
 	context.popup(Rect2i(Vector2i(host.get_tree().root.get_mouse_position()),Vector2i.ZERO))
 
 func on_command(id):
@@ -517,6 +656,20 @@ func on_command(id):
 
 func guard(id):
 	if not alive:return true
+	if SceneLink.selected(EditorInterface.get_edited_scene_root()) and id not in ["pick","select","marquee","lasso","parent","outer"]:
+		status.text=L10n.t("Связанный экземпляр: откройте исходную сцену или сделайте независимым.")
+		return false
+	if host.edit_screen.active and host.rig.has_preview() and id not in ["pose","pick","chain","bind","joint","lasso","marquee","nodes"]:
+		status.text=L10n.t("Сначала примените или сбросьте предпросмотр позы FK.")
+		return false
+	if host.edit_screen.active and id in ["svg","import","library_insert"] and host.edit_screen.gesture_active():
+		status.text=L10n.t("Сначала завершите или отмените текущий жест.")
+		return false
+	if host.edit_screen.active and not host.edit_screen.supports(id):
+		status.text=L10n.t("Этот инструмент пока работает в 2D. Переключитесь на 2D.")
+		return false
+	# Asset insertion is the existing New guard, but does not start Pen.
+	if id=="library_insert":id="new"
 	if host.group_keys.active:
 		if id=="group_keys":return true
 		status.text=host.group_keys.lock_reason()
@@ -524,21 +677,25 @@ func guard(id):
 	var reason=pose_lock_reason()
 	if id in ["rectangle","ellipse","line","outline","form","fill","new","group","folder","svg","warp","pen","nodes","joins","surface","import","patch","weights","mesh","fx","slide","seam","linewarp","linebone","physics","chain","joint","bind","pose","frame","document","clips","motors","xy","group_keys"] and not reason.is_empty():
 		status.text=reason
-		host.label.text="  Правка основы заблокирована"
+		host.label.text=L10n.t("  Правка основы заблокирована")
 		return false
 	if id in ["rectangle","ellipse","line","outline","form","fill","new","folder","svg","warp","pen","nodes","joins","surface","import","patch","weights","mesh","fx","slide","seam","linewarp","linebone","physics","chain","joint","bind","pose","frame","document","clips","motors","xy","keys"]:
+		if id=="clips" and is_instance_valid(host.rig.root) and host.rig.root.has_meta("animate_stage"):
+			return not protected(host.rig.root)
 		var collective=id in ["warp","frame","chain","joint","pose","weights","mesh","import","document","clips","motors","xy"]
 		for n in EditorInterface.get_selection().get_selected_nodes():
 			if protected(n,collective):
-				status.text="Слой скрыт или защищён. Откройте видимость / снимите замок, чтобы редактировать."
+				status.text=L10n.t("Слой скрыт или защищён. Откройте видимость / снимите замок, чтобы редактировать.")
 				return false
 		if id in ["chain","joint","pose","clips","motors","xy"] and protected(host.rig.root,true):
-			status.text="В этой фигуре есть защищённые слои. Снимите замок для общей правки."
+			status.text=L10n.t("В этой фигуре есть защищённые слои. Снимите замок для общей правки.")
 			return false
 	return true
 
 func run(id):
 	if not alive or id=="unavailable":return
+	if id=="linked_open":host.workspace.library.open_linked();return
+	if id=="linked_unique":host.workspace.library.make_unique();return
 	if id in ["parent","outer"]:
 		host.picking.parent_choice(id=="outer")
 		return
@@ -566,7 +723,7 @@ func begin_primitive(id):
 	primitive_mode=id
 	primitive_scene=EditorInterface.get_edited_scene_root()
 	host.pen.style_sync()
-	status.text=("Прямоугольник" if id=="rectangle" else "Эллипс")+" · протяните рамку ЛКМ на холсте; Esc — отменить."
+	status.text=(L10n.t("Прямоугольник") if id=="rectangle" else L10n.t("Эллипс"))+L10n.t(" · протяните рамку ЛКМ на холсте; Esc — отменить.")
 	host.update_overlays()
 
 func cancel_primitive():
@@ -582,12 +739,12 @@ func primitive_input(e):
 		return false
 	if e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE:
 		cancel_primitive()
-		status.text="Создание фигуры отменено."
+		status.text=L10n.t("Создание фигуры отменено.")
 		return true
 	if e is InputEventMouseButton:
 		if e.button_index==MOUSE_BUTTON_RIGHT and e.pressed:
 			cancel_primitive()
-			status.text="Создание фигуры отменено."
+			status.text=L10n.t("Создание фигуры отменено.")
 			return true
 		if e.button_index!=MOUSE_BUTTON_LEFT:return false
 		if e.pressed:
@@ -601,7 +758,7 @@ func primitive_input(e):
 			cancel_primitive()
 			if rect.size.x>=4 and rect.size.y>=4:
 				create_primitive(mode,rect)
-			else:status.text="Слишком маленькая рамка. Выберите фигуру и протяните её."
+			else:status.text=L10n.t("Слишком маленькая рамка. Выберите фигуру и протяните её.")
 		host.update_overlays()
 		return true
 	if e is InputEventMouseMotion and primitive_drag:
@@ -628,9 +785,9 @@ func create_primitive(mode,rect):
 	if not is_instance_valid(host.rig.root):host.new_group()
 	var parent=host.destination()
 	if not is_instance_valid(parent):return
-	var xf=parent.get_viewport_transform()*parent.global_transform
+	var xf=host.canvas_for(parent)
 	if absf(xf.determinant())<0.000001:
-		status.text="Нулевой масштаб группы."
+		status.text=L10n.t("Нулевой масштаб группы.")
 		return
 	var inv=xf.affine_inverse()
 	var art=host.item("Rectangle" if mode=="rectangle" else "Ellipse",null,true)
@@ -656,9 +813,9 @@ func create_primitive(mode,rect):
 	contour.connect_ends(shape)
 	shape.ensure_ids()
 	art.document=contour.replace({},shape)
-	host.add_tree(parent,art,"Создать векторную фигуру")
+	host.add_tree(parent,art,L10n.t("Создать векторную фигуру"))
 	host.focus(art)
-	status.text="Фигура создана. Нажмите «Узлы»; все точки и ручки редактируемы."
+	status.text=L10n.t("Фигура создана. Нажмите «Узлы»; все точки и ручки редактируемы.")
 
 func ordinary(n):
 	if not is_instance_valid(n) or not n is Art or n.get_child_count()>0:return false
@@ -675,19 +832,20 @@ func ordinary(n):
 # drawables, mixed CanvasLayers and instanced/custom nodes may render in
 # the same band; conservatively refuse instead of moving past them.
 func scope_problem():
-	if not is_instance_valid(scene):return "Нет открытой сцены."
+	if not is_instance_valid(scene):return L10n.t("Нет открытой сцены.")
 	var all=[scene]+scene.find_children("*","",true,false)
 	for n in all:
+		if SceneLink.root(n,scene):return L10n.t("В сцене есть связанные экземпляры: художественный порядок правьте внутри исходной сцены.")
 		if n is CanvasLayer or n is SubViewport:
-			return "Смешанные CanvasLayer/SubViewport: порядок этой сцены не перенастраивается."
+			return L10n.t("Смешанные CanvasLayer/SubViewport: порядок этой сцены не перенастраивается.")
 		if not n is CanvasItem:continue
 		if n.y_sort_enabled or n.show_behind_parent or n.top_level or n.clip_children!=CanvasItem.CLIP_CHILDREN_DISABLED:
-			return "Особый порядок, Y Sort или маска Godot: перестановка недоступна."
+			return L10n.t("Особый порядок, Y Sort или маска Godot: перестановка недоступна.")
 		var script=n.get_script()
 		if script==Art:continue
 		if script==Layer:continue
 		if script==null and n.get_class() in ["Node2D","Bone2D","Skeleton2D"]:continue
-		return "В сцене есть чужой объект рисования Godot («%s»). Его порядок может измениться; Z не трогаем."%str(n.name)
+		return L10n.t("В сцене есть чужой объект рисования Godot («%s»). Его порядок может измениться; Z не трогаем.")%str(n.name)
 	return ""
 
 func plan_matches(expected,changed):
@@ -701,27 +859,27 @@ func descendants(n):
 func group_plan(n,direction):
 	var problem=scope_problem()
 	if not problem.is_empty():return {"why":problem}
-	if protected(n,true) or not n.z_as_relative:return {"why":"Группа защищена или находится в особом порядке."}
+	if protected(n,true) or not n.z_as_relative:return {"why":L10n.t("Группа защищена или находится в особом порядке.")}
 	var block=descendants(n)
-	if block.is_empty():return {"why":"В группе пока нет рисунков."}
+	if block.is_empty():return {"why":L10n.t("В группе пока нет рисунков.")}
 	var first=order.find(block[0])
 	var last=order.find(block[-1])
-	if last-first+1!=block.size():return {"why":"Группа перемежается с другими рисунками по Z."}
+	if last-first+1!=block.size():return {"why":L10n.t("Группа перемежается с другими рисунками по Z.")}
 	var index=first-1 if direction<0 else last+1
-	if index<0 or index>=order.size():return {"why":"Группа уже на границе."}
+	if index<0 or index>=order.size():return {"why":L10n.t("Группа уже на границе.")}
 	var adjacent=order[index]
 	while is_instance_valid(adjacent) and adjacent.get_parent()!=n.get_parent():
 		adjacent=adjacent.get_parent()
-	if not is_instance_valid(adjacent) or adjacent==n or not (adjacent is Art or is_folder(adjacent)):return {"why":"Сосед не в той же папке. Родителей не меняем."}
-	if protected(adjacent,true) or not adjacent.z_as_relative:return {"why":"Соседняя ветка защищена / скрыта."}
+	if not is_instance_valid(adjacent) or adjacent==n or not (adjacent is Art or is_folder(adjacent)):return {"why":L10n.t("Сосед не в той же папке. Родителей не меняем.")}
+	if protected(adjacent,true) or not adjacent.z_as_relative:return {"why":L10n.t("Соседняя ветка защищена / скрыта.")}
 	var other=descendants(adjacent)
-	if other.is_empty():return {"why":"Соседняя группа пуста."}
+	if other.is_empty():return {"why":L10n.t("Соседняя группа пуста.")}
 	var start=order.find(other[0])
 	var finish=order.find(other[-1])
 	if finish-start+1!=other.size() or (direction<0 and finish!=first-1) or (direction>0 and start!=last+1):
-		return {"why":"Группы перемежаются по Z. Не меняем чужой порядок."}
+		return {"why":L10n.t("Группы перемежаются по Z. Не меняем чужой порядок.")}
 	for a in block+other:
-		if not ordinary(a) or protected(a) or not a.z_as_relative:return {"why":"В ветке есть нестандартный / защищённый рисунок."}
+		if not ordinary(a) or protected(a) or not a.z_as_relative:return {"why":L10n.t("В ветке есть нестандартный / защищённый рисунок.")}
 	var wanted=order.duplicate()
 	var lo=mini(first,start)
 	var arranged=block+other if direction<0 else other+block
@@ -750,11 +908,11 @@ func group_plan(n,direction):
 			var branch=wanted[i]
 			while is_instance_valid(branch) and branch.get_parent()!=n.get_parent():branch=branch.get_parent()
 			if not is_instance_valid(branch) or not (branch is Art or is_folder(branch)) or protected(branch,true) or not branch.z_as_relative:
-				return {"why":"В том же Z есть другая или защищённая ветка."}
+				return {"why":L10n.t("В том же Z есть другая или защищённая ветка.")}
 			if not branches.has(branch):branches.append(branch)
 		for branch in branches:
 			if not descendants(branch).all(func(a):return depth(a,{})==tie and ordinary(a) and not protected(a) and a.z_as_relative):
-				return {"why":"Другие ветки перемежаются по Z."}
+				return {"why":L10n.t("Другие ветки перемежаются по Z.")}
 		for offset in branches.size():
 			var changes={}
 			for j in branches.size():
@@ -763,28 +921,28 @@ func group_plan(n,direction):
 				if z<RenderingServer.CANVAS_ITEM_Z_MIN or z>RenderingServer.CANVAS_ITEM_Z_MAX:break
 				changes[branch]=z
 			if changes.size()==branches.size() and plan_matches(wanted,changes):return {"changes":changes}
-	return {"why":"Нет безопасного Z для перестановки этих групп без изменения других рисунков."}
+	return {"why":L10n.t("Нет безопасного Z для перестановки этих групп без изменения других рисунков.")}
 
 func stack_plan(n,direction):
-	if not is_instance_valid(n):return {"why":"Выберите один рисунок или группу."}
+	if not is_instance_valid(n):return {"why":L10n.t("Выберите один рисунок или группу.")}
 	if is_folder(n):return group_plan(n,direction)
-	if not n is Art:return {"why":"Выберите один рисунок или группу."}
+	if not n is Art:return {"why":L10n.t("Выберите один рисунок или группу.")}
 	var problem=scope_problem()
 	if not problem.is_empty():return {"why":problem}
 	if not ordinary(n) or not host.picking.allowed(n) or not n.z_as_relative:
-		return {"why":"Только простые видимые рисунки без Y Sort, отдельного CanvasLayer или маски Godot."}
+		return {"why":L10n.t("Только простые видимые рисунки без Y Sort, отдельного CanvasLayer или маски Godot.")}
 	var i=order.find(n)
-	if i<0 or i+direction<0 or i+direction>=order.size():return {"why":"Рисунок уже на границе видимого порядка."}
+	if i<0 or i+direction<0 or i+direction>=order.size():return {"why":L10n.t("Рисунок уже на границе видимого порядка.")}
 	var adjacent=order[i+direction]
 	if adjacent.get_parent()!=n.get_parent() or not ordinary(adjacent) or not host.picking.allowed(adjacent) or not adjacent.z_as_relative:
-		return {"why":"Сосед не в той же папке или использует особый порядок. Родителя не переносим."}
+		return {"why":L10n.t("Сосед не в той же папке или использует особый порядок. Родителя не переносим.")}
 	var wanted=order.duplicate()
 	wanted[i]=adjacent
 	wanted[i+direction]=n
 	if n.z_index!=adjacent.z_index:
 		var swap={n:adjacent.z_index,adjacent:n.z_index}
 		if plan_matches(wanted,swap):return {"changes":swap}
-		return {"why":"Обмен изменил бы порядок других рисунков."}
+		return {"why":L10n.t("Обмен изменил бы порядок других рисунков.")}
 	var depth0=depth(n,{})
 	var lo=mini(i,i+direction)
 	var hi=maxi(i,i+direction)
@@ -793,7 +951,7 @@ func stack_plan(n,direction):
 	for j in range(lo,hi+1):
 		var part=order[j]
 		if part.get_parent()!=n.get_parent() or not ordinary(part) or not host.picking.allowed(part) or not part.z_as_relative:
-			return {"why":"На том же Z есть рисунки в другой ветке. Не меняем их порядок скрыто."}
+			return {"why":L10n.t("На том же Z есть рисунки в другой ветке. Не меняем их порядок скрыто.")}
 	for offset in range(hi-lo+1):
 		var change={}
 		for j in range(lo,hi+1):
@@ -801,7 +959,7 @@ func stack_plan(n,direction):
 			if z<RenderingServer.CANVAS_ITEM_Z_MIN or z>RenderingServer.CANVAS_ITEM_Z_MAX:break
 			change[wanted[j]]=z
 		if change.size()==hi-lo+1 and plan_matches(wanted,change):return {"changes":change}
-	return {"why":"Нет свободного диапазона Z для точного обмена этих соседей."}
+	return {"why":L10n.t("Нет свободного диапазона Z для точного обмена этих соседей.")}
 
 func shift_layer(direction):
 	var sel=EditorInterface.get_selection().get_selected_nodes()
@@ -811,16 +969,16 @@ func shift_layer(direction):
 		return
 	var plan=stack_plan(sel[0] if sel.size()==1 else null,direction)
 	if not plan.has("changes"):
-		status.text=plan.get("why","Нельзя изменить порядок.")
+		status.text=plan.get("why",L10n.t("Нельзя изменить порядок."))
 		return
 	var h=host.get_undo_redo()
-	h.create_action("Художественный порядок Atelier",UndoRedo.MERGE_DISABLE,scene)
+	h.create_action(L10n.t("Художественный порядок Atelier"),UndoRedo.MERGE_DISABLE,scene)
 	for n in plan.changes:
 		if n.z_index==plan.changes[n]:continue
 		h.add_do_property(n,"z_index",plan.changes[n])
 		h.add_undo_property(n,"z_index",n.z_index)
 	h.commit_action()
-	status.text="Порядок изменён. Родители, кости и контуры остались прежними."
+	status.text=L10n.t("Порядок изменён. Родители, кости и контуры остались прежними.")
 	schedule()
 
 

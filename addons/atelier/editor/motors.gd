@@ -1,5 +1,6 @@
 @tool
 extends VBoxContainer
+const L10n = preload("localization.gd")
 
 const Art=preload("../runtime/art.gd")
 const Controller=preload("../runtime/motion/controller.gd")
@@ -52,44 +53,44 @@ func setup(plugin):
 	host=plugin
 	graph.setup(self)
 	var a=row()
-	button(a,"▶  Пуск всех",command.bind("play",-1),"Запускает назначенные моторчики. Если назначений ещё нет, проверяет все входы.")
-	button(a,"Пауза всех",command.bind("pause",-1))
-	button(a,"Сброс всех",command.bind("reset",-1))
-	all_auto.text="При запуске сцены"
-	all_auto.tooltip_text="Запустить сохранённые моторчики вместо автоматического клипа."
+	button(a,L10n.t("▶  Пуск всех"),command.bind("play",-1),L10n.t("Запускает назначенные моторчики. Если назначений ещё нет, проверяет все входы."))
+	button(a,L10n.t("Пауза всех"),command.bind("pause",-1))
+	button(a,L10n.t("Сброс всех"),command.bind("reset",-1))
+	all_auto.text=L10n.t("При запуске сцены")
+	all_auto.tooltip_text=L10n.t("Запустить сохранённые моторчики вместо автоматического клипа.")
 	a.add_child(all_auto)
 	all_auto.toggled.connect(func(on):
-		if not busy and is_instance_valid(owner_motor):host.change(owner_motor,"auto_motors",owner_motor.auto_motors,on,"Автопуск моторчиков"))
-	button(a,"Ключи формы",func():go_to(false))
-	button(a,"Клип",func():go_to(true))
-	button(a,"Кривая…",graph.open_editor)
-	button(a,"Поле XY",open_xy)
-	button(a,"На холсте",func():
+		if not busy and is_instance_valid(owner_motor) and not host.workspace.layers.protected(root,true):host.change(owner_motor,"auto_motors",owner_motor.auto_motors,on,L10n.t("Автопуск моторчиков")))
+	button(a,L10n.t("Ключи формы"),func():go_to(false))
+	button(a,L10n.t("Клип"),func():go_to(true))
+	button(a,L10n.t("Кривая…"),graph.open_editor)
+	button(a,L10n.t("Поле XY"),open_xy)
+	button(a,L10n.t("На холсте"),func():
 		host.clips.pad.enabled=not host.clips.pad.enabled
-		host.update_overlays())
+		host.redraw_atelier())
 	var b=row()
 	names.custom_minimum_size.x=196
 	names.fit_to_longest_item=false
 	b.add_child(names)
 	names.item_selected.connect(select)
-	spin(b,low,"от",-180,180,0.1)
-	spin(b,high,"до",-180,180,0.1)
-	spin(b,seconds,"Сек",0.05,360,0.05)
+	spin(b,low,L10n.t("от"),-180,180,0.1)
+	spin(b,high,L10n.t("до"),-180,180,0.1)
+	spin(b,seconds,L10n.t("Сек"),0.05,360,0.05)
 	for text in Bank.CURVES.values():curve.add_item(text)
 	for text in Bank.MODES.values():mode.add_item(text)
 	b.add_child(curve)
 	b.add_child(mode)
-	button(b,"Назначить",save)
-	button(b,"Снять",erase)
+	button(b,L10n.t("Назначить"),save)
+	button(b,L10n.t("Снять"),erase)
 	add_child(scroll)
 	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical=SIZE_EXPAND_FILL
 	rows.size_flags_horizontal=SIZE_EXPAND_FILL
 	scroll.add_child(rows)
 	var c=row()
-	button(c,"▶  Пуск",command.bind("play",-2))
-	button(c,"Пауза",command.bind("pause",-2))
-	button(c,"Сброс",command.bind("reset",-2))
+	button(c,L10n.t("▶  Пуск"),command.bind("play",-2))
+	button(c,L10n.t("Пауза"),command.bind("pause",-2))
+	button(c,L10n.t("Сброс"),command.bind("reset",-2))
 	phase.size_flags_horizontal=SIZE_EXPAND_FILL
 	phase.max_value=1
 	phase.step=0.001
@@ -102,7 +103,7 @@ func setup(plugin):
 			host.workspace.stop()
 			sync(true)
 		else:stop())
-	host.workspace.add_page(self,"Моторчики")
+	host.workspace.add_page(self,L10n.t("Моторчики"))
 
 func close():
 	stop()
@@ -115,16 +116,16 @@ func stop():
 		preview.queue_free()
 	preview=null
 	signature=""
-	if host:host.update_overlays()
+	if host:host.redraw_atelier()
 
 func open_xy():
 	for i in entries.size():
 		if entries[i].kind=="axis_x":
 			select(i)
 			host.clips.pad.enabled=true
-			host.update_overlays()
+			host.redraw_atelier()
 			return
-	hint.text="Создайте клип с дорожкой «Поза XY» и нажмите «Сетка 3×3»."
+	hint.text=L10n.t("Создайте клип с дорожкой «Поза XY» и нажмите «Сетка 3×3».")
 
 func go_to(timed):
 	if picked<0:return
@@ -198,11 +199,11 @@ func sync(force=false):
 			var kind="manual" if manual else "angle/"+str(token)
 			var title=param.title+" · "+str(art.name)
 			add_target(art,kind,title,[art],limits.min(),limits.max() if limits.max()!=limits.min() else 100)
-		if art.effects.has("slide") and art.effects.slide.mode==1:add_target(art,"slide","Ход шва · "+str(art.name),[art])
+		if art.effects.has("slide") and art.effects.slide.mode==1:add_target(art,"slide",L10n.t("Ход шва · ")+str(art.name),[art])
 		if art.warp and is_instance_valid(art.warp_space):
 			var space=art.warp_space
 			add_target(space,"warp","Warp · "+str(space.name),nodes.filter(func(item):return item is Art and item.warp and item.warp_space==space))
-		if art.relief:add_target(art,"view","Объём · "+str(art.name),[art],-80,80)
+		if art.relief:add_target(art,"view",L10n.t("Объём · ")+str(art.name),[art],-80,80)
 		if art.has_surface():
 			add_target(art,"offset_x","X · "+str(art.name),[art],-65,65)
 			add_target(art,"offset_y","Y · "+str(art.name),[art],-65,65)
@@ -219,7 +220,7 @@ func sync(force=false):
 			break
 	if not entries:
 		request=[]
-		hint.text="Создайте параметр во вкладке «Ключи» или выберите рисунок с Warp, объёмом или швом по ходу."
+		hint.text=L10n.t("Создайте параметр во вкладке «Ключи» или выберите рисунок с Warp, объёмом или швом по ходу.")
 		return
 	preview=Controller.new()
 	figure.add_child(preview,false,Node.INTERNAL_MODE_BACK)
@@ -247,7 +248,7 @@ func add_row(i):
 	var e=entries[i]
 	var r=HBoxContainer.new()
 	rows.add_child(r)
-	var p=button(r,"▶",toggle.bind(i),"Запустить или приостановить этот моторчик")
+	var p=button(r,"▶",toggle.bind(i),L10n.t("Запустить или приостановить этот моторчик"))
 	p.custom_minimum_size.x=34
 	var name_button=button(r,e.label,select.bind(i),str(root.get_path_to(e.node)))
 	name_button.clip_text=true
@@ -259,7 +260,7 @@ func add_row(i):
 	meter.min_value=0
 	meter.max_value=1
 	meter.step=0.001
-	meter.tooltip_text="Фаза хода. Перетаскивание ставит этот моторчик на паузу."
+	meter.tooltip_text=L10n.t("Фаза хода. Перетаскивание ставит этот моторчик на паузу.")
 	meter.value_changed.connect(func(v):
 		if picked!=i:select(i)
 		scrub(v))
@@ -272,7 +273,7 @@ func add_row(i):
 	info.custom_minimum_size.x=305
 	info.clip_text=true
 	r.add_child(info)
-	button(r,"↺",command.bind("reset",i),"Вернуть исходное значение")
+	button(r,"↺",command.bind("reset",i),L10n.t("Вернуть исходное значение"))
 	e.merge({"play":p,"button":name_button,"meter":meter,"number":number,"info":info})
 
 func select(i):
@@ -292,9 +293,9 @@ func select(i):
 	curve.set_item_disabled(Bank.CURVES.keys().find("custom"),not c.has("path"))
 	curve.select(Bank.CURVES.keys().find(c.curve))
 	mode.select(Bank.MODES.keys().find(c.mode))
-	hint.text="Пуск проверяет движение. «Назначить» сохраняет настройки в сцене. Выход из вкладки возвращает исходную позу."
-	if c.kind.begins_with("angle/"):hint.text="Моторчик проверяет корректирующую форму по углу. Сам сустав остаётся в исходной позе."
-	if e.clip!="":hint.text="Ось поля XY · "+e.clip+"   Одновременно можно управлять двумя осями одного поля."
+	hint.text=L10n.t("Пуск проверяет движение. «Назначить» сохраняет настройки в сцене. Выход из вкладки возвращает исходную позу.")
+	if c.kind.begins_with("angle/"):hint.text=L10n.t("Моторчик проверяет корректирующую форму по углу. Сам сустав остаётся в исходной позе.")
+	if e.clip!="":hint.text=L10n.t("Ось поля XY · ")+e.clip+L10n.t("   Одновременно можно управлять двумя осями одного поля.")
 	show_values()
 
 func reveal():
@@ -321,7 +322,7 @@ func toggle(i):
 	command("pause" if running else "play",i)
 
 func command(action,i):
-	if picked<0 or not is_instance_valid(preview):return
+	if picked<0 or not is_instance_valid(preview) or host.workspace.layers.protected(root,true):return
 	if i>=0 and i!=picked:select(i)
 	if action=="play":setup_current()
 	if action=="reset" and i==-1:
@@ -340,7 +341,7 @@ func command(action,i):
 	show_values()
 
 func scrub(t):
-	if picked<0:return
+	if picked<0 or not is_instance_valid(preview) or host.workspace.layers.protected(root,true):return
 	setup_current()
 	preview.bank.seek(entries[picked].uid,t)
 	preview.evaluate_motors()
@@ -357,10 +358,10 @@ func show_values():
 		e.play.text="Ⅱ" if playing else "▶"
 		e.meter.set_value_no_signal(preview.bank.phase(uid))
 		e.number.text=(str(snappedf(preview.motor_values[uid],0.1))+("°" if e.kind.begins_with("angle/") else "%")) if preview.motor_values.has(uid) else "—"
-		e.info.text=("● " if e.assigned else "○ ")+str(c.seconds)+" с · "+Bank.MODES[c.mode]+" · "+Bank.CURVES[c.curve]
+		e.info.text=("● " if e.assigned else "○ ")+str(c.seconds)+L10n.t(" с · ")+Bank.MODES[c.mode]+" · "+Bank.CURVES[c.curve]
 		e.info.modulate=Color("69e5ca") if e.assigned else Color("afbed1")
 	phase.set_value_no_signal(preview.bank.phase(entries[picked].uid))
-	host.update_overlays()
+	host.redraw_atelier()
 
 func _process(dt):
 	if not is_visible_in_tree() or not is_instance_valid(preview):return
@@ -369,7 +370,7 @@ func _process(dt):
 		show_values()
 
 func save():
-	if picked<0 or host.workspace.layers.protected(root,true):return
+	if picked<0 or not is_instance_valid(preview) or host.workspace.layers.protected(root,true):return
 	var e=entries[picked]
 	var config=settings()
 	var node=e.node
@@ -380,7 +381,7 @@ func save():
 	var configs=owner_motor.motors.duplicate(true) if owner_motor else {}
 	configs[key]=config
 	var history=host.get_undo_redo()
-	history.create_action("Назначить моторчик",UndoRedo.MERGE_DISABLE,root)
+	history.create_action(L10n.t("Назначить моторчик"),UndoRedo.MERGE_DISABLE,root)
 	if not owner_motor:
 		owner_motor=Controller.new()
 		owner_motor.name="AtelierMotion"
@@ -399,6 +400,6 @@ func erase():
 	if picked<0 or not owner_motor or host.workspace.layers.protected(root,true):return
 	var configs=owner_motor.motors.duplicate(true)
 	configs.erase(entries[picked].key)
-	host.change(owner_motor,"motors",owner_motor.motors,configs,"Снять моторчик")
+	host.change(owner_motor,"motors",owner_motor.motors,configs,L10n.t("Снять моторчик"))
 	sync(true)
 

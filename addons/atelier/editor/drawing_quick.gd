@@ -1,5 +1,6 @@
 @tool
 extends RefCounted
+const L10n = preload("localization.gd")
 
 # Canvas-first context bar. The full panel remains accessible; all operations
 # use the same canonical Pen / Nodes tools, not a second editing state.
@@ -28,31 +29,31 @@ func setup(plugin):
 	for c in [title,path,new_path,finish,close_path,tangents,remove,sharp,details,hint]:row.add_child(c)
 	title.clip_text=true
 	title.custom_minimum_size.x=96*scale
-	title.tooltip_text="Действующий инструмент и вид выбранного пути"
+	title.tooltip_text=L10n.t("Действующий инструмент и вид выбранного пути")
 	path.fit_to_longest_item=false
 	path.custom_minimum_size.x=130*scale
-	path.tooltip_text="Путь внутри выбранного рисунка"
+	path.tooltip_text=L10n.t("Путь внутри выбранного рисунка")
 	path.item_selected.connect(select_path)
-	new_path.text="+ Путь"
-	new_path.tooltip_text="Начать ещё одну кривую в этом же рисунке"
+	new_path.text=L10n.t("+ Путь")
+	new_path.tooltip_text=L10n.t("Начать ещё одну кривую в этом же рисунке")
 	new_path.pressed.connect(func():host.pen._new())
-	finish.text="Готово"
-	finish.tooltip_text="Enter — закончить линию или замкнуть форму"
+	finish.text=L10n.t("Готово")
+	finish.tooltip_text=L10n.t("Enter — закончить линию или замкнуть форму")
 	finish.pressed.connect(func():host.pen._finish())
-	close_path.text="Замкнуть"
-	close_path.tooltip_text="Соединить первую и последнюю точки"
+	close_path.text=L10n.t("Замкнуть")
+	close_path.tooltip_text=L10n.t("Соединить первую и последнюю точки")
 	close_path.pressed.connect(func():host.pen._close())
 	for i in host.nodes.tangents.item_count:tangents.add_item(host.nodes.tangents.get_item_text(i))
-	tangents.tooltip_text="Правило движения ручек Безье"
+	tangents.tooltip_text=L10n.t("Правило движения ручек Безье")
 	tangents.item_selected.connect(func(i):host.nodes.tangents.select(i))
-	remove.text="− Узел"
-	remove.tooltip_text="Удалить выбранный опорный узел. Ctrl+Z отменяет."
+	remove.text=L10n.t("− Узел")
+	remove.tooltip_text=L10n.t("Удалить выбранный опорный узел. Ctrl+Z отменяет.")
 	remove.pressed.connect(func():host.nodes.erase_node())
-	sharp.text="Угол"
-	sharp.tooltip_text="Убрать две касательные в выбранном опорном узле"
+	sharp.text=L10n.pair("Угол", "Corner")
+	sharp.tooltip_text=L10n.t("Убрать две касательные в выбранном опорном узле")
 	sharp.pressed.connect(func():host.nodes.sharpen())
-	details.text="Подробнее"
-	details.tooltip_text="Развернуть или свернуть полную панель пера и узлов"
+	details.text=L10n.t("Подробнее")
+	details.tooltip_text=L10n.t("Развернуть или свернуть полную панель пера и узлов")
 	details.pressed.connect(host.workspace.toggle_drawing_details)
 	for b in [new_path,finish,close_path,remove,sharp,details]:b.focus_mode=Control.FOCUS_NONE
 	hint.clip_text=true
@@ -97,10 +98,10 @@ func refresh():
 	if not row.visible:return
 	var expanded=w.pages.is_visible_in_tree() and w.pages.get_current_tab_control()==pen.panel
 	var compact=not expanded
-	var creation={"line":"Линия","outline":"Контур","form":"Форма"}.get(pen.creation_kind,"Перо")
-	title.text="Узлы" if editing_nodes else creation
+	var creation={"line":L10n.t("Линия"),"outline":L10n.t("Контур"),"form":L10n.t("Форма")}.get(pen.creation_kind,L10n.t("Перо"))
+	title.text=L10n.t("Узлы") if editing_nodes else creation
 	title.tooltip_text=title.text+" · "+str(owner.name)
-	details.text="Свернуть" if expanded else "Подробнее"
+	details.text=L10n.t("Свернуть") if expanded else L10n.t("Подробнее")
 	path.visible=compact
 	for c in [new_path,finish,close_path]:c.visible=compact and editing_pen
 	for c in [tangents,remove,sharp]:c.visible=compact and editing_nodes
@@ -111,7 +112,7 @@ func refresh():
 		var anchor=not nodes.selection.is_empty() and nodes.selection[1]==nodes.Part.ANCHOR
 		remove.disabled=not anchor
 		sharp.disabled=not anchor
-		hint.text="Тяни точку · ПКМ — операции"
+		hint.text=L10n.t("Тяни точку · ПКМ — операции")
 		hint.tooltip_text=nodes.info.text+"\n"+nodes.info.tooltip_text
 	elif editing_pen:
 		sync_path(pen.list)
@@ -119,7 +120,7 @@ func refresh():
 		new_path.disabled=pen.creation_kind!=""
 		close_path.disabled=pen.close_btn.disabled or pen.creation_kind=="line"
 		finish.disabled=pen._shape()==null
-		hint.text="ЛКМ · Enter · Esc"
+		hint.text=L10n.t("ЛКМ · Enter · Esc")
 		hint.tooltip_text=pen.hint.text
 
 func close():

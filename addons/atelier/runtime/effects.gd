@@ -1,5 +1,6 @@
 @tool
 extends RefCounted
+const L10n = preload("localization.gd")
 
 const Param=preload("parameter.gd")
 const Convex=preload("convex_slide.gd")
@@ -167,7 +168,7 @@ static func contact_plan(owner):
 	if record.is_empty():return {}
 	var a=record.source.get_ref()
 	var b=record.target.get_ref()
-	if not is_instance_valid(a) or not is_instance_valid(b) or not b.has_method("contour"):return {"warning":"Парная зона: направляющая потеряна."}
+	if not is_instance_valid(a) or not is_instance_valid(b) or not b.has_method("contour"):return {"warning":L10n.t("Парная зона: направляющая потеряна.")}
 	var rule=a.effects.get("slide",{})
 	var sa=named_shape(a,rule.get("source",""))
 	var sb=named_shape(b,rule.get("guide",""))
@@ -196,31 +197,31 @@ static func contact_plan(owner):
 static func contact_snapshot(a,b,sa,sb,rule,pairs):
 	var invalid={"warning":"","source":a,"target":b,"source_id":rule.get("source",""),"target_id":rule.get("guide","")}
 	if pairs!=1:
-		invalid.warning="Парная зона: пока только одна пара на Figure."
+		invalid.warning=L10n.t("Парная зона: пока только одна пара на Figure.")
 		return invalid
 	if not paired_rule(rule) or a.slide_guide!=b or not safe(a,b) or not a.is_visible_in_tree() or not b.is_visible_in_tree() or b.effects.has("slide"):
-		invalid.warning="Парная зона: конфликт или недоступная направляющая."
+		invalid.warning=L10n.t("Парная зона: конфликт или недоступная направляющая.")
 		return invalid
 	if not sa or not sb or not sa.curve or not sb.curve or not sb.closed or sa.point_ids.size()!=sa.curve.point_count or sb.point_ids.size()!=sb.curve.point_count or sb.point_ids!=rule.get("target_points",PackedStringArray()):
-		invalid.warning="Парная зона: контур или порядок целевых узлов изменился."
+		invalid.warning=L10n.t("Парная зона: контур или порядок целевых узлов изменился.")
 		return invalid
 	var seen={}
 	for id in sb.point_ids:
 		if id=="" or seen.has(id):
-			invalid.warning="Парная зона: повтор ID целевого узла."
+			invalid.warning=L10n.t("Парная зона: повтор ID целевого узла.")
 			return invalid
 		seen[id]=true
 	var idx=rule.get("index",-1)
 	if idx<0 or idx>=sa.curve.point_count or rule.count!=sa.curve.point_count or sa.point_ids[idx]!=rule.get("anchor_id",""):
-		invalid.warning="Парная зона: исходный узел изменился."
+		invalid.warning=L10n.t("Парная зона: исходный узел изменился.")
 		return invalid
 	if b.skin_owner() or a.dynamic(sa) or b.dynamic(sb) or a.has_warp() or b.has_warp() or a.has_surface() or b.has_surface() or not a.seam_rules.is_empty() or not b.seam_rules.is_empty():
-		invalid.warning="Парная зона: отключите Warp, мягкий контур, поверхность и стыки; целевая сетка пока не поддержана."
+		invalid.warning=L10n.t("Парная зона: отключите Warp, мягкий контур, поверхность и стыки; целевая сетка пока не поддержана.")
 		return invalid
 	var ax=a.global_transform*sa.matrix
 	var bx=b.global_transform*sb.matrix
 	if absf(ax.determinant())<0.000001 or absf(bx.determinant())<0.000001:
-		invalid.warning="Парная зона: нулевой масштаб."
+		invalid.warning=L10n.t("Парная зона: нулевой масштаб.")
 		return invalid
 	# Phase A: both pre-constraint fields. before_slide cannot consult pair state.
 	var base_a=solve(a,sa,-1,true)
@@ -229,7 +230,7 @@ static func contact_snapshot(a,b,sa,sb,rule,pairs):
 	var marks=[]
 	var path=bx*b.before_warp(sb,marks,base_b.delta)
 	if zone_polygon(path).is_empty() or marks.size()!=path.size():
-		invalid.warning="Парная зона: нужна выпуклая замкнутая опора до 512 отсчётов."
+		invalid.warning=L10n.t("Парная зона: нужна выпуклая замкнутая опора до 512 отсчётов.")
 		return invalid
 	var duplicate=sb.curve.get_point_position(0)==sb.curve.get_point_position(sb.curve.point_count-1)
 	var count=sb.curve.point_count-int(duplicate)
@@ -246,7 +247,7 @@ static func contact_snapshot(a,b,sa,sb,rule,pairs):
 	# Phase B: one Jacobi-style unilateral projection of that snapshot.
 	var computed=ZonePair.solve(path,marks,source,source_weight,weights,count,float(rule.strength)*0.01)
 	if computed.is_empty():
-		invalid.warning="Парная зона: не удалось сопоставить материал границы."
+		invalid.warning=L10n.t("Парная зона: не удалось сопоставить материал границы.")
 		return invalid
 	var target_delta=PackedVector2Array()
 	target_delta.resize(sb.curve.point_count)
@@ -258,7 +259,7 @@ static func contact_snapshot(a,b,sa,sb,rule,pairs):
 	for i in proposal.size():proposal[i]+=target_delta[i]
 	# No self-intersecting/degenerated target permitted.
 	if not computed.target_shift.is_empty() and zone_polygon(bx*b.before_warp(sb,null,proposal)).is_empty():
-		invalid.warning="Парная зона: эта поправка нарушит выпуклость опоры; уменьшите силу или смещение."
+		invalid.warning=L10n.t("Парная зона: эта поправка нарушит выпуклость опоры; уменьшите силу или смещение.")
 		return invalid
 	var support=[]
 	var target_point=computed.point
@@ -371,32 +372,32 @@ static func solve(owner,s,watch=-1,before_slide=false):
 		for i in n:
 			var change=pair.target_delta[i]
 			result[i]+=change
-			if i==watch and not change.is_zero_approx():trace.append(["Парная зона · опора",change,false])
+			if i==watch and not change.is_zero_approx():trace.append([L10n.t("Парная зона · опора"),change,false])
 		info.contact=pair.contact
 		info.support=pair.support
 		return info
 	var rule=owner.effects.get("slide",{})
 	if rule.is_empty() or rule.source!=s.svg_id or not rule.enabled or rule.strength<=0:return info
 	if n!=rule.count or rule.index<0 or rule.index>=n:
-		info.warning="Изменилось число узлов. Назначьте шов заново."
+		info.warning=L10n.t("Изменилось число узлов. Назначьте шов заново.")
 		return info
 	var paired=paired_rule(rule)
 	if paired and (pair.is_empty() or pair.get("warning","")!=""):
-		info.warning=pair.get("warning","Парная зона: связь недоступна.")
+		info.warning=pair.get("warning",L10n.t("Парная зона: связь недоступна."))
 		return info
 	var guide={"path":pair.path} if paired else guide_data(owner)
 	var path=guide.get("path",PackedVector2Array())
 	if path.size()<2:
 		if rule.mode==MESH:
-			info.warning="Сетка или её топология изменились. Снимите и назначьте крепление заново."
+			info.warning=L10n.t("Сетка или её топология изменились. Снимите и назначьте крепление заново.")
 			return info
-		info.warning="Направляющая недоступна или замкнут цикл."
+		info.warning=L10n.t("Направляющая недоступна или замкнут цикл.")
 		return info
 	var xf=owner.global_transform*s.matrix
 	if absf(xf.determinant())<0.000001:return info
 	var idx=rule.index
 	if rule.has("anchor_id") and (s.point_ids.size()!=n or s.point_ids[idx]!=rule.anchor_id):
-		info.warning="Узел шва изменился. Проверьте назначение."
+		info.warning=L10n.t("Узел шва изменился. Проверьте назначение.")
 		return info
 	var travel=owner.parameter_value("slide",owner.slide_position)/100.0
 	var base=owner.base_anchors(s)
@@ -408,7 +409,7 @@ static func solve(owner,s,watch=-1,before_slide=false):
 		if body.size() and body[0].is_equal_approx(body[-1]):body.resize(body.size()-1)
 		var track=Convex.route(path,body) if s.closed and path.size()*body.size()<=100000 else {}
 		if track.is_empty():
-			info.warning="Для контакта нужны две замкнутые выпуклые формы до 100 000 пар вершин."
+			info.warning=L10n.t("Для контакта нужны две замкнутые выпуклые формы до 100 000 пар вершин.")
 			return info
 		var t=lerpf(rule.lo,rule.hi,travel)*0.01
 		shift=Convex.sample(track,t,0,0,0).offset
@@ -428,14 +429,14 @@ static func solve(owner,s,watch=-1,before_slide=false):
 		else:
 			var contact=zone_contact(path,from)
 			if contact.is_empty():
-				info.warning="Зона требует выпуклого замкнутого контура (до 512 отсчётов)."
+				info.warning=L10n.t("Зона требует выпуклого замкнутого контура (до 512 отсчётов).")
 				return info
 			shift=contact.point-from
 			info.contact=contact.contact
 	else:
 		path=section(path,rule.lo*0.01,rule.hi*0.01)
 		if path.size()<2:
-			info.warning="Слишком короткий путь."
+			info.warning=L10n.t("Слишком короткий путь.")
 			return info
 		var sample=project(path,from,-1 if rule.mode==0 else travel)
 		shift=sample.point-from
@@ -466,10 +467,10 @@ static func solve(owner,s,watch=-1,before_slide=false):
 		var blocked=locked or rank[i]>rule.priority
 		var change=Vector2.ZERO if blocked else local*w*rule.strength*0.01
 		result[i]+=change
-		if i==watch:trace.append(["Шов",change,blocked])
-	if locked:info.warning="Источник закреплён ключом; опора может уступить." if paired else "Шов уступил ключу с более высоким приоритетом."
-	elif rigid and rule.strength<100:info.warning="Неполная сила допускает зазор или пересечение. Для контакта задайте 100%."
-	if paired and pair.blocked:info.warning="Обе стороны удерживаются; поправка равна нулю."
+		if i==watch:trace.append([L10n.t("Шов"),change,blocked])
+	if locked:info.warning=L10n.t("Источник закреплён ключом; опора может уступить.") if paired else L10n.t("Шов уступил ключу с более высоким приоритетом.")
+	elif rigid and rule.strength<100:info.warning=L10n.t("Неполная сила допускает зазор или пересечение. Для контакта задайте 100%.")
+	if paired and pair.blocked:info.warning=L10n.t("Обе стороны удерживаются; поправка равна нулю.")
 	info.blocked=locked or (paired and pair.blocked)
 	return info
 

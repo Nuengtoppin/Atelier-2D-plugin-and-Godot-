@@ -1,5 +1,8 @@
 @tool
 extends RefCounted
+const L10n = preload("localization.gd")
+const Giz=preload("gizmos.gd")
+const SceneLink=preload("scene_link.gd")
 
 var host:EditorPlugin
 func get_undo_redo() -> EditorUndoRedoManager:
@@ -11,7 +14,6 @@ func update_overlays():
 const Art = preload("../runtime/art.gd")
 const Shape = preload("../runtime/shape.gd")
 const Contour = preload("contour.gd")
-const RADIUS := 8.0
 const CYAN := Color("#63e4ef")
 const ORANGE := Color("#ffb85a")
 
@@ -48,15 +50,15 @@ func setup(plugin):
 	host=plugin
 	var row := HBoxContainer.new()
 	panel.add_child(row)
-	enabled.text = "Рисовать"
+	enabled.text = L10n.t("Рисовать")
 	enabled.toggled.connect(_toggle)
 	row.add_child(enabled)
 	list.custom_minimum_size.x = 130
 	list.item_selected.connect(_choose)
 	row.add_child(list)
-	_button(row,"Новый",_new)
-	_button(row,"Завершить",_finish)
-	close_btn.text = "Замкнуть"
+	_button(row,L10n.t("Новый"),_new)
+	_button(row,L10n.t("Завершить"),_finish)
+	close_btn.text = L10n.t("Замкнуть")
 	close_btn.pressed.connect(_close)
 	row.add_child(close_btn)
 	style_row.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -64,17 +66,17 @@ func setup(plugin):
 	style_row.add_theme_constant_override("v_separation",2)
 	host.add_control_to_container(EditorPlugin.CONTAINER_CANVAS_EDITOR_BOTTOM,style_row)
 	style_row.add_child(style_title)
-	style_title.text="Рисунок"
+	style_title.text=L10n.t("Рисунок")
 	style_title.clip_text=true
 	style_title.custom_minimum_size.x=96
 	for sw in [fill_switch,stroke_switch]:
 		sw.toggle_mode=true
 		sw.focus_mode=Control.FOCUS_NONE
 		sw.button_pressed=true
-	fill_switch.text="Заливка"
-	stroke_switch.text="Штрих"
-	fill_switch.tooltip_text="Независимо показать / убрать заливку"
-	stroke_switch.tooltip_text="Независимо показать / убрать обводку"
+	fill_switch.text=L10n.t("Заливка")
+	stroke_switch.text=L10n.t("Штрих")
+	fill_switch.tooltip_text=L10n.t("Независимо показать / убрать заливку")
+	stroke_switch.tooltip_text=L10n.t("Независимо показать / убрать обводку")
 	style_row.add_child(fill_switch)
 	style_row.add_child(fill)
 	fill.color=Color("#f09353")
@@ -93,10 +95,10 @@ func setup(plugin):
 	width.value = 4
 	width.suffix = "px"
 	width.custom_minimum_size.x=75
-	width.tooltip_text="Толщина штриха. Применить записывает оформление одним Undo."
+	width.tooltip_text=L10n.t("Толщина штриха. Применить записывает оформление одним Undo.")
 	style_row.add_child(width)
-	apply_style.text="Применить"
-	apply_style.tooltip_text="Применить цвета, прозрачность и толщину к выбранной кривой одной операцией"
+	apply_style.text=L10n.t("Применить")
+	apply_style.tooltip_text=L10n.t("Применить цвета, прозрачность и толщину к выбранной кривой одной операцией")
 	apply_style.pressed.connect(_style)
 	style_row.add_child(apply_style)
 	var sep=VSeparator.new()
@@ -105,7 +107,7 @@ func setup(plugin):
 	panel.add_child(hint)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.custom_minimum_size.y = 44
-	host.workspace.add_page(panel,"Перо")
+	host.workspace.add_page(panel,L10n.t("Перо"))
 	EditorInterface.get_selection().selection_changed.connect(_selection)
 	get_undo_redo().version_changed.connect(_history)
 	_selection()
@@ -134,11 +136,12 @@ func _paint(row: HBoxContainer, title: String, picker: ColorPickerButton, color:
 	row.add_child(picker)
 	picker.custom_minimum_size.x = 68
 	picker.color = color
-	picker.tooltip_text = "Для отключения установите альфа-канал в 0"
+	picker.tooltip_text = L10n.t("Для отключения установите альфа-канал в 0")
 
 func _selection() -> void:
 	var selected := EditorInterface.get_selection().get_selected_nodes()
 	var next=selected[0] as Art if selected.size()==1 else null
+	if SceneLink.root(next,EditorInterface.get_edited_scene_root()):next=null
 	if next==target and is_instance_valid(next):
 		if not is_same(target.document,last_doc):_refresh()
 		return
@@ -180,7 +183,7 @@ func _shape() -> Shape:
 func _refresh() -> void:
 	_cancel()
 	list.clear()
-	list.add_item("＋ Новый")
+	list.add_item(L10n.t("＋ Новый"))
 	if is_instance_valid(target):
 		last_doc = target.document
 		for s in last_doc.get("shapes",[]):
@@ -196,16 +199,16 @@ func _refresh() -> void:
 
 func _message() -> void:
 	if not is_instance_valid(target):
-		hint.text = "Выберите векторный рисунок или нажмите «Создать → Рисунок»."
+		hint.text = L10n.t("Выберите векторный рисунок или нажмите «Создать → Рисунок».")
 	elif not enabled.button_pressed:
-		hint.text = "Включите «Рисовать». Для прозрачной заливки поставьте A = 0, для отключения штриха — ширину 0."
+		hint.text = L10n.t("Включите «Рисовать». Для прозрачной заливки поставьте A = 0, для отключения штриха — ширину 0.")
 	else:
 		var s := _shape()
-		var mode := "Правка" if s and (s.closed or not extending) else "ЛКМ — точка, протяжка — изгиб, первая точка — замкнуть"
-		if creation_kind=="line":mode="Открытая линия: Enter закончить, без заливки"
-		elif creation_kind=="outline":mode="Замкнутый контур: первая точка или Enter замкнуть, без заливки"
-		elif creation_kind=="form":mode="Форма: первая точка или Enter замкнуть и залить"
-		hint.text = mode + ". Тяните узлы и ручки. Shift от узла — пара ручек. Enter — завершить, Esc — отменить жест."
+		var mode := L10n.t("Правка") if s and (s.closed or not extending) else L10n.t("ЛКМ — точка, протяжка — изгиб, первая точка — замкнуть")
+		if creation_kind=="line":mode=L10n.t("Открытая линия: Enter закончить, без заливки")
+		elif creation_kind=="outline":mode=L10n.t("Замкнутый контур: первая точка или Enter замкнуть, без заливки")
+		elif creation_kind=="form":mode=L10n.t("Форма: первая точка или Enter замкнуть и залить")
+		hint.text = mode + L10n.t(". Тяните узлы и ручки. Shift от узла — пара ручек. Enter — завершить, Esc — отменить жест.")
 	if host.workspace.draw_quick.alive:host.workspace.draw_quick.refresh()
 
 func _choose(i: int) -> void:
@@ -232,7 +235,7 @@ func _finish() -> void:
 	if creation_kind in ["outline","form"]:
 		var s=_shape()
 		if s and Contour.count(s)>=3 and not s.closed:_close()
-		else:hint.text="Для замкнутого контура нужны три точки. Продолжите рисовать."
+		else:hint.text=L10n.t("Для замкнутого контура нужны три точки. Продолжите рисовать.")
 		return
 	extending = false
 	if creation_kind=="line":
@@ -247,11 +250,11 @@ func _close() -> void:
 		return
 	var next := Contour.copy_shape(s)
 	if creation_kind in ["outline","form"] and Contour.count(s)<3:
-		hint.text="Для замкнутого контура нужны три точки."
+		hint.text=L10n.t("Для замкнутого контура нужны три точки.")
 		return
 	Contour.connect_ends(next)
 	if creation_kind in ["outline","form"]:next.fill=fill.color
-	_commit(next,"Замкнуть контур")
+	_commit(next,L10n.t("Замкнуть контур"))
 	if creation_kind!="" and _shape() and _shape().closed:
 		creation_kind=""
 		host.workspace.run("pick")
@@ -292,6 +295,7 @@ func load_style(s):
 	style_busy=false
 
 func style_sync():
+	host.context_inspector.schedule()
 	if not is_instance_valid(style_row) or not is_instance_valid(host.workspace.enabled):return
 	var w=host.workspace
 	var drawing=w.enabled.button_pressed and host.menu.visible and host.rig.mode.selected==host.rig.OFF and not w.key_held() and not host.keys.editing() and not host.warp_tool.active and not host.weights.editing() and not host.influences.editing() and not host.patch_tool.editing() and not host.surface.active() and w.layers.pose_lock_reason().is_empty()
@@ -306,8 +310,8 @@ func style_sync():
 		else:
 			fill_switch.set_pressed_no_signal(fill.color.a>0)
 			stroke_switch.set_pressed_no_signal(stroke.color.a>0)
-	style_title.text=("Правка · "+str(owner.name)) if s else ("Новый контур" if creation_kind!="" or w.layers.primitive_mode!="" else "Новые цвета")
-	style_title.tooltip_text="Поля оформления относятся к этому контуру" if s else "Цвета и ширина для следующего нового рисунка. После выбора существующей кривой показаны её свойства."
+	style_title.text=(L10n.t("Правка · ")+str(owner.name)) if s else (L10n.t("Новый контур") if creation_kind!="" or w.layers.primitive_mode!="" else L10n.t("Новые цвета"))
+	style_title.tooltip_text=L10n.t("Поля оформления относятся к этому контуру") if s else L10n.t("Цвета и ширина для следующего нового рисунка. После выбора существующей кривой показаны её свойства.")
 	var protected=host.workspace.layers.protected(owner)
 	fill_switch.disabled=protected or creation_kind=="line" or (s!=null and not s.closed)
 	fill.disabled=fill_switch.disabled
@@ -315,7 +319,7 @@ func style_sync():
 	stroke.disabled=protected
 	width.editable=not protected
 	apply_style.disabled=protected or (s==null and creation_kind=="")
-	apply_style.text="Применить" if s or creation_kind!="" else "Цвета"
+	apply_style.text=L10n.t("Применить") if s or creation_kind!="" else L10n.t("Цвета")
 
 func style_changed(is_fill,c):
 	if style_busy or host.group_keys.active:return
@@ -352,12 +356,12 @@ func _style() -> void:
 		if next.fill==s.fill and next.stroke==s.stroke and is_equal_approx(next.width,s.width):return
 		var owner=style_owner()
 		if not is_instance_valid(owner):return
-		var error=preload("topology.gd").new().commit(host,owner,next,"Оформление контура")
+		var error=preload("topology.gd").new().commit(host,owner,next,L10n.t("Оформление контура"))
 		if error!="":hint.text=error
 		style_signature=[]
 		style_sync()
 	else:
-		hint.text="Эти цвета и ширина будут использованы при создании контура."
+		hint.text=L10n.t("Эти цвета и ширина будут использованы при создании контура.")
 
 func _commit(s: Shape, title: String) -> void:
 	active = s.svg_id
@@ -367,24 +371,21 @@ func _commit(s: Shape, title: String) -> void:
 
 func _matrix(s: Shape) -> Transform2D:
 	# The 2D editor applies pan and zoom through the viewport's global canvas.
-	var base := (target.get_viewport_transform()*target.get_global_transform())
+	var base:Transform2D = host.canvas_for(target)
 	return base * s.matrix if s else base
 
 func _hit(s: Shape, cursor: Vector2) -> Array:
 	var m := _matrix(s)
-	for part in ["anchor","in","out"]:
-		for i in Contour.count(s):
-			var p := m * Contour.handle(s,i,part)
-			if p.distance_to(cursor) <= RADIUS:
-				return [i,part]
-	return []
+	var hit=Giz.nearest(Giz.Gesture.handles(s,m),cursor)
+	if not hit:return []
+	return [hit[0]%Contour.count(s),["anchor","in","out"][hit[1]]]
 
 func _press(event: InputEventMouseButton) -> void:
 	var s := _shape()
 	start = event.position
 	var m := _matrix(s)
 	if is_zero_approx(m.determinant()):
-		hint.text = "Нулевой масштаб. Проверьте преобразование слоя."
+		hint.text = L10n.t("Нулевой масштаб. Проверьте преобразование слоя.")
 		return
 	var hit := _hit(s,start) if s else []
 	if not hit.is_empty():
@@ -452,7 +453,7 @@ func _forward_canvas_gui_input(event: InputEvent) -> bool:
 				else:
 					_move(event.position,event.shift_pressed)
 					if draft:
-						_commit(draft,"Добавить точку" if kind == "append" else "Изменить кривую")
+						_commit(draft,L10n.t("Добавить точку") if kind == "append" else L10n.t("Изменить кривую"))
 			return true
 	return false
 
@@ -464,17 +465,9 @@ func _forward_canvas_draw_over_viewport(overlay: Control) -> void:
 	if not s:
 		return
 	var m := _matrix(s)
-	var points := m * s.curve.tessellate(6,2.0)
-	if points.size() > 1:
-		if s.closed and points[0] != points[-1]:
-			points.append(points[0])
-		overlay.draw_polyline(points,CYAN,1.5,true)
-	for i in Contour.count(s):
-		var p := m * s.curve.get_point_position(i)
-		for part in ["in","out"]:
-			var h := m * Contour.handle(s,i,part)
-			if p.distance_to(h) > 1.0:
-				overlay.draw_line(p,h,ORANGE,1.5,true)
-				overlay.draw_circle(h,4,ORANGE,true,-1,true)
-		overlay.draw_circle(p,6,Color("#13222f"),true,-1,true)
-		overlay.draw_circle(p,4,ORANGE if i == 0 else CYAN,true,-1,true)
+	var items=Giz.Gesture.handles(s,m)
+	var hit=Giz.nearest(items,overlay.get_local_mouse_position())
+	var active=[index,1 if kind=="in" else 2 if kind=="out" else 0] if draft else []
+	Giz.draw_curve(overlay,s,m,items,active,[],hit.slice(0,2),draft!=null,[],-1)
+	if extending and not s.closed and s.curve.point_count>1:
+		Giz.ring(overlay,m*s.curve.get_point_position(0),Giz.OK)

@@ -1,0 +1,40 @@
+# Artist guide
+
+[Overview](../README.md) · [Tools and keys](tools.md) · [Beta tests](beta-tests.md) · [Troubleshooting](limitations.md)
+
+## Start with a blank drawing
+
+1. Open a copy of `Workshop.tscn` in the test project. In your own project, create and save a scene with a **Node2D** root. Enable Atelier in **Project Settings → Plugins**.
+2. Open **Edit → Rig**. Hover over the left toolbar and click **Create Figure with skeleton**. A Figure groups drawings and a native skeleton.
+3. Switch to **Draw → Shape +**. Place at least three anchors. Drag as you place an anchor to form a curve. Click the first point or press **Enter** to close the fill. **Line +** produces an open stroke.
+4. Press **Alt+N**. Squares are anchors and circles are Bézier handles. Double-click a segment to insert a point. Right-click a point to see its available operations.
+5. In **Inspector**, change the fill or stroke and click **Apply style**. Press **Ctrl+Z** once to undo that style change. Save the scene and reopen it.
+
+## Read the workspace
+
+Use **Layers** to select a drawing by name or reveal a hidden parent. Use the Godot **Scene** tree for nodes and their hierarchy. Choose the selection target next to the top-left tools if a click selects a whole drawing when you need a single curve. A parent lock also protects its children.
+
+Use **Library** for scenes, drawings and editable SVGs. **Import → Add SVG…** reads supported paths into Atelier. Regular Godot texture import is useful for a reference image. Keep SVG IDs stable across revisions, then review the differences under **Update SVG…** before applying them.
+
+Select **Rig → Bone chain**, place the joints and press **Enter**. Use **Joints · rest** for the resting chain and **FK · pose** to preview a bend. Preview is temporary. **Apply FK** writes a change to the scene and **Reset pose** discards the preview. For a first weighted bend use the prepared [Tie test](beta-tests.md#tie--rig-and-deformation).
+
+## Choose where a curve edit goes
+
+| Nodes mode | What changes | Use it for |
+| --- | --- | --- |
+| Base | The undeformed drawing | A correction shared by all poses |
+| In pose · Base | The base while you see the posed result | A global correction judged at a bend |
+| In pose · Key | One correction at the selected source value | A sleeve that pinches at 20° |
+
+Choose a nonzero key value for a pose correction. Zero is protected. A small change is easier to solve near a seam. Check the neighboring keys after the edit. The preview can reject a change if several constraints compete for one anchor.
+
+## From timeline to game
+
+1. Select the Figure or one of its drawings and open **Motion → Time clips**. Use **Track** to choose a target and **Key** to inspect values. The frame display starts at 1.
+2. Click the ruler to preview a pose. Drawing tracks hold the current variant until the next key. **Back to base** leaves the preview and restores the underlying drawing.
+3. **Game… → + New action** lets you name a control, choose a frame range and assign free tracks. Click **Save action**. Each track belongs to one action at a time.
+4. In the test project, run **F5**. The preconfigured actor uses `set_parameter("tilt", value)` and `play_action("blink")`. The sample code is in `Game/playground.gd`. The game uses the original Studio scene. Saving a practice copy leaves that reference unchanged.
+
+## Language
+
+Change **Editor → Editor Settings → Interface → Editor → Language** and restart Godot when prompted. The editor uses [Godot’s tool locale](https://docs.godotengine.org/en/4.7/classes/class_translationserver.html#class-translationserver-method-get-tool-locale). The running game uses the game locale. On a Russian system the game can therefore be in Russian while the editor is in English. Scene paths, imported IDs and authored track names keep their original spelling.

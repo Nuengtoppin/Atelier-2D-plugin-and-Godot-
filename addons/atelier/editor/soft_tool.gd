@@ -1,5 +1,6 @@
 @tool
 extends RefCounted
+const L10n = preload("localization.gd")
 
 var active=CheckBox.new()
 var grab=Button.new()
@@ -13,13 +14,13 @@ var syncing=false
 
 func setup(ui):
 	var row=ui.line()
-	active.text="Мягкий контур"
+	active.text=L10n.t("Мягкий контур")
 	row.add_child(active)
 	active.toggled.connect(func(on):
 		if syncing or not ui.ready():return
 		apply(ui)
 		grab.button_pressed=on)
-	grab.text="Тянуть"
+	grab.text=L10n.t("Тянуть")
 	grab.toggle_mode=true
 	row.add_child(grab)
 	grab.toggled.connect(func(on):
@@ -28,30 +29,31 @@ func setup(ui):
 			ui.heat.stop(ui)
 			ui.edit.button_pressed=true
 		ui.inspect())
-	ui.spin(row,elastic,"Упругость %",100,52)
-	ui.spin(row,damping,"Затухание",30,5)
+	ui.spin(row,elastic,L10n.t("Упругость %"),100,52)
+	ui.spin(row,damping,L10n.t("Затухание"),30,5)
 	damping.min_value=1
-	ui.spin(row,gravity,"Тяжесть",1500,0)
-	ui.spin(row,area,"Площадь %",100,95)
+	ui.spin(row,gravity,L10n.t("Тяжесть"),1500,0)
+	ui.spin(row,area,L10n.t("Площадь %"),100,95)
 	for control in [elastic,damping,gravity,area]:
 		control.value_changed.connect(func(_value):
 			if not syncing and active.button_pressed:apply(ui))
-	ui.btn(row,"Сброс позы",func():reset(ui))
+	ui.btn(row,L10n.t("Сброс позы"),func():reset(ui))
 
 func apply(ui):
-	if not ui.writable():return
+	if not ui.writable() or ui.host.edit_screen.active:return
 	release()
 	var settings=ui.art.soft_settings.duplicate(true)
 	settings[ui.shape.svg_id]={"enabled":active.button_pressed,"elastic":elastic.value*0.01,
 		"damping":damping.value,"gravity":gravity.value,"area":area.value*0.01}
-	ui.host.change(ui.art,"soft_settings",ui.art.soft_settings,settings,"Материал контура")
+	ui.host.change(ui.art,"soft_settings",ui.art.soft_settings,settings,L10n.t("Материал контура"))
 	refresh(ui)
 
 func refresh(ui):
 	syncing=true
 	var data=ui.art.soft_settings.get(ui.shape.svg_id,{}) if ui.ready() else {}
 	var rigid=ui.has_slide() and ui.art.effects.slide.enabled and ui.art.effects.slide.mode==2
-	active.disabled=not ui.ready() or rigid
+	active.disabled=not ui.ready() or rigid or ui.host.edit_screen.active
+	active.tooltip_text=L10n.t("Мягкий контур: проверка пока в обычном 2D.") if ui.host.edit_screen.active else ""
 	active.set_pressed_no_signal(data.get("enabled",false))
 	grab.disabled=active.disabled or not active.button_pressed
 	if grab.disabled:stop()
@@ -59,7 +61,8 @@ func refresh(ui):
 	damping.set_value_no_signal(data.get("damping",5))
 	gravity.set_value_no_signal(data.get("gravity",0))
 	area.set_value_no_signal(100*data.get("area",0.95))
-	area.editable=ui.ready() and ui.shape.closed
+	for control in [elastic,damping,gravity]:control.editable=not ui.host.edit_screen.active
+	area.editable=ui.ready() and ui.shape.closed and not ui.host.edit_screen.active
 	syncing=false
 
 func release():
@@ -74,7 +77,7 @@ func stop():
 
 func reset(ui):
 	release()
-	if not ui.writable():return
+	if not ui.writable() or ui.host.edit_screen.active:return
 	var body=ui.art.body_for(ui.shape)
 	if body:
 		body.reset()
@@ -83,7 +86,7 @@ func reset(ui):
 		ui.host.update_overlays()
 
 func input(ui,e):
-	if not ui.writable():
+	if not ui.writable() or ui.host.edit_screen.active:
 		release()
 		return false
 	if is_instance_valid(held_art):
@@ -103,7 +106,7 @@ func input(ui,e):
 				held_art=n
 				held_shape=s
 				return true
-	ui.hint.text="Возьмите свободный край линии. Жёлтая точка шва и белые крепления остаются на основе."
+	ui.hint.text=L10n.t("Возьмите свободный край линии. Жёлтая точка шва и белые крепления остаются на основе.")
 	return true
 
 func draw(ui,overlay):

@@ -1,5 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="420" height="360">
-<path id="Rail" fill="#33ccba" stroke="#132f4d" stroke-width="6" d="M45 251 Q210 134 375 251 L357 305 L63 305 Z"/>
-<path id="Trim" fill="none" stroke="#19878a" stroke-width="7" d="M67 269 Q210 175 353 269"/>
-<path id="Flap" fill="#ff985a" stroke="#132f4d" stroke-width="6" d="M210 174 Q166 149 143 122 Q119 91 142 62 Q167 40 210 40 Q253 40 278 62 Q301 91 277 122 Q254 149 210 174 Z"/>
-</svg>

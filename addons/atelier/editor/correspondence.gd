@@ -1,5 +1,6 @@
 @tool
 extends Control
+const L10n = preload("localization.gd")
 
 const Topology=preload("topology.gd")
 const Contour=preload("contour.gd")
@@ -73,10 +74,10 @@ func _gui_input(e):
 static func map_points(a,b,links):
 	var n=Contour.count(a)
 	var m=Contour.count(b)
-	if a.closed!=b.closed or Contour.joined(a)!=Contour.joined(b):return "Изменилось замыкание контура."
-	if links.get(0,-1)!=0:return "Соедините первые точки. При смене начала пути исправьте SVG."
-	if not a.closed and links.get(n-1,-1)!=m-1:return "Соедините концы открытой линии."
-	if links.size()<(3 if a.closed else 2):return "Недостаточно пар."
+	if a.closed!=b.closed or Contour.joined(a)!=Contour.joined(b):return L10n.t("Изменилось замыкание контура.")
+	if links.get(0,-1)!=0:return L10n.t("Соедините первые точки. При смене начала пути исправьте SVG.")
+	if not a.closed and links.get(n-1,-1)!=m-1:return L10n.t("Соедините концы открытой линии.")
+	if links.size()<(3 if a.closed else 2):return L10n.t("Недостаточно пар.")
 	var topo=Topology.new()
 	var order=links.keys()
 	order.sort()
@@ -84,7 +85,7 @@ static func map_points(a,b,links):
 	for i in m:b.point_ids.append(b.new_point_id())
 	for i in order:
 		var j=links[i]
-		if i<0 or i>=n or j<0 or j>=m or (topo.new_marks and j<=topo.new_marks[-1]):return "Пары пересекаются или повторяются."
+		if i<0 or i>=n or j<0 or j>=m or (topo.new_marks and j<=topo.new_marks[-1]):return L10n.t("Пары пересекаются или повторяются.")
 		b.point_ids[j]=a.point_ids[i]
 		topo.old_marks.append(i)
 		topo.new_marks.append(j)
@@ -97,7 +98,7 @@ static func map_points(a,b,links):
 		var last=topo.new_marks[k]
 		var lengths=[0.0]
 		for j in range(first,last):lengths.append(lengths[-1]+Topology.segment_length(b.curve,j))
-		if lengths[-1]<0.001:return "Нулевая длина участка."
+		if lengths[-1]<0.001:return L10n.t("Нулевая длина участка.")
 		for j in range(first+1,last):
 			topo.blends[j]=[topo.old_marks[k-1],topo.old_marks[k]%n,lengths[j-first]/lengths[-1]]
 	return topo

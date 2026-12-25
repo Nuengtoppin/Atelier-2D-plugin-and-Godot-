@@ -1,5 +1,6 @@
 @tool
 extends RefCounted
+const L10n = preload("localization.gd")
 
 # A transactional authoring session on one existing 1D bone-angle source.
 # The scene keeps the original Art.parameters format and runtime solver.
@@ -56,17 +57,17 @@ func setup(plugin):
 	var row=HBoxContainer.new()
 	panel.add_child(row)
 	var label=Label.new()
-	label.text="Общий параметр"
+	label.text=L10n.t("Общий параметр")
 	row.add_child(label)
-	source.tooltip_text="Один источник для нескольких рисунков: угол кости или именованный ползунок."
+	source.tooltip_text=L10n.t("Один источник для нескольких рисунков: угол кости или именованный ползунок.")
 	source.custom_minimum_size.x=150
 	source.item_selected.connect(source_selected)
 	row.add_child(source)
-	title.placeholder_text="Имя действия"
-	title.text="Общий сгиб"
+	title.placeholder_text=L10n.t("Имя действия")
+	title.text=L10n.t("Общий сгиб")
 	title.custom_minimum_size.x=140
 	row.add_child(title)
-	begin_button.text="Назначить / начать"
+	begin_button.text=L10n.t("Назначить / начать")
 	begin_button.pressed.connect(begin)
 	row.add_child(begin_button)
 	var actions=HBoxContainer.new()
@@ -79,11 +80,11 @@ func setup(plugin):
 	pose.value_changed.connect(set_pose)
 	actions.add_child(pose)
 	key_list.custom_minimum_size.x=125
-	key_list.tooltip_text="Ключи общего источника. Ноль — нейтраль."
+	key_list.tooltip_text=L10n.t("Ключи общего источника. Ноль — нейтраль.")
 	key_list.item_selected.connect(func(i):set_pose(key_list.get_item_metadata(i)))
 	actions.add_child(key_list)
-	key_remove.text="Удалить ключ"
-	key_remove.tooltip_text="Удаляет сохранённый ключ текущего значения у всех участников; Undo восстанавливает его."
+	key_remove.text=L10n.t("Удалить ключ")
+	key_remove.tooltip_text=L10n.t("Удаляет сохранённый ключ текущего значения у всех участников; Undo восстанавливает его.")
 	key_remove.pressed.connect(remove_key)
 	actions.add_child(key_remove)
 	for x in [0,45,90]:
@@ -92,13 +93,13 @@ func setup(plugin):
 		button.pressed.connect(set_pose.bind(x))
 		actions.add_child(button)
 		pose_buttons.append(button)
-	commit_button.text="Записать ключ"
+	commit_button.text=L10n.t("Записать ключ")
 	commit_button.pressed.connect(commit)
 	actions.add_child(commit_button)
-	discard_button.text="Отменить черновик"
+	discard_button.text=L10n.t("Отменить черновик")
 	discard_button.pressed.connect(discard)
 	actions.add_child(discard_button)
-	finish_button.text="Завершить"
+	finish_button.text=L10n.t("Завершить")
 	finish_button.pressed.connect(finish)
 	actions.add_child(finish_button)
 	pose_slider.min_value=-179
@@ -106,14 +107,14 @@ func setup(plugin):
 	pose_slider.step=1
 	pose_slider.tick_count=3
 	pose_slider.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	pose_slider.tooltip_text="Общий источник. Один жест ползунка — одно Undo."
+	pose_slider.tooltip_text=L10n.t("Общий источник. Один жест ползунка — одно Undo.")
 	pose_slider.drag_started.connect(start_scrub)
 	pose_slider.value_changed.connect(set_pose)
 	pose_slider.drag_ended.connect(finish_scrub)
 	panel.add_child(pose_slider)
 	panel.add_child(channel_row)
 	var channel_label=Label.new()
-	channel_label.text="Свойство действия"
+	channel_label.text=L10n.t("Свойство действия")
 	channel_row.add_child(channel_label)
 	channel_target.custom_minimum_size.x=120
 	channel_target.item_selected.connect(func(_i):update_channel_kinds())
@@ -128,11 +129,11 @@ func setup(plugin):
 	channel_value.custom_minimum_size.x=100
 	channel_value.value_changed.connect(stage_channel)
 	channel_row.add_child(channel_value)
-	channel_apply.text="+ Ключ свойства"
+	channel_apply.text=L10n.t("+ Ключ свойства")
 	channel_apply.pressed.connect(func():stage_channel(channel_value.value))
 	channel_row.add_child(channel_apply)
-	channel_remove.text="Снять свойство"
-	channel_remove.tooltip_text="Прекращает управление этим свойством от общего источника. Исходная настройка не меняется."
+	channel_remove.text=L10n.t("Снять свойство")
+	channel_remove.tooltip_text=L10n.t("Прекращает управление этим свойством от общего источника. Исходная настройка не меняется.")
 	channel_remove.pressed.connect(remove_channel)
 	channel_row.add_child(channel_remove)
 	channel_info.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
@@ -141,7 +142,7 @@ func setup(plugin):
 		l.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		panel.add_child(l)
 	hint.add_theme_color_override("font_color",Color("69dfc4"))
-	plugin.workspace.add_page(panel,"Групповые ключи")
+	plugin.workspace.add_page(panel,L10n.t("Групповые ключи"))
 	refresh()
 
 func close():
@@ -175,7 +176,7 @@ func geometry(a):
 	return s
 
 func xf(a,s):
-	return a.get_viewport_transform()*a.global_transform*s.matrix
+	return host.canvas_for(a)*s.matrix
 
 func candidates(selection):
 	if selection.is_empty():return []
@@ -210,13 +211,13 @@ func open(explicit=[],chosen_source=null):
 	bone=null
 	notice=""
 	if list.is_empty():
-		notice="Выберите рисунок, группу или несколько рисунков через Shift."
+		notice=L10n.t("Выберите рисунок, группу или несколько рисунков через Shift.")
 	else:
 		figure=list[0].figure
 		for a in list:
 			var s=geometry(a)
 			if not is_instance_valid(s):
-				notice="Рисунок <%s> защищён, использует символ, физику, клип или имеет не одну редактируемую кривую. Выберите допустимые рисунки одной фигуры."%a.name
+				notice=L10n.t("Рисунок <%s> защищён, использует символ, физику, клип или имеет не одну редактируемую кривую. Выберите допустимые рисунки одной фигуры.")%a.name
 				members.clear()
 				break
 			members.append({"art":a,"shape":s,"signature":curve_signature(s),"params":a.parameters.duplicate(true)})
@@ -224,10 +225,10 @@ func open(explicit=[],chosen_source=null):
 			for b in figure.find_children("*","",true,false):
 				if not (b is Bone2D or b is Param.Shared) or Param.source_figure(b)!=figure or host.workspace.layers.protected(b):continue
 				bones.append(b)
-				source.add_item("Кость: "+str(b.name) if b is Bone2D else b.parameter_title)
+				source.add_item(L10n.t("Кость: ")+str(b.name) if b is Bone2D else b.parameter_title)
 				source.set_item_tooltip(source.item_count-1,str(figure.get_path_to(b)))
 			bones.append(null)
-			source.add_item("+ Новый независимый параметр")
+			source.add_item(L10n.t("+ Новый независимый параметр"))
 			if is_instance_valid(chosen_source) and bones.has(chosen_source):source.select(bones.find(chosen_source))
 			elif source.item_count==1:source.select(0)
 			source_selected(source.selected)
@@ -241,21 +242,21 @@ func fail(reason):
 
 func begin():
 	if active or members.is_empty() or source.selected<0 or source.selected>=bones.size():return false
-	if EditorInterface.get_edited_scene_root()!=scene or Param.selection_figure(EditorInterface.get_selection().get_selected_nodes())!=figure:return fail("Сцена или фигура сменилась. Откройте групповой режим снова.")
+	if EditorInterface.get_edited_scene_root()!=scene or Param.selection_figure(EditorInterface.get_selection().get_selected_nodes())!=figure:return fail(L10n.t("Сцена или фигура сменилась. Откройте групповой режим снова."))
 	if not explicit_session and EditorInterface.get_selection().get_selected_nodes()!=requested_nodes:
-		return fail("Выделение изменилось. Откройте групповой режим для текущих рисунков.")
+		return fail(L10n.t("Выделение изменилось. Откройте групповой режим для текущих рисунков."))
 	for m in members:
-		if geometry(m.art)!=m.shape or curve_signature(m.shape)!=m.signature:return fail("Изменился рисунок. Откройте групповой режим снова.")
-		if not m.art.preview_key.is_empty() or not m.art.preview_channels.is_empty():return fail("Сначала завершите другую правку.")
+		if geometry(m.art)!=m.shape or curve_signature(m.shape)!=m.signature:return fail(L10n.t("Изменился рисунок. Откройте групповой режим снова."))
+		if not m.art.preview_key.is_empty() or not m.art.preview_channels.is_empty():return fail(L10n.t("Сначала завершите другую правку."))
 	bone=bones[source.selected]
 	var new_source=bone==null
-	if not new_source and (not is_instance_valid(bone) or not bone.is_inside_tree() or Param.source_figure(bone)!=figure or host.workspace.layers.protected(bone)):return fail("Источник недоступен или перемещён в другую фигуру.")
+	if not new_source and (not is_instance_valid(bone) or not bone.is_inside_tree() or Param.source_figure(bone)!=figure or host.workspace.layers.protected(bone)):return fail(L10n.t("Источник недоступен или перемещён в другую фигуру."))
 	var name=title.text.strip_edges()
-	if name=="":name="Общий параметр"
+	if name=="":name=L10n.t("Общий параметр")
 	if new_source:
 		for n in figure.find_children("*","",true,false):
 			if n is Param.Shared and Param.source_figure(n)==figure and n.parameter_title.nocasecmp_to(name)==0:
-				return fail("Такое имя уже есть. Выберите существующий параметр или другое имя.")
+				return fail(L10n.t("Такое имя уже есть. Выберите существующий параметр или другое имя."))
 		bone=Param.Shared.new()
 		bone.name=name.validate_node_name()
 		bone.parameter_title=name
@@ -267,7 +268,7 @@ func begin():
 	var create=token==""
 	if create:token=Resource.generate_scene_unique_id()+"_"+str(bone.get_instance_id())
 	for b in figure.find_children("*","",true,false):
-		if b!=bone and (b is Bone2D or b is Param.Shared) and Param.source_figure(b)==figure and str(b.get_meta(Param.ID,""))==token:return fail("Два источника имеют одинаковый ID.")
+		if b!=bone and (b is Bone2D or b is Param.Shared) and Param.source_figure(b)==figure and str(b.get_meta(Param.ID,""))==token:return fail(L10n.t("Два источника имеют одинаковый ID."))
 	var changes={}
 	for m in members:
 		var a=m.art
@@ -278,7 +279,7 @@ func begin():
 	if new_source or create or not changes.is_empty():
 		var h=host.get_undo_redo()
 		mutating=true
-		h.create_action("Назначить общий параметр",UndoRedo.MERGE_DISABLE,scene)
+		h.create_action(L10n.t("Назначить общий параметр"),UndoRedo.MERGE_DISABLE,scene)
 		if new_source:
 			h.add_do_method(host,"attach",figure,bone,scene)
 			h.add_do_reference(bone)
@@ -311,20 +312,20 @@ func begin():
 func invalid_reason(check_params=true):
 	if not active:return ""
 	if EditorInterface.get_edited_scene_root()!=scene or not is_instance_valid(figure) or not figure.is_inside_tree():
-		return "Смена сцены: незаписанный групповой черновик отменён."
+		return L10n.t("Смена сцены: незаписанный групповой черновик отменён.")
 	if not is_instance_valid(bone) or not bone.is_inside_tree() or not figure.is_ancestor_of(bone) or host.workspace.layers.protected(bone) or Param.find_source(figure,token)!=bone:
-		return "Изменился источник параметра; черновик отменён."
+		return L10n.t("Изменился источник параметра; черновик отменён.")
 	for m in members:
 		var a=m.art
 		if geometry(a)!=m.shape or not is_instance_valid(m.shape) or curve_signature(m.shape)!=m.signature:
-			return "Изменилась или закрыта основа участника; черновик отменён."
+			return L10n.t("Изменилась или закрыта основа участника; черновик отменён.")
 		if not a.parameters.has(token) or (check_params and a.parameters!=m.params):
-			return "Изменились ключи участника; черновик отменён."
+			return L10n.t("Изменились ключи участника; черновик отменён.")
 	for a in channel_drafts:
 		for kind in channel_drafts[a]:
-			if not eligible_channel(a,kind):return "Изменилось свойство участника; черновик отменён."
+			if not eligible_channel(a,kind):return L10n.t("Изменилось свойство участника; черновик отменён.")
 	if pending() and not is_equal_approx(Param.source_value(bone),coordinate):
-		return "Источник изменён вне группового редактора; черновик отменён."
+		return L10n.t("Источник изменён вне группового редактора; черновик отменён.")
 	return ""
 
 func valid(check_params=true):
@@ -339,7 +340,7 @@ func sync():
 	if not valid():return
 	var selected=EditorInterface.get_selection().get_selected_nodes()
 	if not selected.is_empty() and Param.selection_figure(selected)!=figure:
-		stop("Выбрана другая фигура; незаписанный групповой черновик отменён.")
+		stop(L10n.t("Выбрана другая фигура; незаписанный групповой черновик отменён."))
 	elif not pending() and not scrubbing:
 		coordinate=Param.source_value(bone)
 		refresh()
@@ -347,7 +348,7 @@ func sync():
 func on_history():
 	if not active or mutating:return
 	if pending() or scrubbing:
-		stop("История изменилась вне групповой правки; черновик отменён.")
+		stop(L10n.t("История изменилась вне групповой правки; черновик отменён."))
 		return
 	if not valid(false):return
 	for m in members:m.params=m.art.parameters.duplicate(true)
@@ -359,7 +360,7 @@ func set_pose(v):
 	if pending() or not drag.is_empty():
 		pose.set_value_no_signal(coordinate)
 		pose_slider.set_value_no_signal(coordinate)
-		return fail("Сначала запишите или отмените черновик.")
+		return fail(L10n.t("Сначала запишите или отмените черновик."))
 	var lo=-100 if bone is Param.Shared else -179
 	var hi=100 if bone is Param.Shared else 180
 	var x=clampf(roundf(float(v)),lo,hi)
@@ -369,7 +370,7 @@ func set_pose(v):
 	if scrubbing:
 		bone.set(prop,value)
 		preview_raw=source_raw()
-	else:host.change(bone,prop,bone.get(prop),value,"Поза общего действия")
+	else:host.change(bone,prop,bone.get(prop),value,L10n.t("Поза общего действия"))
 	mutating=false
 	coordinate=Param.source_value(bone)
 	solve_figure_pose()
@@ -397,7 +398,7 @@ func change_draft(a,point,offset):
 	if m.is_empty() or point<0 or point>=m.shape.curve.point_count:return false
 	var rule=FX.settings(a,m.shape,token)
 	if not offset.is_zero_approx() and (not rule.enabled or rule.strength<=0):
-		return fail("Вклад этого параметра отключён или равен нулю. Проверьте силу и приоритет в «Влияниях».")
+		return fail(L10n.t("Вклад этого параметра отключён или равен нулю. Проверьте силу и приоритет в «Влияниях»."))
 	var before=pre_anchors(a,m.shape)[point]
 	var previous=drafts.get(a,{}).duplicate()
 	var d=previous.duplicate()
@@ -415,9 +416,9 @@ func change_draft(a,point,offset):
 		if previous.is_empty():drafts.erase(a)
 		else:drafts[a]=previous
 		update_preview(a)
-		return fail("Вклад подавлен другим влиянием. Скрытая правка не записана; проверьте приоритет.")
+		return fail(L10n.t("Вклад подавлен другим влиянием. Скрытая правка не записана; проверьте приоритет."))
 	if not realized.is_equal_approx(offset):
-		notice="Движение ограничено силой, смешиванием или приоритетом. Показан фактический вклад."
+		notice=L10n.t("Движение ограничено силой, смешиванием или приоритетом. Показан фактический вклад.")
 	return true
 
 func cancel_drag():
@@ -439,15 +440,15 @@ func discard():
 			m.art.queue_redraw()
 	drafts.clear()
 	channel_drafts.clear()
-	notice="Черновик отменён. Сохранённые ключи не изменились."
+	notice=L10n.t("Черновик отменён. Сохранённые ключи не изменились.")
 	refresh()
 
 func finish():
 	if not active:return
 	if pending() or not drag.is_empty() or scrubbing:
-		fail("Сначала запишите или отмените черновик.")
+		fail(L10n.t("Сначала запишите или отмените черновик."))
 		return
-	stop("Групповая правка завершена.")
+	stop(L10n.t("Групповая правка завершена."))
 
 func stop(reason=""):
 	if is_instance_valid(session_history) and session_history.version_changed.is_connected(on_history):session_history.version_changed.disconnect(on_history)
@@ -468,11 +469,11 @@ func stop(reason=""):
 func commit():
 	if not valid() or not drag.is_empty() or scrubbing or not pending():return false
 	var x=roundi(coordinate)
-	if x==0 or absf(coordinate-x)>0.001:return fail("Ноль - основа. Выберите ненулевое целое значение.")
+	if x==0 or absf(coordinate-x)>0.001:return fail(L10n.t("Ноль - основа. Выберите ненулевое целое значение."))
 	var changes={}
 	for a in drafts:
 		var m=member(a)
-		if m.is_empty():return fail("Потерян участник.")
+		if m.is_empty():return fail(L10n.t("Потерян участник."))
 		var data=a.parameters.duplicate(true)
 		var tracks=data[token].tracks
 		var samples=tracks.get(m.shape.svg_id,{}).duplicate(true)
@@ -493,14 +494,14 @@ func commit():
 	discard()
 	var h=host.get_undo_redo()
 	mutating=true
-	h.create_action("Групповой ключ "+str(x),UndoRedo.MERGE_DISABLE,scene)
+	h.create_action(L10n.t("Групповой ключ ")+str(x),UndoRedo.MERGE_DISABLE,scene)
 	for a in changes:
 		h.add_do_property(a,"parameters",changes[a])
 		h.add_undo_property(a,"parameters",a.parameters)
 	h.commit_action()
 	mutating=false
 	for m in members:m.params=m.art.parameters.duplicate(true)
-	notice="Записано: %d рисунка(ов) на %d. Одно действие Ctrl+Z."%[changes.size(),x]
+	notice=L10n.t("Записано: %d рисунка(ов) на %d. Одно действие Ctrl+Z.")%[changes.size(),x]
 	refresh()
 	return true
 
@@ -509,7 +510,7 @@ func refresh():
 	var names=PackedStringArray()
 	for m in members:
 		if is_instance_valid(m.art):names.append(str(m.art.name))
-	member_list.text="Участники: "+", ".join(names) if not names.is_empty() else "Участники не выбраны."
+	member_list.text=L10n.t("Участники: ")+", ".join(names) if not names.is_empty() else L10n.t("Участники не выбраны.")
 	source.disabled=active or bones.is_empty()
 	title.editable=not active and (source.selected<0 or source.selected>=bones.size() or not is_instance_valid(bones[source.selected]) or bones[source.selected] is Bone2D)
 	begin_button.disabled=active or members.is_empty() or bones.is_empty()
@@ -532,13 +533,14 @@ func refresh():
 	channel_info.visible=active
 	refresh_channel_value()
 	refresh_marks()
-	hint.text=notice if notice!="" else ("Тяните цветные узлы. Пунктир — до Warp, поверхности и шва; конечный рисунок отображается одновременно. Ключ в сцене и F5 появится только после записи." if active else "Назначьте один существующий источник или новый именованный ползунок.")
-	if active and coordinate==0:hint.text+=" Ноль — исходная форма."
-	if pending():hint.text+=" Черновик: %d кривых, %d свойств."%[drafts.size(),channel_drafts.size()]
+	hint.text=notice if notice!="" else (L10n.t("Тяните цветные узлы. Пунктир — до Warp, поверхности и шва; конечный рисунок отображается одновременно. Ключ в сцене и F5 появится только после записи.") if active else L10n.t("Назначьте один существующий источник или новый именованный ползунок."))
+	if active and coordinate==0:hint.text+=L10n.t(" Ноль — исходная форма.")
+	if pending():hint.text+=L10n.t(" Черновик: %d кривых, %d свойств.")%[drafts.size(),channel_drafts.size()]
 	if is_instance_valid(host):
-		host.update_overlays()
+		host.redraw_atelier()
 		host.workspace.desk.schedule()
 		host.effect_context.schedule()
+		if host.edit_screen.active:host.edit_screen.refresh()
 
 func hit(p):
 	var best=10.0
@@ -586,7 +588,7 @@ func input(e):
 				refresh()
 			elif not drag.is_empty():
 				cancel_drag()
-				notice="Последний жест отменён."
+				notice=L10n.t("Последний жест отменён.")
 				refresh()
 			elif pending():discard()
 			else:finish()
@@ -601,6 +603,11 @@ func input(e):
 			return true
 		return false
 	if not drag.is_empty():
+		if host.edit_screen.active and e is InputEventMouseMotion and (e.button_mask&MOUSE_BUTTON_MASK_LEFT)==0:
+			cancel_drag()
+			notice=L10n.t("Последний жест отменён: кнопка отпущена вне холста.")
+			refresh()
+			return true
 		if e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_RIGHT:
 			cancel_drag()
 			refresh()
@@ -621,14 +628,14 @@ func input(e):
 	var h=hit(e.position)
 	if h.is_empty():return true
 	if coordinate==0 or absf(roundf(coordinate)-coordinate)>0.001:
-		fail("Для правки выберите ненулевой целый угол.")
+		fail(L10n.t("Для правки выберите ненулевой целый угол."))
 		return true
 	drag={"art":h.art,"point":h.point,"start":e.position,"inverse":xf(h.art,h.shape).affine_inverse(),"prior":drafts.get(h.art,{}).duplicate()}
 	refresh()
 	return true
 
 func lock_reason():
-	return "Правится общий ключ. Запишите или отмените черновик, затем завершите режим «Групповой ключ»." if active else ""
+	return L10n.t("Правится общий ключ. Запишите или отмените черновик, затем завершите режим «Групповой ключ».") if active else ""
 
 func pending():
 	return not drafts.is_empty() or not channel_drafts.is_empty()
@@ -656,11 +663,11 @@ func finish_scrub(_changed=true):
 	if not is_equal_approx(source_raw(),preview_raw):
 		scrubbing=false
 		coordinate=Param.source_value(bone)
-		fail("Значение изменено извне. Предпросмотр не записан.")
+		fail(L10n.t("Значение изменено извне. Предпросмотр не записан."))
 		return
 	scrubbing=false
 	mutating=true
-	host.change(bone,"value" if bone is Param.Shared else "rotation",initial_raw,source_raw(),"Поза общего действия")
+	host.change(bone,"value" if bone is Param.Shared else "rotation",initial_raw,source_raw(),L10n.t("Поза общего действия"))
 	mutating=false
 	refresh()
 
@@ -698,7 +705,7 @@ func update_channel_kinds():
 	channel_kind.clear()
 	if channel_target.selected>=0:
 		var a=channel_target.get_item_metadata(channel_target.selected)
-		for pair in [["warp","Сила Warp"],["slide","Ход шва"]]:
+		for pair in [["warp",L10n.t("Сила Warp")],["slide",L10n.t("Ход шва")]]:
 			if eligible_channel(a,pair[0]):
 				channel_kind.add_item(pair[1])
 				channel_kind.set_item_metadata(channel_kind.item_count-1,pair[0])
@@ -709,7 +716,7 @@ func refresh_channel_value():
 	channel_value.editable=enabled
 	channel_apply.disabled=not enabled
 	channel_remove.disabled=true
-	channel_info.text="Нет подходящих свойств: назначьте Warp или скользящий шов вне режима ключа." if channel_target.item_count==0 else "Значение свойства следует тому же источнику. Ноль — нейтральное значение; мотор/клип имеет приоритет."
+	channel_info.text=L10n.t("Нет подходящих свойств: назначьте Warp или скользящий шов вне режима ключа.") if channel_target.item_count==0 else L10n.t("Значение свойства следует тому же источнику. Ноль — нейтральное значение; мотор/клип имеет приоритет.")
 	if channel_target.selected<0 or channel_kind.selected<0:return
 	var a=channel_target.get_item_metadata(channel_target.selected)
 	if not is_instance_valid(a):return
@@ -765,7 +772,7 @@ func refresh_marks():
 	var list=marks()
 	key_list.clear()
 	for k in list:
-		key_list.add_item("Ключ: "+str(k))
+		key_list.add_item(L10n.t("Ключ: ")+str(k))
 		key_list.set_item_metadata(key_list.item_count-1,k)
 		if is_equal_approx(float(k),coordinate):key_list.select(key_list.item_count-1)
 	if not list.has(roundi(coordinate)):key_list.select(-1)
@@ -796,9 +803,10 @@ func remove_key():
 		var t=data[token]
 		var samples=t.tracks.get(m.shape.svg_id,{})
 		samples.erase(k)
+		a.PoseTangents.sync_time(t,m.shape.svg_id,k)
 		for c in t.get("channels",{}).values():c.samples.erase(k)
 		if data!=a.parameters:changes[a]=data
-	return batch(changes,"Удалить общий ключ "+str(k))
+	return batch(changes,L10n.t("Удалить общий ключ ")+str(k))
 
 func remove_channel():
 	if not active or not valid() or pending() or scrubbing or not drag.is_empty() or channel_target.selected<0 or channel_kind.selected<0:return false
@@ -807,7 +815,7 @@ func remove_channel():
 	var data=a.parameters.duplicate(true)
 	if not data[token].get("channels",{}).has(kind):return false
 	data[token].channels.erase(kind)
-	return batch({a:data},"Снять управление свойством")
+	return batch({a:data},L10n.t("Снять управление свойством"))
 
 func cancel_scrub():
 	if not scrubbing:return

@@ -1,0 +1,1046 @@
+@tool
+extends Control
+const L10n = preload("localization.gd")
+## Main Screen EditorPlugin workspace. Existing docks and history remain owned
+## by Godot; Edit only replaces the central viewport and exposes tested tools.
+const SceneLink=preload("scene_link.gd")
+const Art=preload("../runtime/art.gd")
+const Layer=preload("../runtime/layer.gd")
+const Canvas=preload("edit_canvas.gd")
+var host
+var canvas=Canvas.new()
+var active=false
+var mode="pick"
+var modes={}
+var draw_buttons={}
+var targets=OptionButton.new()
+var paths=OptionButton.new()
+var tangent=OptionButton.new()
+var view_label=Label.new()
+var notice=Label.new()
+var info=Label.new()
+var snap_button:Button
+var sharpen:Button
+var fill_button:Button
+var undo_button:Button
+var redo_button:Button
+var current_scene:Node
+var updating=false
+var locked=false
+var node_tools:HBoxContainer
+var pose_mode=OptionButton.new()
+var pose_driver=OptionButton.new()
+var pose_value=SpinBox.new()
+var rest_controls=[]
+
+var pen_tools=HBoxContainer.new()
+var style_slot=VBoxContainer.new()
+var brush_slot=VBoxContainer.new()
+var document_button:Button
+var bones_button:Button
+var bones_visible=false
+var pen_paths=OptionButton.new()
+var pen_finish:Button
+var pen_close:Button
+var pen_new:Button
+var pen_hint=Label.new()
+var rig_tools=HBoxContainer.new()
+var rig_bones=OptionButton.new()
+var rig_layers=OptionButton.new()
+var rig_x=SpinBox.new()
+var rig_y=SpinBox.new()
+var rig_angle=SpinBox.new()
+var rig_numeric:Button
+var rig_unlink:Button
+var rig_apply:Button
+var rig_reset:Button
+var rig_hint=Label.new()
+var create_figure:Button
+var actions_button:Button
+var animate_dialog=preload("animate/dialog.gd").new()
+var svg_button:Button
+var folder_button:Button
+var source_button:Button
+var end_key_button:Button
+var resume_key_button:Button
+var end_motion_button:Button
+var motion_exiting=false
+# Only the wrapper participates in the editor's outer layout. The internal
+# vertical stack fits inside that allocation; horizontal overflow never
+# turns the entire workspace into a minimum-size feedback loop.
+var layout=VBoxContainer.new()
+var body=HBoxContainer.new()
+var palette_scroll=ScrollContainer.new()
+var palette_stack=VBoxContainer.new()
+var exit_scroll:ScrollContainer
+var category_scroll:ScrollContainer
+var palette_buttons={}
+var category="draw"
+var category_buttons={}
+var category_rows={}
+var toolbar_rows=[]
+var context_rows={}
+var mode_caption=Label.new()
+var last_mode=""
+var style_scroll:ScrollContainer
+var brush_scroll:ScrollContainer
+var initial_fit_pending=false
+var initial_fit_queued=false
+var last_canvas_size=Vector2.ZERO
+static var CATEGORIES={"draw":L10n.pair("Рисунок", "Draw"),"rig":L10n.t("Риг"),"deform":L10n.t("Деформация"),"motion":L10n.t("Движение")}
+const MODE_CATEGORY={"nodes":"draw","pen":"draw","line":"draw","outline":"draw","form":"draw","rectangle":"draw","ellipse":"draw","chain":"rig","joint":"rig","bind":"rig","pose":"rig","warp":"deform","weights":"deform","fx":"deform","joins":"deform","patch":"deform","surface":"deform","keys":"motion","group_keys":"motion","motors":"motion","clips":"motion","xy":"motion"}
+const ICONS={"pick":"ToolSelect","marquee":"ToolRectSelect","lasso":"ToolSelect","frame":"ToolScale","nodes":"Curve2D","pen":"CurvePoint","chain":"Bone2D","joint":"Bone2D","bind":"Skeleton2D","pose":"ToolRotate","warp":"Grid","weights":"Polygon2D","fx":"Curve2D","joins":"LinkButton","patch":"TextureRect","surface":"MeshInstance2D","keys":"Key","group_keys":"AnimationTrackGroup","motors":"AnimationPlayer","clips":"Animation","xy":"CurveTexture","line":"Curve2D","outline":"Curve2D","form":"Polygon2D","rectangle":"RectangleShape2D","ellipse":"CircleShape2D"}
+# The native editor theme supplies conventional selection and action icons.
+# Small original line glyphs distinguish the authoring tools with no reliable
+# one-to-one Godot icon; all colors and sizes are resolved from the theme.
+const TOOL_GLYPHS={
+	"nodes":"M3 19C3 9 10 5 21 5 M3 19L10 19 M14 5L21 5 M2 17H5V21H2Z M19 3H23V7H19Z",
+	"pen":"M5 19L7 12L17 2L22 7L12 17Z M7 12L12 17 M4 22L5 19",
+	"line":"M3 20C6 3 12 3 21 12 M2 18H5V22H2Z M19 10H23V14H19Z",
+	"outline":"M12 3L22 11L13 22L2 13Z",
+	"form":"M4 20L4 7L12 3L21 9L18 21Z M8 18L18 8 M5 14L15 4 M13 20L20 13",
+	"rectangle":"M3 5H21V19H3Z",
+	"ellipse":"M12 4C24 4 24 20 12 20C0 20 0 4 12 4Z",
+	"fill":"M5 9L13 2L21 10L13 18Z M5 9L21 10 M3 22H21 M21 14V19",
+	"chain":"M3 20L9 12L16 11L21 4 M3 17V23 M6 20H1 M9 9V15 M12 12H6 M16 8V14 M19 11H13 M21 1V7 M18 4H24",
+	"joint":"M3 20L12 12L21 4 M12 8C17 8 17 16 12 16C7 16 7 8 12 8Z M7 3L3 3L3 7 M17 21H21V17",
+	"bind":"M2 5H10V19H2Z M14 5L22 12L14 19Z M7 12H17",
+	"pose":"M4 20L12 12L21 12 M4 9C4 3 14 2 19 6 M14 7L19 6L18 1",
+	"weights":"M3 3H21L12 21Z M3 3L12 12L21 3 M12 12V21 M6 7L18 7",
+	"fx":"M4 5H20 M4 12H20 M4 19H20 M8 2V8 M16 9V15 M10 16V22",
+	"joins":"M2 6H11L11 18H2Z M13 9H22V15H13Z M8 12H16 M10 9L13 12L10 15",
+	"patch":"M3 4H20V20H3Z M3 4L20 20 M7 4L20 17 M3 8L15 20 M15 4V8H20",
+	"surface":"M3 18L12 3L21 18Z M3 18L12 12L21 18 M12 3V12 M12 12V18",
+	"keys":"M12 3L21 12L12 21L3 12Z M12 8V16",
+	"group_keys":"M7 3L13 9L7 15L1 9Z M17 9L23 15L17 21L11 15Z",
+	"motors":"M3 12C3 2 12 2 12 12C12 22 21 22 21 12C21 2 12 2 12 12C12 22 3 22 3 12Z",
+	"clips":"M3 6H21V18H3Z M8 6V18 M16 6V18 M11 9L15 12L11 15Z",
+	"xy":"M4 4H20V20H4Z M12 4V20 M4 12H20 M14 8H18V12H14Z",
+}
+const MOTION_MODES=["motors","clips","xy"]
+const KEY_MODES=["keys","group_keys"]
+const FX_MODES=["fx","joins","patch","surface"]
+const RIG_MODES=["", "chain", "joint", "bind", "pose"]
+
+func setup(plugin):
+	host=plugin
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	size_flags_vertical=Control.SIZE_EXPAND_FILL
+	clip_contents=true
+	name="AtelierEdit"
+	add_child(layout)
+	layout.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layout.add_theme_constant_override("separation",3)
+	var tabs=toolbar()
+	category_scroll=toolbar_rows.back()
+	var top=toolbar()
+	for spec in [["pick",L10n.t("Выбор (Alt+V)")],["marquee",L10n.t("Рамка выбора (Alt+R)")],["lasso",L10n.t("Лассо (Alt+L)")],["frame",L10n.t("Трансформация (Alt+G)")]]:
+		mode_button(top,spec[0],spec[1],true)
+	for t in [L10n.t("Рисунок"),L10n.t("Кривая"),L10n.t("Заливка"),L10n.t("Штрих"),L10n.t("Папка")]:targets.add_item(t)
+	targets.fit_to_longest_item=false
+	targets.custom_minimum_size.x=96
+	targets.item_selected.connect(func(i):
+		if updating or locked:return
+		host.picking.target_kind=i
+		if mode=="nodes":choose("pick")
+		refresh())
+	top.add_child(targets)
+
+	button(top,"−",func():canvas.zoom_at(canvas.size*0.5,1.0/1.15))
+	top.add_child(view_label)
+	button(top,"+",func():canvas.zoom_at(canvas.size*0.5,1.15))
+	button(top,L10n.t("В кадр (F)"),func():
+		if not gesture_active():canvas.fit())
+	var row=top
+	top.add_child(VSeparator.new())
+	var spacer=Control.new()
+	spacer.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	top.add_child(spacer)
+	add_icon(button(row,L10n.t("Слои"),func():host.workspace.layers.show()),"CanvasLayer")
+	add_icon(button(row,L10n.t("Библиотека"),func():host.workspace.library.dock.make_visible()),"FileSystem")
+	folder_button=host.workspace.layers.edit_folder
+	# Ordinary folders are layer operations; the canonical button lives in Layers.
+	animate_dialog.setup(self)
+	var files=MenuButton.new()
+	files.text=L10n.t("Импорт")
+	files.tooltip_text=L10n.t("Новый документ Animate, SVG и обновление источника")
+	add_icon(files,"Load")
+	row.add_child(files)
+	var menu=files.get_popup()
+	menu.add_item(L10n.t("Открыть FLA / XFL…"),0)
+	menu.add_item(L10n.t("Добавить SVG…"),1)
+	menu.add_item(L10n.t("Обновить SVG…"),2)
+	svg_button=button(row,"SVG +",choose.bind("svg"))
+	add_icon(svg_button,"Load",true)
+	svg_button.tooltip_text=L10n.t("Импортировать редактируемый SVG в выбранную папку Figure. Обычная текстура — через штатный FileSystem Godot / 2D.")
+	source_button=button(row,L10n.t("Обновить SVG…"),choose.bind("import"))
+	add_icon(source_button,"Reload",true)
+	source_button.tooltip_text=L10n.t("Просмотр исходника, безопасное сравнение, сопоставление точек и применение. Не перезаписывает исходный файл.")
+	svg_button.hide()
+	source_button.hide()
+	menu.about_to_popup.connect(func():
+		menu.set_item_disabled(0,locked or gesture_active() or motion_visible())
+		menu.set_item_disabled(1,svg_button.disabled)
+		menu.set_item_disabled(2,source_button.disabled))
+	menu.id_pressed.connect(func(i):
+		if i==0:animate_dialog.choose()
+		elif i==1 and not svg_button.disabled:choose("svg")
+		elif i==2 and not source_button.disabled:choose("import"))
+	row.add_child(VSeparator.new())
+	add_icon(button(row,L10n.t("Инспектор"),func():
+		if is_instance_valid(host.chosen):EditorInterface.inspect_object(host.chosen)),"Inspector",true)
+	actions_button=button(row,L10n.t("Действия…"),func():host.workspace.layers.show_selection_context())
+	add_icon(actions_button,"GuiTabMenuHl",true)
+	document_button=button(row,L10n.t("Документ…"),choose.bind("document"))
+	add_icon(document_button,"File",true)
+	document_button.tooltip_text=L10n.t("Проверить связи и ID; безопасно перенести рисунок в папку.")
+	add_icon(button(row,L10n.t("Воздействия"),func():host.effect_context.show()),"Curve2D",true)
+	add_icon(button(row,L10n.t("Параметры"),func():host.workspace.desk.show_dock()),"AnimationTrackList")
+
+	undo_button=button(row,L10n.pair("↶ Отменить", "↶ Undo"),history.bind(false))
+	redo_button=button(row,L10n.pair("↷ Повторить", "↷ Redo"),history.bind(true))
+	add_icon(undo_button,"Undo",true)
+	add_icon(redo_button,"Redo",true)
+
+	# Palette navigation is view-only: opening a category never commits or
+	# cancels a protected draft/preview and never changes the selected Art.
+	for id in CATEGORIES:
+		var tab=button(tabs,CATEGORIES[id],show_category.bind(id))
+		tab.toggle_mode=true
+		tab.custom_minimum_size=Vector2(112,34)*EditorInterface.get_editor_scale()
+		tab.add_theme_color_override("font_pressed_color",Color("72ebd1"))
+		var on=StyleBoxFlat.new()
+		on.bg_color=Color("214655")
+		on.border_color=Color("65d9c1")
+		on.border_width_bottom=2
+		on.set_corner_radius_all(3)
+		tab.add_theme_stylebox_override("pressed",on)
+		add_icon(tab,{"draw":"Curve2D","rig":"Bone2D","deform":"MeshInstance2D","motion":"AnimationPlayer"}[id])
+		tab.tooltip_text=L10n.t("Показать инструменты · ")+CATEGORIES[id]+L10n.t(". Выбор объекта и текущий жест сохраняются.")
+		category_buttons[id]=tab
+	mode_caption.clip_text=true
+	mode_caption.custom_minimum_size.x=96*EditorInterface.get_editor_scale()
+	mode_caption.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	# Keep motion exits outside both the mode switch and scrolling tool strip.
+	var exits=HBoxContainer.new()
+	exit_scroll=scroll_wrap(exits,tabs)
+	exit_scroll.custom_minimum_size.x=204*EditorInterface.get_editor_scale()
+	tabs.add_spacer(false)
+	undo_button.reparent(tabs)
+	redo_button.reparent(tabs)
+	tabs.add_child(VSeparator.new())
+	button(tabs,L10n.t("В 2D"),func():EditorInterface.set_main_screen_editor("2D"))
+	exit_scroll.hide()
+	# One vertical mode palette beside the actual canvas. Reserved scrollbar
+	# width prevents a view jump when switching between long and short lists.
+	body.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	body.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	body.add_theme_constant_override("separation",4)
+	layout.add_child(body)
+	palette_scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	palette_scroll.vertical_scroll_mode=ScrollContainer.SCROLL_MODE_RESERVE
+	palette_scroll.scroll_hint_mode=ScrollContainer.SCROLL_HINT_MODE_ALL
+	palette_scroll.follow_focus=true
+	palette_scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	body.add_child(palette_scroll)
+	palette_stack.add_theme_constant_override("separation",4)
+	palette_stack.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	palette_scroll.add_child(palette_stack)
+	var draw_bar=palette("draw")
+	for spec in [["nodes",L10n.t("Узлы (Alt+N)")],["pen",L10n.t("Перо")]]:mode_button(draw_bar,spec[0],spec[1])
+	for spec in [["line",L10n.t("Линия +")],["outline",L10n.t("Контур +")],["form",L10n.t("Форма +")],["rectangle",L10n.t("Прямоугольник")],["ellipse",L10n.t("Эллипс")]]:
+		draw_buttons[spec[0]]=button(draw_bar,spec[1],choose.bind(spec[0]))
+		compact_button(draw_buttons[spec[0]],spec[0])
+	var rig_bar=palette("rig")
+	create_figure=button(rig_bar,L10n.t("Создать Figure со скелетом"),func():host.new_group();refresh();canvas.grab_focus())
+	compact_button(create_figure,"create_figure","Skeleton2D")
+	bones_button=button(rig_bar,L10n.t("Кости · видимость"),func():bones_visible=bones_button.button_pressed;canvas.queue_redraw();canvas.grab_focus())
+	bones_button.toggle_mode=true
+	bones_button.tooltip_text=L10n.t("Показать кости выбранной Figure при выделении/трансформации. Только вид Edit, без записи в сцену.")
+	compact_button(bones_button,"bones","GuiVisibilityVisible")
+	for spec in [["chain",L10n.t("Цепь костей")],["joint",L10n.t("Суставы · rest")],["bind",L10n.t("Привязка")],["pose",L10n.t("FK · поза")]]:mode_button(rig_bar,spec[0],spec[1])
+	var deform_bar=palette("deform")
+	for spec in [["warp",L10n.t("Warp · решётка")],["weights",L10n.t("Сетка / веса")],["fx",L10n.t("Связи / температура")],["joins",L10n.t("Стыки")],["patch",L10n.t("Автопатч")],["surface",L10n.t("Поверхность")]]:mode_button(deform_bar,spec[0],spec[1])
+	var key_bar=palette("motion")
+	for spec in [["keys",L10n.t("Ключ формы")],["group_keys",L10n.t("Групповой ключ")]]:mode_button(key_bar,spec[0],spec[1])
+	end_key_button=button(key_bar,L10n.t("В основу"),func():
+		if host.group_keys.active:return
+		host.workspace.release_key()
+		host.workspace.run("pick")
+		refresh())
+	resume_key_button=button(key_bar,L10n.t("К ключу"),func():host.workspace.resume_key();refresh())
+	for spec in [["motors",L10n.t("Моторчики")],["clips",L10n.t("Клипы времени")],["xy",L10n.t("Поле XY")]]:mode_button(key_bar,spec[0],spec[1])
+	end_motion_button=button(key_bar,L10n.t("К основе · выход"),func():leave_motion();refresh())
+	# Exit routes must remain reachable even if the user browses another
+	# palette during a held key or preview.
+	for exit_button in [end_key_button,resume_key_button,end_motion_button]:exit_button.reparent(exits)
+	canvas.setup(host,self)
+	canvas.custom_minimum_size=Vector2.ZERO
+	body.add_child(canvas)
+	# Godot enables _process on tree entry; the canvas must remain dormant
+	# until either supported main-screen notification activates it.
+	canvas.set_process(false)
+	canvas.resized.connect(canvas_resized)
+	var tools=HBoxContainer.new()
+	node_tools=tools
+	context_row(tools)
+	for caption in [L10n.t("Основа"),L10n.t("В позе · Основа"),L10n.t("В позе · Ключ")]:pose_mode.add_item(caption)
+	pose_mode.tooltip_text=L10n.t("Куда записать правку узлов и ручек Безье")
+	pose_mode.item_selected.connect(func(i):
+		host.nodes.cancel_drag()
+		host.nodes.links.cancel()
+		host.nodes.reset_detail()
+		host.nodes.pose.mode=i
+		host.nodes.pose.message=""
+		refresh()
+		host.redraw_atelier())
+	tools.add_child(pose_mode)
+	pose_driver.custom_minimum_size.x=152
+	pose_driver.fit_to_longest_item=false
+	pose_driver.item_selected.connect(func(i):
+		host.nodes.cancel_drag()
+		host.nodes.pose.token=pose_driver.get_item_metadata(i)
+		host.nodes.pose.message=""
+		refresh()
+		host.redraw_atelier())
+	tools.add_child(pose_driver)
+	pose_value.update_on_text_changed=false
+	pose_value.step=1
+	pose_value.custom_minimum_size.x=104
+	pose_value.value_changed.connect(func(v):
+		if updating or not host.nodes.in_pose():return
+		host.nodes.pose.set_value(host.nodes,v)
+		refresh())
+	tools.add_child(pose_value)
+	var path_title=Label.new()
+	path_title.text=L10n.t("Контур:")
+	tools.add_child(path_title)
+	paths.fit_to_longest_item=false
+	paths.custom_minimum_size.x=155
+	paths.item_selected.connect(func(i):
+		if updating or locked or i<0:return
+		host.nodes.picker.select(i)
+		host.nodes.picker.item_selected.emit(i)
+		refresh())
+	tools.add_child(paths)
+	for t in [L10n.t("Раздельно"),L10n.t("По прямой"),L10n.t("Зеркально")]:tangent.add_item(t)
+	tangent.item_selected.connect(func(i):host.nodes.tangents.select(i))
+	tools.add_child(tangent)
+	var markers=OptionButton.new()
+	for label in [L10n.t("Без меток"),L10n.t("Метки"),L10n.t("Проблемы")]:markers.add_item(label)
+	markers.select(host.nodes.mark_filter)
+	markers.item_selected.connect(func(i):
+		host.nodes.mark_filter=i
+		host.nodes.focus_link=[]
+		host.redraw_atelier())
+	tools.add_child(markers)
+	var comparison=CheckButton.new()
+	comparison.text=L10n.t("Итог")
+	comparison.tooltip_text=L10n.t("Показать видимый результат деформации поверх редактируемой основы.")
+	comparison.toggled.connect(func(on):
+		host.nodes.comparison=on
+		canvas.queue_redraw())
+	tools.add_child(comparison)
+	snap_button=button(tools,L10n.t("Магнит"),func():host.snap.magnet.button_pressed=snap_button.button_pressed)
+	snap_button.toggle_mode=true
+	sharpen=button(tools,L10n.t("Острый узел"),func():host.nodes.sharpen();refresh())
+	fill_button=button(draw_bar,L10n.t("Заливка вкл/выкл"),func():host.workspace.layers.toggle_fill();refresh();canvas.grab_focus())
+	fill_button.tooltip_text=L10n.t("Показать или убрать заливку выбранного замкнутого контура одной операцией Undo.")
+	compact_button(fill_button,"fill")
+	rest_controls=[markers,comparison,snap_button,sharpen]
+	info.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	info.clip_text=true
+	tools.add_child(info)
+	context_row(pen_tools)
+	pen_paths.custom_minimum_size.x=125
+	pen_paths.fit_to_longest_item=false
+	pen_tools.add_child(pen_paths)
+	pen_paths.item_selected.connect(func(i):
+		if not locked and not updating:host.pen._choose(i);refresh())
+	pen_new=button(pen_tools,L10n.t("+ Путь"),func():host.pen._new();refresh())
+	pen_finish=button(pen_tools,L10n.t("Готово"),func():host.pen._finish();refresh())
+	pen_close=button(pen_tools,L10n.t("Замкнуть"),func():host.pen._close();refresh())
+	pen_tools.add_child(pen_hint)
+	pen_hint.clip_text=true
+	pen_hint.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	style_scroll=scroll_wrap(style_slot,layout)
+	brush_scroll=scroll_wrap(brush_slot,layout)
+	context_row(rig_tools)
+	rig_bones.fit_to_longest_item=false
+	rig_bones.custom_minimum_size.x=125
+	rig_tools.add_child(rig_bones)
+	rig_bones.item_selected.connect(func(i):
+		if updating or i<0 or i>=host.rig.numeric_bones.size():return
+		host.rig.bone_choice.select(i)
+		host.rig.bone_choice.item_selected.emit(i)
+		refresh())
+	rig_layers.fit_to_longest_item=false
+	rig_layers.custom_minimum_size.x=155
+	rig_tools.add_child(rig_layers)
+	rig_layers.item_selected.connect(func(i):
+		if updating or i<0 or i>=host.rig.targets.size():return
+		host.rig.layer.select(i)
+		host.rig.layer.item_selected.emit(i)
+		refresh())
+	for field in [rig_x,rig_y,rig_angle]:
+		field.min_value=-360 if field==rig_angle else -100000
+		field.max_value=360 if field==rig_angle else 100000
+		field.step=0.1
+		field.custom_minimum_size.x=88
+		rig_tools.add_child(field)
+	rig_x.prefix="X "
+	rig_y.prefix="Y "
+	rig_angle.prefix="° "
+	rig_numeric=button(rig_tools,L10n.t("Задать"),func():
+		if locked:return
+		host.rig.coordinate_x.value=rig_x.value
+		host.rig.coordinate_y.value=rig_y.value
+		host.rig.angle.value=rig_angle.value
+		host.rig.numeric_apply.pressed.emit()
+		refresh())
+	rig_unlink=button(rig_tools,L10n.t("Отвязать"),func():host.rig.unlink.pressed.emit();refresh())
+	rig_apply=button(rig_tools,L10n.t("Применить FK"),func():host.rig.apply_preview();refresh())
+	rig_reset=button(rig_tools,L10n.t("Сброс позы"),func():host.rig.cancel();refresh())
+	rig_hint.clip_text=true
+	layout.add_child(rig_hint)
+	rig_tools.hide()
+	rig_hint.hide()
+	var footer=toolbar()
+	notice.clip_text=true
+	notice.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	notice.custom_minimum_size.x=120*EditorInterface.get_editor_scale()
+	footer.add_child(mode_caption)
+	footer.add_child(notice)
+	mode_caption.add_theme_color_override("font_color",Color("77ddc6"))
+	notice.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+	notice.add_theme_color_override("font_color",Color("a7b9cc"))
+	for shared in [host.pen.style_row,host.brush_quick.bar]:
+		shared.visibility_changed.connect(schedule_layout)
+		for child in shared.get_children():
+			if child is Control:
+				child.visibility_changed.connect(schedule_layout)
+				child.minimum_size_changed.connect(schedule_layout)
+	show_category("draw")
+	update_view_label()
+	hide()
+
+func scroll_wrap(content:Control,parent:Control)->ScrollContainer:
+	var scroll=ScrollContainer.new()
+	scroll.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_AUTO
+	scroll.vertical_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus=true
+	parent.add_child(scroll)
+	content.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	scroll.add_child(content)
+	return scroll
+
+func toolbar()->HBoxContainer:
+	var row=HBoxContainer.new()
+	row.add_theme_constant_override("separation",4)
+	toolbar_rows.append(scroll_wrap(row,layout))
+	return row
+
+func palette(id:String)->VBoxContainer:
+	var row=VBoxContainer.new()
+	row.add_theme_constant_override("separation",2)
+	row.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	palette_stack.add_child(row)
+	category_rows[id]=row
+	return row
+
+func context_row(row:HBoxContainer):
+	row.add_theme_constant_override("separation",4)
+	context_rows[row]=scroll_wrap(row,layout)
+
+func show_category(id:String,update=true):
+	if not category_rows.has(id):return
+	if category!=id:palette_scroll.scroll_vertical=0
+	category=id
+	for key in category_rows:
+		category_rows[key].visible=key==id
+		category_buttons[key].set_pressed_no_signal(key==id)
+	if update and active and not updating:refresh()
+
+func compact_button(b:Button,id:String,native_icon=""):
+	var scale=EditorInterface.get_editor_scale()
+	b.accessibility_name=b.text
+	b.accessibility_description=b.tooltip_text
+	b.custom_minimum_size=Vector2(39,38)*scale
+	b.add_theme_color_override("icon_pressed_color",Color("73eed3"))
+	var selected=StyleBoxFlat.new()
+	selected.bg_color=Color("285366")
+	selected.border_color=Color("68dfc7")
+	selected.border_width_left=3
+	selected.set_corner_radius_all(4)
+	b.add_theme_stylebox_override("pressed",selected)
+	if id in ["line","rectangle","fill","chain","bind","joins","motors"]:
+		b.get_parent().move_child(b,b.get_parent().get_child_count()-1)
+		var separator=HSeparator.new()
+		b.get_parent().add_child(separator)
+		b.get_parent().move_child(separator,b.get_index())
+	b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	b.focus_mode=Control.FOCUS_ALL
+	if id=="warp":b.icon=host.workspace.buttons.warp.icon
+	elif TOOL_GLYPHS.has(id):
+		var color=b.get_theme_color("font_color","Button").to_html(false)
+		var svg='<svg xmlns="http://www.w3.org/2000/svg" width="21" height="21" viewBox="0 0 24 24"><path d="%s" stroke="#%s" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>'%[TOOL_GLYPHS[id],color]
+		var img=Image.new()
+		if img.load_svg_from_string(svg,scale)==OK:b.icon=ImageTexture.create_from_image(img)
+	else:add_icon(b,native_icon)
+	# Meaningful labels remain if the theme has no icon, never a blank button.
+	if b.icon!=null:b.text=""
+	palette_buttons[id]=b
+
+func reveal_mode(expected:String):
+	if active and mode==expected and category==MODE_CATEGORY.get(expected,"") and modes.has(expected):
+		palette_scroll.ensure_control_visible(modes[expected])
+
+func add_icon(b:Button,key:String,compact=false):
+	var base=EditorInterface.get_base_control()
+	if base.has_theme_icon(key,"EditorIcons"):
+		b.icon=base.get_theme_icon(key,"EditorIcons")
+		if compact:b.text=""
+
+func mode_button(row,id:String,label:String,compact=false):
+	var b=button(row,label,choose.bind(id))
+	b.toggle_mode=true
+	modes[id]=b
+	b.accessibility_name=label
+	if row is VBoxContainer:compact_button(b,id)
+	elif compact and host.workspace.buttons.has(id) and host.workspace.buttons[id].icon!=null:
+		b.icon=host.workspace.buttons[id].icon
+		b.text=""
+	else:add_icon(b,ICONS.get(id,""),compact)
+	return b
+
+func schedule_layout():
+	if active:sync_context_rows.call_deferred()
+
+func sync_context_rows():
+	if not active:return
+	for row in context_rows:context_rows[row].visible=row.visible
+	# Preserve the existing shared HFlowContainer and its native 2D wrapping;
+	# inside Edit, give the row enough width for all visible children and let
+	# the outer ScrollContainer present overflow without vertical wrapping.
+	for pair in [[style_slot,style_scroll,host.pen.style_row],[brush_slot,brush_scroll,host.brush_quick.bar]]:
+		var slot=pair[0]
+		var scroll=pair[1]
+		var row=pair[2]
+		var visible_row=slot.visible and row.get_parent()==slot and row.visible
+		scroll.visible=visible_row
+		var width=0.0
+		var count=0
+		if visible_row:
+			for child in row.get_children():
+				if child is Control and child.visible and not child.is_set_as_top_level():
+					width+=child.get_combined_minimum_size().x
+					count+=1
+			width+=maxi(0,count-1)*row.get_theme_constant("h_separation")
+		slot.custom_minimum_size.x=ceilf(width)
+
+func canvas_resized():
+	if not active:return
+	var current=canvas.size
+	if initial_fit_pending:
+		if not initial_fit_queued and is_instance_valid(current_scene) and current_scene is Node2D and current_scene.is_inside_tree() and current.x>=120 and current.y>=120:
+			initial_fit_queued=true
+			fit_initial.call_deferred()
+	elif last_canvas_size.x>0 and last_canvas_size.y>0 and current.x>0 and current.y>0 and not gesture_active():
+		# Preserve the world point beneath the center while side panels resize.
+		canvas.offset+=(current-last_canvas_size)*0.5
+	last_canvas_size=current
+
+# The first fit is valid only when both the reopened scene and the bounded
+# canvas are ready. Keep the pending flag through earlier zero-size layouts.
+func fit_initial():
+	initial_fit_queued=false
+	if not active or not initial_fit_pending or not is_instance_valid(current_scene) or not current_scene is Node2D or not current_scene.is_inside_tree():return
+	if canvas.size.x<120 or canvas.size.y<120:return
+	initial_fit_pending=false
+	canvas.fit()
+
+func button(parent,text,callback)->Button:
+	var b=Button.new()
+	b.text=text
+	b.tooltip_text=text
+	b.accessibility_name=text
+	b.focus_mode=Control.FOCUS_NONE
+	b.pressed.connect(callback)
+	parent.add_child(b)
+	return b
+
+func update_view_label():view_label.text="%d%%"%roundi(canvas.zoom*100.0)
+
+func supports(id):
+	return id in ["pick","marquee","lasso","frame","nodes","fill","parent","outer","effects_context","group","folder","svg","import","document","library_insert","linked_open","linked_unique","pen","new","line","outline","form","rectangle","ellipse","chain","joint","bind","pose","warp","weights","mesh","fx","slide","joins","patch","seam","linewarp","linebone","physics","surface","keys","group_keys","motors","clips","xy"]
+
+func set_active(on):
+	if on==active:return
+	if not on:
+		cancel_gestures(true)
+		host.warp_tool.stop()
+		host.weights.stop()
+		host.influences.stop()
+		host.patch_tool.stop()
+		host.surface.brush.button_pressed=false
+		host.surface.cancel()
+		host.joins.pick.button_pressed=false
+		if host.group_keys.active:host.group_keys.stop(L10n.t("Переход к 2D · незаписанные правки отменены."))
+		host.workspace.release_key()
+		if mode in ["warp","weights"]+FX_MODES+KEY_MODES+MOTION_MODES:host.hide_bottom_panel()
+		host.pen.enabled.button_pressed=false
+		host.workspace.layers.cancel_primitive()
+		if host.pen.style_row.get_parent()==style_slot:
+			style_slot.remove_child(host.pen.style_row)
+			host.add_control_to_container(EditorPlugin.CONTAINER_CANVAS_EDITOR_BOTTOM,host.pen.style_row)
+		if host.brush_quick.bar.get_parent()==brush_slot:
+			brush_slot.remove_child(host.brush_quick.bar)
+			host.add_control_to_container(EditorPlugin.CONTAINER_CANVAS_EDITOR_BOTTOM,host.brush_quick.bar)
+		canvas.set_active(false)
+		initial_fit_pending=false
+		last_canvas_size=Vector2.ZERO
+		active=false
+		host.context_inspector.schedule()
+		host.workspace.layers.set_edit_controls(false)
+		if host.picking.mode=="frame":host.workspace.run("pick")
+		host.brush_quick.refresh()
+		host.effect_context.schedule()
+		hide()
+		return
+	active=true
+	host.workspace.layers.set_edit_controls(true)
+	initial_fit_pending=true
+	last_canvas_size=Vector2.ZERO
+	if host.pen.style_row.get_parent()!=style_slot:
+		host.remove_control_from_container(EditorPlugin.CONTAINER_CANVAS_EDITOR_BOTTOM,host.pen.style_row)
+		style_slot.add_child(host.pen.style_row)
+	if host.brush_quick.bar.get_parent()!=brush_slot:
+		host.remove_control_from_container(EditorPlugin.CONTAINER_CANVAS_EDITOR_BOTTOM,host.brush_quick.bar)
+		brush_slot.add_child(host.brush_quick.bar)
+	show()
+	canvas.set_active(true)
+	host.sync()
+	sync_scene(EditorInterface.get_edited_scene_root())
+	if not locked:choose("pick")
+	canvas_resized()
+
+func sync_scene(scene):
+	if not active:return
+	if current_scene!=scene:
+		current_scene=scene
+		initial_fit_pending=true
+		mode="pick"
+		canvas.sync_scene(scene)
+		canvas_resized()
+		if not host.group_keys.active and not host.workspace.key_held() and scene is Node2D and not host.keys.editing():host.picking.mode="pick"
+	refresh()
+
+func motion_visible():
+	return host.motors.is_visible_in_tree() or host.clips.is_visible_in_tree()
+
+func motion_protected(id=""):
+	if is_instance_valid(host.rig.root) and host.rig.root.has_meta("animate_stage") and (id=="clips" or (id=="" and host.clips.is_visible_in_tree())):
+		return host.workspace.layers.protected(host.rig.root)
+	return not is_instance_valid(host.rig.root) or host.workspace.layers.protected(host.rig.root,true)
+
+func leave_motion():
+	if motion_exiting or not motion_visible():return
+	motion_exiting=true
+	host.clips.pad.drag=""
+	host.clips.pad.selected=-1
+	host.clips.lane.cancel()
+	host.motors.graph.hide()
+	host.motors.stop()
+	host.clips.stop()
+	host.hide_bottom_panel()
+	mode="pick"
+	host.picking.mode="pick"
+	motion_exiting=false
+	host.redraw_atelier()
+
+func gesture_active():
+	return (motion_visible() and (host.clips.pad.drag!="" or not host.clips.lane.drag.is_empty())) or not host.group_keys.drag.is_empty() or host.group_keys.scrubbing or host.keys.moving>=0 or host.keys.scrub or not host.workspace.desk.shared_drag.is_empty() or not host.surface.drag.is_empty() or host.influences.scrub or host.influences.dragging or not host.influences.heat.drag.is_empty() or not host.patch_tool.drag.is_empty() or host.joins.pick.button_pressed or host.warp_tool.index>=0 or host.weights.cage_pose.active() or host.weights.points.drag>=0 or not host.weights.before.is_empty() or host.pen.draft!=null or host.workspace.layers.primitive_drag or not host.nodes.links.pending.is_empty() or host.rig.moving!=null or host.rig.anchor!=null or host.nodes.drag!=null or host.picking.dragging_frame or not host.picking.pending_frame.is_empty() or not host.picking.trace.is_empty()
+
+func cancel_gestures(reset_pose=false):
+	if not is_instance_valid(host):return
+	if motion_visible():
+		host.clips.pad.drag=""
+		host.clips.pad.selected=-1
+		host.clips.lane.cancel()
+		if reset_pose:leave_motion()
+	var g=host.group_keys
+	if g.active:
+		g.cancel_drag()
+		if reset_pose:
+			g.cancel_scrub()
+			if g.pending():
+				g.discard()
+				g.notice=L10n.t("Незаписанный черновик отменён при переходе или сохранении.")
+		g.refresh()
+	if host.keys.moving>=0:host.keys.cancel()
+	if reset_pose:
+		host.keys.cancel_scrub()
+		host.workspace.desk.cancel_shared_drag()
+	host.warp_tool.cancel()
+	host.weights.cage_pose.stop(host.weights)
+	host.weights.points.cancel()
+	host.weights.cancel()
+	host.influences.cancel_scrub()
+	host.influences.dragging=false
+	host.influences.heat.cancel(host.influences)
+	host.patch_tool.cancel()
+	host.surface.cancel()
+	if reset_pose:host.joins.pick.button_pressed=false
+	if host.rig.mode.selected!=host.rig.OFF or host.rig.has_preview():host.rig.cancel(reset_pose)
+	host.pen._cancel()
+	if reset_pose or host.workspace.layers.primitive_drag:host.workspace.layers.cancel_primitive()
+	host.nodes.cancel_drag()
+	host.nodes.links.cancel()
+	if host.picking.dragging_frame:host.picking.clear_drag()
+	host.picking.pending_frame={}
+	host.picking.trace.clear()
+	host.picking.swallow_release=false
+	host.snap.clear()
+	canvas.queue_redraw()
+
+func choose(id):
+	if not active or not is_instance_valid(current_scene) or not supports(id):return
+	if id in MOTION_MODES and motion_visible():
+		if motion_protected(id):leave_motion();refresh();return
+		leave_motion()
+		refresh()
+	if locked:return
+	if id in ["svg","import"] and (gesture_active() or host.rig.has_preview()):return
+	if id=="frame" and not host.picking.frame_allowed():return
+	if id in ["nodes","pen"] and (not host.chosen is Art or not host.picking.allowed(host.chosen)):
+		refresh()
+		return
+	cancel_gestures(true)
+	if id in ["line","outline","form","rectangle","ellipse"]:host.workspace.layers.run(id)
+	elif id in ["slide","seam","linewarp","linebone","physics","fx","xy"]:host.workspace.desk.activate(id)
+	else:host.workspace.run(id)
+	if id in RIG_MODES and host.rig.mode.selected==RIG_MODES.find(id):mode=id
+	elif id=="nodes" and host.nodes.toggle.button_pressed:mode=id
+	elif host.pen.enabled.button_pressed:mode="pen"
+	elif host.workspace.layers.primitive_mode!="":mode=host.workspace.layers.primitive_mode
+	elif id in ["pick","lasso","marquee","frame"] and host.picking.mode==id:mode=id
+	if MODE_CATEGORY.has(id) and MODE_CATEGORY.get(mode,"")==MODE_CATEGORY[id]:show_category(MODE_CATEGORY[id],false)
+	refresh()
+	canvas.grab_focus()
+
+func history(redo):
+	if not active or not is_instance_valid(current_scene) or current_scene!=EditorInterface.get_edited_scene_root():return
+	if motion_visible():
+		leave_motion()
+		refresh()
+		return
+	var g=host.group_keys
+	var in_key=host.keys.editing()
+	if locked and not g.active and not in_key:return
+	if g.active and (g.pending() or not g.drag.is_empty() or g.scrubbing):
+		if redo:
+			g.fail(L10n.t("Сначала запишите или отмените черновик."))
+			return
+		if not g.drag.is_empty():g.cancel_drag()
+		elif g.scrubbing:g.cancel_scrub()
+		else:g.discard()
+		g.refresh()
+		return
+	if in_key and (host.keys.moving>=0 or host.keys.scrub):
+		host.keys.cancel()
+		host.keys.cancel_scrub()
+		refresh()
+		return
+	if host.rig.has_preview():
+		cancel_gestures(true)
+		refresh()
+		return
+	if not g.active and not in_key:cancel_gestures(true)
+	var h=host.get_undo_redo()
+	var undo=h.get_history_undo_redo(h.get_object_history_id(current_scene))
+	if undo==null:return
+	if redo and undo.has_redo():undo.redo()
+	elif not redo and undo.has_undo():undo.undo()
+	host.history_changed()
+	host.sync()
+	refresh()
+
+func refresh():
+	if not active or updating:return
+	host.context_inspector.schedule()
+	updating=true
+	if motion_visible() and motion_protected():leave_motion()
+	locked=motion_visible() or host.group_keys.active or host.workspace.key_held() or host.keys.editing() or not host.workspace.layers.pose_lock_reason().is_empty()
+	if host.group_keys.active or host.group_keys.panel.is_visible_in_tree():mode="group_keys"
+	elif host.keys.panel.is_visible_in_tree() or host.workspace.key_held():mode="keys"
+	elif host.motors.is_visible_in_tree():mode="motors"
+	elif host.clips.is_visible_in_tree():mode="xy" if host.clips.source.selected==1 else "clips"
+	elif host.warp_tool.active:mode="warp"
+	elif host.influences.panel.is_visible_in_tree():mode="fx"
+	elif host.joins.is_visible_in_tree():mode="joins"
+	elif host.patch_tool.panel.is_visible_in_tree():mode="patch"
+	elif host.surface.is_visible_in_tree():mode="surface"
+	elif host.weights.panel.is_visible_in_tree() and host.rig.mode.selected==host.rig.OFF:mode="weights"
+	elif host.rig.mode.selected>0:mode=RIG_MODES[host.rig.mode.selected]
+	elif host.nodes.toggle.button_pressed:mode="nodes"
+	elif host.pen.enabled.button_pressed:mode="pen"
+	elif host.workspace.layers.primitive_mode!="":mode=host.workspace.layers.primitive_mode
+	elif host.picking.mode in ["pick","marquee","lasso","frame"]:mode=host.picking.mode
+	elif mode in RIG_MODES or mode in ["frame","pen","rectangle","ellipse","warp","weights"]+FX_MODES+KEY_MODES+MOTION_MODES:
+		mode="pick"
+		host.picking.mode="pick"
+	if mode=="nodes" and (not host.chosen is Art or not host.nodes.toggle.button_pressed):mode="pick"
+	if mode!=last_mode:
+		last_mode=mode
+		if MODE_CATEGORY.has(mode):
+			show_category(MODE_CATEGORY[mode])
+			reveal_mode.call_deferred(mode)
+	mode_caption.text="  "+(modes[mode].tooltip_text if modes.has(mode) else mode)
+	mode_caption.tooltip_text=mode_caption.text
+	var rig=host.rig
+	var rigged=is_instance_valid(rig.root) and rig.root.is_inside_tree() and rig.root.is_visible_in_tree() and is_instance_valid(rig.skeleton())
+	var preview=rig.has_preview()
+	for id in modes:
+		modes[id].set_pressed_no_signal(mode==id)
+		modes[id].disabled=locked or (id in ["nodes","pen"] and (not host.chosen is Art or not host.picking.allowed(host.chosen))) or (id in RIG_MODES and (not rigged or (id!="bind" and host.workspace.layers.protected(rig.root,true))))
+	modes.frame.disabled=locked or preview or not host.picking.frame_allowed()
+	document_button.disabled=locked or preview or not rigged
+	bones_button.disabled=not rigged
+	bones_button.set_pressed_no_signal(bones_visible)
+	modes.warp.disabled=locked or preview or host.warp_tool.drawings().is_empty()
+	modes.weights.disabled=locked or preview or (not host.chosen is Layer and host.weights.selection_owner()==null)
+	for id in FX_MODES:modes[id].disabled=locked or preview or not host.chosen is Art or host.workspace.layers.protected(host.chosen)
+	modes.keys.disabled=locked or preview or not host.chosen is Art or host.workspace.layers.protected(host.chosen)
+	modes.group_keys.disabled=locked or preview or host.picking.roots.is_empty()
+	for id in MOTION_MODES:
+		modes[id].disabled=(locked and not motion_visible()) or preview or motion_protected(id)
+	if SceneLink.selected(EditorInterface.get_edited_scene_root()):
+		for id in modes:
+			if id not in ["pick","lasso","marquee"]:modes[id].disabled=true
+		document_button.disabled=true
+	end_motion_button.visible=motion_visible()
+	end_key_button.visible=host.keys.editing() or host.workspace.key_held()
+	resume_key_button.visible=host.workspace.key_held()
+	exit_scroll.visible=end_motion_button.visible or end_key_button.visible or resume_key_button.visible
+	actions_button.disabled=locked or preview or host.picking.roots.is_empty() or mode not in ["pick","marquee","lasso"]
+	create_figure.disabled=locked or preview
+	var library_reason=host.workspace.library.placement_reason()
+	svg_button.disabled=locked or preview or not library_reason.is_empty()
+	folder_button.disabled=svg_button.disabled
+	host.workspace.layers.edit_new.disabled=locked or preview or (is_instance_valid(host.chosen) and host.workspace.layers.protected(host.chosen))
+	var source=host.reimporter.source_for(host.chosen)
+	source_button.disabled=locked or preview or gesture_active() or not is_instance_valid(source) or host.workspace.layers.protected(source,true)
+	source_button.tooltip_text=(L10n.t("Обновить источник · ")+str(source.svg_source.file)) if is_instance_valid(source) else L10n.t("Выберите импортированный рисунок или его папку. Для обычной Texture2D нет исходных кривых.")
+	for id in draw_buttons:draw_buttons[id].disabled=locked or preview or (is_instance_valid(host.chosen) and host.workspace.layers.protected(host.chosen))
+	targets.select(host.picking.target_kind)
+	targets.disabled=locked or mode=="frame" or mode in RIG_MODES or mode in ["warp","weights"]+FX_MODES+KEY_MODES+MOTION_MODES
+	var node=host.nodes
+	var can_edit=not locked and host.chosen is Art and host.picking.allowed(host.chosen)
+	paths.clear()
+	for i in node.picker.item_count:paths.add_item(node.picker.get_item_text(i))
+	if node.picker.selected>=0 and node.picker.selected<paths.item_count:paths.select(node.picker.selected)
+	paths.disabled=not can_edit or mode!="nodes"
+	tangent.select(node.tangents.selected)
+	tangent.disabled=paths.disabled
+	snap_button.set_pressed_no_signal(host.snap.magnet.button_pressed)
+	snap_button.disabled=paths.disabled
+	sharpen.disabled=paths.disabled or node.selection.is_empty()
+	fill_button.disabled=not can_edit or not is_instance_valid(host.workspace.layers.closed_shape(host.chosen))
+	var key_history=host.keys.editing() or (host.group_keys.active and not host.group_keys.pending() and host.group_keys.drag.is_empty() and not host.group_keys.scrubbing)
+	undo_button.disabled=(locked and not key_history) or preview
+	redo_button.disabled=undo_button.disabled
+	refresh_rig(rig,rigged)
+	pen_tools.visible=mode=="pen"
+	node_tools.visible=mode=="nodes"
+	pose_mode.disabled=paths.disabled or node.drag!=null
+	pose_mode.select(node.pose.mode)
+	var posing=node.in_pose() and node_tools.visible
+	for ctrl in rest_controls:ctrl.visible=not posing
+	pose_driver.visible=posing
+	pose_value.visible=posing
+	if posing:
+		var a=node.art
+		var editor=node.pose
+		var drivers=editor.drivers(a)
+		pose_driver.clear()
+		for token in drivers:
+			pose_driver.add_item(editor.source_name(a,token))
+			pose_driver.set_item_metadata(pose_driver.item_count-1,token)
+		pose_driver.select(drivers.find(editor.token))
+		var bone=editor.token!="@manual" and editor.Param.find_source(a.figure,editor.token) is Bone2D
+		pose_value.max_value=180 if bone else 100
+		pose_value.min_value=-pose_value.max_value
+		pose_value.suffix="°" if bone else "%"
+		pose_value.set_value_no_signal(editor.value(a,editor.token))
+		pose_driver.disabled=pose_mode.disabled
+		pose_value.editable=not pose_mode.disabled
+		paths.disabled=pose_mode.disabled
+		tangent.disabled=paths.disabled
+	style_slot.visible=not posing and not locked and (mode in ["nodes","pen","rectangle","ellipse"] or (mode=="pick" and host.chosen is Art and category=="draw"))
+	if pen_tools.visible:
+		pen_paths.clear()
+		for i in host.pen.list.item_count:pen_paths.add_item(host.pen.list.get_item_text(i))
+		pen_paths.select(host.pen.list.selected)
+		pen_paths.disabled=not can_edit
+		pen_close.disabled=not can_edit or host.pen.close_btn.disabled
+		pen_new.disabled=not can_edit
+		pen_finish.disabled=not can_edit
+		pen_hint.text=host.pen.hint.text
+		pen_hint.tooltip_text=pen_hint.text
+	info.text=(str(host.chosen.name)+" · " if is_instance_valid(host.chosen) else "")+node.info.text if mode=="nodes" else L10n.t("%d объектов · колесо масштаб · СКМ панорама")%host.picking.roots.size()
+	notice.text=(L10n.t("Просмотр движения · редактируйте дорожки, значения или поле XY. К основе · выход — восстановить рисунок.") if motion_visible() else (L10n.t("Групповой ключ: запишите или отмените черновик; затем Завершить.") if host.group_keys.active else (L10n.t("Ключ формы: правьте ненулевую позу; В основу завершает режим.") if host.keys.editing() else L10n.t("Ключ удержан или открыт предпросмотр. Здесь только просмотр."))) if locked else (L10n.t("FK предпросмотр · изменения не записаны. Применить или сбросить; смена режима/сцены и сохранение сбрасывают.") if preview else L10n.t("Общий проект и история · Перо, примитивы, узлы, связь с узлом, цепь, rest, привязка и FK. Warp, сетка, связи и температуры, стыки, AutoPatch, поверхность, ключи формы и общие параметры. Моторчики, клипы и поле XY используют общие дорожки и предпросмотр. Мягкий контур пока 2D.")))
+	notice.tooltip_text=notice.text
+	if motion_visible():notice.text=L10n.t("Пробный просмотр   ·   «К основе» вернёт исходную позу")
+	if not locked and not preview:notice.text=L10n.t("%d объектов · колесо — масштаб · СКМ — панорама")%host.picking.roots.size()
+	if SceneLink.selected(EditorInterface.get_edited_scene_root()):
+		notice.text=L10n.t("Связанный экземпляр · откройте оригинал или сделайте независимым (ПКМ / Библиотека)")
+		notice.tooltip_text=notice.text
+		create_figure.disabled=true
+		for id in draw_buttons:draw_buttons[id].disabled=true
+	rig_hint.tooltip_text=rig_hint.text
+	host.brush_quick.refresh()
+	sync_context_rows()
+	updating=false
+	canvas.queue_redraw()
+
+func refresh_rig(rig,rigged):
+	var enabled=mode in RIG_MODES and rigged
+	rig_tools.visible=enabled
+	rig_hint.visible=enabled
+	node_tools.visible=not enabled
+	if not enabled:return
+	var numeric_mode=mode in ["joint","pose"]
+	var binding=mode=="bind"
+	rig_bones.visible=numeric_mode
+	rig_layers.visible=binding
+	rig_x.visible=mode=="joint"
+	rig_y.visible=rig_x.visible
+	rig_angle.visible=mode=="pose"
+	rig_numeric.visible=numeric_mode
+	rig_unlink.visible=binding
+	rig_apply.visible=mode=="pose"
+	rig_reset.visible=mode=="pose"
+	rig_numeric.text=L10n.t("Задать конец · rest") if mode=="joint" else L10n.t("Предпросмотр угла FK")
+	rig_bones.clear()
+	for i in rig.bone_choice.item_count:rig_bones.add_item(rig.bone_choice.get_item_text(i))
+	if rig.bone_choice.selected>=0 and rig.bone_choice.selected<rig_bones.item_count:rig_bones.select(rig.bone_choice.selected)
+	rig_layers.clear()
+	for i in rig.layer.item_count:
+		rig_layers.add_item(rig.layer.get_item_text(i))
+		rig_layers.set_item_tooltip(i,rig.layer.get_item_tooltip(i))
+	if rig.layer.selected>=0 and rig.layer.selected<rig_layers.item_count:rig_layers.select(rig.layer.selected)
+	rig_x.set_value_no_signal(rig.coordinate_x.value)
+	rig_y.set_value_no_signal(rig.coordinate_y.value)
+	rig_angle.set_value_no_signal(rig.angle.value)
+	var numeric_allowed=not locked and not rig.numeric_apply.disabled
+	rig_bones.disabled=not numeric_allowed
+	rig_x.editable=numeric_allowed
+	rig_y.editable=numeric_allowed
+	rig_angle.editable=numeric_allowed
+	rig_numeric.disabled=not numeric_allowed
+	rig_layers.disabled=locked or rig_layers.item_count==0
+	var target_valid=rig.layer.selected>=0 and rig.layer.selected<rig.targets.size() and not host.workspace.layers.protected(rig.targets[rig.layer.selected],true)
+	rig_unlink.disabled=locked or rig.unlink.disabled or not target_valid
+	rig_apply.disabled=locked or not rig.has_preview() or rig.moving!=null or host.workspace.layers.protected(rig.root,true)
+	rig_reset.disabled=not rig.has_preview()
+	rig_hint.text=rig.hint.text if mode!="pose" else L10n.t("FK · тяните середину кости или задайте угол относительно rest. Применить FK — одна запись Undo; Сброс — без записи.")
+
+func preview_blocked_for_magnet():
+	return not host.workspace.layers.pose_lock_reason().is_empty() or host.rig.has_preview()
+
+func route(e):
+	if not active or not is_instance_valid(current_scene):return false
+	var g=host.group_keys
+	var k=host.keys
+	if g.active or k.editing():
+		if e is InputEventKey and e.pressed and not e.echo and e.is_command_or_control_pressed() and e.keycode in [KEY_Z,KEY_Y]:
+			history(e.keycode==KEY_Y or e.shift_pressed)
+			return true
+		if g.active:g.input(e)
+		else:k.input(e)
+		refresh()
+		return true
+	if motion_visible():
+		if e is InputEventKey and e.pressed and not e.echo:
+			if e.keycode==KEY_ESCAPE:
+				leave_motion();refresh();return true
+			if e.is_command_or_control_pressed() and e.keycode in [KEY_Z,KEY_Y]:
+				history(false);return true
+		if host.clips.pad.drag!="" and e is InputEventMouseMotion and (e.button_mask&MOUSE_BUTTON_MASK_LEFT)==0:
+			host.clips.pad.drag=""
+			host.clips.pad.selected=-1
+			refresh()
+			return true
+		if host.clips.pad.input(e):refresh();return true
+		return false
+	if locked:return false
+	if e is InputEventKey and e.pressed and not e.echo:
+		if e.alt_pressed and not e.is_command_or_control_pressed() and not e.shift_pressed:
+			match e.keycode:
+				KEY_V:choose("pick");return true
+				KEY_R:choose("marquee");return true
+				KEY_L:choose("lasso");return true
+				KEY_N:choose("nodes");return true
+				KEY_G:choose("frame");return true
+				KEY_M:
+					if mode in ["nodes","pen"] and not preview_blocked_for_magnet():
+						host.snap.magnet.button_pressed=not host.snap.magnet.button_pressed
+						refresh();return true
+				KEY_UP:host.picking.parent_choice();refresh();return true
+		if e.is_command_or_control_pressed() and e.keycode in [KEY_Z,KEY_Y]:
+			history(e.keycode==KEY_Y or e.shift_pressed);return true
+	if mode=="warp" and host.warp_tool.active:
+		if host.warp_tool.input(e):refresh();return true
+		return false
+	if mode=="fx" and host.influences.panel.is_visible_in_tree():
+		if host.influences.editing() and host.influences.input(e):refresh();return true
+		return false
+	if mode=="joins" and host.joins.is_visible_in_tree():
+		if host.joins.input(e):refresh();return true
+		return false
+	if mode=="patch" and host.patch_tool.panel.is_visible_in_tree():
+		if host.patch_tool.editing() and host.patch_tool.input(e):refresh();return true
+		return false
+	if mode in KEY_MODES:return false
+	if mode=="surface" and host.surface.is_visible_in_tree():
+		if host.surface.input(e):refresh();return true
+		return false
+	if mode=="weights" and host.weights.panel.is_visible_in_tree():
+		if host.weights.editing() and host.weights.input(e):refresh();return true
+		return false
+	if host.workspace.layers.primitive_mode!="":
+		if host.workspace.layers.primitive_drag and e is InputEventMouseMotion and (e.button_mask&MOUSE_BUTTON_MASK_LEFT)==0:
+			host.workspace.layers.cancel_primitive();refresh();return true
+		if host.workspace.layers.primitive_input(e):refresh();return true
+		return false
+	if mode=="pen" and host.pen.enabled.button_pressed:
+		if host.pen.draft and e is InputEventMouseMotion and (e.button_mask&MOUSE_BUTTON_MASK_LEFT)==0:
+			host.pen._cancel();refresh();return true
+		if host.pen._forward_canvas_gui_input(e):refresh();return true
+		return false
+	if mode in RIG_MODES and host.rig.mode.selected>0:
+		if host.rig.moving!=null and e is InputEventMouseMotion and (e.button_mask&MOUSE_BUTTON_MASK_LEFT)==0:
+			host.rig.cancel(false)
+			refresh()
+			return true
+		if host.rig.input(e):
+			if host.rig.moving!=null:host.rig.refresh_numeric()
+			refresh()
+			return true
+		return false
+	if mode=="nodes" and host.nodes.toggle.button_pressed:
+		if host.nodes.drag!=null and e is InputEventMouseMotion and (e.button_mask&MOUSE_BUTTON_MASK_LEFT)==0:
+			host.nodes.cancel_drag()
+			refresh()
+			return true
+		if host.nodes._forward_canvas_gui_input(e):refresh();return true
+		if host.picking.passive(e,true):refresh();return true
+		return false
+	if mode=="frame":
+		if host.picking.handle(e):refresh();return true
+		return false
+	if host.workspace.layers.canvas_input(e):refresh();return true
+	if host.picking.handle(e):refresh();return true
+	return false

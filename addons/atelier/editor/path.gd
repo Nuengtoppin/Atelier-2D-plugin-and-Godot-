@@ -1,5 +1,6 @@
 @tool
 extends RefCounted
+const L10n = preload("localization.gd")
 
 const NUMBER = "[-+]?(?:[0-9]+\\.?[0-9]*|\\.[0-9]+)(?:[eE][-+]?[0-9]+)?"
 const COUNTS = {"M":2, "L":2, "H":1, "V":1, "C":6, "S":4, "Q":4, "T":2, "A":7, "Z":0}
@@ -20,7 +21,7 @@ static func cubic(curve:Curve2D,p:Vector2,a:Vector2,b:Vector2,end:Vector2):
 # Arc control polygon is an approximation (Curve2D is cubic).
 static func arc(curve:Curve2D,p:Vector2,end:Vector2,v:PackedFloat64Array)->String:
 	if v[3] not in [0.0,1.0] or v[4] not in [0.0,1.0]:
-		return "Флаги A должны быть 0/1 и разделены."
+		return L10n.t("Флаги A должны быть 0/1 и разделены.")
 	if p==end:return ""
 	var rx=absf(v[0])
 	var ry=absf(v[1])
@@ -30,14 +31,14 @@ static func arc(curve:Curve2D,p:Vector2,end:Vector2,v:PackedFloat64Array)->Strin
 	var phi=deg_to_rad(fposmod(v[2],360))
 	var d=((p-end)/2.0).rotated(-phi)
 	var k=d.x*d.x/(rx*rx)+d.y*d.y/(ry*ry)
-	if not is_finite(k):return "Слишком большая дуга A."
+	if not is_finite(k):return L10n.t("Слишком большая дуга A.")
 	if k>1.0:
 		rx*=sqrt(k)
 		ry*=sqrt(k)
 	var ux=d.x/rx
 	var uy=d.y/ry
 	var den=ux*ux+uy*uy
-	if den<=0.0:return "Некорректная дуга A."
+	if den<=0.0:return L10n.t("Некорректная дуга A.")
 	var ratio=sqrt(maxf(0.0,(1.0-den)/den))
 	if v[3]==v[4]:ratio=-ratio
 	var local=Vector2(rx*ratio*uy,-ry*ratio*ux)
@@ -58,7 +59,7 @@ static func arc(curve:Curve2D,p:Vector2,end:Vector2,v:PackedFloat64Array)->Strin
 		var a=from+Vector2(-rx*sin(t),ry*cos(t)).rotated(phi)*f
 		var to=end if i==count-1 else center+Vector2(rx*cos(u),ry*sin(u)).rotated(phi)
 		var b=to-Vector2(-rx*sin(u),ry*cos(u)).rotated(phi)*f
-		if not a.is_finite() or not b.is_finite() or not to.is_finite():return "Некорректные координаты дуги A."
+		if not a.is_finite() or not b.is_finite() or not to.is_finite():return L10n.t("Некорректные координаты дуги A.")
 		cubic(curve,from,a,b,to)
 		from=to
 	return ""
@@ -78,21 +79,21 @@ static func parse(shape, data: String) -> String:
 			i += 1
 		var op := cmd.to_upper()
 		if not COUNTS.has(op):
-			return "Неизвестная команда «%s»" % cmd
+			return L10n.t("Неизвестная команда «%s»") % cmd
 		if curve.point_count == 0 and op != "M":
-			return "Ожидается M"
+			return L10n.t("Ожидается M")
 		if op == "M" and curve.point_count > 0:
-			return "Составной контур или отверстие"
+			return L10n.t("Составной контур или отверстие")
 		if op == "Z":
 			if i != parts.size():
-				return "Составной контур после Z"
+				return L10n.t("Составной контур после Z")
 			shape.closed = true
 			break
 		var n: int = COUNTS[op]
 		var values := PackedFloat64Array()
 		for j in n:
 			if i >= parts.size() or not parts[i].is_valid_float() or not is_finite(float(parts[i])):
-				return "Ошибка координат " + cmd
+				return L10n.t("Ошибка координат ") + cmd
 			values.append(float(parts[i]))
 			i += 1
 		var base := Vector2.ZERO if cmd == op else p
@@ -103,17 +104,17 @@ static func parse(shape, data: String) -> String:
 			end.y = base.y + values[0]
 		else:
 			end = base + Vector2(values[-2], values[-1])
-		if not end.is_finite():return "Некорректные координаты " + cmd
+		if not end.is_finite():return L10n.t("Некорректные координаты ") + cmd
 		match op:
 			"C","S":
 				var a:=base+Vector2(values[0],values[1]) if op=="C" else (2*p-control if previous in ["C","S"] else p)
 				var b:=base+Vector2(values[-4],values[-3])
-				if not a.is_finite() or not b.is_finite():return "Некорректные ручки " + cmd
+				if not a.is_finite() or not b.is_finite():return L10n.t("Некорректные ручки ") + cmd
 				cubic(curve,p,a,b,end)
 				control=b
 			"Q","T":
 				var a:=base+Vector2(values[0],values[1]) if op=="Q" else (2*p-control if previous in ["Q","T"] else p)
-				if not a.is_finite():return "Некорректные ручки " + cmd
+				if not a.is_finite():return L10n.t("Некорректные ручки ") + cmd
 				cubic(curve,p,p.lerp(a,2.0/3.0),end.lerp(a,2.0/3.0),end)
 				control=a
 			"A":
@@ -126,6 +127,6 @@ static func parse(shape, data: String) -> String:
 		if op == "M":
 			cmd = "L" if cmd == "M" else "l"
 	if curve.point_count < 2:
-		return "Пустой контур"
+		return L10n.t("Пустой контур")
 	shape.curve = curve
 	return ""

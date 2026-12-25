@@ -1,5 +1,6 @@
 @tool
 extends RefCounted
+const L10n = preload("localization.gd")
 
 const Art=preload("../runtime/art.gd")
 const Patch=preload("../runtime/autopatch.gd")
@@ -38,7 +39,7 @@ func setup(plugin):
 		row.add_child(picker)
 	source.item_selected.connect(func(_i):choose())
 	mask.item_selected.connect(func(_i):select_mask())
-	enabled.text="Включён"
+	enabled.text=L10n.t("Включён")
 	row.add_child(enabled)
 	enabled.toggled.connect(func(on):
 		cancel()
@@ -46,14 +47,14 @@ func setup(plugin):
 		var data=ink.patch_rule.duplicate(true)
 		data.enabled=on
 		save(data))
-	button(row,"Весь штрих",all)
-	button(row,"Снять",clear)
+	button(row,L10n.t("Весь штрих"),all)
+	button(row,L10n.t("Снять"),clear)
 	var tools=HBoxContainer.new()
 	panel.add_child(tools)
-	brush.text="Разметка"
+	brush.text=L10n.t("Разметка")
 	brush.toggle_mode=true
 	tools.add_child(brush)
-	band.text="Отсечь заливку"
+	band.text=L10n.t("Отсечь заливку")
 	tools.add_child(band)
 	band.toggled.connect(func(on):
 		if not valid():return
@@ -70,23 +71,23 @@ func setup(plugin):
 			host.stop_move()
 			host.rig.select(host.rig.OFF)
 		refresh())
-	for label in ["Скрывать внутри","Оставлять","Ластик"]:modes.add_item(label)
+	for label in [L10n.t("Скрывать внутри"),L10n.t("Оставлять"),L10n.t("Ластик")]:modes.add_item(label)
 	tools.add_child(modes)
 	var label=Label.new()
-	label.text="Радиус"
+	label.text=L10n.t("Радиус")
 	tools.add_child(label)
 	size.min_value=2
 	size.max_value=100
 	size.value=12
 	size.suffix="px"
 	tools.add_child(size)
-	size.value_changed.connect(func(_v):host.update_overlays())
+	size.value_changed.connect(func(_v):host.redraw_atelier())
 	var help=Label.new()
-	help.text="Бирюзовый — скрывать   ·   Золотой — оставить   ·   ПКМ — стереть"
+	help.text=L10n.t("Бирюзовый — скрывать   ·   Золотой — оставить   ·   ПКМ — стереть")
 	tools.add_child(help)
 	hint.clip_text=true
 	panel.add_child(hint)
-	plugin.workspace.add_page(panel,"Автопатч")
+	plugin.workspace.add_page(panel,L10n.t("Автопатч"))
 	panel.visibility_changed.connect(func():
 		if panel.is_visible_in_tree():sync(true)
 		else:stop())
@@ -99,7 +100,7 @@ func close():
 func cancel():
 	drag={}
 	cursor=Vector2.INF
-	host.update_overlays()
+	host.redraw_atelier()
 
 func stop():
 	cancel()
@@ -109,7 +110,7 @@ func editing():
 	return panel.is_visible_in_tree() and brush.button_pressed and valid()
 
 func valid():
-	return not host.group_keys.active and is_instance_valid(ink) and is_instance_valid(target) and ink.is_inside_tree() and not host.workspace.layers.protected(ink) and target.is_inside_tree() and ink!=target and ink.figure==target.figure and shape and fill and shape in ink.document.get("shapes",[]) and fill in target.document.get("shapes",[])
+	return not host.group_keys.active and is_instance_valid(ink) and is_instance_valid(target) and ink.is_inside_tree() and not host.workspace.layers.protected(ink) and target.is_inside_tree() and (not host.edit_screen.active or not host.workspace.layers.protected(target)) and ink!=target and ink.figure==target.figure and shape and fill and shape in ink.document.get("shapes",[]) and fill in target.document.get("shapes",[])
 
 func writable():
 	return source_writable() and valid()
@@ -128,6 +129,7 @@ func sync(force=false):
 	var sig=str([root,host.chosen])
 	for n in nodes:
 		if not n is Art or n.figure!=root:continue
+		if host.edit_screen.active and host.workspace.layers.protected(n):continue
 		for s in n.document.get("shapes",[]):
 			if not s.curve or s.curve.point_count<2:continue
 			items.append([n,s])
@@ -147,11 +149,12 @@ func sync(force=false):
 			if picker==source and (s.stroke.a<=0 or s.width<=0) and (not s.closed or s.fill.a<=0):continue
 			if picker==mask and (not s.closed or s.fill.a<=0):continue
 			var index=picker.item_count
-			picker.add_item(("Рисунок · " if picker==source else "Заливка · ")+str(n.name)+" / "+s.svg_id)
+			picker.add_item((L10n.t("Рисунок · ") if picker==source else L10n.t("Заливка · "))+str(n.name)+" / "+s.svg_id)
 			picker.set_item_metadata(index,pair)
 			picker.set_item_tooltip(index,str(root.get_path_to(n))+" / "+s.svg_id)
-			if picker==source and (n==host.chosen or (chosen<0 and not n.patch_rule.is_empty())):chosen=index
+			if picker==source and (n==host.chosen or (not host.edit_screen.active and chosen<0 and not n.patch_rule.is_empty())):chosen=index
 	if chosen>=0:source.select(chosen)
+	elif host.edit_screen.active:source.select(-1)
 	choose()
 
 func choose():
@@ -167,7 +170,7 @@ func choose():
 			var item=mask.get_item_metadata(i)
 			mask.set_item_disabled(i,item[0]==ink)
 			if item[0]==ink:continue
-			if mask.selected<0 and ink.patch_rule.is_empty():mask.select(i)
+			if not host.edit_screen.active and mask.selected<0 and ink.patch_rule.is_empty():mask.select(i)
 			if ink.patch_mask==item[0] and ink.patch_rule.get("mask")==item[1].svg_id:
 				mask.select(i)
 	select_mask()
@@ -189,16 +192,16 @@ func refresh():
 	if brush.disabled:stop()
 	enabled.disabled=not linked()
 	enabled.set_pressed_no_signal(linked() and ink.patch_rule.enabled)
-	if not valid():hint.text="Выберите штрих и закрытую заливку на разных рисунках одной Figure."
+	if not valid():hint.text=L10n.t("Выберите штрих и закрытую заливку на разных рисунках одной Figure.")
 	elif linked() and ink.clip_warning!="":hint.text=ink.clip_warning
-	elif brush.disabled:hint.text="Для залитой полосы включите «Отсечь заливку». Маска должна пересекать край."
-	elif not linked() and not ink.patch_rule.is_empty():hint.text="У рисунка есть другая привязка. Первый мазок заменит её. Ctrl+Z вернёт прежнюю."
-	elif not ink.is_visible_in_tree() or not target.is_visible_in_tree():hint.text="Один из рисунков скрыт."
+	elif brush.disabled:hint.text=L10n.t("Для залитой полосы включите «Отсечь заливку». Маска должна пересекать край.")
+	elif not linked() and not ink.patch_rule.is_empty():hint.text=L10n.t("У рисунка есть другая привязка. Первый мазок заменит её. Ctrl+Z вернёт прежнюю.")
+	elif not ink.is_visible_in_tree() or not target.is_visible_in_tree():hint.text=L10n.t("Один из рисунков скрыт.")
 	elif ink.get_index()<target.get_index() and ink.get_parent()==target.get_parent() and ink.z_index==target.z_index:
-		hint.text="Заливка рисуется поверх штриха. Для видимых исключений поместите штрих ниже в дереве."
-	elif linked() and not ink.patch_rule.enabled:hint.text="Эффект выключен. Включите его для просмотра."
-	else:hint.text="Ведите ЛКМ по штриху. Shift — оставить. Esc — отменить. Выключите разметку для чистого просмотра."
-	host.update_overlays()
+		hint.text=L10n.t("Заливка рисуется поверх штриха. Для видимых исключений поместите штрих ниже в дереве.")
+	elif linked() and not ink.patch_rule.enabled:hint.text=L10n.t("Эффект выключен. Включите его для просмотра.")
+	else:hint.text=L10n.t("Ведите ЛКМ по штриху. Shift — оставить. Esc — отменить. Выключите разметку для чистого просмотра.")
+	host.redraw_atelier()
 
 func data_for(spans):
 	return {"source":shape.svg_id,"count":shape.curve.point_count,"closed":shape.closed,"mask":fill.svg_id,"enabled":true,"band":linked() and ink.patch_rule.get("band",false),"spans":spans}
@@ -206,7 +209,7 @@ func data_for(spans):
 func save(data):
 	if not source_writable() or (not data.is_empty() and not valid()):return
 	var h=host.get_undo_redo()
-	h.create_action("Автопатч · штрих",UndoRedo.MERGE_DISABLE,ink)
+	h.create_action(L10n.t("Автопатч · штрих"),UndoRedo.MERGE_DISABLE,ink)
 	h.add_do_property(ink,"patch_mask",null if data.is_empty() else target)
 	h.add_do_property(ink,"patch_rule",data)
 	h.add_undo_property(ink,"patch_mask",ink.patch_mask)
@@ -231,7 +234,7 @@ func clear():
 	if source_writable() and not ink.patch_rule.is_empty():save({})
 
 func xf():
-	return ink.get_viewport_transform()*ink.global_transform*shape.matrix
+	return host.canvas_for(ink)*shape.matrix
 
 func draw(overlay):
 	if not editing():return
@@ -239,7 +242,12 @@ func draw(overlay):
 	var path=ink.contour(shape,marks)
 	var spans=drag.spans if drag else (ink.patch_rule.spans if linked() else [])
 	var x=xf()
-	var result=Patch.cut(path,marks,spans,Patch.mask_path(ink,shape,target,fill.svg_id))
+	var mask_path=Patch.mask_path(ink,shape,target,fill.svg_id)
+	if host.edit_screen.active and mask_path.size()>2:
+		var boundary=x*mask_path
+		boundary.append(boundary[0])
+		overlay.draw_polyline(boundary,Color("f9bb48",0.8),1.8,true)
+	var result=Patch.cut(path,marks,spans,mask_path)
 	for pair in result.pieces:
 		var color=Color("f9bb48") if pair[2]==Patch.KEEP else (Color("32e6cd") if pair[2]==Patch.HIDE else Color("adbfdf"))
 		overlay.draw_line(x*pair[0],x*pair[1],color,4 if pair[3] else 2,true)
@@ -270,7 +278,9 @@ func dab(p):
 			drag.spans=Patch.paint(drag.spans,a,b,drag.mode)
 
 func input(e):
-	if not writable():return false
+	if not writable():
+		cancel()
+		return false
 	if e is InputEventKey and e.pressed:
 		if e.keycode==KEY_ESCAPE:
 			if drag:cancel()
@@ -280,11 +290,14 @@ func input(e):
 	if not e is InputEventMouse:return false
 	cursor=e.position
 	if e is InputEventMouseMotion:
+		if drag and host.edit_screen.active and not e.button_mask & (1 << (drag.button-1)):
+			cancel()
+			return true
 		if drag:
 			var count=maxi(1,ceili(last.distance_to(cursor)/size.value))
 			for j in count:dab(last.lerp(cursor,float(j+1)/count))
 			last=cursor
-		host.update_overlays()
+		host.redraw_atelier()
 		return not drag.is_empty()
 	if not e is InputEventMouseButton or e.button_index not in [1,2]:return false
 	if e.pressed:
@@ -303,6 +316,6 @@ func input(e):
 		var spans=drag.spans
 		drag={}
 		if spans!=(ink.patch_rule.spans if linked() else []):save(data_for(spans) if spans or (linked() and ink.patch_rule.get("band",false)) else {})
-	host.update_overlays()
+	host.redraw_atelier()
 	return true
 

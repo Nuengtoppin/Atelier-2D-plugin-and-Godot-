@@ -1,5 +1,6 @@
 @tool
 extends RefCounted
+const L10n = preload("localization.gd")
 
 # Adapted from Controls/links/xy_editor.gd and blend/pad.gd.
 const Field=preload("../runtime/motion/pose_field.gd")
@@ -32,7 +33,10 @@ func slider(o):
 	var cfg=ui.data[e.uid].duplicate()
 	cfg.low=0.0
 	cfg.high=1.0
-	sc=EditorInterface.get_editor_scale()
+	sc=minf(EditorInterface.get_editor_scale(),minf(o.size.x/280.0,o.size.y/150.0))
+	if sc<0.28:
+		clear_overlay()
+		return
 	panel.size=Vector2(268,143)*sc
 	if origin.x<0:origin=Vector2(o.size.x-panel.size.x-32*sc,25*sc)
 	panel.position=origin.clamp(Vector2.ZERO,(o.size-panel.size).max(Vector2.ZERO))
@@ -50,9 +54,9 @@ func slider(o):
 	o.draw_polyline(path,GOLD,2*sc,true)
 	var x=square.position.x+square.size.x*ui.preview.bank.phase(e.uid)
 	o.draw_line(Vector2(x,square.position.y),Vector2(x,square.end.y),Color.WHITE,1.5)
-	label(o,panel.position+Vector2(12,128)*sc,"Пауза" if ui.preview.bank.states.get(e.uid,{}).get("playing",false) else "▶ Пуск",GREEN)
+	label(o,panel.position+Vector2(12,128)*sc,L10n.t("Пауза") if ui.preview.bank.states.get(e.uid,{}).get("playing",false) else L10n.t("▶ Пуск"),GREEN)
 	label(o,panel.position+Vector2(101,128)*sc,e.number.text,Color.WHITE)
-	label(o,panel.position+Vector2(190,128)*sc,"Кривая…",GREEN)
+	label(o,panel.position+Vector2(190,128)*sc,L10n.t("Кривая…"),GREEN)
 
 func motor_view():
 	var ui=clips.host.motors
@@ -74,9 +78,15 @@ func center(i):
 func label(o,p,s,c=DIM,w=200):
 	o.draw_string(ThemeDB.fallback_font,p,s,HORIZONTAL_ALIGNMENT_LEFT,w*sc,roundi(13*sc),c)
 
+func clear_overlay():
+	# A collapsed/small canvas must not keep the previous slider's hit area.
+	panel=Rect2()
+	square=Rect2()
+	drag=""
+
 func draw(o):
 	if not active():
-		drag=""
+		clear_overlay()
 		return
 	if slider_view():
 		slider(o)
@@ -103,8 +113,11 @@ func draw(o):
 		selected=-1
 		drag=""
 		tag=key
-	sc=minf(EditorInterface.get_editor_scale(),o.size.y/330.0)
-	if sc<0.45:return
+	# Keep the minimum usable zoom if the 298 px panel still fits a short canvas.
+	sc=minf(EditorInterface.get_editor_scale(),minf(o.size.y/300.0,o.size.x/280.0))
+	if sc<0.28:
+		clear_overlay()
+		return
 	panel.size=Vector2(268,298)*sc
 	if origin.x<0:origin=Vector2(o.size.x-panel.size.x-32*sc,25*sc)
 	panel.position=origin.clamp(Vector2.ZERO,(o.size-panel.size).max(Vector2.ZERO))
@@ -136,11 +149,11 @@ func draw(o):
 	var at=screen(ghost if drag=="node" else XY.cursor(field).clamp(-Vector2.ONE,Vector2.ONE))
 	o.draw_circle(at,10*sc,GOLD,false,3,true)
 	o.draw_circle(at,2.5*sc,Color.WHITE)
-	label(o,panel.position+Vector2(12,271)*sc,"X %d     Y %d      ·     %d поз"%[pos.x,pos.y,field.points.size()],GOLD)
+	label(o,panel.position+Vector2(12,271)*sc,L10n.t("X %d     Y %d      ·     %d поз")%[pos.x,pos.y,field.points.size()],GOLD)
 	if live:
-		label(o,panel.position+Vector2(12,290)*sc,"Тянуть маркер · пауза X и Y",GREEN,245)
+		label(o,panel.position+Vector2(12,290)*sc,L10n.t("Тянуть маркер · пауза X и Y"),GREEN,245)
 		return
-	for i in 3:label(o,panel.position+Vector2(12+84*i,290)*sc,["Точки","Связи","Автосетка"][i],GREEN if mode==i else DIM)
+	for i in 3:label(o,panel.position+Vector2(12+84*i,290)*sc,[L10n.t("Точки"),L10n.t("Связи"),L10n.t("Автосетка")][i],GREEN if mode==i else DIM)
 
 func seek(q):
 	var p=(q*100).round()
@@ -163,7 +176,7 @@ func commit_mesh(t,points):
 	Field.store_mesh(t,field,points)
 	var data=clips.motor.clips.duplicate(true)
 	data[clips.selected].tracks[clips.track_key()]=t
-	clips.commit(data,"Изменить поле XY")
+	clips.commit(data,L10n.t("Изменить поле XY"))
 	clips.move_axes(0)
 	selected=-1
 
@@ -195,7 +208,7 @@ func edge_click(hit,p):
 	commit_mesh(t,t.samples.keys())
 
 func input(e):
-	if not active() or not e is InputEventMouse or (not field and not slider_view()):return false
+	if not active() or not e is InputEventMouse or not panel.has_area() or not square.has_area() or (not field and not slider_view()):return false
 	var p=e.position
 	if e is InputEventMouseMotion:
 		match drag:

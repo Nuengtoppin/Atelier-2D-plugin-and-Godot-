@@ -1,6 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="650" height="420" viewBox="0 0 650 420">
-<path id="Left" d="M75 132 L190 66 Q241 135 205 194 Q180 240 225 321 L75 273 Z" fill="#227884" stroke="#122740" stroke-width="4"/>
-<path id="Right" d="M430 66 Q393 142 424 203 L402 321 L560 254 L521 189 L570 114 Z" fill="#f88567" stroke="#122740" stroke-width="4"/>
-<path id="Sail" d="M245 66 L380 66 L380 321 L245 321 Z" fill="#ffca73" stroke="#122740" stroke-width="4"/>
-<path id="Ink" d="M125 215 L350 165 L350 176 L125 226 Z" fill="#fff5cd"/>
-</svg>

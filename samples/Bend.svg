@@ -1,6 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="460" height="420">
-<path id="Ribbon" fill="#30cbb2" stroke="#122d49" stroke-width="6" d="M225 62 Q260 36 295 62 L295 155 Q295 184 295 210 Q295 230 295 259 L295 375 L260 350 L225 375 L225 258 Q225 230 225 210 Q225 184 225 155 Z"/>
-<path id="Band" fill="#ffe5aa" d="M228 86 Q260 67 292 86 L292 100 Q260 81 228 100 Z"/>
-<path id="Stripe" fill="#176c94" d="M228 290 L292 322 L292 345 L228 313 Z"/>
-<path id="Pin" fill="#ffb053" stroke="#122d49" stroke-width="4" d="M260 108 L274 124 L260 140 L246 124 Z"/>
-</svg>

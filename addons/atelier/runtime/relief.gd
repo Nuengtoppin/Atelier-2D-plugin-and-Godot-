@@ -1,5 +1,6 @@
 @tool
 extends "relief_geometry.gd"
+const L10n = preload("localization.gd")
 
 const Heat=preload("line_heat.gd")
 var signature=null
@@ -65,7 +66,7 @@ func prepare(leader):
 	for item in leader.document.get("shapes",[]):
 		if item.svg_id==data.shape:s=item
 	if not s or not s.curve or s.point_ids!=data.ids or not s.closed:
-		warning="Изменены опоры. Перепривяжите поверхность."
+		warning=L10n.t("Изменены опоры. Перепривяжите поверхность.")
 		return false
 	preparing=true
 	leader.refresh_values()
@@ -103,7 +104,7 @@ func prepare(leader):
 		if attempt==13:
 			field.posed=field.rest.duplicate()
 			gain=0
-	if gain<1:warning="Защита от переворота ячеек · %d%%"%roundi(gain*100)
+	if gain<1:warning=L10n.t("Защита от переворота ячеек · %d%%")%roundi(gain*100)
 	var stride=field.cells.x+1
 	var step=field.bounds.size/Vector2(field.cells)
 	for i in z.size():

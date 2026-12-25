@@ -1,5 +1,7 @@
 @tool
 extends RefCounted
+const L10n = preload("localization.gd")
+const Giz=preload("gizmos.gd")
 
 const Layer=preload("../runtime/layer.gd")
 const Art=preload("../runtime/art.gd")
@@ -23,6 +25,7 @@ var heat:=CheckBox.new()
 var target
 var bones:Array=[]
 var before:Dictionary={}
+var brush_owner
 var reference:PackedVector2Array
 var cursor:=Vector2.INF
 var last:=Vector2.ZERO
@@ -55,26 +58,26 @@ func setup(plugin):
 	name_tag.custom_minimum_size.x=125
 	name_tag.clip_text=true
 	row.add_child(name_tag)
-	pick.text="Кости ▾"
+	pick.text=L10n.t("Кости ▾")
 	row.add_child(pick)
 	pick.get_popup().hide_on_checkable_item_selection=false
 	pick.get_popup().index_pressed.connect(func(i):
 		var menu=pick.get_popup()
 		menu.set_item_checked(i,not menu.is_item_checked(i))
-		hint.text="Для изменения состава нажмите «Сетка»")
-	spin(row,density,"Плотность",4,48,22)
-	button(row,"Сетка",func():build(false)).tooltip_text="Создать или перестроить с сохранением весов"
-	button(row,"По контуру",func():build(false,true)).tooltip_text="Построить заново по силуэту, перенести температуру. Ручные точки будут заменены."
-	button(row,"Автовеса",func():build(true)).tooltip_text="Заново распределить веса по расстоянию до костей"
-	button(row,"Снять",clear_mesh)
-	button(row,"Поза",show_pose)
-	button(row,"В исходную",reset_pose)
+		hint.text=L10n.t("Для изменения состава нажмите «Сетка»"))
+	spin(row,density,L10n.t("Плотность"),4,48,22)
+	button(row,L10n.t("Сетка"),func():build(false)).tooltip_text=L10n.t("Создать или перестроить с сохранением весов")
+	button(row,L10n.t("По контуру"),func():build(false,true)).tooltip_text=L10n.t("Построить заново по силуэту, перенести температуру. Ручные точки будут заменены.")
+	button(row,L10n.t("Автовеса"),func():build(true)).tooltip_text=L10n.t("Заново распределить веса по расстоянию до костей")
+	button(row,L10n.t("Снять"),clear_mesh)
+	button(row,L10n.t("Поза"),show_pose)
+	button(row,L10n.t("В исходную"),reset_pose)
 	var tools=HBoxContainer.new()
 	panel.add_child(tools)
-	paint.text="Кисть"
+	paint.text=L10n.t("Кисть")
 	paint.toggle_mode=true
 	paint.toggled.connect(toggle)
-	points.button.text="Точки"
+	points.button.text=L10n.t("Точки")
 	points.button.toggle_mode=true
 	points.button.disabled=true
 	points.button.toggled.connect(func(on):
@@ -87,11 +90,11 @@ func setup(plugin):
 			points.button.set_pressed_no_signal(true)
 			report()
 		else:stop()
-		host.update_overlays())
-	points.button.tooltip_text="Топология основы: изменить/добавить/удалить вершину. Это не деформация рисунка."
+		host.redraw_atelier())
+	points.button.tooltip_text=L10n.t("Топология основы: изменить/добавить/удалить вершину. Это не деформация рисунка.")
 	tools.add_child(points.button)
-	cage_pose.button.text="Гнуть сетку"
-	cage_pose.button.tooltip_text="Одна силуэтная сетка для всех рисунков группы: тяните вершины позы, не меняя основу, ключи или веса."
+	cage_pose.button.text=L10n.t("Гнуть сетку")
+	cage_pose.button.tooltip_text=L10n.t("Одна силуэтная сетка для всех рисунков группы: тяните вершины позы, не меняя основу, ключи или веса.")
 	cage_pose.button.toggle_mode=true
 	cage_pose.button.disabled=true
 	cage_pose.button.toggled.connect(func(on):
@@ -102,10 +105,10 @@ func setup(plugin):
 			host.rig.select(host.rig.OFF)
 			cage_pose.button.set_pressed_no_signal(true)
 			report()
-		host.update_overlays())
+		host.redraw_atelier())
 	tools.add_child(cage_pose.button)
-	cage_pose.reset.text="Сброс изгиба"
-	cage_pose.reset.tooltip_text="Сбрасывает только сдвиги вершин общей сетки, не кости, ключи, форму основы или карты весов."
+	cage_pose.reset.text=L10n.t("Сброс изгиба")
+	cage_pose.reset.tooltip_text=L10n.t("Сбрасывает только сдвиги вершин общей сетки, не кости, ключи, форму основы или карты весов.")
 	cage_pose.reset.disabled=true
 	cage_pose.reset.pressed.connect(reset_cage)
 	tools.add_child(cage_pose.reset)
@@ -116,18 +119,18 @@ func setup(plugin):
 	channel.item_selected.connect(func(_i):
 		cancel()
 		active_id=selected_id()
-		host.update_overlays())
-	spin(tools,radius,"Радиус",3,350,48)
-	spin(tools,power,"Сила %",1,100,45)
+		host.redraw_atelier())
+	spin(tools,radius,L10n.t("Радиус"),3,350,48)
+	spin(tools,power,L10n.t("Сила %"),1,100,45)
 	for item in [heat,grid]:
-		item.text="Цвет" if item==heat else "Рёбра"
+		item.text=L10n.t("Цвет") if item==heat else L10n.t("Рёбра")
 		item.button_pressed=true
-		item.toggled.connect(func(_v):host.update_overlays())
+		item.toggled.connect(func(_v):host.redraw_atelier())
 		tools.add_child(item)
 	hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	hint.custom_minimum_size.y=36
 	panel.add_child(hint)
-	plugin.workspace.add_page(panel,"Веса")
+	plugin.workspace.add_page(panel,L10n.t("Веса"))
 	panel.visibility_changed.connect(func():
 		if not panel.is_visible_in_tree():stop()
 		else:sync())
@@ -151,7 +154,7 @@ func stop():
 	cancel()
 	paint.set_pressed_no_signal(false)
 	cursor=Vector2.INF
-	host.update_overlays()
+	host.redraw_atelier()
 
 # Multiple selected folders can share the existing silhouette skin owner only
 # when the chosen descendants exactly cover an existing common artistic group.
@@ -184,7 +187,7 @@ func prepare_selection():
 	if host.picking.roots.size()<2:return true
 	var owner=selection_owner()
 	if not owner:
-		host.workspace.layers.status.text="Общая сетка требует полного набора рисунков одной существующей папки. Выберите папку или все её видимые части."
+		host.workspace.layers.status.text=L10n.t("Общая сетка требует полного набора рисунков одной существующей папки. Выберите папку или все её видимые части.")
 		return false
 	host.focus(owner)
 	return true
@@ -212,7 +215,7 @@ func sync():
 		active_id=""
 		prepared=false
 	var menu=pick.get_popup()
-	var current=host.rig.bones() if is_instance_valid(root) and root.has_node("Skeleton2D") else []
+	var current=host.rig.bones()
 	var key=str(current.map(func(b):return [b.get_instance_id(),b.name,b.get_meta(ID,"")]))
 	if available() and target.field:key+=str([target.field.maps.keys(),target.field.cells])
 	if available() and target.field:key+=str([target.field.rings.size(),target.field.rest.size(),target.skin_data.has("pose_offsets")])
@@ -224,7 +227,7 @@ func sync():
 	bones=current
 	menu.clear()
 	channel.clear()
-	name_tag.text=str(target.name) if available() else "Нет рисунка"
+	name_tag.text=str(target.name) if available() else L10n.t("Нет рисунка")
 	var mesh=target.field if available() else null
 	if mesh:density.value=maxi(mesh.cells.x,mesh.cells.y)
 	for i in bones.size():
@@ -247,27 +250,27 @@ func sync():
 	if points.button.button_pressed or cage_pose.button.button_pressed:
 		report()
 		return
-	if not available():hint.text="Выберите импортированный SVG, папку или векторный рисунок в дереве."
-	elif mesh and channel.item_count<mesh.maps.size():hint.text="Не найдена кость. Проверьте назначение и перестройте сетку."
-	elif bones.is_empty():hint.text="Можно создать сетку без костей. Затем выберите «Новая цепь», нарисуйте кости и нажмите «Сетка» ещё раз."
-	elif mesh and mesh.maps.is_empty():hint.text="Сетка готова. Отметьте кости и нажмите «Сетка» для назначения."
+	if not available():hint.text=L10n.t("Выберите импортированный SVG, папку или векторный рисунок в дереве.")
+	elif mesh and channel.item_count<mesh.maps.size():hint.text=L10n.t("Не найдена кость. Проверьте назначение и перестройте сетку.")
+	elif bones.is_empty():hint.text=L10n.t("Можно создать сетку без костей. Затем выберите «Новая цепь», нарисуйте кости и нажмите «Сетка» ещё раз.")
+	elif mesh and mesh.maps.is_empty():hint.text=L10n.t("Сетка готова. Отметьте кости и нажмите «Сетка» для назначения.")
 	elif mesh:report()
-	else:hint.text="Отметьте кости галочками и нажмите «Сетка». Для кисти нужны хотя бы две."
+	else:hint.text=L10n.t("Отметьте кости галочками и нажмите «Сетка». Для кисти нужны хотя бы две.")
 
 func report():
 	if not available() or not target.field:return
 	var m=target.field
-	var status="%d вершин · %d треуг.   " % [m.rest.size(),m.triangles.size()/3]
-	if m.missing:status+="Нет кости. Обновите назначение. "
-	if m.safety<1.0:status+="Перегиб · влияние ограничено до %d%%. " % roundi(m.safety*100)
+	var status=L10n.t("%d вершин · %d треуг.   ") % [m.rest.size(),m.triangles.size()/3]
+	if m.missing:status+=L10n.t("Нет кости. Обновите назначение. ")
+	if m.safety<1.0:status+=L10n.t("Перегиб · влияние ограничено до %d%%. ") % roundi(m.safety*100)
 	if cage_pose.button.button_pressed:
-		hint.text=status+"Позой сетки управляет один общий набор вершин. ЛКМ — тянуть, ПКМ/Esc — отменить; складки блокируются."
-		if cage_pose.clipped:hint.text+=" Сетка складывается: уменьшите сдвиг."
+		hint.text=status+L10n.t("Позой сетки управляет один общий набор вершин. ЛКМ — тянуть, ПКМ/Esc — отменить; складки блокируются.")
+		if cage_pose.clipped:hint.text+=L10n.t(" Сетка складывается: уменьшите сдвиг.")
 		return
 	if points.button.button_pressed:
-		hint.text=status+"ЛКМ внутри или на краю — добавить · тянуть — двигать · ПКМ — удалить · Esc — отменить"
+		hint.text=status+L10n.t("ЛКМ внутри или на краю — добавить · тянуть — двигать · ПКМ — удалить · Esc — отменить")
 		return
-	hint.text=status+("ЛКМ добавить · ПКМ стереть · Shift сгладить · Esc отменить" if m.maps.size()>1 else "Для кисти назначьте ещё одну кость.")
+	hint.text=status+(L10n.t("ЛКМ добавить · ПКМ стереть · Shift сгладить · Esc отменить") if m.maps.size()>1 else L10n.t("Для кисти назначьте ещё одну кость."))
 
 func conflicts():
 	var n=target
@@ -282,18 +285,18 @@ func build(auto_weights,retrace=false):
 	stop()
 	if not available():return
 	if conflicts():
-		hint.text="Уберите жёсткую привязку или вложенную сетку перед назначением."
+		hint.text=L10n.t("Уберите жёсткую привязку или вложенную сетку перед назначением.")
 		return
 	# Match Silhouette's rest coordinates even while previewing a bent pose.
 	var box=host.frame.geometry_bounds(target,false,true)
 	if box==null:
-		hint.text="Не найден видимый контур."
+		hint.text=L10n.t("Не найден видимый контур.")
 		return
 	var selected=[]
 	for i in bones.size():
 		if pick.get_popup().is_item_checked(i) and is_instance_valid(bones[i]):selected.append(bones[i])
 	if selected.is_empty() and (auto_weights or (target.field and not target.field.maps.is_empty())):
-		hint.text="Отметьте хотя бы одну кость."
+		hint.text=L10n.t("Отметьте хотя бы одну кость.")
 		return
 	var maximum=maxf(box.size.x,box.size.y)
 	box=box.grow(maxf(maximum*0.02,0.5))
@@ -304,7 +307,7 @@ func build(auto_weights,retrace=false):
 	var old=target.field
 	var preserve=old and not old.rings.is_empty() and not retrace and maxi(old.cells.x,old.cells.y)==int(density.value)
 	if old and target.skin_data.has("pose_offsets") and not preserve:
-		hint.text="Сначала сбросьте деформацию сетки: новый силуэт меняет её топологию."
+		hint.text=L10n.t("Сначала сбросьте деформацию сетки: новый силуэт меняет её топологию.")
 		return
 	if preserve:
 		data=target.skin_data.duplicate(true)
@@ -318,16 +321,16 @@ func build(auto_weights,retrace=false):
 		mesh.write(data)
 	m.configure(data)
 	if selected.is_empty():
-		host.change(target,"skin_data",target.skin_data,data,"Сетка без костей")
+		host.change(target,"skin_data",target.skin_data,data,L10n.t("Сетка без костей"))
 		prepared=false
 		sync()
-		host.update_overlays()
+		host.redraw_atelier()
 		return
 	var maps:Dictionary={}
 	var segments=[]
 	var ids=[]
 	var h=host.get_undo_redo()
-	h.create_action("Автовеса" if auto_weights else "Сетка рисунка",UndoRedo.MERGE_DISABLE,target)
+	h.create_action(L10n.t("Автовеса") if auto_weights else L10n.t("Сетка рисунка"),UndoRedo.MERGE_DISABLE,target)
 	for b in selected:
 		var id=b.get_meta(ID,"")
 		if id=="":
@@ -375,27 +378,27 @@ func reset_cage():
 	if not available() or not target.field or not target.skin_data.has("pose_offsets"):return
 	var data=target.skin_data.duplicate(true)
 	data.erase("pose_offsets")
-	host.change(target,"skin_data",target.skin_data,data,"Сброс деформации сетки")
+	host.change(target,"skin_data",target.skin_data,data,L10n.t("Сброс деформации сетки"))
 	prepared=false
 	sync()
 	report()
 
 func clear_mesh():
 	stop()
-	if available() and target.field:host.change(target,"skin_data",target.skin_data,{},"Снять сетку")
+	if available() and target.field:host.change(target,"skin_data",target.skin_data,{},L10n.t("Снять сетку"))
 
 func show_pose():
 	stop()
 	host.stop_drawing()
 	host.stop_move()
 	host.rig.select(host.rig.POSE)
-	host.update_overlays()
+	host.redraw_atelier()
 
 func reset_pose():
 	if not available() or not target.field:return
 	stop()
 	var h=host.get_undo_redo()
-	h.create_action("Исходная поза",UndoRedo.MERGE_DISABLE,target)
+	h.create_action(L10n.t("Исходная поза"),UndoRedo.MERGE_DISABLE,target)
 	for b in bones:
 		if target.field.maps.has(b.get_meta(ID,"")):
 			h.add_do_property(b,"transform",b.rest)
@@ -418,17 +421,18 @@ func toggle(on):
 	points.button.set_pressed_no_signal(false)
 	active_id=selected_id()
 	report()
-	host.update_overlays()
+	host.redraw_atelier()
 
 func xf():
-	return target.get_viewport_transform()*target.global_transform
+	return host.canvas_for(target)
 
 func cancel():
 	if before.is_empty():return
-	if available():target.skin_data=before
+	if is_instance_valid(brush_owner):brush_owner.skin_data=before
+	brush_owner=null
 	before={}
 	brush_button=0
-	host.update_overlays()
+	host.redraw_atelier()
 
 func dab(p,blur):
 	var m=target.field
@@ -461,7 +465,9 @@ func input(e):
 		if not available() or not target.field:stop()
 		else:return cage_pose.input(self,e)
 	if points.button.button_pressed and available() and target.field:return points.input(self,e)
-	if not paint.button_pressed or not available() or not target.field:return false
+	if not paint.button_pressed or not available() or not target.field:
+		cancel()
+		return false
 	if e is InputEventKey and e.pressed:
 		if e.keycode==KEY_ESCAPE:
 			if before.is_empty():stop()
@@ -475,6 +481,7 @@ func input(e):
 			if not before.is_empty():return true
 			if not target.field.maps.has(active_id):return false
 			before=target.skin_data
+			brush_owner=target
 			target.skin_data=before.duplicate(true)
 			reference=xf()*target.field.posed
 			brush_button=e.button_index
@@ -482,22 +489,26 @@ func input(e):
 			dab(cursor,e.shift_pressed)
 		elif not before.is_empty() and e.button_index==brush_button:
 			var old=before
+			brush_owner=null
 			before={}
 			brush_button=0
-			host.change(target,"skin_data",old,target.skin_data,"Мазок весов")
+			host.change(target,"skin_data",old,target.skin_data,L10n.t("Мазок весов"))
 		else:return true
 	elif e is InputEventMouseMotion:
 		if not before.is_empty():
+			if not e.button_mask & (1 << (brush_button-1)):
+				cancel()
+				return true
 			var count=maxi(1,ceili(last.distance_to(cursor)/maxf(2,radius.value*0.2)))
 			for i in count:dab(last.lerp(cursor,float(i+1)/count),e.shift_pressed)
 			last=cursor
 		else:
-			host.update_overlays()
+			host.redraw_atelier()
 			return false
 	else:return false
 	target.update_skin(true)
 	report()
-	host.update_overlays()
+	host.redraw_atelier()
 	return true
 
 func draw(overlay):
@@ -523,7 +534,7 @@ func draw(overlay):
 			var a=pts[m.triangles[i]]
 			var b=pts[m.triangles[i+1]]
 			var c=pts[m.triangles[i+2]]
-			overlay.draw_polyline(PackedVector2Array([a,b,c,a]),Color(0.06,0.14,0.23,0.52),1,true)
+			overlay.draw_polyline(PackedVector2Array([a,b,c,a]),Color(0.06,0.14,0.23,0.52),Giz.scale_ui(),true)
 	if cage_pose.button.button_pressed:
 		cage_pose.draw(self,overlay,pts)
 		return
@@ -533,7 +544,7 @@ func draw(overlay):
 	if not paint.button_pressed:return
 	for b in bones:
 		if not is_instance_valid(b) or b.get_meta(ID,"")!=active_id:continue
-		var x=b.get_viewport_transform()*b.global_transform
+		var x=host.canvas_for(b)
 		overlay.draw_line(x.origin,x*Vector2(b.get_length(),0),Color.WHITE,3,true)
 	if cursor.is_finite():
 		overlay.draw_arc(cursor,radius.value,0,TAU,48,Color.WHITE,1.5,true)

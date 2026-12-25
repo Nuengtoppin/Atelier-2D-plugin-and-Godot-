@@ -1,5 +1,6 @@
 @tool
 extends RefCounted
+const L10n = preload("localization.gd")
 
 const Art=preload("../runtime/art.gd")
 const Param=preload("../runtime/parameter.gd")
@@ -47,12 +48,12 @@ func menu(caption,entries):
 func toolbar(plugin):
 	host=plugin
 	scale=EditorInterface.get_editor_scale()
-	open_button=host.button("Параметры",show_dock)
+	open_button=host.button(L10n.t("Параметры"),show_dock)
 	open_button.icon=host.workspace.icon("Animation")
-	menu("Форма",[["Узлы контура","nodes"],["Перо","pen"],["Рамка","frame"],["Создать общую решётку Warp","warp"],["Сетка и веса","weights"],["Поверхность рисунка","surface"],["Проверить документ","document"]])
-	menu("Температура",[["Сетка"],["Веса костей","mesh"],["Линия"],["Шов","seam"],["Действие Warp","linewarp"],["Вес кости","linebone"],["Физика","physics"]])
-	menu("Связи",[["Влияния и приоритеты","fx"],["Скользящий шов","slide"],["Стыки","joins"],["Автопатч","patch"]])
-	menu("Движение",[["Ключи формы","keys"],["Групповой ключ","group_keys"],["Клипы по времени","clips"],["Поле XY","xy"],["Моторчики и кривые","motors"]])
+	menu(L10n.t("Форма"),[[L10n.t("Узлы контура"),"nodes"],[L10n.t("Перо"),"pen"],[L10n.t("Рамка"),"frame"],[L10n.t("Создать общую решётку Warp"),"warp"],[L10n.t("Сетка и веса"),"weights"],[L10n.t("Поверхность рисунка"),"surface"],[L10n.t("Проверить документ"),"document"]])
+	menu(L10n.t("Температура"),[[L10n.t("Сетка")],[L10n.t("Веса костей"),"mesh"],[L10n.t("Линия")],[L10n.t("Шов"),"seam"],[L10n.t("Действие Warp"),"linewarp"],[L10n.t("Вес кости"),"linebone"],[L10n.t("Физика"),"physics"]])
+	menu(L10n.t("Связи"),[[L10n.t("Влияния и приоритеты"),"fx"],[L10n.t("Скользящий шов"),"slide"],[L10n.t("Стыки"),"joins"],[L10n.t("Автопатч"),"patch"]])
+	menu(L10n.t("Движение"),[[L10n.t("Ключи формы"),"keys"],[L10n.t("Групповой ключ"),"group_keys"],[L10n.t("Клипы по времени"),"clips"],[L10n.t("Поле XY"),"xy"],[L10n.t("Моторчики и кривые"),"motors"]])
 
 func enabled_changed(on):
 	open_button.visible=on
@@ -60,6 +61,8 @@ func enabled_changed(on):
 
 func activate(id):
 	var w=host.workspace
+	if host.edit_screen.active and host.edit_screen.motion_visible() and id in ["motors","clips","xy","keys"]:
+		host.edit_screen.leave_motion()
 	if id=="fx" and (host.keys.editing() or w.key_held()):
 		w.run("fx")
 		return
@@ -90,9 +93,9 @@ func activate(id):
 				h.target.select(i)
 				h.choose(f,i)
 				if not h.button.disabled:h.button.button_pressed=true
-				else:f.hint.text="Карта недоступна для этого контура. Проверьте тип шва и привязку."
+				else:f.hint.text=L10n.t("Карта недоступна для этого контура. Проверьте тип шва и привязку.")
 				return
-		f.hint.text="Для веса линии нужна сетка с двумя или более костями."
+		f.hint.text=L10n.t("Для веса линии нужна сетка с двумя или более костями.")
 		return
 	if id=="keys":dock.make_visible()
 	w.run(id)
@@ -102,7 +105,7 @@ func show_dock():
 	dock.make_visible()
 	# Returning from a motor/clip stops its preview. Otherwise opening the
 	# dock is inspection only; it need not interrupt a drawing gesture.
-	if is_instance_valid(host.rig.root) and (host.motors.is_visible_in_tree() or host.clips.is_visible_in_tree()):host.workspace.run("keys")
+	if not host.edit_screen.active and is_instance_valid(host.rig.root) and (host.motors.is_visible_in_tree() or host.clips.is_visible_in_tree()):host.workspace.run("keys")
 	schedule()
 
 func button(parent,caption,tip,fn):
@@ -125,23 +128,23 @@ func label(parent,caption):
 func setup():
 	partition(host.influences)
 	dock.name="AtelierParameters"
-	dock.title="Параметры"
+	dock.title=L10n.t("Параметры")
 	dock.dock_icon=host.workspace.icon("Animation")
 	dock.default_slot=EditorDock.DOCK_SLOT_RIGHT_UL
-	dock.add_child(box)
+	host.workspace.wrap_dock(dock,box)
 	var bar=HBoxContainer.new()
 	box.add_child(bar)
-	scope=button(bar,"Все","Переключить между всей фигурой и выделенной веткой",toggle_scope)
+	scope=button(bar,L10n.t("Все"),L10n.t("Переключить между всей фигурой и выделенной веткой"),toggle_scope)
 	scope.toggle_mode=true
 	scope.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	snapshot=button(bar,"Снимок","Запомнить видимые значения до закрытия проекта. Стрелка у строки вернёт одно значение.",remember)
+	snapshot=button(bar,L10n.t("Снимок"),L10n.t("Запомнить видимые значения до закрытия проекта. Стрелка у строки вернёт одно значение."),remember)
 	snapshot.icon=host.workspace.icon("Camera2D")
 	var jump=HBoxContainer.new()
 	box.add_child(jump)
-	button(jump,"1D / ключи","Открыть назначение ключей и дорожки",activate.bind("keys"))
-	button(jump,"Группа","Один угол или ползунок для нескольких рисунков",activate.bind("group_keys"))
-	button(jump,"XY","Поле 2D (две оси)",activate.bind("xy"))
-	button(jump,"Мотор","Открыть моторчики и кривые",activate.bind("motors"))
+	button(jump,L10n.t("1D / ключи"),L10n.t("Открыть назначение ключей и дорожки"),activate.bind("keys"))
+	button(jump,L10n.t("Группа"),L10n.t("Один угол или ползунок для нескольких рисунков"),activate.bind("group_keys"))
+	button(jump,"XY",L10n.t("Поле 2D (две оси)"),activate.bind("xy"))
+	button(jump,L10n.t("Мотор"),L10n.t("Открыть моторчики и кривые"),activate.bind("motors"))
 	info=label(box,"")
 	info.add_theme_color_override("font_color",MINT)
 	var scroll=ScrollContainer.new()
@@ -221,7 +224,7 @@ func select_track(t):
 		host.workspace.layers.status.text=host.group_keys.lock_reason()
 		return false
 	if host.workspace.key_held():
-		host.workspace.layers.status.text="Сначала вернитесь к ключу или завершите режим. Параметры здесь только для просмотра."
+		host.workspace.layers.status.text=L10n.t("Сначала вернитесь к ключу или завершите режим. Параметры здесь только для просмотра.")
 		return false
 	if not is_instance_valid(t.node) or not t.node.is_inside_tree() or host.workspace.layers.protected(t.node):return false
 	var k=host.keys
@@ -260,8 +263,8 @@ func revert(t):
 	if not saved.has(t.key) or not select_track(t):return
 	var k=host.keys
 	var x=saved[t.key]
-	if t.manual:host.change(t.node,"manual_value",t.node.manual_value,x,"Вернуть значение параметра")
-	else:host.change(k.bone,"rotation",k.bone.rotation,k.bone.rest.get_rotation()+deg_to_rad(x),"Вернуть угол")
+	if t.manual:host.change(t.node,"manual_value",t.node.manual_value,x,L10n.t("Вернуть значение параметра"))
+	else:host.change(k.bone,"rotation",k.bone.rotation,k.bone.rest.get_rotation()+deg_to_rad(x),L10n.t("Вернуть угол"))
 	host.rig.solve()
 	k.refresh()
 
@@ -286,7 +289,7 @@ func add_track(t):
 	var row=HBoxContainer.new()
 	row.add_theme_constant_override("separation",1)
 	group.add_child(row)
-	var title=button(row,t.title,str(t.node.name)+" / "+t.shape+" · открыть дорожку",select_track.bind(t))
+	var title=button(row,t.title,str(t.node.name)+" / "+t.shape+L10n.t(" · открыть дорожку"),select_track.bind(t))
 	title.flat=true
 	title.clip_text=true
 	title.alignment=HORIZONTAL_ALIGNMENT_LEFT
@@ -299,7 +302,7 @@ func add_track(t):
 	slider.max_value=-slider.min_value
 	slider.step=1
 	slider.tick_count=3
-	slider.tooltip_text="Поза · в центре основа. Перетащите для изменения."
+	slider.tooltip_text=L10n.t("Поза · в центре основа. Перетащите для изменения.")
 	slider.drag_started.connect(start.bind(t))
 	slider.value_changed.connect(adjust.bind(t))
 	slider.drag_ended.connect(finish.bind(t))
@@ -309,10 +312,10 @@ func add_track(t):
 	value.custom_minimum_size.x=43*scale
 	value.add_theme_font_size_override("font_size",int(13*scale))
 	row.add_child(value)
-	var undo=button(row,"↶","Вернуть это значение из снимка",revert.bind(t))
+	var undo=button(row,"↶",L10n.t("Вернуть это значение из снимка"),revert.bind(t))
 	undo.custom_minimum_size.x=30*scale
 	undo.flat=true
-	var run=button(row,"","Открыть моторчик и проиграть",play.bind(t))
+	var run=button(row,"",L10n.t("Открыть моторчик и проиграть"),play.bind(t))
 	run.icon=host.workspace.icon("Play")
 	run.flat=true
 	widgets[t.key]=[title,slider,value,undo,run]
@@ -331,26 +334,26 @@ func stack(f):
 		for i in f.row.item_count:
 			var id=f.row.get_item_metadata(i)
 			var r=FX.settings(f.art,f.shape,id)
-			var name="Шов" if id==FX.SEAM else f.art.parameters[id].title
+			var name=L10n.t("Шов") if id==FX.SEAM else f.art.parameters[id].title
 			list.append([name,r.priority,r.strength,r.enabled,id==f.token])
 			tokens.append(id)
-	info.text="Влияния  ·  узел "+str(f.index+1) if f.ready() else "Выберите рисунок"
-	note.text="Выбор строки → правка внизу"
+	info.text=L10n.t("Влияния  ·  узел ")+str(f.index+1) if f.ready() else L10n.t("Выберите рисунок")
+	note.text=L10n.t("Выбор строки → правка внизу")
 	var sig="fx"+str([tokens,list])
 	if signature==sig:return
 	signature=sig
 	reset_rows()
 	if not list:
-		label(rows,"Нет коррекций или шва")
+		label(rows,L10n.t("Нет коррекций или шва"))
 		return
-	var title=label(rows,"Источник  ·  приоритет  ·  сила")
+	var title=label(rows,L10n.t("Источник  ·  приоритет  ·  сила"))
 	title.add_theme_font_size_override("font_size",int(13*scale))
 	title.modulate=DIM
 	for i in list.size():
 		var a=list[i]
 		var line=HBoxContainer.new()
 		rows.add_child(line)
-		var b=button(line,a[0],"Выбрать для правки",select_fx.bind(i))
+		var b=button(line,a[0],L10n.t("Выбрать для правки"),select_fx.bind(i))
 		b.clip_text=true
 		b.alignment=HORIZONTAL_ALIGNMENT_LEFT
 		b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -361,11 +364,11 @@ func stack(f):
 		line.add_child(priority)
 		var weight=Label.new()
 		weight.custom_minimum_size.x=52*scale
-		weight.text=str(int(a[2]))+"%" if a[3] else "Выкл"
+		weight.text=str(int(a[2]))+"%" if a[3] else L10n.t("Выкл")
 		line.add_child(weight)
 		if a[4]:line.modulate=MINT
 		elif not a[3]:line.modulate=DIM
-	var caption=label(rows,"Вклад в выбранную точку")
+	var caption=label(rows,L10n.t("Вклад в выбранную точку"))
 	caption.modulate=DIM
 	for j in 4:
 		var l=label(rows,"")
@@ -396,7 +399,7 @@ func refresh():
 				l.visible=i<trace.size()
 				if not l.visible:continue
 				var t=trace[i]
-				l.text=str(t[0])+"   "+("уступил" if t[2] else str(t[1].snapped(Vector2(0.1,0.1))))
+				l.text=str(t[0])+"   "+(L10n.t("уступил") if t[2] else str(t[1].snapped(Vector2(0.1,0.1))))
 				l.tooltip_text=l.text
 				l.modulate=Color("f7bb78") if t[2] else MINT
 		return
@@ -411,11 +414,11 @@ func refresh():
 	var k=host.keys
 	var preview=host.motors.is_visible_in_tree() or host.clips.is_visible_in_tree()
 	var held=host.workspace.key_held()
-	scope.text=("Выбор" if scope.button_pressed else "Все")+"  ·  "+str(keys.size())
+	scope.text=(L10n.t("Выбор") if scope.button_pressed else L10n.t("Все"))+"  ·  "+str(keys.size())
 	snapshot.disabled=preview or held or not keys
-	info.text="Ключ приостановлен · только чтение" if host.workspace.key_held() else ("Просмотр  ·  текущая поза" if preview else "Параметры фигуры")
-	note.text="Выберите рисунок с ключами" if not keys else "Имя → ключи     ▶ → моторчик"
-	if preview:note.text="Ключи формы  →  выход"
+	info.text=L10n.t("Ключ приостановлен · только чтение") if host.workspace.key_held() else (L10n.t("Просмотр  ·  текущая поза") if preview else L10n.t("Параметры фигуры"))
+	note.text=L10n.t("Выберите рисунок с ключами") if not keys else L10n.t("Имя → ключи     ▶ → моторчик")
+	if preview:note.text=L10n.t("Ключи формы  →  выход")
 	for t in visible_tracks:
 		if not is_instance_valid(t.node):continue
 		var controls=widgets[t.key]
@@ -423,7 +426,7 @@ func refresh():
 		var active=k.bound() and k.art==t.node and k.id==t.token and k.shape.svg_id==t.shape
 		var unit="%" if t.manual else "°"
 		if active and not preview and not held:
-			info.text=("Вручную" if t.manual else str(k.bone.name))+"   →   "+t.title
+			info.text=(L10n.t("Вручную") if t.manual else str(k.bone.name))+"   →   "+t.title
 		controls[0].text=t.title
 		controls[0].modulate=MINT if active else Color.WHITE
 		controls[0].flat=not active
@@ -436,9 +439,9 @@ func refresh():
 		controls[2].modulate=MINT if active else DIM
 		controls[3].disabled=x==null or not saved.has(t.key) or is_equal_approx(x,saved[t.key]) or preview or held or blocked
 		if saved.has(t.key):
-			controls[3].tooltip_text="Вернуть "+str(snappedf(saved[t.key],0.01))+unit
-			if not preview:note.text="↶  Вернуть значение из снимка"
-	if held:note.text="↶ К ключу — продолжить. В основу — выйти. Здесь значения только для чтения."
+			controls[3].tooltip_text=L10n.t("Вернуть ")+str(snappedf(saved[t.key],0.01))+unit
+			if not preview:note.text=L10n.t("↶  Вернуть значение из снимка")
+	if held:note.text=L10n.t("↶ К ключу — продолжить. В основу — выйти. Здесь значения только для чтения.")
 	info.tooltip_text=info.text
 	note.tooltip_text=note.text
 	if preview:meter()
@@ -448,7 +451,7 @@ func navigation(bottom):
 	bottom.add_child(bar)
 	topic=label(bar,"Atelier 2D")
 	topic.modulate=MINT
-	for a in [["keys","Ключи формы"],["group_keys","Групповой ключ"],["clips","Клип"],["motors","Моторчики"],["fx","Влияния"]]:
+	for a in [["keys",L10n.t("Ключи формы")],["group_keys",L10n.t("Групповой ключ")],["clips",L10n.t("Клип")],["motors",L10n.t("Моторчики")],["fx",L10n.t("Влияния")]]:
 		nav[a[0]]=button(bar,a[1],a[1],activate.bind(a[0]))
 		nav[a[0]].toggle_mode=true
 		nav[a[0]].flat=true
@@ -466,13 +469,13 @@ func update_nav():
 	var title=str(current.name)
 	if current==host.keys.panel:
 		var k=host.keys
-		title="Ключи формы"
+		title=L10n.t("Ключи формы")
 		if k.bound():
-			var source="Вручную" if k.id==Param.MANUAL else str(k.bone.name)
+			var source=L10n.t("Вручную") if k.id==Param.MANUAL else str(k.bone.name)
 			title=source+"   →   "+str(k.art.parameters[k.id].title)+"   ·   "+str(k.shape.svg_id)
-	if current==host.clips:title="Поле XY" if host.clips.source.selected==1 else "Клип по времени"
-	if current==host.motors:title="Моторчики   ·   предпросмотр"
-	if current==host.influences.panel:title="Влияния   ·   "+["Приоритеты","Шов","Температура","Мягкий контур"][fx_mode]
+	if current==host.clips:title=L10n.t("Поле XY") if host.clips.source.selected==1 else L10n.t("Клип по времени")
+	if current==host.motors:title=L10n.t("Моторчики   ·   предпросмотр")
+	if current==host.influences.panel:title=L10n.t("Влияния   ·   ")+[L10n.t("Приоритеты"),L10n.t("Шов"),L10n.t("Температура"),L10n.t("Мягкий контур")][fx_mode]
 	topic.text="  "+title
 	topic.tooltip_text=title
 
@@ -500,7 +503,7 @@ func partition(f):
 	var gap=Control.new()
 	gap.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	bar.add_child(gap)
-	for s in ["Приоритеты","Шов","Температура","Мягкий контур"]:
+	for s in [L10n.t("Приоритеты"),L10n.t("Шов"),L10n.t("Температура"),L10n.t("Мягкий контур")]:
 		var b=button(bar,s,s,change_part.bind(part.size()))
 		b.toggle_mode=true
 		part.append(b)
@@ -521,8 +524,8 @@ func poses(c):
 	for i in c.stops.item_count:
 		if c.stops.get_item_metadata(i) is Vector2:points.append(c.stops.get_item_metadata(i))
 	var pos=Vector2(c.x.value,c.y.value)
-	info.text="Поле XY    ·    X %d    Y %d"%[pos.x,pos.y]
-	note.text="Выбор позы не меняет ключи"
+	info.text=L10n.t("Поле XY    ·    X %d    Y %d")%[pos.x,pos.y]
+	note.text=L10n.t("Выбор позы не меняет ключи")
 	var sig="xy"+str([c.selected,c.targets.selected,points])
 	if sig!=signature:
 		signature=sig
@@ -531,7 +534,7 @@ func poses(c):
 		name.tooltip_text=name.text
 		name.modulate=DIM
 		if not points:
-			label(rows,"Нет поз. Создайте сетку 3×3.")
+			label(rows,L10n.t("Нет поз. Создайте сетку 3×3."))
 			return
 		var order=points.duplicate()
 		order.sort_custom(func(a,b):return a.y<b.y if a.y!=b.y else a.x<b.x)
@@ -539,14 +542,14 @@ func poses(c):
 		grid.columns=3 if points.size()==9 else 2
 		rows.add_child(grid)
 		for p in order:
-			var b=button(grid,"%d, %d"%[p.x,p.y],"Выбрать позу "+str(p),c.jump.bind(points.find(p)))
+			var b=button(grid,"%d, %d"%[p.x,p.y],L10n.t("Выбрать позу ")+str(p),c.jump.bind(points.find(p)))
 			b.add_theme_font_size_override("font_size",int(12*scale))
 			b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 			b.clip_text=true
 			b.custom_minimum_size.y=36*scale
 			b.toggle_mode=true
 			widgets[p]=b
-		var msg=label(rows,"Потяните маркер на холсте")
+		var msg=label(rows,L10n.t("Потяните маркер на холсте"))
 		msg.modulate=DIM
 	for p in widgets:
 		widgets[p].set_pressed_no_signal(p==pos)
@@ -602,9 +605,9 @@ func shared_adjust(value,control):
 	elif not shared_drag.is_empty() and shared_drag.source==control:
 		control.value=value
 		shared_drag.last=control.value
-	else:host.change(control,"value",control.value,float(value),"Общий параметр "+control.parameter_title)
+	else:host.change(control,"value",control.value,float(value),L10n.t("Общий параметр ")+control.parameter_title)
 	for a in shared_targets(control):a.refresh_values()
-	host.update_overlays()
+	host.redraw_atelier()
 	refresh_effect_preview(control)
 	schedule()
 
@@ -615,7 +618,7 @@ func shared_finish(_changed,control):
 			return
 		var start=shared_drag.start
 		shared_drag.clear()
-		host.change(control,"value",start,control.value,"Общий параметр "+control.parameter_title)
+		host.change(control,"value",start,control.value,L10n.t("Общий параметр ")+control.parameter_title)
 		refresh_effect_preview(control)
 		schedule()
 		return
@@ -641,12 +644,12 @@ func refresh_shared():
 			c.queue_free()
 		shared_widgets.clear()
 		if not list.is_empty():
-			var caption=label(shared_box,"Общие действия")
+			var caption=label(shared_box,L10n.t("Общие действия"))
 			caption.modulate=MINT
 		for n in list:
 			var row=HBoxContainer.new()
 			shared_box.add_child(row)
-			var name=button(row,n.parameter_title,"Открыть все рисунки этого параметра",shared_edit.bind(n))
+			var name=button(row,n.parameter_title,L10n.t("Открыть все рисунки этого параметра"),shared_edit.bind(n))
 			name.flat=true
 			name.clip_text=true
 			name.custom_minimum_size.x=65*scale
@@ -693,7 +696,7 @@ func cancel_shared_drag():
 	if is_instance_valid(n) and is_equal_approx(n.value,last):
 		n.value=start
 		for a in shared_targets(n):a.refresh_values()
-	if is_instance_valid(host):host.update_overlays()
+	if is_instance_valid(host):host.redraw_atelier()
 	refresh_effect_preview(n)
 
 func shared_current_figure():

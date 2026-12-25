@@ -1,5 +1,6 @@
 @tool
 extends RefCounted
+const L10n = preload("localization.gd")
 
 const Controller=preload("../runtime/motion/controller.gd")
 const Art=preload("../runtime/art.gd")
@@ -25,6 +26,9 @@ var moving=-1
 var start=Vector2.ZERO
 var scrub=false
 var initial=0.0
+var scrub_node
+var scrub_prop=""
+var preview_raw=0.0
 var signature=""
 var overview=OptionButton.new()
 var switching=false
@@ -47,11 +51,11 @@ func setup(plugin):
 		row.add_child(picker)
 	track.item_selected.connect(func(_i):choose())
 	source.item_selected.connect(func(_i):choose())
-	title.placeholder_text="Имя параметра"
+	title.placeholder_text=L10n.t("Имя параметра")
 	title.custom_minimum_size.x=130
 	row.add_child(title)
-	action(row,"Назначить",assign)
-	edit.text="Править форму"
+	action(row,L10n.t("Назначить"),assign)
+	edit.text=L10n.t("Править форму")
 	edit.toggle_mode=true
 	edit.toggled.connect(func(on):
 		cancel()
@@ -62,20 +66,20 @@ func setup(plugin):
 			host.rig.select(host.rig.OFF)
 		refresh())
 	row.add_child(edit)
-	auto.text="Автоключ"
+	auto.text=L10n.t("Автоключ")
 	auto.button_pressed=true
 	row.add_child(auto)
 	var bar=HBoxContainer.new()
 	panel.add_child(bar)
 	overview.custom_minimum_size.x=165
-	overview.tooltip_text="Выбрать дорожку фигуры"
+	overview.tooltip_text=L10n.t("Выбрать дорожку фигуры")
 	overview.fit_to_longest_item=false
 	overview.item_selected.connect(jump)
 	bar.add_child(overview)
 	for direction in [-1,1]:
 		var step_button=Button.new()
 		step_button.text="‹" if direction<0 else "›"
-		step_button.tooltip_text="Предыдущий ключ" if direction<0 else "Следующий ключ"
+		step_button.tooltip_text=L10n.t("Предыдущий ключ") if direction<0 else L10n.t("Следующий ключ")
 		step_button.pressed.connect(step_key.bind(direction))
 		bar.add_child(step_button)
 	bar.add_child(number)
@@ -96,15 +100,13 @@ func setup(plugin):
 		host.motors.command("play",-2))
 	lane.scrubbing.connect(func(on):
 		if on and ready():
-			initial=read_raw()
-			scrub=true
+			start_scrub()
 		else:finish_scrub())
 	stack.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	lane.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
 	slider.drag_started.connect(func():
 		if ready():
-			initial=read_raw()
-			scrub=true)
+			start_scrub())
 	slider.drag_ended.connect(func(_changed):finish_scrub())
 	slider.value_changed.connect(set_angle)
 	number.value_changed.connect(set_angle)
@@ -112,11 +114,11 @@ func setup(plugin):
 	for x in [45,90]:
 		action(bar,str(x)+"°",set_angle.bind(x))
 		quick.append(bar.get_child(-1))
-	action(bar,"+ Ключ",func():record({}))
-	action(bar,"Удалить",remove)
+	action(bar,L10n.t("+ Ключ"),func():record({}))
+	action(bar,L10n.t("Удалить"),remove)
 	hint.clip_text=true
 	panel.add_child(hint)
-	plugin.workspace.add_page(panel,"Ключи")
+	plugin.workspace.add_page(panel,L10n.t("Ключи"))
 	panel.visibility_changed.connect(func():
 		if panel.is_visible_in_tree():
 			sync()
@@ -138,15 +140,16 @@ func cancel():
 		art.preview_key={}
 		art.queue_redraw()
 	moving=-1
-	host.update_overlays()
+	host.redraw_atelier()
 
 func stop():
-	finish_scrub()
+	if host.edit_screen.active:cancel_scrub()
+	else:finish_scrub()
 	cancel()
 	edit.set_pressed_no_signal(false)
 
 func ready():
-	return not host.group_keys.active and is_instance_valid(art) and art.is_inside_tree() and not host.workspace.layers.protected(art) and is_instance_valid(shape) and (id==Param.MANUAL or (is_instance_valid(bone) and bone.is_inside_tree()))
+	return not host.group_keys.active and is_instance_valid(art) and art.is_inside_tree() and not host.workspace.layers.protected(art) and is_instance_valid(shape) and (not host.edit_screen.active or (art.owner==EditorInterface.get_edited_scene_root() and art.document.get("shapes",[]).has(shape) and (not is_instance_valid(bone) or not host.workspace.layers.protected(bone)))) and (id==Param.MANUAL or (is_instance_valid(bone) and bone.is_inside_tree()))
 
 func bound():
 	return ready() and id!="" and art.parameters.has(id)
@@ -156,7 +159,7 @@ func editing():
 
 func rebuild_overview():
 	overview.clear()
-	overview.add_item("Дорожки фигуры")
+	overview.add_item(L10n.t("Дорожки фигуры"))
 	if not is_instance_valid(host.rig.root):return
 	for node in host.rig.root.find_children("*","Node2D",true,false):
 		if not node is Art or node.figure!=host.rig.root:continue
@@ -182,7 +185,7 @@ func sheet_pick(i,v):
 func sheet_move(i,old,v):
 	if i+1!=overview.selected or not bound() or not keys().has(old):return
 	if v==0 or keys().has(v):
-		hint.text="Значение занято. Ноль защищён."
+		hint.text=L10n.t("Значение занято. Ноль защищён.")
 		return
 	move_key(old,int(v))
 
@@ -240,11 +243,11 @@ func jump(i):
 			track.select(j)
 			choose()
 			return
-	hint.text="Проверьте исходную кость и контур этой дорожки."
+	hint.text=L10n.t("Проверьте исходную кость и контур этой дорожки.")
 
 func sync():
 	var next=host.chosen if host.chosen is Art and is_instance_valid(host.rig.root) else null
-	var bones=host.rig.bones() if next and host.rig.root.has_node("Skeleton2D") else []
+	var bones=host.rig.bones() if next else []
 	var sig=str([next,bones,next.document.get("shapes",[]) if next else []])
 	if sig==signature:
 		refresh()
@@ -261,9 +264,9 @@ func sync():
 				track.add_item(str(art.name)+" · "+s.svg_id)
 				track.set_item_metadata(track.item_count-1,s)
 		for b in bones:
-			source.add_item("Угол · "+str(b.name))
+			source.add_item(L10n.t("Угол · ")+str(b.name))
 			source.set_item_tooltip(source.item_count-1,str(host.rig.root.get_path_to(b)))
-		source.add_item("Вручную · %")
+		source.add_item(L10n.t("Вручную · %"))
 		for i in source.item_count:
 			var token=bones[i].get_meta(Param.ID,"") if i<bones.size() else Param.MANUAL
 			if art.parameters.has(token):
@@ -285,7 +288,7 @@ func choose():
 	number.suffix="°" if bone else "%"
 	for b in quick:b.text=str(45*(quick.find(b)+1))+number.suffix
 	refresh()
-	title.text=art.parameters[id].title if bound() else ("Сгиб" if bone else "Форма")
+	title.text=art.parameters[id].title if bound() else (L10n.t("Сгиб") if bone else L10n.t("Форма"))
 	if bound() and panel.is_visible_in_tree() and not host.workspace.key_held():edit.button_pressed=true
 
 func assign():
@@ -294,11 +297,11 @@ func assign():
 	var data=art.parameters.duplicate(true)
 	var token=id if id!="" else Resource.generate_scene_unique_id()+"_"+str(bone.get_instance_id())
 	var name=title.text.strip_edges()
-	if name=="":name="Сгиб" if bone else "Форма"
+	if name=="":name=L10n.t("Сгиб") if bone else L10n.t("Форма")
 	if not data.has(token):data[token]={"tracks":{}}
 	data[token].title=name
 	var h=host.get_undo_redo()
-	h.create_action("Назначить параметр",UndoRedo.MERGE_DISABLE,art)
+	h.create_action(L10n.t("Назначить параметр"),UndoRedo.MERGE_DISABLE,art)
 	if id=="":
 		h.add_do_method(bone,"set_meta",Param.ID,token)
 		h.add_undo_method(bone,"remove_meta",Param.ID)
@@ -328,20 +331,21 @@ func refresh():
 	slider.editable=ready()
 	number.editable=ready()
 	lane.queue_redraw()
-	host.update_overlays()
+	host.redraw_atelier()
+	if host.edit_screen.active:host.edit_screen.refresh()
 	if not ready():
-		hint.text="Выберите в дереве сам векторный рисунок внутри Figure. Затем выберите кость или ручной параметр."
+		hint.text=L10n.t("Выберите в дереве сам векторный рисунок внутри Figure. Затем выберите кость или ручной параметр.")
 		return
 	art.refresh_values()
 	number.set_value_no_signal(current())
 	slider.set_value_no_signal(current())
 	if not bound():
-		hint.text="Укажите источник, введите имя и нажмите «Назначить». Угол измеряется от исходной позы кости."
+		hint.text=L10n.t("Укажите источник, введите имя и нажмите «Назначить». Угол измеряется от исходной позы кости.")
 		return
 	var marks=keys().keys()
 	marks.sort()
-	hint.text=art.parameters[id].title+"  ·  "+str(marks)+" | 0 — основа · Ползунок записывает положение · Тяните опорные точки 1D"
-	if current()==0:hint.text+="   ·   Для коррекции выберите ненулевую позу"
+	hint.text=art.parameters[id].title+"  ·  "+str(marks)+L10n.t(" | 0 — основа · Ползунок записывает положение · Тяните опорные точки 1D")
+	if current()==0:hint.text+=L10n.t("   ·   Для коррекции выберите ненулевую позу")
 
 func set_angle(v):
 	if switching or not ready() or (is_instance_valid(bone) and host.workspace.layers.protected(bone)):return
@@ -351,26 +355,50 @@ func set_angle(v):
 	var value=bone.rest.get_rotation()+deg_to_rad(x) if bone else x
 	var target=bone if bone else art
 	var prop="rotation" if bone else "manual_value"
-	if scrub:target.set(prop,value)
-	else:host.change(target,prop,old,value,"Поза параметра")
+	if scrub:
+		target.set(prop,value)
+		preview_raw=read_raw()
+	else:host.change(target,prop,old,value,L10n.t("Поза параметра"))
 	host.rig.solve()
 	var skin=art.skin_owner()
 	if skin:skin.update_skin()
 	refresh()
 
+func start_scrub():
+	if not ready() or scrub:return
+	initial=read_raw()
+	preview_raw=initial
+	scrub_node=bone if bone else art
+	scrub_prop="rotation" if bone else "manual_value"
+	scrub=true
+
+func cancel_scrub():
+	if not scrub:return
+	scrub=false
+	var target=scrub_node
+	scrub_node=null
+	if is_instance_valid(target) and is_equal_approx(target.get(scrub_prop),preview_raw):
+		target.set(scrub_prop,initial)
+		host.rig.solve()
+		if is_instance_valid(art):
+			var skin=art.skin_owner()
+			if skin:skin.update_skin()
+	refresh()
+
 func finish_scrub():
 	if not scrub:return
 	scrub=false
-	if ready():host.change(bone if bone else art,"rotation" if bone else "manual_value",initial,read_raw(),"Поза параметра")
+	scrub_node=null
+	if ready():host.change(bone if bone else art,"rotation" if bone else "manual_value",initial,read_raw(),L10n.t("Поза параметра"))
 
 func record(delta):
 	if not bound():return
 	var x=roundi(current())
 	if x==0:
-		hint.text="Ноль защищён. Исходный рисунок меняется через «Узлы»."
+		hint.text=L10n.t("Ноль защищён. Исходный рисунок меняется через «Узлы».")
 		return
 	if absf(x-current())>0.001:
-		hint.text="Выберите целое значение параметра перед правкой."
+		hint.text=L10n.t("Выберите целое значение параметра перед правкой.")
 		return
 	var data=art.parameters.duplicate(true)
 	var tracks=data[id].tracks
@@ -379,14 +407,15 @@ func record(delta):
 	var offsets=Param.sample(samples,x,shape.curve.point_count)
 	for i in delta:offsets[i]+=delta[i]
 	samples[x]=offsets
-	host.change(art,"parameters",art.parameters,data,"Ключ контура "+str(x))
+	host.change(art,"parameters",art.parameters,data,L10n.t("Ключ контура ")+str(x))
 	refresh()
 
 func remove():
 	if not bound() or not keys().has(roundi(current())):return
 	var data=art.parameters.duplicate(true)
 	data[id].tracks[shape.svg_id].erase(roundi(current()))
-	host.change(art,"parameters",art.parameters,data,"Удалить ключ")
+	art.PoseTangents.sync_time(data[id],shape.svg_id,roundi(current()))
+	host.change(art,"parameters",art.parameters,data,L10n.t("Удалить ключ"))
 	refresh()
 
 func move_key(old,cursor):
@@ -396,8 +425,9 @@ func move_key(old,cursor):
 			var samples=data[id].tracks[shape.svg_id]
 			samples[cursor]=samples[old]
 			samples.erase(old)
+			art.PoseTangents.sync_time(data[id],shape.svg_id,old,cursor)
 			var h=host.get_undo_redo()
-			h.create_action("Сдвинуть ключ",UndoRedo.MERGE_DISABLE,art)
+			h.create_action(L10n.t("Сдвинуть ключ"),UndoRedo.MERGE_DISABLE,art)
 			h.add_do_property(art,"parameters",data)
 			h.add_undo_property(art,"parameters",art.parameters)
 			var target=bone if bone else art
@@ -410,7 +440,7 @@ func move_key(old,cursor):
 		set_angle(old)
 
 func xf():
-	return art.get_viewport_transform()*art.global_transform*shape.matrix
+	return host.canvas_for(art)*shape.matrix
 
 func draw(overlay):
 	if not editing():return
@@ -428,6 +458,9 @@ func input(e):
 		if e.ctrl_pressed:cancel()
 	if not e is InputEventMouse:return false
 	if moving>=0:
+		if host.edit_screen.active and e is InputEventMouseMotion and (e.button_mask&MOUSE_BUTTON_MASK_LEFT)==0:
+			cancel()
+			return true
 		if e is InputEventMouseButton and e.pressed and e.button_index==2:
 			cancel()
 			return true
@@ -435,7 +468,7 @@ func input(e):
 		if moving==0 and Gesture.joined(shape):delta[shape.curve.point_count-1]=delta[0]
 		art.preview_key={"shape":shape.svg_id,"delta":delta,"id":id}
 		art.queue_redraw()
-		host.update_overlays()
+		host.redraw_atelier()
 		if e is InputEventMouseButton and not e.pressed and e.button_index==1:
 			cancel()
 			if e.position.distance_to(start)>0.5:record(delta)
@@ -452,7 +485,7 @@ func input(e):
 	if moving<0:return false
 	if roundi(current())==0 or absf(current()-roundi(current()))>0.001 or (not auto.button_pressed and not keys().has(roundi(current()))):
 		moving=-1
-		hint.text="Выберите ненулевое целое значение и включите автоключ или нажмите «+ Ключ»."
+		hint.text=L10n.t("Выберите ненулевое целое значение и включите автоключ или нажмите «+ Ключ».")
 		return true
 	start=e.position
 	return true

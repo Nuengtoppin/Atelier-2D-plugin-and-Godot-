@@ -1,9 +1,10 @@
 @tool
 extends RefCounted
+const L10n = preload("../localization.gd")
 
 # A target key is independent of the order of the parameters and of their drawings.
-const CURVES = {"linear":"Линейно","ease":"Плавно","pulse":"Импульс","hold":"С задержкой","custom":"Своя"}
-const MODES = {"once":"Один раз","cycle":"Цикл","swing":"Туда и обратно"}
+static var CURVES = {"linear":L10n.t("Линейно"),"ease":L10n.t("Плавно"),"pulse":L10n.t("Импульс"),"hold":L10n.t("С задержкой"),"custom":L10n.t("Своя")}
+static var MODES = {"once":L10n.t("Один раз"),"cycle":L10n.t("Цикл"),"swing":L10n.t("Туда и обратно")}
 const PULSE = preload("blink.tres")
 const HOLD = preload("hold.tres")
 

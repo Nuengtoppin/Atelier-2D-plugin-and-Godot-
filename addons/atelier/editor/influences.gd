@@ -1,5 +1,6 @@
 @tool
 extends RefCounted
+const L10n = preload("localization.gd")
 
 const Art=preload("../runtime/art.gd")
 const FX=preload("../runtime/effects.gd")
@@ -67,7 +68,7 @@ func setup(plugin):
 	var a=line()
 	pick(a,shapes,155)
 	shapes.item_selected.connect(func(_i):select_shape())
-	edit.text="Точки"
+	edit.text=L10n.t("Точки")
 	edit.toggle_mode=true
 	a.add_child(edit)
 	edit.toggled.connect(func(on):
@@ -81,19 +82,19 @@ func setup(plugin):
 			host.weights.stop()
 			host.patch_tool.stop()
 			host.rig.select(host.rig.OFF)
-		host.update_overlays())
+		host.redraw_atelier())
 	pick(a,guide,190)
 	pick(a,mode,171)
-	for item in ["Ближайшая точка","По ходу","Выпуклая форма","Узел → узел","Свободная зона"]:mode.add_item(item)
-	mode.add_item("Внутри треугольника")
-	btn(a,"Назначить шов",bind_slide)
-	btn(a,"Снять шов",detach)
+	for item in [L10n.t("Ближайшая точка"),L10n.t("По ходу"),L10n.t("Выпуклая форма"),L10n.t("Узел → узел"),L10n.t("Свободная зона")]:mode.add_item(item)
+	mode.add_item(L10n.t("Внутри треугольника"))
+	btn(a,L10n.t("Назначить шов"),bind_slide)
+	btn(a,L10n.t("Снять шов"),detach)
 	var b=line()
-	spin(b,lo,"От %",100,0)
-	spin(b,hi,"До %",100,100)
-	spin(b,radius,"Соседи",40,1)
+	spin(b,lo,L10n.t("От %"),100,0)
+	spin(b,hi,L10n.t("До %"),100,100)
+	spin(b,radius,L10n.t("Соседи"),40,1)
 	var label=Label.new()
-	label.text="Ход"
+	label.text=L10n.t("Ход")
 	b.add_child(label)
 	travel.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	travel.step=0.1
@@ -107,29 +108,29 @@ func setup(plugin):
 	row.item_selected.connect(func(_i):select_row())
 	btn(c,"↑",func():reorder(-1))
 	btn(c,"↓",func():reorder(1))
-	enabled.text="Вкл"
+	enabled.text=L10n.t("Вкл")
 	c.add_child(enabled)
 	pick(c,blend,119)
-	blend.add_item("Добавить")
-	blend.add_item("Смешать")
-	spin(c,priority,"Приоритет",100,0)
-	spin(c,strength,"Сила %",100,100)
-	btn(c,"Применить",apply)
+	blend.add_item(L10n.t("Добавить"))
+	blend.add_item(L10n.t("Смешать"))
+	spin(c,priority,L10n.t("Приоритет"),100,0)
+	spin(c,strength,L10n.t("Сила %"),100,100)
+	btn(c,L10n.t("Применить"),apply)
 	panel.add_child(pair_bar)
-	paired.text="Парная зона (эксп.)"
-	paired.tooltip_text="Внутри свободно, снаружи источник и опора делят поправку. Поддержана одна пара на Figure, простая выпуклая опора; без Warp, soft, поверхности, стыков и целевой сетки."
+	paired.text=L10n.t("Парная зона (эксп.)")
+	paired.tooltip_text=L10n.t("Внутри свободно, снаружи источник и опора делят поправку. Поддержана одна пара на Figure, простая выпуклая опора; без Warp, soft, поверхности, стыков и целевой сетки.")
 	pair_bar.add_child(paired)
-	spin(pair_bar,source_mobility,"Податл. ист. %",100,100)
-	spin(pair_bar,target_mobility,"Опоры %",100,100)
+	spin(pair_bar,source_mobility,L10n.t("Податл. ист. %"),100,100)
+	spin(pair_bar,target_mobility,L10n.t("Опоры %"),100,100)
 	for control in [source_mobility,target_mobility]:
-		control.tooltip_text="Относительная податливость, 0 — удерживать; общая сила задаёт долю полной поправки."
+		control.tooltip_text=L10n.t("Относительная податливость, 0 — удерживать; общая сила задаёт долю полной поправки.")
 	pair_bar.hide()
 	heat.setup(self)
 	soft.setup(self)
 	for label2 in [trace,hint]:
 		label2.clip_text=true
 		panel.add_child(label2)
-	plugin.workspace.add_page(panel,"Влияния")
+	plugin.workspace.add_page(panel,L10n.t("Влияния"))
 	panel.visibility_changed.connect(func():
 		if panel.is_visible_in_tree():sync(true)
 		else:stop())
@@ -140,7 +141,7 @@ func stop():
 	dragging=false
 	if scrub:cancel_scrub()
 	edit.set_pressed_no_signal(false)
-	host.update_overlays()
+	host.redraw_atelier()
 
 func close():
 	stop()
@@ -164,6 +165,7 @@ func sync(force=false):
 	if next:
 		for node in host.rig.root.find_children("*","Node2D",true,false):
 			if not node is Art or node.figure!=next.figure:continue
+			if host.edit_screen.active and host.workspace.layers.protected(node):continue
 			for s in node.document.get("shapes",[]):
 				if not s.curve or s.curve.point_count<2:continue
 				sig+=str([node,s,s.curve.point_count])
@@ -178,10 +180,11 @@ func sync(force=false):
 	guide.clear()
 	for pair in items:
 		var list=shapes if pair[0]==art else guide
-		list.add_item(("Контур · " if list==shapes else str(pair[0].name)+" / ")+str(pair[1].svg_id))
+		list.add_item((L10n.t("Контур · ") if list==shapes else str(pair[0].name)+" / ")+str(pair[1].svg_id))
 		list.set_item_metadata(list.item_count-1,pair)
 		list.set_item_tooltip(list.item_count-1,str(host.rig.root.get_path_to(pair[0])))
 		if list==shapes and art.effects.get("slide",{}).get("source")==pair[1].svg_id:shapes.select(shapes.item_count-1)
+	if host.edit_screen.active:guide.select(-1)
 	select_shape()
 	if ready():edit.button_pressed=true
 
@@ -214,9 +217,9 @@ func param_name(id):
 func channel_notice(kind):
 	var id=channel_owner(kind)
 	if id=="":return ""
-	var msg="Параметр «%s»"%param_name(id)
-	if id!=Art.Param.MANUAL and not is_instance_valid(art.sources.get(id)):msg+=" (источник потерян)"
-	if channel_owners(kind).size()>1:msg+=" · конфликт нескольких назначений"
+	var msg=L10n.t("Параметр «%s»")%param_name(id)
+	if id!=Art.Param.MANUAL and not is_instance_valid(art.sources.get(id)):msg+=L10n.t(" (источник потерян)")
+	if channel_owners(kind).size()>1:msg+=L10n.t(" · конфликт нескольких назначений")
 	return msg
 
 func travel_value():
@@ -237,7 +240,7 @@ func refresh():
 	travel.editable=false
 	pair_bar.hide()
 	if not ready():
-		hint.text="Выберите в дереве векторный рисунок. Для шва нужен второй рисунок в той же Figure."
+		hint.text=L10n.t("Выберите в дереве векторный рисунок. Для шва нужен второй рисунок в той же Figure.")
 		trace.text=""
 		return
 	var order=FX.ids(art,shape)
@@ -258,9 +261,9 @@ func refresh():
 		var current=travel_value()
 		var owner_id=channel_owner("slide")
 		travel.editable=r.mode in [1,2] and owner_id==""
-		travel.tooltip_text=channel_notice("slide")+" · Измените в панели Параметры." if owner_id!="" else "Положение узла вдоль направляющей."
+		travel.tooltip_text=channel_notice("slide")+L10n.t(" · Измените в панели Параметры.") if owner_id!="" else L10n.t("Положение узла вдоль направляющей.")
 		travel.set_value_no_signal(current)
-		row.add_item("Шов · №"+str(r.index+1))
+		row.add_item(L10n.t("Шов · №")+str(r.index+1))
 		row.set_item_metadata(row.item_count-1,FX.SEAM)
 		if token==FX.SEAM or token=="":row.select(row.item_count-1)
 	select_row()
@@ -294,40 +297,40 @@ func inspect():
 	var info=FX.solve(art,shape,index)
 	var p=shape.curve.get_point_position(index)
 	var base=art.base_anchors(shape)[index]
-	var text="№%d · Основа %s  →  Сетка %s" % [index+1,p.snapped(Vector2.ONE),(base-p).snapped(Vector2.ONE)]
+	var text=L10n.t("№%d · Основа %s  →  Сетка %s") % [index+1,p.snapped(Vector2.ONE),(base-p).snapped(Vector2.ONE)]
 	for item in info.trace:
-		text+="  →  "+item[0]+" "+("уступил" if item[2] else str(item[1].snapped(Vector2(0.1,0.1))))
-	text+="  →  Итог "+str((base+info.delta[index]).snapped(Vector2(0.1,0.1)))
+		text+="  →  "+item[0]+" "+(L10n.t("уступил") if item[2] else str(item[1].snapped(Vector2(0.1,0.1))))
+	text+=L10n.t("  →  Итог ")+str((base+info.delta[index]).snapped(Vector2(0.1,0.1)))
 	var m=FX.Heat.get_map(art,shape,heat.channel)
 	if heat.channel=="bones" and m and m.channels.has(heat.bone_id):
 		m=m.duplicate()
 		m.weights=m.channels[heat.bone_id]
 	if not m.is_empty():
-		text+="  ·  Линия %d%%" % roundi(100*FX.Heat.weight(m,index,heat.anchor(self)))
+		text+=L10n.t("  ·  Линия %d%%") % roundi(100*FX.Heat.weight(m,index,heat.anchor(self)))
 	trace.text=text
 	trace.tooltip_text=text
-	hint.text=info.warning if info.warning!="" else "ЛКМ — выбрать узел. «Назначить шов» сохраняет точку, путь и пределы. «Применить» — настройки влияния."
+	hint.text=info.warning if info.warning!="" else L10n.t("ЛКМ — выбрать узел. «Назначить шов» сохраняет точку, путь и пределы. «Применить» — настройки влияния.")
 	if soft.grab.button_pressed:
-		hint.text="Тяните линию ЛКМ и отпускайте. Жёлтый — шов, белый — крепление. Esc при захвате — сброс."
+		hint.text=L10n.t("Тяните линию ЛКМ и отпускайте. Жёлтый — шов, белый — крепление. Esc при захвате — сброс.")
 	elif heat.button.button_pressed:
-		hint.text="ЛКМ — кисть · ПКМ — охладить · Shift — сгладить · белый — крепление · жёлтый — шов"
-		if heat.channel=="physics":hint.text="Синий — плотнее · оранжевый — мягче · включите «Мягкий контур», чтобы потянуть."
-		elif heat.channel=="warp":hint.text="Синий — исходное положение · оранжевый — вся деформация Warp. ПКМ уменьшает влияние."
-		elif heat.channel=="bones":hint.text="ЛКМ усиливает выбранную кость, ПКМ ослабляет. Белое крепление возвращает влияние сетки."
+		hint.text=L10n.t("ЛКМ — кисть · ПКМ — охладить · Shift — сгладить · белый — крепление · жёлтый — шов")
+		if heat.channel=="physics":hint.text=L10n.t("Синий — плотнее · оранжевый — мягче · ")+(L10n.t("проверка мягкого контура пока в 2D.") if host.edit_screen.active else L10n.t("включите «Мягкий контур», чтобы потянуть."))
+		elif heat.channel=="warp":hint.text=L10n.t("Синий — исходное положение · оранжевый — вся деформация Warp. ПКМ уменьшает влияние.")
+		elif heat.channel=="bones":hint.text=L10n.t("ЛКМ усиливает выбранную кость, ПКМ ослабляет. Белое крепление возвращает влияние сетки.")
 		elif not has_slide():
 			var pair=FX.contact_plan(art) if FX.has_contact(art) else {}
-			if pair.get("target")==art and pair.get("target_id")==shape.svg_id:hint.text="Опора парной зоны: карта ограничивает податливость исходных узлов. Без карты все узлы доступны."
-			else:hint.text="Карту можно покрасить заранее. Назначьте точечный шов, чтобы увидеть движение."
-		elif not art.effects.slide.enabled:hint.text="Шов отключён. Включите его, чтобы увидеть влияние."
+			if pair.get("target")==art and pair.get("target_id")==shape.svg_id:hint.text=L10n.t("Опора парной зоны: карта ограничивает податливость исходных узлов. Без карты все узлы доступны.")
+			else:hint.text=L10n.t("Карту можно покрасить заранее. Назначьте точечный шов, чтобы увидеть движение.")
+		elif not art.effects.slide.enabled:hint.text=L10n.t("Шов отключён. Включите его, чтобы увидеть влияние.")
 		elif info.warning!="":hint.text=info.warning
-		else:hint.text="Синий — не следует шву · оранжевый — следует шву · «Крепление» фиксирует точку на исходной форме."
-	elif has_slide() and art.effects.slide.mode==2 and info.warning=="":hint.text="Выпуклая форма движется целиком. Температура доступна для точечных швов."
-	elif not m.is_empty() and not heat.button.button_pressed and has_slide() and info.warning=="":hint.text="За влияние отвечает карта линии. «Сброс карты» вернёт настройку «Соседи»."
-	if has_slide() and art.effects.slide.mode in [1,2]:hint.text="Ход %.1f%%   " % travel_value()+hint.text
+		else:hint.text=L10n.t("Синий — не следует шву · оранжевый — следует шву · «Крепление» фиксирует точку на исходной форме.")
+	elif has_slide() and art.effects.slide.mode==2 and info.warning=="":hint.text=L10n.t("Выпуклая форма движется целиком. Температура доступна для точечных швов.")
+	elif not m.is_empty() and not heat.button.button_pressed and has_slide() and info.warning=="":hint.text=L10n.t("За влияние отвечает карта линии. «Сброс карты» вернёт настройку «Соседи».")
+	if has_slide() and art.effects.slide.mode in [1,2]:hint.text=L10n.t("Ход %.1f%%   ") % travel_value()+hint.text
 	if has_slide() and art.effects.slide.mode==FX.ZONE:
-		hint.text=("Парная зона: податливость двух сторон; сила общей поправки. " if art.effects.slide.get("paired",false) else "Свободно внутри зоны; поправка только за границей. Направляющая неподвижна для этого шва. ")+hint.text
-	if has_slide() and channel_owner("slide")!="":hint.text=channel_notice("slide")+" управляет ходом. "+hint.text
-	host.update_overlays()
+		hint.text=(L10n.t("Парная зона: податливость двух сторон; сила общей поправки. ") if art.effects.slide.get("paired",false) else L10n.t("Свободно внутри зоны; поправка только за границей. Направляющая неподвижна для этого шва. "))+hint.text
+	if has_slide() and channel_owner("slide")!="":hint.text=channel_notice("slide")+L10n.t(" управляет ходом. ")+hint.text
+	host.redraw_atelier()
 
 func save(data,name):
 	if not writable():return
@@ -337,7 +340,7 @@ func save(data,name):
 func link(data,node):
 	if not writable():return
 	var h=host.get_undo_redo()
-	h.create_action("Скользящий шов",UndoRedo.MERGE_DISABLE,art)
+	h.create_action(L10n.t("Скользящий шов"),UndoRedo.MERGE_DISABLE,art)
 	h.add_do_property(art,"slide_guide",node)
 	h.add_do_property(art,"effects",data)
 	h.add_undo_property(art,"slide_guide",art.slide_guide)
@@ -348,17 +351,17 @@ func link(data,node):
 func bind_slide():
 	if not writable() or guide.selected<0:return
 	if mode.selected in [FX.POINT,FX.ZONE,FX.MESH]:
-		hint.text="Для этого назначения: ПКМ по узлу → связь на холсте."
+		hint.text=L10n.t("Для этого назначения: ПКМ по узлу → связь на холсте.")
 		return
 	var pair=guide.get_item_metadata(guide.selected)
-	if not FX.safe(art,pair[0]):
-		hint.text="Связь отклонена: цикл или направляющая в другой Figure."
+	if not is_instance_valid(pair[0]) or (host.edit_screen.active and (host.workspace.layers.protected(pair[0]) or not pair[0].document.get("shapes",[]).has(pair[1]))) or not FX.safe(art,pair[0]):
+		hint.text=L10n.t("Связь отклонена: цикл или направляющая в другой Figure.")
 		return
 	if hi.value<=lo.value:
-		hint.text="Конец пути должен быть больше начала."
+		hint.text=L10n.t("Конец пути должен быть больше начала.")
 		return
 	if mode.selected==2 and (not shape.closed or not pair[1].closed):
-		hint.text="Для контакта целых форм нужны два замкнутых контура."
+		hint.text=L10n.t("Для контакта целых форм нужны два замкнутых контура.")
 		return
 	var data=art.effects.duplicate(true)
 	if not data.has("orders"):data.orders={}
@@ -386,10 +389,10 @@ func apply():
 	var r={"enabled":enabled.button_pressed,"priority":int(priority.value),"strength":strength.value,"mix":blend.selected==1}
 	if token==FX.SEAM:
 		if (mode.selected in [FX.POINT,FX.ZONE,FX.MESH] or data.slide.mode==FX.MESH) and data.slide.mode!=mode.selected:
-			hint.text="Новое назначение делается через ПКМ по узлу на холсте."
+			hint.text=L10n.t("Новое назначение делается через ПКМ по узлу на холсте.")
 			return
 		if hi.value<=lo.value:
-			hint.text="Конец пути должен быть больше начала."
+			hint.text=L10n.t("Конец пути должен быть больше начала.")
 			return
 		data.slide.merge({"radius":radius.value,"mode":mode.selected,"lo":lo.value,"hi":hi.value},true)
 		data.slide.merge(r,true)
@@ -399,7 +402,7 @@ func apply():
 			var target=art.slide_guide
 			var target_shape=FX.named_shape(target,data.slide.guide)
 			if not is_instance_valid(target) or target.owner!=EditorInterface.get_edited_scene_root() or host.workspace.layers.protected(target) or not target_shape:
-				hint.text="Парная зона: опора защищена или потеряна."
+				hint.text=L10n.t("Парная зона: опора защищена или потеряна.")
 				return
 			data.slide.paired=true
 			data.slide.source_mobility=source_mobility.value
@@ -419,7 +422,7 @@ func apply():
 		if not data.has("rules"):data.rules={}
 		if not data.rules.has(shape.svg_id):data.rules[shape.svg_id]={}
 		data.rules[shape.svg_id][token]=r
-	save(data,"Влияние · "+row.get_item_text(row.selected))
+	save(data,L10n.t("Влияние · ")+row.get_item_text(row.selected))
 
 func reorder(step):
 	if not writable() or token==FX.SEAM or token=="":return
@@ -431,7 +434,7 @@ func reorder(step):
 	var data=art.effects.duplicate(true)
 	if not data.has("orders"):data.orders={}
 	data.orders[shape.svg_id]=order
-	save(data,"Порядок коррекций")
+	save(data,L10n.t("Порядок коррекций"))
 
 func move_slide(x):
 	if not writable() or not has_slide() or art.effects.slide.mode not in [1,2] or channel_owner("slide")!="":return
@@ -439,7 +442,7 @@ func move_slide(x):
 		if art!=scrub_art:return
 		art.slide_position=x
 		last_preview=art.slide_position
-	else:host.change(art,"slide_position",art.slide_position,x,"Ход шва")
+	else:host.change(art,"slide_position",art.slide_position,x,L10n.t("Ход шва"))
 	inspect()
 
 func begin_scrub():
@@ -454,7 +457,7 @@ func finish():
 	var n=scrub_art
 	scrub_art=null
 	if not is_instance_valid(n) or not is_equal_approx(n.slide_position,last_preview):return
-	if writable() and n==art and channel_owner("slide")=="":host.change(n,"slide_position",initial,n.slide_position,"Ход шва")
+	if writable() and n==art and channel_owner("slide")=="":host.change(n,"slide_position",initial,n.slide_position,L10n.t("Ход шва"))
 	elif is_equal_approx(n.slide_position,last_preview):n.slide_position=initial
 
 func cancel_scrub():
@@ -463,15 +466,15 @@ func cancel_scrub():
 	scrub=false
 
 func xf():
-	return art.get_viewport_transform()*art.global_transform*shape.matrix
+	return host.canvas_for(art)*shape.matrix
 
 func draw(overlay):
 	if not editing():return
-	if soft.grab.button_pressed:
+	if soft.grab.button_pressed and not host.edit_screen.active:
 		soft.draw(self,overlay)
 		return
 	var info=FX.solve(art,shape,index)
-	var canvas=art.get_viewport_transform()
+	var canvas=host.viewport_for(art)
 	if info.has("path"):
 		overlay.draw_polyline(canvas*info.path,Color("f6ae45"),2,true)
 		overlay.draw_line(canvas*info.start,canvas*info.end,Color("f6ae45"),1.5,true)
@@ -490,12 +493,18 @@ func draw(overlay):
 
 func input(e):
 	if not writable():
+		heat.cancel(self)
 		if scrub:cancel_scrub()
 		dragging=false
 		return false
-	if soft.grab.button_pressed:return soft.input(self,e)
+	if soft.grab.button_pressed and not host.edit_screen.active:return soft.input(self,e)
 	if heat.button.button_pressed:return heat.input(self,e)
 	if dragging:
+		if host.edit_screen.active and e is InputEventMouseMotion and (e.button_mask&MOUSE_BUTTON_MASK_LEFT)==0:
+			dragging=false
+			cancel_scrub()
+			refresh()
+			return true
 		if (e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE) or (e is InputEventMouseButton and e.pressed and e.button_index==2):
 			dragging=false
 			cancel_scrub()
@@ -504,7 +513,7 @@ func input(e):
 		if e is InputEventMouseMotion or (e is InputEventMouseButton and not e.pressed and e.button_index==1):
 			var info=FX.solve(art,shape,index)
 			if info.has("path"):
-				var t=FX.project(art.get_viewport_transform()*info.path,e.position,-1).fraction
+				var t=FX.project(host.viewport_for(art)*info.path,e.position,-1).fraction
 				travel.value=t*100
 			if e is InputEventMouseButton:
 				dragging=false

@@ -1,5 +1,6 @@
 @tool
 extends RefCounted
+const L10n = preload("localization.gd")
 
 var host
 var bar=HFlowContainer.new()
@@ -17,12 +18,12 @@ func setup(plugin):
 	bar.add_theme_constant_override("h_separation",6)
 	host.add_control_to_container(EditorPlugin.CONTAINER_CANVAS_EDITOR_BOTTOM,bar)
 	bar.add_child(title)
-	title.tooltip_text="Кисть: быстрые настройки того же активного инструмента, что и в свойствах"
+	title.tooltip_text=L10n.t("Кисть: быстрые настройки того же активного инструмента, что и в свойствах")
 	# Labels outside numeric fields never scroll out of a focused SpinBox.
-	radius_label.text="Радиус"
-	radius_label.tooltip_text="Радиус кисти в экранных пикселях"
-	power_label.text="Сила"
-	power_label.tooltip_text="Сила кисти в процентах"
+	radius_label.text=L10n.t("Радиус")
+	radius_label.tooltip_text=L10n.t("Радиус кисти в экранных пикселях")
+	power_label.text=L10n.t("Сила")
+	power_label.tooltip_text=L10n.t("Сила кисти в процентах")
 	for pair in [[radius_label,radius],[power_label,power]]:
 		pair[0].mouse_filter=Control.MOUSE_FILTER_IGNORE
 		bar.add_child(pair[0])
@@ -31,30 +32,30 @@ func setup(plugin):
 	radius.prefix=""
 	power.prefix=""
 	power.suffix="%"
-	radius.tooltip_text="То же значение радиуса, что в свойствах активной кисти"
-	power.tooltip_text="То же значение силы, что в свойствах активной кисти"
+	radius.tooltip_text=L10n.t("То же значение радиуса, что в свойствах активной кисти")
+	power.tooltip_text=L10n.t("То же значение силы, что в свойствах активной кисти")
 	bar.hide()
 
 func refresh():
 	var r=null
 	var p=null
 	var caption=""
-	if host.workspace.enabled.button_pressed and host.menu.visible and not host.workspace.key_held() and not host.group_keys.active:
+	if host.workspace.enabled.button_pressed and (host.menu.visible or (host.edit_screen.active and host.edit_screen.mode in ["weights","fx","patch","surface"])) and not host.workspace.key_held() and not host.group_keys.active:
 		if host.weights.paint.button_pressed and host.weights.available():
 			r=host.weights.radius
 			p=host.weights.power
-			caption="Веса"
+			caption=L10n.t("Веса")
 		elif host.influences.editing() and host.influences.heat.button.button_pressed:
 			r=host.influences.heat.radius
 			p=host.influences.heat.power
-			caption="Температура"
+			caption=L10n.t("Температура")
 		elif host.patch_tool.editing():
 			r=host.patch_tool.size
-			caption="Автопатч"
+			caption=L10n.t("Автопатч")
 		elif host.surface.active():
 			r=host.surface.radius
 			p=host.surface.strength
-			caption="Поверхность"
+			caption=L10n.t("Поверхность")
 	bar.visible=r!=null
 	if radius_source!=r:
 		radius.unshare()
@@ -66,7 +67,7 @@ func refresh():
 		if p:p.share(power)
 	power.visible=p!=null
 	power_label.visible=p!=null
-	title.text="Кисть · "+caption if caption!="" else ""
+	title.text=L10n.t("Кисть · ")+caption if caption!="" else ""
 
 func close():
 	radius.unshare()

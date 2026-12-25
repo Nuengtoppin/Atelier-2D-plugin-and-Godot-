@@ -1,5 +1,7 @@
 @tool
 extends RefCounted
+const L10n = preload("localization.gd")
+const Giz=preload("gizmos.gd")
 
 const Layer=preload("../runtime/layer.gd")
 
@@ -28,22 +30,24 @@ var angle:=SpinBox.new()
 var numeric_apply:=Button.new()
 var numeric_bones=[]
 var numeric_bone:Bone2D
+# Edit-only FK pose transaction. Native 2D keeps its original write-on-release.
+var preview_base={}
 
 
 func setup(plugin):
 	host=plugin
 	plugin.add_control_to_container(EditorPlugin.CONTAINER_CANVAS_EDITOR_BOTTOM,bar)
-	for s in ["Выбор","Новая цепь","Суставы / концы","Привязка","Поза / вращение"]:mode.add_item(s)
+	for s in [L10n.t("Выбор"),L10n.t("Новая цепь"),L10n.t("Суставы / концы"),L10n.t("Привязка"),L10n.t("Поза / вращение")]:mode.add_item(s)
 	bar.add_child(mode)
 	bar.add_child(layer)
-	unlink.text="Отвязать"
+	unlink.text=L10n.t("Отвязать")
 	unlink.pressed.connect(func():bind_layer(null))
 	bar.add_child(unlink)
 	bar.add_child(numeric)
 	numeric.add_child(bone_choice)
 	bone_choice.fit_to_longest_item=false
 	bone_choice.custom_minimum_size.x=96
-	bone_choice.tooltip_text="Выбрать звено без щелчка по холсту"
+	bone_choice.tooltip_text=L10n.t("Выбрать звено без щелчка по холсту")
 	bone_choice.item_selected.connect(func(i):
 		if i<0 or i>=numeric_bones.size():return
 		numeric_bone=numeric_bones[i]
@@ -57,10 +61,10 @@ func setup(plugin):
 		numeric.add_child(f)
 	coordinate_x.prefix="X"
 	coordinate_y.prefix="Y"
-	coordinate_x.tooltip_text="Координата конца в пространстве группы"
+	coordinate_x.tooltip_text=L10n.t("Координата конца в пространстве группы")
 	coordinate_y.tooltip_text=coordinate_x.tooltip_text
 	angle.prefix="°"
-	angle.tooltip_text="Угол относительно исходного положения (rest)"
+	angle.tooltip_text=L10n.t("Угол относительно исходного положения (rest)")
 	numeric_apply.pressed.connect(apply_numeric)
 	numeric.add_child(numeric_apply)
 	numeric.hide()
@@ -105,19 +109,19 @@ func select(index):
 	host.update_overlays()
 
 func refresh():
-	hint.text=["Риг · выберите режим слева","Потяните первую кость, затем кликайте • Enter завершить","Суставы: тяните круглую ручку, в т.ч. конец последней кости • длина и rest · рисунок на месте","Выберите слой и нажмите на кость","Поза: тяните середину, чтобы повернуть звено • Esc отмена"][mode.selected]
+	hint.text=[L10n.t("Риг · выберите режим слева"),L10n.t("Потяните первую кость, затем кликайте • Enter завершить"),L10n.t("Суставы: тяните круглую ручку, в т.ч. конец последней кости • длина и rest · рисунок на месте"),L10n.t("Выберите слой и нажмите на кость"),L10n.t("Поза: тяните середину, чтобы повернуть звено • Esc отмена")][mode.selected]
 	if mode.selected==BIND and layer.selected>=0 and layer.selected<targets.size():
 		var node=targets[layer.selected]
 		if not is_instance_valid(node):return
 		unlink.disabled=not is_instance_valid(node.driver)
-		var label=str(node.driver.name) if not unlink.disabled else "без кости"
-		hint.text="→ "+label+"  · нажмите кость"
-	if mode.selected==BIND and targets.is_empty():hint.text="Сначала импортируйте SVG"
+		var label=str(node.driver.name) if not unlink.disabled else L10n.t("без кости")
+		hint.text="→ "+label+L10n.t("  · нажмите кость")
+	if mode.selected==BIND and targets.is_empty():hint.text=L10n.t("Сначала импортируйте SVG")
 	hint.tooltip_text=hint.text
 	refresh_numeric()
 
 func refresh_numeric():
-	var use=is_instance_valid(root) and root.is_inside_tree() and root.has_node("Skeleton2D") and mode.selected in [JOINT,POSE]
+	var use=is_instance_valid(root) and root.is_inside_tree() and is_instance_valid(skeleton()) and mode.selected in [JOINT,POSE]
 	numeric.visible=use
 	if not use:return
 	var found=bones()
@@ -137,8 +141,8 @@ func refresh_numeric():
 	coordinate_x.visible=mode.selected==JOINT
 	coordinate_y.visible=coordinate_x.visible
 	angle.visible=mode.selected==POSE
-	numeric_apply.text="Задать конец" if mode.selected==JOINT else "Задать угол"
-	numeric_apply.tooltip_text="Записать координаты конца / длину в rest (Undo)" if mode.selected==JOINT else "Записать поворот относительно rest (Undo)"
+	numeric_apply.text=L10n.t("Задать конец") if mode.selected==JOINT else L10n.t("Задать угол")
+	numeric_apply.tooltip_text=L10n.t("Записать координаты конца / длину в rest (Undo)") if mode.selected==JOINT else L10n.t("Записать поворот относительно rest (Undo)")
 	if enabled:
 		bone_choice.select(found.find(numeric_bone))
 		var p=end(numeric_bone)
@@ -151,7 +155,12 @@ func apply_numeric():
 	if not is_instance_valid(numeric_bone) or host.workspace.layers.protected(root,true):return
 	if mode.selected==POSE:
 		var b=numeric_bone
-		host.change(b,"rotation",b.rotation,b.rest.get_rotation()+deg_to_rad(angle.value),"Задать угол кости")
+		var value=b.rest.get_rotation()+deg_to_rad(angle.value)
+		if edit_preview_mode():
+			if not is_equal_approx(b.rotation,value):
+				begin_preview()
+				b.rotation=value
+		else:host.change(b,"rotation",b.rotation,value,L10n.t("Задать угол кости"))
 		solve()
 	elif mode.selected==JOINT:
 		var p=Vector2(coordinate_x.value,coordinate_y.value)
@@ -167,7 +176,7 @@ func apply_numeric():
 		prior={}
 		if old!=next:
 			var h=host.get_undo_redo()
-			h.create_action("Задать конец кости",UndoRedo.MERGE_DISABLE,root)
+			h.create_action(L10n.t("Задать конец кости"),UndoRedo.MERGE_DISABLE,root)
 			h.add_do_method(self,"restore",next)
 			h.add_undo_method(self,"restore",old)
 			h.commit_action()
@@ -184,38 +193,55 @@ func rebuild():
 		layer.set_item_tooltip(layer.item_count-1,str(root.get_path_to(node)))
 		if node==host.chosen:layer.select(targets.size()-1)
 
+func skeleton():
+	if not is_instance_valid(root):return null
+	# Keep the original convention for multi-rig scenes, otherwise require
+	# one unambiguous direct child. Do not select a nested figure's skeleton.
+	var found=null
+	var count=0
+	for child in root.get_children():
+		if not child is Skeleton2D:continue
+		if child.name==&"Skeleton2D":return child
+		found=child
+		count+=1
+	return found if count==1 else null
+
 func bones():
-	return root.get_node("Skeleton2D").find_children("*","Bone2D",true,false)
+	var sk=skeleton()
+	return sk.find_children("*","Bone2D",true,false) if sk else []
 
 func end(b):
 	return (root.global_transform.affine_inverse()*b.global_transform)*Vector2(b.get_length(),0)
 
 func canvas():
-	return (root.get_viewport_transform()*root.get_global_transform())
+	return host.canvas_for(root)
 
-func draw_tools(overlay):
-	if not is_instance_valid(root) or mode.selected==OFF:return false
-	if not root.is_inside_tree() or not root.has_node("Skeleton2D"):return false
+func draw_tools(overlay,passive=false):
+	if not is_instance_valid(root) or (mode.selected==OFF and not passive):return false
+	if not root.is_inside_tree() or not root.is_visible_in_tree() or not is_instance_valid(skeleton()):return false
 	var xf:Transform2D=canvas()
 	for b in bones():
 		var a:Vector2=xf*(root.global_transform.affine_inverse()*b.global_transform).origin
 		var z:Vector2=xf*end(b)
 		var selected:bool=b==moving or b==chain or (mode.selected in [JOINT,POSE] and b==numeric_bone) or (mode.selected==BIND and layer.selected>=0 and is_instance_valid(targets[layer.selected]) and targets[layer.selected].driver==b)
-		var color:=Color("ffb64f") if selected else Color("4de4ce")
-		overlay.draw_line(a,z,Color("193147"),6,true)
-		overlay.draw_line(a,z,color,3,true)
-		for p in [a,z]:
-			overlay.draw_circle(p,7,Color("193147"),true,-1,true)
-			overlay.draw_circle(p,4,color,true,-1,true)
+		var color=Color.WHITE if b==moving else Giz.ACTIVE if selected else Giz.HOT
+		var axis=(z-a).normalized()
+		var wing=axis.orthogonal()*minf(6*Giz.scale_ui(),a.distance_to(z)*0.12)
+		var center=a.lerp(z,0.22)
+		if a.distance_to(z)>12:
+			var body=PackedVector2Array([a,center+wing,z,center-wing])
+			overlay.draw_colored_polygon(body,Color(color,0.3))
+			Giz.path(overlay,body+PackedVector2Array([a]),color,1.25)
+		for p in [a,z]:Giz.knob(overlay,p,color,false,false,selected)
 		if mode.selected==JOINT and not b.get_children().any(func(n):return n is Bone2D):
-			overlay.draw_arc(z,10,0,TAU,24,Color("ffb64f"),2,true)
+			Giz.ring(overlay,z,Giz.ACTIVE)
 	if anchor!=null:
 		overlay.draw_dashed_line(xf*anchor,xf*cursor,Color.WHITE,2,6)
 	return true
 
 func pick(p,ends):
 	var result=null
-	var best:=15.0
+	var best=15.0*Giz.scale_ui()
 	var xf:Transform2D=canvas()
 	for b in bones():
 		var a:Vector2=xf*(root.global_transform.affine_inverse()*b.global_transform).origin
@@ -231,20 +257,21 @@ func pick(p,ends):
 func add_link(start:Vector2,finish:Vector2):
 	if host.group_keys.active:return
 	if start.distance_to(finish)<3:return
-	var parent:Node2D=chain if is_instance_valid(chain) and chain.is_inside_tree() else root.get_node("Skeleton2D")
+	var parent:Node2D=chain if is_instance_valid(chain) and chain.is_inside_tree() else skeleton()
+	if not is_instance_valid(parent):return
 	var inv:Transform2D=parent.global_transform.affine_inverse()*root.global_transform
 	var axis:=inv.basis_xform(finish-start)
 	var b:=Bone2D.new()
 	b.name="Bone_"+str(bones().size()+1)
 	while parent.has_node(NodePath(b.name)):b.name=str(b.name)+"_"
-	b.set_meta("title","Кость "+str(bones().size()+1))
+	b.set_meta("title",L10n.t("Кость ")+str(bones().size()+1))
 	b.set_autocalculate_length_and_angle(false)
 	b.set_bone_angle(0)
 	b.set_length(axis.length())
 	b.rest=Transform2D(axis.angle(),inv*start)
 	b.transform=b.rest
 	var h=host.get_undo_redo()
-	h.create_action("Создать кость",UndoRedo.MERGE_DISABLE,root)
+	h.create_action(L10n.t("Создать кость"),UndoRedo.MERGE_DISABLE,root)
 	h.add_do_method(parent,"add_child",b)
 	h.add_do_method(b,"set_owner",EditorInterface.get_edited_scene_root())
 	h.add_do_reference(b)
@@ -252,11 +279,14 @@ func add_link(start:Vector2,finish:Vector2):
 	h.commit_action()
 	chain=b
 	anchor=finish
-	hint.text="Щелчок — следующее звено • Enter — конец цепи"
+	hint.text=L10n.t("Щелчок — следующее звено • Enter — конец цепи")
 
 func solve():
-	if not is_instance_valid(root):return
-	for node in root.find_children("*","Node2D",true,false):
+	solve_figure(root)
+
+func solve_figure(figure):
+	if not is_instance_valid(figure) or not figure.is_inside_tree():return
+	for node in figure.find_children("*","Node2D",true,false):
 		if node.has_method("solve") and node.has_meta("artwork") and is_instance_valid(node.driver):node.solve()
 
 func bind_layer(b):
@@ -264,12 +294,12 @@ func bind_layer(b):
 	var node=targets[layer.selected]
 	if not is_instance_valid(node) or not root.is_ancestor_of(node) or host.workspace.layers.protected(node,true):return
 	if b and (node.skin_owner()!=null or node.find_children("*","Node2D",true,false).any(func(c):return c.has_method("update_skin") and c.field!=null)):
-		hint.text="Сначала снимите сетку в панели «Веса»"
+		hint.text=L10n.t("Сначала снимите сетку в панели «Веса»")
 		return
 	if b==node.driver:return
 	solve()
 	var history=host.get_undo_redo()
-	history.create_action("Привязать рисунок" if b else "Отвязать рисунок",UndoRedo.MERGE_DISABLE,root)
+	history.create_action(L10n.t("Привязать рисунок") if b else L10n.t("Отвязать рисунок"),UndoRedo.MERGE_DISABLE,root)
 	history.add_do_property(node,"driver",b)
 	history.add_undo_property(node,"driver",node.driver)
 	history.commit_action()
@@ -285,11 +315,13 @@ func snapshot():
 
 func restore(state):
 	for b in state.bones:
+		if not is_instance_valid(b):continue
 		var r:Array=state.bones[b]
 		b.transform=r[0]
 		b.rest=r[1]
 		b.set_length(r[2])
 	for node in state.layers:
+		if not is_instance_valid(node):continue
 		node.transform=state.layers[node]
 		node.rebase()
 
@@ -314,7 +346,75 @@ func joint(p):
 		b.set_length(v.length())
 	for node in prior.layers:node.rebase()
 
-func cancel():
+func edit_preview_mode():
+	return host.edit_screen.active and mode.selected==POSE
+
+func has_preview():return not preview_base.is_empty()
+
+func preview_changed():
+	if not has_preview():return false
+	for b in preview_base.rotations:
+		if is_instance_valid(b) and not is_equal_approx(b.rotation,preview_base.rotations[b]):return true
+	return false
+
+func capture_pose():
+	var state={"figure":root,"rotations":{},"layers":{}}
+	if not is_instance_valid(root) or not root.is_inside_tree():return state
+	for b in bones():state.rotations[b]=b.rotation
+	for node in root.find_children("*","Node2D",true,false):
+		if node.has_method("rebase") and is_instance_valid(node.driver):state.layers[node]=node.transform
+	return state
+
+func restore_pose(state):
+	if state.is_empty() or not is_instance_valid(state.figure):return
+	for b in state.rotations:
+		if is_instance_valid(b):b.rotation=state.rotations[b]
+	# Restore exact saved local transforms as well as angles. No rest, shape,
+	# key, or binding resource is rewritten; rebase re-establishes the solver's
+	# transient offsets with the same visible pose and bone references.
+	for node in state.layers:
+		if is_instance_valid(node):
+			node.transform=state.layers[node]
+			node.rebase()
+	solve_figure(state.figure)
+
+func begin_preview():
+	if not has_preview() and edit_preview_mode() and is_instance_valid(root):
+		solve()
+		preview_base=capture_pose()
+
+func reset_preview():
+	if not has_preview():return
+	var old=preview_base
+	preview_base={}
+	restore_pose(old)
+	refresh_numeric()
+	host.update_overlays()
+
+func apply_preview():
+	if not has_preview() or not edit_preview_mode() or moving!=null or host.group_keys.active or host.workspace.layers.protected(root,true):return
+	if preview_base.figure!=root:return
+	var old=preview_base
+	var next=capture_pose()
+	preview_base={}
+	var changed=false
+	for b in old.rotations:
+		if not next.rotations.has(b):
+			restore_pose(old)
+			return
+		if not is_equal_approx(old.rotations[b],next.rotations[b]):changed=true
+	if not changed:
+		restore_pose(old)
+		return
+	var h=host.get_undo_redo()
+	h.create_action(L10n.t("Применить позу FK"),UndoRedo.MERGE_DISABLE,root)
+	h.add_do_method(self,"restore_pose",next)
+	h.add_undo_method(self,"restore_pose",old)
+	h.commit_action()
+	refresh()
+	host.update_overlays()
+
+func cancel(reset_pose=true):
 	if is_instance_valid(moving) and is_instance_valid(root):
 		if mode.selected==POSE:
 			moving.rotation=old_angle
@@ -324,9 +424,10 @@ func cancel():
 	prior={}
 	chain=null
 	anchor=null
+	if reset_pose:reset_preview()
 
 func input(e):
-	if host.group_keys.active:return false
+	if host.group_keys.active or not is_instance_valid(root) or not root.is_inside_tree() or absf(canvas().determinant())<0.000001:return false
 	if mode.selected!=BIND and host.workspace.layers.protected(root,true):
 		cancel()
 		return false
@@ -337,7 +438,7 @@ func input(e):
 			return true
 		if e.keycode==KEY_Z and e.ctrl_pressed:cancel()
 		return false
-	if not e is InputEventMouse or not root.has_node("Skeleton2D"):return false
+	if not e is InputEventMouse or not is_instance_valid(skeleton()):return false
 	cursor=canvas().affine_inverse()*e.position
 	if e is InputEventMouseMotion:
 		if moving!=null:
@@ -369,6 +470,7 @@ func input(e):
 			prior=snapshot()
 		elif mode.selected==POSE:
 			solve()
+			if edit_preview_mode():begin_preview()
 			moving=b
 			numeric_bone=b
 			refresh_numeric()
@@ -379,15 +481,18 @@ func input(e):
 		else:add_link(anchor,cursor)
 	elif moving!=null:
 		if mode.selected==POSE:
-			host.change(moving,"rotation",old_angle,moving.rotation,"Повернуть кость")
+			if not edit_preview_mode():host.change(moving,"rotation",old_angle,moving.rotation,L10n.t("Повернуть кость"))
 		else:
-			var h=host.get_undo_redo()
-			h.create_action("Передвинуть сустав",UndoRedo.MERGE_DISABLE,root)
-			h.add_do_method(self,"restore",snapshot())
-			h.add_undo_method(self,"restore",prior)
-			h.commit_action()
+			var next=snapshot()
+			if next!=prior:
+				var h=host.get_undo_redo()
+				h.create_action(L10n.t("Передвинуть сустав"),UndoRedo.MERGE_DISABLE,root)
+				h.add_do_method(self,"restore",next)
+				h.add_undo_method(self,"restore",prior)
+				h.commit_action()
 		moving=null
 		prior={}
+		if edit_preview_mode() and not preview_changed():reset_preview()
 		refresh_numeric()
 	return true
 

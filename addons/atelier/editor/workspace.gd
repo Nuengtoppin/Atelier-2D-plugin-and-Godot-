@@ -1,5 +1,6 @@
 @tool
 extends RefCounted
+const L10n = preload("localization.gd")
 
 const Art=preload("../runtime/art.gd")
 const Library=preload("library.gd")
@@ -11,6 +12,7 @@ var side=ScrollContainer.new()
 var tools=VBoxContainer.new()
 var pages=TabContainer.new()
 var bottom=VBoxContainer.new()
+var bottom_view=ScrollContainer.new()
 var enabled=Button.new()
 var buttons={}
 var scale=1.0
@@ -22,11 +24,30 @@ var leave_button:Button
 var key_notice=""
 var native_selection=false
 var target_choice=OptionButton.new()
+var selection_actions:Button
 var draw_quick=preload("drawing_quick.gd").new()
 
 func icon(key):
 	var base=EditorInterface.get_base_control()
 	return base.get_theme_icon(key,"EditorIcons") if base.has_theme_icon(key,"EditorIcons") else base.get_theme_icon("Edit","EditorIcons")
+
+# Godot's dock tab container reserves minimum size even for inactive tabs.
+# Give the plugin-owned content a scroll viewport instead of propagating its
+# complete (possibly stale wrapped-label) minimum height to the editor shell.
+func wrap_dock(dock:EditorDock,content:Control):
+	var scroll=ScrollContainer.new()
+	scroll.name="AtelierDockScroll"
+	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_AUTO
+	scroll.vertical_scroll_mode=ScrollContainer.SCROLL_MODE_AUTO
+	scroll.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	scroll.custom_minimum_size.y=80*scale
+	scroll.follow_focus=true
+	content.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	content.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	dock.add_child(scroll)
+	scroll.add_child(content)
+	return scroll
 
 func setup(plugin):
 	host=plugin
@@ -38,78 +59,96 @@ func setup(plugin):
 	host.menu.add_child(enabled)
 	enabled.toggled.connect(toggle)
 	var create=MenuButton.new()
-	create.text="Создать"
+	create.text=L10n.t("Создать")
 	create.icon=icon("Add")
 	host.menu.add_child(create)
 	var popup=create.get_popup()
-	for s in ["Группа со скелетом","Папка","Рисунок","Импорт SVG…"]:popup.add_item(s)
+	for s in [L10n.t("Группа со скелетом"),L10n.t("Папка"),L10n.t("Рисунок"),L10n.t("Импорт SVG…")]:popup.add_item(s)
 	popup.add_separator()
-	popup.add_item("Обновить SVG…")
+	popup.add_item(L10n.t("Обновить SVG…"))
 	popup.index_pressed.connect(func(i):run(["group","folder","new","svg","","import"][i]))
-	var lib=host.button("Библиотека",func():
+	var lib=host.button(L10n.t("Библиотека"),func():
 		enabled.button_pressed=true
 		library.dock.make_visible())
 	lib.icon=icon("FileSystem")
 	desk.toolbar(plugin)
 	layers.toolbar(plugin)
-	return_button=host.button("↶ К ключу",resume_key)
-	return_button.tooltip_text="Вернуться к запомненному рисунку, контуру и координате 1D"
+	return_button=host.button(L10n.t("↶ К ключу"),resume_key)
+	return_button.tooltip_text=L10n.t("Вернуться к запомненному рисунку, контуру и координате 1D")
 	return_button.hide()
-	leave_button=host.button("В основу",release_key)
-	leave_button.tooltip_text="Закончить режим ключа; основа не изменяется"
+	leave_button=host.button(L10n.t("В основу"),release_key)
+	leave_button.tooltip_text=L10n.t("Закончить режим ключа; основа не изменяется")
 	leave_button.hide()
 	host.move_tool=Button.new()
 	host.move_tool.toggle_mode=true
 	host.menu.add_child(host.move_tool)
 	host.move_tool.hide()
-	host.reset_button=host.button("В центр",func():host.frame.reset(host,host.subject))
+	host.reset_button=host.button(L10n.t("В центр"),func():host.frame.reset(host,host.subject))
 	host.reset_button.hide()
 	host.label.clip_text=true
 	host.label.custom_minimum_size.x=125*scale
 	host.menu.add_child(host.label)
 	target_choice.fit_to_longest_item=false
 	target_choice.custom_minimum_size.x=96*scale
-	for title in ["Рисунок","Кривая","Заливка","Штрих","Папка"]:target_choice.add_item(title)
-	target_choice.tooltip_text="Цель выбора Atelier. Кривая / заливка / штрих выбирают путь в рисунке, а не новый Node. Alt+↑ — родитель."
+	for title in [L10n.t("Рисунок"),L10n.t("Кривая"),L10n.t("Заливка"),L10n.t("Штрих"),L10n.t("Папка")]:target_choice.add_item(title)
+	target_choice.tooltip_text=L10n.t("Цель выбора (не инструмент). Кривая / заливка / штрих выбирают путь щелчком; область выбирает содержащие их рисунки. Alt+↑ — родитель.")
 	target_choice.item_selected.connect(func(i):
 		if host.group_keys.active:return
 		host.picking.target_kind=i
-		run("pick"))
+		# Change the target without forcing a different selection gesture.
+		run(host.picking.mode if host.picking.area_mode() else "pick"))
 	host.menu.add_child(target_choice)
+	selection_actions=host.button(L10n.t("Действия…"),layers.show_selection_context)
+	selection_actions.tooltip_text=L10n.t("Команды текущего выделения: Warp, общая сетка, связи и температура. Не меняет выделение при открытии.")
 	host.add_control_to_container(EditorPlugin.CONTAINER_CANVAS_EDITOR_SIDE_LEFT,side)
 	side.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
 	side.custom_minimum_size.x=48*scale
 	side.add_child(tools)
-	tool("select","ToolSelect","Выбор Godot (нативные узлы, не векторная геометрия)")
-	tool("pick","ToolSelect","Выбор Atelier (Alt+V) · ЛКМ рисунок · Shift добавить/снять · Ctrl убрать · Alt папка · двойной щелчок — узлы · Alt+двойной — группа · тяга выделения от 5 px")
-	tool("lasso","Curve2D","Лассо (Alt+L) · обведите рисунки · Shift добавить · Ctrl убрать")
+	tool("select","ToolSelect",L10n.t("Выбор Godot (нативные узлы, не векторная геометрия)"))
+	tool("pick","ToolSelect",L10n.t("Выбор Atelier (Alt+V) · ЛКМ рисунок · Shift добавить/снять · Ctrl убрать · Alt папка · двойной щелчок — узлы · Alt+двойной — группа · тяга выделения от 5 px"))
+	tool("lasso","Curve2D",L10n.t("Лассо (Alt+L) · обведите рисунки · Shift добавить · Ctrl убрать · остаётся активным"))
+	tool("marquee","ToolSelect",L10n.t("Прямоугольник выбора (Alt+R) · обведите рисунки из любой точки · без изменения координат"))
 	buttons.pick.icon=selection_icon('M10 19H3V3H19V10 M10 10L21 14L16 16L14 21Z')
 	buttons.lasso.icon=selection_icon('M7 16C-2 12 4 3 13 3C25 3 24 16 11 16C4 16 4 12 8 12C13 12 15 21 6 21')
-	tool("frame","ToolMove","Рамка (Alt+G) · перенос, поворот, масштаб, опора · Alt+V вернуться к выбору")
-	tool("warp","Grid","Warp · общая решётка выделения")
+	buttons.marquee.icon=selection_icon('M3 8V3H8 M16 3H21V8 M21 16V21H16 M8 21H3V16 M10 3H14 M21 10V14 M10 21H14 M3 10V14')
+	tool("frame","ToolMove",L10n.t("Рамка (Alt+G) · перенос, поворот, масштаб, опора · Alt+V вернуться к выбору"))
+	tool("warp","Grid",L10n.t("Warp · общая решётка выделения"))
 	buttons.warp.icon=selection_icon('M3 3H21V21H3Z M12 3L15 10L12 21 M3 12L15 10L21 12')
 	tools.add_child(HSeparator.new())
-	tool("new","Add","Новый рисунок")
-	tool("pen","Edit","Перо · рисовать в выбранном слое")
-	tool("nodes","Curve2D","Узлы контура (Alt+N) · можно щёлкнуть по другому рисунку")
+	tool("new","Add",L10n.t("Новый рисунок"))
+	tool("pen","Edit",L10n.t("Перо · рисовать в выбранном слое"))
+	tool("nodes","Curve2D",L10n.t("Узлы контура (Alt+N) · можно щёлкнуть по другому рисунку"))
 	tools.add_child(HSeparator.new())
-	tool("chain","Bone2D","Создать цепочку костей")
-	tool("joint","Skeleton2D","Суставы и концы · тяните круглую ручку, включая конец последней кости")
-	tool("bind","LinkButton","Привязать рисунок")
-	tool("pose","ToolRotate","Изменить позу")
-	tool("bones","GuiVisibilityVisible","Показать или скрыть кости")
+	tool("chain","Bone2D",L10n.t("Создать цепочку костей"))
+	tool("joint","Skeleton2D",L10n.t("Суставы и концы · тяните круглую ручку, включая конец последней кости"))
+	tool("bind","LinkButton",L10n.t("Привязать рисунок"))
+	tool("pose","ToolRotate",L10n.t("Изменить позу"))
+	tool("bones","GuiVisibilityVisible",L10n.t("Показать или скрыть кости"))
 	tools.add_child(HSeparator.new())
-	tool("weights","MeshInstance2D","Сетка и веса")
-	tool("fx","Curve","Влияния · швы и температура")
-	tool("patch","CanvasModulate","Автопатч")
-	tool("keys","Animation","Дорожки и ключи")
-	tool("document","File","Документ · перенос и проверка связей")
+	tool("weights","MeshInstance2D",L10n.t("Сетка и веса"))
+	tool("fx","Curve",L10n.t("Влияния · швы и температура"))
+	tool("patch","CanvasModulate",L10n.t("Автопатч"))
+	tool("keys","Animation",L10n.t("Дорожки и ключи"))
+	tool("document","File",L10n.t("Документ · перенос и проверка связей"))
 	pages.use_hidden_tabs_for_min_size=false
 	pages.tabs_visible=false
 	pages.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	desk.navigation(bottom)
 	bottom.add_child(pages)
-	host.add_control_to_bottom_panel(bottom,"Atelier")
+	# The native split still owns size/drag. A large timeline/tool page can
+	# scroll within this plugin panel instead of consuming the canvas through
+	# its minimum height (the same inactive-tab issue as the side docks).
+	bottom_view.name="AtelierBottomScroll"
+	bottom_view.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_AUTO
+	bottom_view.vertical_scroll_mode=ScrollContainer.SCROLL_MODE_AUTO
+	bottom_view.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	bottom_view.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	bottom_view.custom_minimum_size.y=100*scale
+	bottom_view.follow_focus=true
+	bottom.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	bottom.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	bottom_view.add_child(bottom)
+	host.add_control_to_bottom_panel(bottom_view,"Atelier")
 	pages.tab_changed.connect(func(_i):
 		if pages.is_visible_in_tree() and host.pen.panel!=pages.get_current_tab_control():host.stop_drawing()
 		if is_instance_valid(host.rig) and host.rig.mode.item_count:refresh.call_deferred())
@@ -160,11 +199,12 @@ func show_page(panel):
 	if not enabled.button_pressed:enabled.button_pressed=true
 	var was_drawing=pages.is_visible_in_tree() and pages.get_current_tab_control()==host.pen.panel
 	pages.current_tab=panel.get_index()
+	if panel!=host.clips:bottom_view.custom_minimum_size.y=(150 if panel==host.warp_tool.panel else 100)*scale
 	# Drawing modes are canvas-first. Only an explicit Details click opens
 	# the full pen panel; preserve it when switching Pen ↔ Nodes on that page.
 	if panel==host.pen.panel:
 		if pages.is_visible_in_tree() and not was_drawing:host.hide_bottom_panel()
-	else:host.make_bottom_panel_item_visible(bottom)
+	else:host.make_bottom_panel_item_visible(bottom_view)
 	refresh()
 
 func toggle_drawing_details():
@@ -172,7 +212,7 @@ func toggle_drawing_details():
 	if pages.is_visible_in_tree() and pages.get_current_tab_control()==host.pen.panel:host.hide_bottom_panel()
 	else:
 		pages.current_tab=host.pen.panel.get_index()
-		host.make_bottom_panel_item_visible(bottom)
+		host.make_bottom_panel_item_visible(bottom_view)
 	refresh()
 
 func key_held():
@@ -184,7 +224,8 @@ func capture_key():
 	if not k.edit.button_pressed or not k.bound():return
 	var scene=EditorInterface.get_edited_scene_root()
 	if not is_instance_valid(scene) or not scene.is_ancestor_of(k.art):return
-	k.finish_scrub()
+	if host.edit_screen.active:k.cancel_scrub()
+	else:k.finish_scrub()
 	key_context={"scene":EditorInterface.get_edited_scene_root(),"figure":k.art.figure,
 		"art":k.art,"shape":k.shape.svg_id,"count":k.shape.curve.point_count,
 		"token":k.id,"coordinate":k.current(),"auto":k.auto.button_pressed}
@@ -195,10 +236,10 @@ func validate_key(scene,figure=null):
 	if returning or not key_held():return
 	var a=key_context.art
 	if not is_instance_valid(a) or not a.is_inside_tree() or scene!=key_context.scene or (figure!=null and figure!=key_context.figure):
-		clear_key("Режим ключа закрыт: сменился рисунок/фигура/сцена.")
+		clear_key(L10n.t("Режим ключа закрыт: сменился рисунок/фигура/сцена."))
 		return
 	if not a.parameters.has(key_context.token) or not a.document.get("shapes",[]).any(func(s):return s.svg_id==key_context.shape and s.curve and s.curve.point_count==key_context.count):
-		clear_key("Режим ключа закрыт: исходная дорожка или топология изменились.")
+		clear_key(L10n.t("Режим ключа закрыт: исходная дорожка или топология изменились."))
 
 func clear_key(message=""):
 	key_context={}
@@ -244,17 +285,17 @@ func resume_key():
 		if not is_equal_approx(k.current(),entry.coordinate):k.set_angle(entry.coordinate)
 		k.edit.button_pressed=true
 	returning=false
-	clear_key("" if found else "Не удалось восстановить ключ: проверьте дорожку.")
+	clear_key("" if found else L10n.t("Не удалось восстановить ключ: проверьте дорожку."))
 	refresh()
 
 func key_description():
 	if not key_held():return ""
 	var k=key_context
-	if not is_instance_valid(k.art):return "Исходный рисунок недоступен."
-	return "Ключ приостановлен · %s / %s · %s · %s%s\nПоложение не является отдельным несохраняемым предпросмотром." % [k.art.name,k.shape,k.art.parameters.get(k.token,{}).get("title",k.token),str(k.coordinate),"%" if k.token==Art.Param.MANUAL else "°"]
+	if not is_instance_valid(k.art):return L10n.t("Исходный рисунок недоступен.")
+	return L10n.t("Ключ приостановлен · %s / %s · %s · %s%s\nПоложение не является отдельным несохраняемым предпросмотром.") % [k.art.name,k.shape,k.art.parameters.get(k.token,{}).get("title",k.token),str(k.coordinate),"%" if k.token==Art.Param.MANUAL else "°"]
 
 func stop():
-	if host.group_keys.active:host.group_keys.stop("Групповая правка прервана; незаписанный черновик отменён.")
+	if host.group_keys.active:host.group_keys.stop(L10n.t("Групповая правка прервана; незаписанный черновик отменён."))
 	host.snap.clear()
 	layers.cancel_primitive()
 	host.warp_tool.stop()
@@ -269,12 +310,17 @@ func stop():
 	host.update_overlays()
 
 func run(id):
+	# A deliberate navigation from a motion panel is a return to the
+	# undriven source before opening the next existing panel.
+	if host.edit_screen.active and host.edit_screen.motion_visible() and id in ["motors","clips","keys","pick","select","marquee","lasso"]:
+		if (id=="motors" and host.motors.is_visible_in_tree()) or (id=="clips" and host.clips.is_visible_in_tree()):return
+		host.edit_screen.leave_motion()
 	if host.group_keys.active:
 		if id=="group_keys":host.group_keys.open()
 		else:layers.status.text=host.group_keys.lock_reason()
 		return
 	if id=="group_keys" and (key_held() or host.keys.editing()):
-		layers.status.text="Сначала завершите индивидуальную правку ключа."
+		layers.status.text=L10n.t("Сначала завершите индивидуальную правку ключа.")
 		return
 	if id=="keys" and key_held() and not returning:
 		resume_key()
@@ -289,10 +335,13 @@ func run(id):
 		return
 	if not layers.guard(id):return
 	if id=="weights" and not host.weights.prepare_selection():return
-	if id in ["pick","select","lasso"]:
+	if id in ["pick","select","lasso","marquee"]:
 		capture_key()
 		if key_held() and id=="select":id="pick"
-	if not EditorInterface.get_edited_scene_root() is Node2D:return
+	var scene=EditorInterface.get_edited_scene_root()
+	if not scene is Node2D:return
+	# Late scene loading must not clear a selection mode chosen by the user.
+	if host.picking.canvas_scene!=scene:host.sync()
 	enabled.button_pressed=true
 	native_selection=id=="select"
 	stop()
@@ -300,17 +349,25 @@ func run(id):
 		"select":
 			host.picking.outside()
 			if pages.is_visible_in_tree():host.hide_bottom_panel()
-		"pick","lasso":
+		"pick","lasso","marquee":
 			host.picking.mode=id
 			if pages.is_visible_in_tree():host.hide_bottom_panel()
-			if id=="pick" and EditorInterface.get_selection().get_selected_nodes().is_empty():host.bootstrap_scene_selection.call_deferred(EditorInterface.get_edited_scene_root())
+			# All selection gestures require a native forwarding anchor when
+			# Godot's tree selection is empty. Do not silently switch to Pick.
+			if EditorInterface.get_selection().get_selected_nodes().is_empty():host.bootstrap_scene_selection.call_deferred(scene,id)
+			# An explicit Atelier tool switch from an unrelated native node
+			# may use the neutral anchor instead; never disturb valid Art roots.
+			elif host.picking.area_mode() and host.picking.roots.is_empty():host.bootstrap_area_selection(scene)
 		"group":host.new_group()
 		"folder":host.new_folder()
 		"warp":host.warp_tool.open()
 		"svg":host.choose()
 		"new":host.draw_new()
 		"frame":
-			if host.picking.roots.size()>1:host.picking.mode="pick"
+			if host.edit_screen.active:
+				host.picking.mode="frame"
+				if pages.is_visible_in_tree():host.hide_bottom_panel()
+			elif host.picking.roots.size()>1:host.picking.mode="pick"
 			else:
 				host.move_tool.button_pressed=true
 				host.moving()
@@ -357,6 +414,8 @@ func refresh():
 	target_choice.visible=side.visible
 	target_choice.disabled=host.group_keys.active
 	target_choice.select(host.picking.target_kind)
+	selection_actions.visible=side.visible
+	selection_actions.disabled=host.group_keys.active or native_selection or host.picking.roots.is_empty() or not host.picking.mode in ["pick","lasso","marquee"]
 	return_button.visible=side.visible and key_held()
 	leave_button.visible=side.visible and (key_held() or host.keys.editing())
 	var rigged=is_instance_valid(host.rig.root)
@@ -376,7 +435,7 @@ func refresh():
 	elif host.nodes.toggle.button_pressed:current="nodes"
 	elif host.pen.enabled.button_pressed:current="pen"
 	elif pages.is_visible_in_tree() and current in ["select","pick"]:
-		current={"Веса":"weights","Влияния":"fx","Автопатч":"patch","Ключи":"keys","Документ":"document"}.get(pages.get_current_tab_control().name,"select")
+		current={L10n.t("Веса"):"weights",L10n.t("Влияния"):"fx",L10n.t("Автопатч"):"patch",L10n.t("Ключи"):"keys",L10n.t("Документ"):"document"}.get(pages.get_current_tab_control().name,"select")
 	for id in buttons:
 		buttons[id].set_pressed_no_signal(current==id)
 		buttons[id].flat=current!=id
@@ -387,14 +446,15 @@ func refresh():
 	desk.schedule()
 	layers.schedule()
 	host.effect_context.schedule()
+	if host.edit_screen.active:host.edit_screen.refresh()
 
 func close():
 	draw_quick.close()
 	layers.close()
 	desk.close()
 	library.close()
-	host.remove_control_from_bottom_panel(bottom)
-	bottom.queue_free()
+	host.remove_control_from_bottom_panel(bottom_view)
+	bottom_view.queue_free()
 	host.remove_control_from_container(EditorPlugin.CONTAINER_CANVAS_EDITOR_SIDE_LEFT,side)
 	side.queue_free()
 
