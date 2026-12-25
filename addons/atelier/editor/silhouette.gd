@@ -1,5 +1,6 @@
 @tool
 extends RefCounted
+const L10n = preload("localization.gd")
 
 const Art=preload("../runtime/art.gd")
 const EPS=0.00001
@@ -20,7 +21,7 @@ func merge(poly):
 			outlines.remove_at(i)
 			i=0
 		elif joined.any(func(loop):return Geometry2D.is_polygon_clockwise(loop)):
-			error="В силуэте есть отверстие. Разделите рисунок на части."
+			error=L10n.t("В силуэте есть отверстие. Разделите рисунок на части.")
 			return
 		else:i+=1
 	outlines.append(poly)
@@ -43,7 +44,7 @@ func collect(target):
 			elif s.stroke.a>0 and s.width>0:
 				if s.closed:path.append(path[0])
 				for poly in Geometry2D.offset_polyline(path,s.width*0.5,Geometry2D.JOIN_ROUND,Geometry2D.END_ROUND):
-					if Geometry2D.is_polygon_clockwise(poly):error="Замкнутый штрих с отверстием. Выберите заливку или отдельную линию."
+					if Geometry2D.is_polygon_clockwise(poly):error=L10n.t("Замкнутый штрих с отверстием. Выберите заливку или отдельную линию.")
 					else:merge(xf*poly)
 
 func simplify(p,tol):
@@ -64,7 +65,7 @@ func build(target,step):
 	collect(target)
 	if error!="":return false
 	if outlines.is_empty():
-		error="Нет видимых заливок или штрихов."
+		error=L10n.t("Нет видимых заливок или штрихов.")
 		return false
 	for outline in outlines:
 		var poly=simplify(outline,minf(step*0.035,0.65))
@@ -161,7 +162,7 @@ func improve():
 		if used.is_empty():break
 
 func triangulate():
-	error="Не удалось построить сетку. Проверьте пересечения и положение точек."
+	error=L10n.t("Не удалось построить сетку. Проверьте пересечения и положение точек.")
 	faces.clear()
 	var fixed={}
 	var segments=[]

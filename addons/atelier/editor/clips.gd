@@ -1,5 +1,6 @@
 @tool
 extends VBoxContainer
+const L10n = preload("localization.gd")
 
 const Controller=preload("../runtime/motion/controller.gd")
 const Art=preload("../runtime/art.gd")
@@ -22,6 +23,12 @@ var y=SpinBox.new()
 var value=SpinBox.new()
 var stops=OptionButton.new()
 var status=Label.new()
+const Cels=preload("../runtime/motion/cels.gd")
+var channels=preload("time_channels.gd").new()
+var game=preload("game_panel.gd").new()
+var frame_box=SpinBox.new()
+var cel_row=-1
+var strip=preload("timeline_layout.gd").new()
 var lane=preload("track_sheet.gd").new()
 var selected=""
 var entries=[]
@@ -36,12 +43,23 @@ var export_group
 var export_id=""
 var export_button=Button.new()
 
+func cel_clip():
+	if is_instance_valid(motor) and selected!="" and motor.clips.has(selected) and motor.clips[selected].has("fps"):
+		return motor.clips[selected]
+	return {}
+
+func protect_clock():
+	return not is_instance_valid(figure) or host.workspace.layers.protected(figure,not figure.has_meta("animate_stage"))
+
 func choose_export():
+	if cel_clip().has("cels") or channels.clip().has("channels"):
+		status.text=L10n.t("Запекание дорожек рисунка пока недоступно.")
+		return
 	if exporting:
 		cancel_export=true
 		return
 	if selected=="" or not is_instance_valid(motor):
-		status.text="Выберите временной клип."
+		status.text=L10n.t("Выберите временной клип.")
 		return
 	export_id=selected
 	export_group=figure
@@ -52,7 +70,7 @@ func choose_export():
 
 func progress(i,n):
 	if not is_inside_tree() or not is_visible_in_tree() or cancel_export or not is_instance_valid(export_group) or export_group!=figure:return false
-	status.text="Запекаю %s · %d / %d"%[export_id,i+1,n+1]
+	status.text=L10n.t("Запекаю %s · %d / %d")%[export_id,i+1,n+1]
 	return true
 
 func export_clip(path):
@@ -60,15 +78,15 @@ func export_clip(path):
 	if path.get_extension().to_lower()!="scn":path+=".scn"
 	for opened in EditorInterface.get_open_scenes():
 		if ProjectSettings.localize_path(path)==opened:
-			status.text="Укажите отдельный файл. Выбранная сцена открыта."
+			status.text=L10n.t("Укажите отдельный файл. Выбранная сцена открыта.")
 			return
 	var baker=preload("baker.gd").new()
 	exporting=true
 	cancel_export=false
-	export_button.text="Отмена"
+	export_button.text=L10n.t("Отмена")
 	var packed=await baker.bake(export_group,[export_id],fps.value,progress)
 	exporting=false
-	export_button.text="Запечь…"
+	export_button.text=L10n.t("Запечь…")
 	if not packed:
 		status.text=baker.error
 		return
@@ -76,8 +94,8 @@ func export_clip(path):
 	var err=ResourceSaver.save(packed,path,ResourceSaver.FLAG_COMPRESS)
 	if err==OK:
 		EditorInterface.get_resource_filesystem().update_file(path)
-		status.text="Сохранено · "+path
-	else:status.text="Ошибка записи · "+error_string(err)
+		status.text=L10n.t("Сохранено · ")+path
+	else:status.text=L10n.t("Ошибка записи · ")+error_string(err)
 
 func row():
 	var r=HBoxContainer.new()
@@ -107,39 +125,46 @@ func picker(r,p,width):
 func setup(plugin):
 	host=plugin
 	pad.clips=self
+	game.setup(self)
 	var a=row()
-	picker(a,list,155)
-	title.placeholder_text="Имя клипа"
-	title.custom_minimum_size.x=145
+	picker(a,list,125)
+	title.placeholder_text=L10n.t("Имя клипа")
+	title.custom_minimum_size.x=110
 	a.add_child(title)
-	spin(a,length,"сек",0.1,3600,0.1,3)
-	button(a,"+ Клип",create)
-	button(a,"Длительность",resize_clip)
-	button(a,"Удалить клип",delete_clip)
-	auto.text="При запуске"
+	spin(a,length,L10n.t("сек"),0.1,3600,0.1,3)
+	button(a,L10n.t("+ Клип"),create)
+	button(a,L10n.t("Длительность"),resize_clip)
+	button(a,L10n.t("Удалить клип"),delete_clip)
+	auto.text=L10n.t("При запуске")
 	a.add_child(auto)
-	button(a,"Поле XY",open_pad)
-	button(a,"Сетка 3×3",make_grid)
-	button(a,"Записать позу",record_pose)
+	button(a,L10n.t("Поле XY"),open_pad)
+	button(a,L10n.t("Сетка 3×3"),make_grid)
+	button(a,L10n.t("Записать позу"),record_pose)
 	var b=row()
 	button(b,"◀",play.bind(-1))
 	button(b,"▶",play.bind(1))
-	button(b,"Пауза",pause)
-	button(b,"К основе",stop)
+	button(b,L10n.t("Пауза"),pause)
+	button(b,L10n.t("К основе"),stop)
+	button(b,L10n.t("В игру…"),game.show_game)
 	spin(b,rate,"×",0.05,10,0.05,1)
-	loop.text="Повтор"
+	loop.text=L10n.t("Повтор")
 	loop.button_pressed=true
 	b.add_child(loop)
 	spin(b,fps,"FPS",1,120,1,24)
-	export_button.text="Запечь…"
+	export_button.text=L10n.t("Запечь…")
 	export_button.pressed.connect(choose_export)
 	b.add_child(export_button)
 	destination.file_mode=EditorFileDialog.FILE_MODE_SAVE_FILE
 	destination.access=EditorFileDialog.ACCESS_RESOURCES
-	destination.filters=PackedStringArray(["*.scn ; Запечённая сцена Atelier"])
+	destination.filters=PackedStringArray([L10n.t("*.scn ; Запечённая сцена Atelier")])
 	destination.file_selected.connect(export_clip)
 	add_child(destination)
-	spin(b,seconds,"с",0,3,0.01,0)
+	spin(b,seconds,L10n.t("с"),0,3,0.01,0)
+	spin(b,frame_box,L10n.t("Кадр"),1,1,1,1)
+	frame_box.visible=false
+	frame_box.value_changed.connect(func(v):
+		var clip=cel_clip()
+		if not busy and clip:seek((v-1)/clip.fps))
 	timeline.step=0.01
 	timeline.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	b.add_child(timeline)
@@ -154,17 +179,19 @@ func setup(plugin):
 		host.motors.command("play",-2))
 	var c=row()
 	picker(c,targets,220)
-	source.add_item("Время")
-	source.add_item("Поза XY")
+	source.add_item(L10n.t("Время"))
+	source.add_item(L10n.t("Поза XY"))
 	picker(c,source,108)
 	spin(c,x,"X",-180,180,1,0)
 	spin(c,y,"Y",-180,180,1,0)
 	spin(c,value,"%",-100,100,0.1,0)
-	button(c,"+ Ключ",record)
+	button(c,L10n.t("+ Ключ"),record)
 	picker(c,stops,135)
-	button(c,"Удалить ключ",remove_key)
+	button(c,L10n.t("Удалить ключ"),remove_key)
+	channels.setup(self)
 	status.clip_text=true
 	add_child(status)
+	strip.arrange(self,a,b,c)
 	list.item_selected.connect(func(i):
 		stop()
 		selected=list.get_item_text(i)
@@ -173,29 +200,38 @@ func setup(plugin):
 	source.item_selected.connect(func(_i):pick_target())
 	stops.item_selected.connect(jump)
 	auto.toggled.connect(func(on):
-		if not busy and is_instance_valid(motor) and selected!="":
-			host.change(motor,"autoplay",motor.autoplay,selected if on else "","Автозапуск клипа"))
+		if not busy and is_instance_valid(motor) and selected!="" and not protect_clock():
+			host.change(motor,"autoplay",motor.autoplay,selected if on else "",L10n.t("Автозапуск клипа")))
 	seconds.value_changed.connect(seek)
 	timeline.value_changed.connect(seek)
 	x.value_changed.connect(move_axes)
 	y.value_changed.connect(move_axes)
 	value.value_changed.connect(preview)
 	visibility_changed.connect(func():
+		strip.on_visibility()
 		if is_visible_in_tree():
 			host.workspace.stop()
 			sync()
 		else:stop()
-		host.update_overlays())
-	host.workspace.add_page(self,"Клипы")
+		host.redraw_atelier())
+	host.workspace.add_page(self,L10n.t("Клипы"))
 
 func close():
+	if is_instance_valid(strip.nav):strip.nav.show()
 	cancel_export=true
 	stop()
 	host.workspace.pages.remove_child(self)
 	queue_free()
 
 func stop():
-	if is_instance_valid(motor):motor.stop()
+	pad.drag=""
+	pad.selected=-1
+	lane.cancel()
+	if is_instance_valid(motor):
+		motor.stop()
+		if cel_clip():
+			seconds.set_value_no_signal(0)
+			timeline.set_value_no_signal(0)
 	update_sheet()
 
 func pause():
@@ -205,6 +241,7 @@ func sync():
 	if not is_visible_in_tree() or busy:return
 	busy=true
 	if figure!=host.rig.root:
+		cel_row=-1
 		stop()
 		selected=""
 		selected_key=""
@@ -215,8 +252,10 @@ func sync():
 	entries.clear()
 	stops.clear()
 	if not is_instance_valid(figure):
+		channels.hide()
 		lane.set_tracks([],-1)
-		status.text="Выберите рисунок или группу Atelier в дереве."
+		strip.sync()
+		status.text=L10n.t("Выберите рисунок или группу Atelier в дереве.")
 		busy=false
 		return
 	for n in figure.get_children():
@@ -229,22 +268,40 @@ func sync():
 	selected=list.get_item_text(list.selected) if list.selected>=0 else ""
 	auto.disabled=selected==""
 	auto.set_pressed_no_signal(selected!="" and motor.autoplay==selected)
+	var clip=cel_clip()
+	frame_box.visible=not clip.is_empty()
+	export_button.disabled=clip.has("cels") or channels.clip().has("channels")
+	lane.frame_rate=clip.get("fps",0.0)
+	seconds.step=0.000001 if clip else 0.01
+	timeline.step=seconds.step
+	length.min_value=0.000001 if clip else 0.1
+	length.step=seconds.step if clip else 0.1
+	if clip:
+		frame_box.max_value=clip.frames
+		fps.set_value_no_signal(clip.fps)
+	fps.editable=not clip.has("cels")
+	fps.tooltip_text=L10n.t("Частота нового клипа и запекания. Текущая шкала сохраняет свой FPS.")
+	length.editable=not clip.has("cels")
+	for control in title.get_parent().get_children():
+		if control is Button and control.text in [L10n.t("Длительность"),L10n.t("Удалить клип")]:control.disabled=clip.has("cels")
 	if selected!="":
 		length.set_value_no_signal(motor.clips[selected].duration)
-		timeline.max_value=length.value
-		seconds.max_value=length.value
+		timeline.max_value=motor.clips[selected].duration
+		seconds.max_value=timeline.max_value
 		timeline.set_value_no_signal(seconds.value)
 	for art in figure.find_children("*","Node2D",true,false):
 		if not art is Art or art.figure!=figure:continue
-		if art.relief:entry(art,"view","Объём · поворот")
+		if art.relief:entry(art,"view",L10n.t("Объём · поворот"))
 		if art.has_surface():
-			entry(art,"offset_x","Рисунок X")
-			entry(art,"offset_y","Рисунок Y")
+			entry(art,"offset_x",L10n.t("Рисунок X"))
+			entry(art,"offset_y",L10n.t("Рисунок Y"))
 		if art.parameters.has(Art.Param.MANUAL):entry(art,"manual",art.parameters[Art.Param.MANUAL].title)
-		if art.effects.has("slide") and art.effects.slide.mode==1:entry(art,"slide","Ход шва")
+		if art.effects.has("slide") and art.effects.slide.mode==1:entry(art,"slide",L10n.t("Ход шва"))
 		if art.warp and is_instance_valid(art.warp_space):entry(art.warp_space,"warp","Warp")
 	busy=false
+	channels.refresh()
 	pick_target()
+	strip.sync()
 
 func entry(node,kind,label):
 	var id=str(node.get_instance_id())+kind
@@ -292,16 +349,39 @@ func pick_target():
 	source.disabled=not t.is_empty()
 	x.visible=source.selected==1
 	y.visible=x.visible
-	status.text="Ромб — ключ. Перетаскивайте ромбы по времени. Нажмите на треугольник у параметра для моторчика."
-	if x.visible:status.text="Потяните маркер. Значение → + Ключ. Shift и ЛКМ переносят узел. Двойной щелчок добавляет позу."
-	if selected=="":status.text="Введите имя и длительность нового клипа."
-	if entries.is_empty():status.text="Добавьте ручной параметр, шов по ходу или решётку Warp на рисунке внутри группы."
+	status.text=L10n.t("Ромб — ключ. Перетаскивайте ромбы по времени. Нажмите на треугольник у параметра для моторчика.")
+	if x.visible:status.text=L10n.t("Потяните маркер. Значение → + Ключ. Shift и ЛКМ переносят узел. Двойной щелчок добавляет позу.")
+	if selected=="":status.text=L10n.t("Введите имя и длительность нового клипа.")
+	if entries.is_empty() and selected!="":status.text=L10n.t("Выберите тип дорожки, объект и значение, затем нажмите «+ В кадр».")
 	busy=false
 	update_sheet()
-	host.update_overlays()
+	if host.edit_screen.active:host.edit_screen.refresh()
+	host.redraw_atelier()
+
+func extra_start():
+	return entries.size()+cel_clip().get("cels",[]).size()
 
 func pick_row(i,t):
-	if i>=entries.size():return
+	if strip.current in ["channel","key"]:
+		if i>=extra_start() and strip.current!="channel":strip.toggle("channel")
+		elif i<entries.size() and strip.current!="key":strip.toggle("key")
+	channels.active=-1
+	if i>=extra_start():
+		pause()
+		cel_row=-1
+		channels.pick(i-extra_start(),t)
+		update_sheet()
+		return
+	if i>=entries.size():
+		var clip=cel_clip()
+		cel_row=i-entries.size()
+		if not clip or cel_row>=clip.cels.size():return
+		if t!=null:
+			pause()
+			seek(roundf(t*clip.fps)/clip.fps)
+		else:update_sheet()
+		return
+	cel_row=-1
 	if targets.selected!=i:
 		targets.select(i)
 		pick_target()
@@ -314,15 +394,41 @@ func pick_row(i,t):
 		if stops.get_item_metadata(j)==t:stops.select(j)
 
 func move_key(i,old,new_time):
+	if i>=extra_start():
+		channels.move(i-extra_start(),old,new_time)
+		return
+	if i>=entries.size():
+		var clip=cel_clip()
+		var row=i-entries.size()
+		if not clip or row>=clip.cels.size() or protect_clock():return
+		for n in figure.find_children("*","Node2D",true,false):
+			if n.owner==figure and n.get_meta("animate_index",-1)==clip.cels[row].index and host.workspace.layers.effective_locked(n):return
+		var data=motor.clips.duplicate(true)
+		var frames=data[selected].cels[row]["keys"]
+		for j in frames.size():
+			var k=frames[j]
+			if k.at!=roundi(old*clip.fps):continue
+			var dest=roundi(new_time*clip.fps)
+			var end=k.at+k.span
+			if dest<0 or dest>=end or (j>0 and dest<=frames[j-1].at):return
+			if j>0:
+				var prior=frames[j-1]
+				if prior.at+prior.span==k.at or prior.at+prior.span>dest:prior.span=dest-prior.at
+			k.at=dest
+			k.span=end-dest
+			commit(data,L10n.t("Сдвинуть кадр рисунка"))
+			seek(dest/clip.fps)
+			return
+		return
 	if targets.selected!=i or not track() or not track().samples.has(old):return
 	if track().samples.has(new_time):
-		status.text="В этой позиции уже есть ключ."
+		status.text=L10n.t("В этой позиции уже есть ключ.")
 		return
 	var data=motor.clips.duplicate(true)
 	var samples=data[selected].tracks[track_key()].samples
 	samples[new_time]=samples[old]
 	samples.erase(old)
-	commit(data,"Сдвинуть ключ клипа")
+	commit(data,L10n.t("Сдвинуть ключ клипа"))
 	seek(new_time)
 	pick_row(i,new_time)
 
@@ -342,12 +448,37 @@ func update_sheet():
 		var v="—"
 		if motor and motor.player and motor.player.values.has(key):v=str(snappedf(motor.overrides.get(key,motor.player.values[key]),0.1))+"%"
 		rows.append({"label":e.label,"assigned":is_instance_valid(motor) and motor.motors.has(key+"/"),"motor":true,"marks":marks,"xy":xy,"count":samples.size(),"now":seconds.value,"value":v,"limit":100.0})
-	lane.duration=maxf(0.01,timeline.max_value)
+	var clip=cel_clip()
+	if clip:
+		var frame=Cels.index_at(clip,seconds.value)
+		frame_box.set_value_no_signal(frame+1)
+		var hint=""
+		for row in clip.get("cels",[]):
+			var marks=[]
+			var spans=[]
+			for k in row["keys"]:
+				marks.append(k.at/clip.fps)
+				spans.append([k.at/clip.fps,(k.at+k.span)/clip.fps,k.blank,k.label])
+			var current=Cels.at(row["keys"],frame)
+			var txt=L10n.t("пусто") if not current or current.blank else str(current.at+1)+"–"+str(current.at+current.span)
+			if current and current.label!="":hint+="  ·  "+current.label
+			rows.append({"label":row.label,"motor":false,"marks":marks,"spans":spans,"now":frame/clip.fps,"value":txt,"limit":1})
+		status.text=L10n.t("Кадр %d / %d   ·   %.2f кадр/с   ·   Полоса — рисунок, контур — пусто. Тяните ромб, чтобы сдвинуть начало.")%[frame+1,clip.frames,clip.fps]+hint
+	channels.append_rows(rows)
+	lane.duration=maxf(0.000001,timeline.max_value)
 	lane.playhead=seconds.value
-	lane.set_tracks(rows,targets.selected)
+	var idx=entries.size()+cel_row if clip and cel_row>=0 else targets.selected
+	if channels.active>=0:idx=extra_start()+channels.active
+	lane.set_tracks(rows,idx)
+	strip.update_readout()
 
 func commit(data,action,node=null,id=""):
-	if host.workspace.layers.protected(figure,true):return
+	if protect_clock() or (is_instance_valid(node) and host.workspace.layers.protected(node)):return
+	if data.has(selected) and data[selected].get("actions",{}):
+		var errors=Controller.Actions.validate(data[selected],data[selected].actions)
+		if errors:
+			status.text=errors[0]+L10n.t(" · Сначала измените привязку в «В игру…».")
+			return
 	var h=host.get_undo_redo()
 	var scene=EditorInterface.get_edited_scene_root()
 	h.create_action(action,UndoRedo.MERGE_DISABLE,figure)
@@ -373,45 +504,52 @@ func commit(data,action,node=null,id=""):
 	sync()
 
 func create():
-	if not is_instance_valid(figure):return
+	if not is_instance_valid(figure) or host.workspace.layers.protected(figure,true):return
 	var id=title.text.strip_edges()
 	if id=="" or (motor and motor.clips.has(id)):
-		status.text="Укажите новое имя клипа."
+		status.text=L10n.t("Укажите новое имя клипа.")
 		return
 	var data=motor.clips.duplicate(true) if motor else {}
-	data[id]={"duration":length.value,"tracks":{}}
+	data[id]={"duration":length.value,"tracks":{},"fps":fps.value,"frames":maxi(1,ceili(length.value*fps.value-0.00001))}
 	selected=id
 	title.clear()
-	commit(data,"Создать клип")
+	commit(data,L10n.t("Создать клип"))
 
 func delete_clip():
+	if cel_clip().has("cels"):return
 	if selected=="":return
 	var data=motor.clips.duplicate(true)
 	data.erase(selected)
-	commit(data,"Удалить клип")
+	commit(data,L10n.t("Удалить клип"))
 
 func resize_clip():
+	if cel_clip().has("cels"):return
 	if selected=="":return
 	var data=motor.clips.duplicate(true)
+	for t in data[selected].get("channels",[]):
+		if t["keys"].keys().max()>length.value:
+			status.text=L10n.t("Есть ключи за пределами новой длины.")
+			return
 	for t in data[selected].tracks.values():
 		if t.source=="time" and t.samples.keys().max()>length.value:
-			status.text="Сначала удалите ключи за пределами новой длительности."
+			status.text=L10n.t("Сначала удалите ключи за пределами новой длительности.")
 			return
 	data[selected].duration=length.value
-	commit(data,"Длительность клипа")
+	if cel_clip():data[selected].frames=maxi(1,ceili(length.value*data[selected].fps-0.00001))
+	commit(data,L10n.t("Длительность клипа"))
 
 func open_pad():
 	if selected=="" or targets.selected<0:
-		status.text="Создайте клип и выберите вход."
+		status.text=L10n.t("Создайте клип и выберите вход.")
 		return
 	if track() and track().source!="xy":
-		status.text="На этой дорожке уже есть время. Выберите другой вход или новый клип."
+		status.text=L10n.t("На этой дорожке уже есть время. Выберите другой вход или новый клип.")
 		return
 	pad.enabled=true
 	source.select(1)
 	pick_target()
 	seek(seconds.value)
-	host.update_overlays()
+	host.redraw_atelier()
 
 func make_grid():
 	open_pad()
@@ -419,7 +557,7 @@ func make_grid():
 
 func record_pose():
 	if selected=="" or not is_instance_valid(motor) or source.selected!=1:
-		status.text="Выберите дорожку «Поза XY»."
+		status.text=L10n.t("Выберите дорожку «Поза XY».")
 		return
 	if motor.current!=selected or not motor.player:seek(seconds.value)
 	if not motor.player:return
@@ -432,14 +570,14 @@ func record_pose():
 		Field.put(t,pos,float(motor.overrides.get(key,motor.player.values[key])))
 		count+=1
 	if count==0:
-		status.text="Сначала назначьте сетку на нужные дорожки."
+		status.text=L10n.t("Сначала назначьте сетку на нужные дорожки.")
 		return
-	commit(data,"Записать позу XY")
+	commit(data,L10n.t("Записать позу XY"))
 	seek(seconds.value)
-	status.text="Поза "+str(pos)+" · записано дорожек XY: "+str(count)
+	status.text=L10n.t("Поза ")+str(pos)+L10n.t(" · записано дорожек XY: ")+str(count)
 
 func record(grid=false):
-	if selected=="" or targets.selected<0:return
+	if selected=="" or not is_instance_valid(motor) or targets.selected<0 or protect_clock() or host.workspace.layers.protected(entries[targets.selected].node):return
 	var e=entries[targets.selected]
 	var fresh=not e.node.has_meta(Controller.UID)
 	var id=Resource.generate_scene_unique_id() if fresh else e.node.get_meta(Controller.UID)
@@ -452,7 +590,7 @@ func record(grid=false):
 	if grid:Field.grid(tracks[key],value.value)
 	elif source.selected:Field.put(tracks[key],p,float(value.value))
 	else:tracks[key].samples[p]=float(value.value)
-	commit(data,"Ключ клипа",e.node if fresh else null,id)
+	commit(data,L10n.t("Ключ клипа"),e.node if fresh else null,id)
 	seek(seconds.value)
 
 func remove_key():
@@ -463,12 +601,12 @@ func remove_key():
 	if t.source=="xy":
 		var p=Vector2(x.value,y.value)
 		if not t.samples.has(p):
-			status.text="Сначала выберите точку поля XY."
+			status.text=L10n.t("Сначала выберите точку поля XY.")
 			return
 		Field.erase(t,p)
 	else:t.samples.erase(stops.get_item_metadata(stops.selected))
 	if t.samples.is_empty():tracks.erase(track_key())
-	commit(data,"Удалить ключ клипа")
+	commit(data,L10n.t("Удалить ключ клипа"))
 	seek(seconds.value)
 
 func jump(i):
@@ -486,13 +624,14 @@ func clear_preview():
 	if is_instance_valid(motor):motor.overrides.clear()
 
 func play(direction):
-	if selected=="":return
+	if selected=="" or not is_instance_valid(motor) or protect_clock():return
 	clear_preview()
 	motor.play_clip(selected,rate.value*direction,loop.button_pressed)
 	if motor.message!="":status.text=motor.message
 
 func seek(t):
-	if busy or selected=="":return
+	if not busy and cel_clip():t=clampf(t,0,cel_clip().duration)
+	if busy or selected=="" or not is_instance_valid(motor) or protect_clock():return
 	clear_preview()
 	if source.selected==1:
 		var stop=-1
@@ -503,16 +642,17 @@ func seek(t):
 	timeline.set_value_no_signal(t)
 	motor.seek(selected,t)
 	motor.set_axes(Vector2(x.value,y.value))
+	channels.follow()
 	if motor.message!="":status.text=motor.message
 	update_value()
 	update_sheet()
-	host.update_overlays()
+	host.redraw_atelier()
 
 func move_axes(_unused):
 	if not busy:seek(seconds.value)
 
 func preview(v):
-	if busy or selected=="" or targets.selected<0:return
+	if busy or selected=="" or not is_instance_valid(motor) or targets.selected<0 or protect_clock() or host.workspace.layers.protected(entries[targets.selected].node):return
 	pause()
 	if not motor.open(selected):return
 	var e=entries[targets.selected]
@@ -537,6 +677,8 @@ func _process(_dt):
 	if seconds.value!=clock.time:
 		seconds.set_value_no_signal(clock.time)
 		timeline.set_value_no_signal(clock.time)
+		channels.follow()
 		update_value()
 		update_sheet()
+		host.redraw_atelier()
 

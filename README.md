@@ -9,9 +9,9 @@ Draw Bézier curves, rig them with bones and refine the outline while the charac
 | **[↓ Download test project · ZIP](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/releases/download/v0.26.0-beta.1/Atelier2D-0.26.0-beta.1-test-project.zip)** | **[↓ Download plugin only · ZIP](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/releases/download/v0.26.0-beta.1/Atelier2D-0.26.0-beta.1-plugin.zip)** |
 | Extract the ZIP, import `project.godot` and open a test scene. The plugin is enabled. | Copy `addons/atelier` into a **copy** of your project. Enable **Atelier 2D** in **Project Settings → Plugins**. |
 
-**[Browse the beta source](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/tree/v0.26.0-beta.1)**. The **Code → Download ZIP** menu on `main` still gives you Preview 07.
+**[Browse the beta source](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/tree/v0.26.0-beta.1)**. The downloads above keep the original scene paths. The current source groups the scenes under **examples/**.
 
-[Release notes](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/releases/tag/v0.26.0-beta.1) · [Artist guide](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/blob/v0.26.0-beta.1/docs/README.md) · [Tools and shortcuts](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/blob/v0.26.0-beta.1/docs/tools.md) · [SHA-256 checksums](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/releases/download/v0.26.0-beta.1/SHA256SUMS.txt) · [Русский](#русский)
+[Release notes](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/releases/tag/v0.26.0-beta.1) · [Artist guide](docs/README.md) · [Tools and shortcuts](docs/tools.md) · [SHA-256 checksums](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/releases/download/v0.26.0-beta.1/SHA256SUMS.txt) · [Русский](#русский)
 
 ## What you can do in Edit
 
@@ -22,13 +22,14 @@ Draw Bézier curves, rig them with bones and refine the outline while the charac
 
 ## Two beta test scenes
 
-| [Tie · rigging and deformation](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/blob/v0.26.0-beta.1/docs/beta-tests.md#tie--rig-and-deformation) | [Mole · frames and game actions](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/blob/v0.26.0-beta.1/docs/beta-tests.md#mole--frames-and-game-actions) |
+| [Tie · rigging and deformation](docs/beta-tests.md#tie--rig-and-deformation) | [Mole · frames and game actions](docs/beta-tests.md#mole--frames-and-game-actions) |
 | --- | --- |
-| [![Tie with a two-bone rig in Edit](https://raw.githubusercontent.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/v0.26.0-beta.1/docs/screenshots/beta-tie.png)](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/blob/v0.26.0-beta.1/docs/screenshots/beta-tie.png) | [![Mole on frame 13 with seven timeline tracks](https://raw.githubusercontent.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/v0.26.0-beta.1/docs/screenshots/beta-mole.png)](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/blob/v0.26.0-beta.1/docs/screenshots/beta-mole.png) |
-| `proof/TieIntegrated_Run_7590384.tscn` | `AnimateDemo/Studio.tscn` |
+| [![Tie with a two-bone rig in Edit](docs/screenshots/beta-tie.png)](docs/screenshots/beta-tie.png) | [![Mole on frame 13 with seven timeline tracks](docs/screenshots/beta-mole.png)](docs/screenshots/beta-mole.png) |
+| **Source** · `examples/Tie/Tie.tscn` | **Source** · `examples/Mole/Studio.tscn` |
+| **Beta 1 ZIP** · `proof/TieIntegrated_Run_7590384.tscn` | **Beta 1 ZIP** · `AnimateDemo/Studio.tscn` |
 | In **Rig**, preview a 15° bend on `Bone_2`. Reset the pose, then move the center of the Warp grid. Watch how the stripe follows the fabric. | Select `Знак`, open **Motion → Time clips** and compare frames **13** and **19**. Press **F5** to try two independently controlled instances. |
 
-For a closer look at editing in a pose, [adjust the sleeve at 20°](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/blob/v0.26.0-beta.1/docs/beta-tests.md#sleeve--correct-one-pose) and compare the neighboring poses.
+For a closer look at editing in a pose, [adjust the sleeve at 20°](docs/beta-tests.md#sleeve--correct-one-pose) and compare the neighboring poses.
 
 ## Before you test
 
@@ -36,7 +37,7 @@ Tested on **Windows 11 with Godot 4.7.2 .NET** and the Compatibility renderer. T
 
 Use **Save Scene As…** before editing a sample. The Tie stripe can fall back to its original shape if a stitch fails. In Studio, eye variants may overlap until you select a frame. SVG import is partial and Animate import is experimental.
 
-[Known issues and workarounds](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/blob/v0.26.0-beta.1/docs/limitations.md) · [Report a bug](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/issues/new)
+[Known issues and workarounds](docs/limitations.md) · [Report a bug](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/issues/new)
 
 ## Русский
 
@@ -46,9 +47,8 @@ Use **Save Scene As…** before editing a sample. The Tie stripe can fall back t
 
 Для первой пробы распакуйте проект и импортируйте `project.godot`. На галстуке проверьте сгиб и деформацию, а на кроте сравните кадры **13** и **19**. **F5** запускает игровую сцену с двумя кротами. Работайте с копиями сцен.
 
-<details>
-<summary>Preview 07 · earlier version on main</summary>
+Из исходников откройте `examples/Tie/Tie.tscn` или `examples/Mole/Studio.tscn`. В опубликованном ZIP пути прежние, они приведены в таблице выше.
 
-The files on `main` belong to the earlier development preview. Its [getting started guide](START_HERE_07.md), [artist workspace](ARTIST_WORKSPACE_07.md), [selection tools](CHOICE_07.md), [effects](EFFECTS_07.md), [sleeve template](SLEEVE_TEMPLATE_07.md), [portable runtime](PORTABLE_07.md) and [release notes](RELEASE_NOTES_07.md) apply to that version.
+## Working on Atelier
 
-</details>
+[Project layout and checks](docs/structure.md) · [Development branch](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/tree/develop) · [Preview 07 archive](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/tree/1b83fcb483afb5ff7d70c56e309f04d1245de007)

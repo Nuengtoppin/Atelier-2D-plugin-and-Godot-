@@ -1,5 +1,6 @@
 @tool
 extends RefCounted
+const L10n = preload("localization.gd")
 
 const Art=preload("../runtime/art.gd")
 const KEY=&"atelier_pivot"
@@ -7,10 +8,12 @@ const MOVE=-1
 const ROTATE=8
 const PIVOT=9
 const INK=Color("102535")
-const LINE=Color("6fe9d4")
+const Giz=preload("gizmos.gd")
+const LINE=Giz.SELECTED
 const ORANGE=Color("ffb64b")
 var drag:Dictionary={}
 var hover:=-2
+var viewport_adapter:Callable
 
 # Keep bounds and pivot in the selected object's coordinates. Only handles
 # and hit tolerances are measured in viewport pixels.
@@ -47,7 +50,7 @@ func pivot(n,box):
 	return n.get_meta(KEY) if n.has_meta(KEY) else box.get_center()
 
 func canvas(n:Node2D)->Transform2D:
-	return n.get_viewport_transform()*n.global_transform
+	return (viewport_adapter.call(n) if viewport_adapter.is_valid() else n.get_viewport_transform())*n.global_transform
 
 func parent_canvas(n:Node2D)->Transform2D:
 	return canvas(n.get_parent())
@@ -63,13 +66,13 @@ func layout(n:Node2D):
 	var pts:=PackedVector2Array()
 	for p in local:pts.append(xf*p)
 	var outward:Vector2=(pts[1]-xf*m).normalized()
-	pts.append(pts[1]+outward*32)
+	pts.append(pts[1]+outward*32*Giz.scale_ui())
 	pts.append(xf*pivot(n,box))
 	return {"box":box,"pts":pts,"local":local,"xf":xf}
 
 func hit(data,p):
 	if data.is_empty():return MOVE
-	var best:=10.0
+	var best=10.0*Giz.scale_ui()
 	var result:=MOVE
 	for i in 10:
 		var d:float=p.distance_to(data.pts[i])
@@ -83,19 +86,13 @@ func paint(overlay,n,active):
 	if data.is_empty():return
 	var pts:PackedVector2Array=data.pts
 	var edge:=PackedVector2Array([pts[0],pts[2],pts[4],pts[6],pts[0]])
-	overlay.draw_polyline(edge,INK,3.0,true)
-	overlay.draw_polyline(edge,LINE,1.4,true)
+	Giz.path(overlay,edge,LINE,1.3)
 	if not active:return
 	var hot:int=hover if drag.is_empty() else drag.kind
-	overlay.draw_line(pts[1],pts[8],INK,3,true)
-	overlay.draw_line(pts[1],pts[8],LINE,1.5,true)
-	for i in 8:
-		var rect:=Rect2(pts[i]-Vector2(4,4),Vector2(8,8))
-		overlay.draw_rect(rect.grow(1.5),INK)
-		overlay.draw_rect(rect,Color.WHITE if hot==i else LINE)
-	overlay.draw_circle(pts[8],8,INK,true,-1,true)
-	overlay.draw_circle(pts[8],6,Color.WHITE if hot==ROTATE else LINE,true,-1,true)
-	overlay.draw_circle(pts[8],3,INK,true,-1,true)
+	var accent=Giz.HOT if drag.is_empty() else Color.WHITE
+	Giz.path(overlay,PackedVector2Array([pts[1],pts[8]]),LINE)
+	for i in 8:Giz.knob(overlay,pts[i],accent if hot==i else LINE,true,false,hot==i)
+	Giz.ring(overlay,pts[8],accent if hot==ROTATE else LINE,6)
 	var origin:=pts[PIVOT]
 	if not drag.is_empty() and drag.kind==ROTATE:
 		overlay.draw_dashed_line(origin,drag.mouse,ORANGE,1.5,5)
@@ -110,7 +107,7 @@ func set_anchor(n,value):
 func remember_anchor(host,n,old,value):
 	if old==value:return
 	var h=host.get_undo_redo()
-	h.create_action("Точка опоры",UndoRedo.MERGE_DISABLE,n)
+	h.create_action(L10n.t("Точка опоры"),UndoRedo.MERGE_DISABLE,n)
 	h.add_do_method(n,"set_meta",KEY,value)
 	h.add_undo_method(n,"set_meta",KEY,old)
 	h.commit_action()
@@ -208,7 +205,7 @@ func finish(host):
 	if kind==PIVOT:
 		remember_anchor(host,n,old,n.get_meta(KEY) if n.has_meta(KEY) else null)
 	else:
-		var title:="Поворот" if kind==ROTATE else ("Перенос" if kind==MOVE else "Масштаб")
+		var title:=L10n.t("Поворот") if kind==ROTATE else (L10n.t("Перенос") if kind==MOVE else L10n.t("Масштаб"))
 		host.change(n,"transform",base,n.transform,title)
 		host.rig.solve()
 

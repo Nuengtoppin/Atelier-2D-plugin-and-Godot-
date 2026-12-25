@@ -1,22 +1,26 @@
+# Godot cache and local editor state
 /.godot/
 /.import/
 /.vs/
 /.idea/
+*.import
 *.tmp
 *.log
-*.zip
-*.bin
-*.import
 __pycache__/
-/proof/*
-!/proof/*.svg
-!/proof/TieIntegrated_Run_6987185.tscn
-!/proof/Combined_PairedContact.tscn
-!/proof/Combined_SharedCage.tscn
+*.pyc
 
-!/proof/TieIntegrated_Run_6820727.tscn
-!/proof/TieIntegrated_Run_7590384.tscn
-!/proof/TieIntegratedParity.bin
-!/proof/Sleeve07Parity.bin
-!/proof/SleeveStudio07.tscn
-!/proof/SleeveTemplate07.tscn
+# Local reports, unpublished sources and build output
+/Documentation/
+/docs/archive/
+/dist/
+*.zip
+*.pck
+*.fla
+!/tests/animate/neutral_fixture.fla
+/tests/proof/qa07/
+*.bin
+!/tests/proof/TieIntegratedParity.bin
+!/tests/proof/Sleeve07Parity.bin
+.env
+.env.*
+export_credentials.cfg

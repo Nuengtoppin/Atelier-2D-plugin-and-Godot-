@@ -1,5 +1,6 @@
 @tool
 extends ConfirmationDialog
+const L10n = preload("localization.gd")
 
 const Bank=preload("../runtime/motion/motor_bank.gd")
 const GOLD=Color("#ffbc80")
@@ -20,8 +21,8 @@ func setup(ui):
 	ui.add_child(self)
 	transient=true
 	exclusive=true
-	ok_button_text="Применить и назначить"
-	cancel_button_text="Отмена"
+	ok_button_text=L10n.t("Применить и назначить")
+	cancel_button_text=L10n.t("Отмена")
 	var box=VBoxContainer.new()
 	add_child(box)
 	graph.custom_minimum_size=Vector2(490,255)*sc
@@ -33,11 +34,11 @@ func setup(ui):
 	box.add_child(info)
 	var row=HBoxContainer.new()
 	box.add_child(row)
-	ui.button(row,"Исходная",func():path=original.duplicate();refresh())
-	ui.button(row,"Линия",func():path=base("linear");refresh())
-	ui.button(row,"Плавно",func():path=base("ease");refresh())
-	ui.button(row,"Импульс",func():path=base("pulse");refresh())
-	ui.button(row,"Задержка",func():path=base("hold");refresh())
+	ui.button(row,L10n.t("Исходная"),func():path=original.duplicate();refresh())
+	ui.button(row,L10n.t("Линия"),func():path=base("linear");refresh())
+	ui.button(row,L10n.t("Плавно"),func():path=base("ease");refresh())
+	ui.button(row,L10n.t("Импульс"),func():path=base("pulse");refresh())
+	ui.button(row,L10n.t("Задержка"),func():path=base("hold");refresh())
 	confirmed.connect(apply)
 
 func base(kind):
@@ -50,10 +51,10 @@ func base(kind):
 	return c
 
 func open_editor():
-	if motors.picked<0:return
+	if motors.picked<0 or not is_instance_valid(motors.preview):return
 	var e=motors.entries[motors.picked]
 	uid=e.uid
-	title="Ход моторчика · "+e.label
+	title=L10n.t("Ход моторчика · ")+e.label
 	var cfg=motors.settings()
 	original=cfg.path.duplicate() if cfg.curve=="custom" and cfg.has("path") else base(cfg.curve)
 	path=original.duplicate()
@@ -63,7 +64,7 @@ func open_editor():
 	popup_centered()
 
 func apply():
-	if motors.picked<0 or motors.entries[motors.picked].uid!=uid:return
+	if motors.picked<0 or not is_instance_valid(motors.preview) or motors.entries[motors.picked].uid!=uid:return
 	motors.data[uid].path=path.duplicate()
 	motors.curve.select(Bank.CURVES.keys().find("custom"))
 	motors.save()
@@ -76,7 +77,7 @@ func screen(p):
 	return area().position+Vector2(p.x,1-p.y)*area().size
 
 func refresh():
-	info.text="ЛКМ — добавить или тянуть точку. ПКМ — убрать. Shift и ЛКМ — наклон."
+	info.text=L10n.t("ЛКМ — добавить или тянуть точку. ПКМ — убрать. Shift и ЛКМ — наклон.")
 	graph.queue_redraw()
 
 func paint():
@@ -87,7 +88,7 @@ func paint():
 		graph.draw_line(screen(Vector2(t,0)),screen(Vector2(t,1)),Color("33485c"))
 		graph.draw_line(screen(Vector2(0,t)),screen(Vector2(1,t)),Color("33485c"))
 		graph.draw_string(ThemeDB.fallback_font,screen(Vector2(0,t))+Vector2(-44,5)*sc,"%d%%"%(100*t),HORIZONTAL_ALIGNMENT_LEFT,-1,int(13*sc),Color("adbed1"))
-		graph.draw_string(ThemeDB.fallback_font,screen(Vector2(t,0))+Vector2(-15,23)*sc,"%s с"%snappedf(t*motors.seconds.value,0.001),HORIZONTAL_ALIGNMENT_LEFT,-1,int(12*sc),Color("adbed1"))
+		graph.draw_string(ThemeDB.fallback_font,screen(Vector2(t,0))+Vector2(-15,23)*sc,L10n.t("%s с")%snappedf(t*motors.seconds.value,0.001),HORIZONTAL_ALIGNMENT_LEFT,-1,int(12*sc),Color("adbed1"))
 	var line=PackedVector2Array()
 	for j in 241:
 		var t=j/240.0

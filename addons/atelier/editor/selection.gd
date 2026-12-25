@@ -1,6 +1,9 @@
 @tool
 extends RefCounted
+const L10n = preload("localization.gd")
+const Giz=preload("gizmos.gd")
 
+const SceneLink=preload("scene_link.gd")
 const Art=preload("../runtime/art.gd")
 const Layer=preload("../runtime/layer.gd")
 const Multi=preload("multi_frame.gd")
@@ -15,6 +18,7 @@ var multi=Multi.new()
 var roots=[]
 var trace=PackedVector2Array()
 var clicked
+var area_selection=false
 var start=Vector2.ZERO
 var changing=false
 var canvas_scene
@@ -35,7 +39,7 @@ const DRAG_THRESHOLD=5.0
 
 func setup(plugin):
 	host=plugin
-	back=host.button("‹ Назад",leave)
+	back=host.button(L10n.t("‹ Назад"),leave)
 	back.hide()
 
 func close():
@@ -45,7 +49,11 @@ func close():
 	multi.close(host)
 	host=null
 
+func area_mode():
+	return mode in ["lasso","marquee"]
+
 func clear():
+	area_selection=false
 	overlap_rows.clear()
 	overlap_hover=-1
 	overlap_scene=null
@@ -65,7 +73,9 @@ func outside():
 	back.hide()
 
 func valid(n):
-	return is_instance_valid(n) and n.is_inside_tree() and (n==canvas_scene or n.owner==canvas_scene)
+	if not is_instance_valid(n) or not n.is_inside_tree():return false
+	var linked=SceneLink.root(n,canvas_scene)
+	return (n==canvas_scene or n.owner==canvas_scene) and (not linked or linked==n)
 
 func allowed(n):
 	if not valid(n) or not n.is_visible_in_tree():return false
@@ -94,6 +104,7 @@ func sync(selected):
 		if not selected.any(func(other):return other!=node and other.is_ancestor_of(node)):
 			targets.append(node)
 	if targets!=roots:
+		if not changing:area_selection=false
 		if dragging_frame and not roots.is_empty():active_frame().cancel(host)
 		dragging_frame=false
 		pending_frame={}
@@ -101,7 +112,7 @@ func sync(selected):
 	multi.sync(host,roots)
 	if scope:
 		back.text="‹ "+str(scope.name)
-		back.tooltip_text="Выйти на уровень выше · Esc"
+		back.tooltip_text=L10n.t("Выйти на уровень выше · Esc")
 		back.show()
 
 func select_nodes(items):
@@ -115,7 +126,7 @@ func select_nodes(items):
 	changing=false
 
 func enter(art):
-	if not valid(art):return
+	if not valid(art) or SceneLink.root(art,canvas_scene):return
 	var next=art
 	if art is Art and art.symbol:
 		next=art.original()
@@ -146,6 +157,18 @@ func artwork():
 		return x>y if x!=y else a.is_greater_than(b))
 	return items
 
+func hit_artwork():
+	var items=artwork()
+	if is_instance_valid(canvas_scene):
+		for n in canvas_scene.find_children("*","Node2D",true,false):
+			var linked=SceneLink.root(n,canvas_scene)
+			if n is Art and linked and allowed(linked) and n.is_visible_in_tree():items.append(n)
+	items.sort_custom(func(a,b):
+		var x=depth(a)
+		var y=depth(b)
+		return x>y if x!=y else a.is_greater_than(b))
+	return items
+
 func depth(n):
 	var z=0
 	while n is Node2D:
@@ -166,13 +189,17 @@ func stroke_geometry(s,run,marks,xf,index):
 		return [xf*run,false,0.0,index,screen_ink(xf,Art.VariableStroke.editor_ink(r.ink))]
 	return [xf*run,false,maxf(6.0,s.width*0.5*maxf(xf.x.length(),xf.y.length())+2.0),index]
 
+func art_canvas(art)->Transform2D:
+	# The selector also serves standalone renderer/performance consumers.
+	return host.canvas_for(art) if is_instance_valid(host) else art.get_global_transform_with_canvas()
+
 func geometry(art):
 	var paths=[]
 	art.refresh_values()
 	for i in art.document.shapes.size():
 		var s=art.document.shapes[i]
 		if not s.curve or (art.preview_layer!="" and (s.layers.is_empty() or s.layers[0]!=art.preview_layer)):continue
-		var xf=art.get_viewport_transform()*art.global_transform*s.matrix
+		var xf=art_canvas(art)*s.matrix
 		var varied=not s.closed and not s.width_profile.is_empty()
 		var widths=[] if varied else null
 		var points=art.contour(s,widths)
@@ -215,7 +242,7 @@ func geometry(art):
 func visible_geometry(art):
 	if not art.overlay_ready:return geometry(art)
 	var result=[]
-	var world=art.get_viewport_transform()*art.global_transform
+	var world=art_canvas(art)
 	for item in art.overlay_paths:
 		var xf=world*item[0]
 		if item.size()>5:result.append([xf*item[1],false,0.0,item[4],screen_ink(xf,item[5])])
@@ -281,13 +308,14 @@ func touches(path,p,poly):
 	return false
 
 func detail(p,kind=0):
-	for art in artwork():
-		if not inside(art):continue
+	for art in hit_artwork():
+		var linked=SceneLink.root(art,canvas_scene)
+		if not inside(linked if linked else art):continue
 		var paths=geometry(art)
 		paths.reverse()
 		for path in paths:
 			if kind==2 and not path[1] or kind==3 and path[1]:continue
-			if touches(path,p,[]):return [art,path[3],path[1]]
+			if touches(path,p,[]):return [linked if linked else art,path[3],path[1]]
 	return []
 
 # Same fresh deformed paths and visual ordering as detail(). Art/folder
@@ -297,18 +325,19 @@ func overlap_candidates(p,kind=0,alt=false):
 	var result=[]
 	var seen={}
 	var folder=kind==4 or alt
-	for art in artwork():
-		if not inside(art):continue
+	for art in hit_artwork():
+		var linked=SceneLink.root(art,canvas_scene)
+		if not inside(linked if linked else art):continue
 		var paths=geometry(art)
 		paths.reverse()
 		for path in paths:
 			if kind==2 and not path[1] or kind==3 and path[1]:continue
 			if not touches(path,p,[]):continue
-			var node=art
-			if folder:
+			var node=linked if linked else art
+			if folder and not linked:
 				var parents=ancestry(art)
 				if not parents.is_empty() and allowed(parents[0]) and inside(parents[0]):node=parents[0]
-			var shape_mode=not folder and kind in [1,2,3]
+			var shape_mode=not linked and not folder and kind in [1,2,3]
 			var token=str(node.get_instance_id())+":"+str(path[3]) if shape_mode else str(node.get_instance_id())
 			if seen.has(token):continue
 			seen[token]=true
@@ -323,7 +352,7 @@ func overlap_title(row):
 	var caption=str(n.name)
 	if row.shape_mode:
 		var label=str(row.shape.svg_id)
-		if label.is_empty():label="Кривая"
+		if label.is_empty():label=L10n.t("Кривая")
 		caption+=" / "+label+" #"+str(row.hit[1]+1)
 	if not folder.is_empty():caption+=" · "+folder
 	return caption
@@ -350,8 +379,8 @@ func add_overlap_menu(parent,rows,p,alt=false):
 		var caption=title if title.length()<=64 else title.left(38)+"…"+title.right(23)
 		overlap_menu.add_item(caption,i)
 		overlap_menu.set_item_tooltip(i,title)
-	parent.add_submenu_item("Под курсором · "+str(rows.size()),str(overlap_menu.name))
-	parent.set_item_tooltip(parent.item_count-1,"Выбрать другой видимый рисунок под этой точкой; верхние в списке ближе к зрителю.")
+	parent.add_submenu_item(L10n.t("Под курсором · ")+str(rows.size()),str(overlap_menu.name))
+	parent.set_item_tooltip(parent.item_count-1,L10n.t("Выбрать другой видимый рисунок под этой точкой; верхние в списке ближе к зрителю."))
 
 func clear_overlap_hover():
 	if overlap_hover<0:return
@@ -372,12 +401,13 @@ func choose_overlap(id):
 	for row in overlap_candidates(overlap_position,overlap_kind,overlap_alt):
 		if row.node!=old.node or row.shape_mode!=old.shape_mode:continue
 		if row.shape_mode and row.shape!=old.shape:continue
+		area_selection=false
 		select_nodes([row.node])
 		if row.shape_mode:select_shape(row.hit)
 		host.workspace.refresh()
 		host.update_overlays()
 		return
-	host.workspace.layers.status.text="Рисунок больше не находится под курсором или защищён. Повторите выбор."
+	host.workspace.layers.status.text=L10n.t("Рисунок больше не находится под курсором или защищён. Повторите выбор.")
 
 func paint_overlap(overlay,watched):
 	if overlap_hover<0 or overlap_hover>=overlap_rows.size() or overlap_scene!=canvas_scene:return
@@ -386,7 +416,7 @@ func paint_overlap(overlay,watched):
 	if not allowed(node) or not inside(node):return
 	var drawings=[node] if node is Art else node.find_children("*","Node2D",true,false)
 	for art in drawings:
-		if not art is Art or not allowed(art) or not inside(art):continue
+		if not art is Art or not (allowed(art) or (SceneLink.root(art,canvas_scene)==node and art.is_visible_in_tree())) or not inside(art):continue
 		if not watched.has(art):watched.append(art)
 		for path in visible_geometry(art):
 			if row.shape_mode and (path[3]!=row.hit[1] or path[3]>=art.document.shapes.size() or art.document.shapes[path[3]]!=row.shape):continue
@@ -454,13 +484,14 @@ func passive(e,keep_nodes=false):
 
 func hits(p,poly,folders,kind=0):
 	var found=[]
-	for art in artwork():
-		if not inside(art):continue
+	for art in hit_artwork():
+		var linked=SceneLink.root(art,canvas_scene)
+		if not inside(linked if linked else art):continue
 		for path in geometry(art):
 			if kind==2 and not path[1] or kind==3 and path[1]:continue
 			if touches(path,p,poly):
-				var n=art
-				if folders and art!=scope and (art.get_parent() is Layer or art.get_parent().has_meta("atelier_group")):n=art.get_parent()
+				var n=linked if linked else art
+				if not linked and folders and art!=scope and (art.get_parent() is Layer or art.get_parent().has_meta("atelier_group")):n=art.get_parent()
 				if not found.has(n):found.append(n)
 				if poly.is_empty():return found
 				break
@@ -491,6 +522,18 @@ func paint(overlay):
 	if mode=="":
 		watch_drawings(watched)
 		return
+	if host.edit_screen.active and mode=="pick" and not dragging_frame and not trace:
+		var mouse=overlay.get_local_mouse_position()
+		if Rect2(Vector2.ZERO,overlay.size).has_point(mouse):
+			var hover=detail(mouse,target_kind)
+			if hover and hover[0] is Art:
+				for run in visible_geometry(hover[0]):
+					if run[3]!=hover[1] or run[1]!=hover[2]:continue
+					if run.size()>4:draw_ink_outline(overlay,run[4],Giz.HOT)
+					elif run[1]:
+						overlay.draw_colored_polygon(run[0],Color(Giz.HOT,0.1))
+						Giz.path(overlay,run[0]+PackedVector2Array([run[0][0]]),Giz.HOT,2.5)
+					else:Giz.path(overlay,run[0],Giz.HOT,2.5)
 	if not roots.is_empty() and roots.all(func(n):return valid(n)):
 		for root in roots:
 			var drawings=[root] if root is Art else root.find_children("*","Node2D",true,false)
@@ -498,13 +541,17 @@ func paint(overlay):
 				if not drawing is Art or not drawing.is_visible_in_tree():continue
 				if not watched.has(drawing):watched.append(drawing)
 				for path in visible_geometry(drawing):
-					if target_kind in [1,2,3] and root is Art and host.nodes.art==root and host.nodes.active>=0 and path[3]!=host.nodes.active:continue
+					if not area_selection and target_kind in [1,2,3] and root is Art and host.nodes.art==root and host.nodes.active>=0 and path[3]!=host.nodes.active:continue
 					if target_kind==2 and not path[1] or target_kind==3 and path[1]:continue
-					if path.size()>4:draw_ink_outline(overlay,path[4],Color("72ffdc"))
+					var color=Giz.ACTIVE if root==roots.back() else Giz.SELECTED
+					if path.size()>4:draw_ink_outline(overlay,path[4],color)
 					else:
-						if path[1]:path[0].append(path[0][0])
-						overlay.draw_polyline(path[0],Color("72ffdc"),1.5,true)
-		if not host.workspace.key_held() and not roots.any(func(n):return host.workspace.layers.protected(n,true)):active_frame().paint(overlay,subject(),true)
+						if path[1]:
+							overlay.draw_colored_polygon(path[0],Color(color,0.13 if target_kind==2 else 0.075))
+							Giz.path(overlay,path[0]+PackedVector2Array([path[0][0]]),color)
+						else:Giz.path(overlay,path[0],color)
+		# In area modes the outlines show selection, not transform handles.
+		if not area_mode() and not host.workspace.key_held() and not roots.any(func(n):return host.workspace.layers.protected(n,true)):active_frame().paint(overlay,subject(),true)
 	paint_overlap(overlay,watched)
 	watch_drawings(watched)
 	if trace.size()>1:
@@ -517,6 +564,7 @@ func frame_allowed():
 	return host.workspace.layers.pose_lock_reason().is_empty() and not roots.is_empty() and roots.all(func(n):return allowed(n) and not host.workspace.layers.protected(n,true))
 
 func apply_click(items,e,area=false):
+	area_selection=area
 	var chosen=roots.duplicate() if e.shift_pressed or e.ctrl_pressed else []
 	for n in items:
 		if e.ctrl_pressed or (chosen.has(n) and not area):chosen.erase(n)
@@ -525,19 +573,34 @@ func apply_click(items,e,area=false):
 	# unselected native editor. Multi-Figure selections never pick an arbitrary
 	# context; keep the prior valid rows. Held key context stays untouched.
 	if chosen.is_empty() and not host.workspace.native_selection:
-		if not host.workspace.key_held() and allowed(host.rig.root):chosen=[host.rig.root]
+		var anchor=host.pick_anchor(canvas_scene) if not host.workspace.key_held() else null
+		if anchor:chosen=[anchor]
+		elif not host.workspace.key_held() and allowed(host.rig.root):chosen=[host.rig.root]
 		else:chosen=roots.filter(func(n):return valid(n))
-		if chosen.is_empty() and not host.workspace.key_held() and valid(canvas_scene) and host.pick_anchor(canvas_scene)==canvas_scene:
-			if EditorInterface.get_selection().get_selected_nodes()==[canvas_scene]:return
-			chosen=[canvas_scene]
-		if chosen==roots:return
+		if chosen==EditorInterface.get_selection().get_selected_nodes():return
 	select_nodes(chosen)
 
 func hold_frame(e):
 	pending_frame={"press":e.duplicate(),"roots":roots.duplicate()}
 	return true
 
+func explicit_frame(e):
+	# Same Frame/MultiFrame math as Pick; deliberate transform never retargets.
+	if not frame_allowed():
+		if dragging_frame:clear_drag()
+		return false
+	if e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE:
+		if dragging_frame:clear_drag()
+		else:host.workspace.run("pick")
+		return true
+	var f=active_frame()
+	if f.bounds(subject())==null:return false
+	var handled=f.input(host,subject(),e)
+	dragging_frame=not f.drag.is_empty()
+	return handled
+
 func handle(e):
+	if mode=="frame":return explicit_frame(e)
 	# A double-click can switch to Nodes before its release. Eat only the
 	# corresponding release, never the next click in the node editor.
 	if swallow_release and e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT:
@@ -596,6 +659,11 @@ func handle(e):
 			dragging_frame=not f.drag.is_empty()
 			return true
 	if e is InputEventMouseMotion and not trace.is_empty():
+		# A lost release (e.g. outside the viewport) cancels the gesture,
+		# rather than leaving a lasso attached to an unrelated next click.
+		if (e.button_mask&MOUSE_BUTTON_MASK_LEFT)==0:
+			trace.clear()
+			return true
 		if e.position.distance_to(trace[-1])>=2:trace.append(e.position)
 		return true
 	if not e is InputEventMouseButton:return false
@@ -613,7 +681,7 @@ func handle(e):
 		if clicked and (e.alt_pressed or target_kind==4):
 			var parents=ancestry(clicked)
 			if not parents.is_empty() and inside(parents[0]):clicked=parents[0]
-		if e.double_click:
+		if e.double_click and not area_mode():
 			if not host.workspace.layers.pose_lock_reason().is_empty():
 				if clicked:apply_click([clicked],e)
 				swallow_release=true
@@ -630,15 +698,17 @@ func handle(e):
 		trace.append(start)
 	elif not trace.is_empty():
 		trace.append(e.position)
-		var area=trace.size()>=3 and (start.distance_to(e.position)>4 or trace.size()>4)
+		# Rectangle can be evaluated solely from its start and release.
+		# Freeform lasso requires three sampled points and a real gesture.
+		var area=(trace.size()>=3 and (start.distance_to(e.position)>4 or trace.size()>4)) if mode=="lasso" else (start.distance_to(e.position)>=DRAG_THRESHOLD)
 		var result=hits(start,region(),e.alt_pressed or target_kind==4,target_kind) if area else ([clicked] if valid(clicked) else [])
 		trace.clear()
 		if area:result=result.filter(func(n):return not result.any(func(other):return n!=other and other.is_ancestor_of(n)))
 		apply_click(result,e,area)
 		if not area and target_kind in [1,2,3]:select_shape(picked_detail)
-		if area and mode=="lasso" and not roots.is_empty():
-			mode="pick"
-			host.workspace.refresh()
+		# Selection target and gesture are independent. Repeat lasso or
+		# rectangle until the user explicitly chooses a different tool.
+		host.workspace.refresh()
 	return true
 
 func clear_drag():

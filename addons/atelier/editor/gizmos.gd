@@ -1,0 +1,195 @@
+@tool
+extends RefCounted
+const L10n = preload("localization.gd")
+
+# Screen space throughout. Only geometry is transformed by the camera.
+const Gesture=preload("gesture.gd")
+const Heat=preload("../runtime/line_heat.gd")
+const Art=preload("../runtime/art.gd")
+const INK=Color("142033")
+const IDLE=Color("adbed1")
+const HOT=Color("80d8ff")
+const SELECTED=Color("459bff")
+const ACTIVE=Color("ffb84d")
+const LINK=Color("b78aff")
+const OK=Color("50d6a0")
+const BAD=Color("ff626e")
+const A=Color("54e0cd")
+const B=Color("ffbd69")
+
+static func scale_ui():
+	return EditorInterface.get_editor_scale()
+
+static func path(o,p,color,width=1.5):
+	if p.size()<2:return
+	var u=scale_ui()
+	o.draw_polyline(p,Color(INK,0.82),(width+2.0)*u,true)
+	o.draw_polyline(p,color,width*u,true)
+
+static func knob(o,p,color,square=true,hollow=false,large=false):
+	var u=scale_ui()
+	var r=(4.5 if large else 3.5)*u
+	if square:
+		var box=Rect2(p-Vector2.ONE*r,Vector2.ONE*r*2)
+		o.draw_rect(box.grow(1.5*u),INK)
+		o.draw_rect(box,color)
+		if hollow:o.draw_rect(box.grow(-1.5*u),INK)
+	else:
+		o.draw_circle(p,r+1.4*u,INK,true,-1,true)
+		o.draw_circle(p,r,color,true,-1,true)
+
+static func ring(o,p,color,r=10.0):
+	var u=scale_ui()
+	o.draw_arc(p,r*u,0,TAU,32,INK,3.8*u,true)
+	o.draw_arc(p,r*u,0,TAU,32,color,1.8*u,true)
+
+static func nearest(items,pos):
+	var best=10.0*scale_ui()
+	var hit=[]
+	for h in items:
+		var d=pos.distance_to(h[2])
+		if d<best:
+			hit=h
+			best=d
+	return hit
+
+static func segment(s,xf,i):
+	var c=s.curve
+	var j=(i+1)%c.point_count
+	var a=xf*c.get_point_position(i)
+	var b=xf*c.get_point_position(j)
+	var x=a+xf.basis_xform(c.get_point_out(i))
+	var y=b+xf.basis_xform(c.get_point_in(j))
+	var pts=PackedVector2Array([a])
+	var steps=clampi(ceili((a.distance_to(x)+x.distance_to(y)+y.distance_to(b))/6.0),12,192)
+	for k in range(1,steps+1):pts.append(a.bezier_interpolate(x,y,b,float(k)/steps))
+	return pts
+
+static func edge_at(s,xf,pos):
+	var best=7.0*scale_ui()
+	var index=-1
+	for i in Heat.count(s):
+		var pts=segment(s,xf,i)
+		for j in range(1,pts.size()):
+			var d=Geometry2D.get_closest_point_to_segment(pos,pts[j-1],pts[j]).distance_to(pos)
+			if d<best:
+				best=d
+				index=i
+	return index
+
+static func draw_curve(o,s,xf,items,active,others,hot,dragging,edges,hover_edge):
+	var count=Heat.count(s)
+	for i in count:
+		var color=IDLE
+		if i in edges:color=ACTIVE if i==edges.back() else SELECTED
+		elif i==hover_edge:color=HOT
+		path(o,segment(s,xf,i),color,2.6 if i in edges or i==hover_edge else 1.25)
+	draw_controls(o,items,active,others,hot,dragging)
+
+static func draw_controls(o,items,active,others,hot,dragging):
+	for h in items:
+		if h[1]!=0:
+			path(o,PackedVector2Array([h[3],h[2]]),Color(HOT,0.85),1.0)
+	for h in items:
+		var key=[h[0],h[1]]
+		var current=key==active
+		var other=h[1]==0 and h[0] in others
+		var color=IDLE if h[1]==0 else HOT
+		if other:color=SELECTED
+		if current:color=Color.WHITE if dragging else ACTIVE
+		if hot==key and not dragging:ring(o,h[2],HOT,7.5)
+		knob(o,h[2],color,h[1]==0,not current and not other,current)
+
+static func find_shape(node,id):
+	if not is_instance_valid(node) or not node is Art:return null
+	for s in node.document.get("shapes",[]):
+		if s.svg_id==id and s.curve:return s
+	return null
+
+static func span(node,s,a,b,wrap):
+	if s==null:return []
+	var i=s.point_ids.find(a)
+	var j=Heat.count(s) if wrap else s.point_ids.find(b)
+	if i<0 or j<i or j>Heat.count(s):return []
+	return [node,s,i,j]
+
+# Rules belong to A even when the inspector is looking at B.
+static func assignments(art,s):
+	var result=[]
+	if not art is Art or s==null:return result
+	var owners=[art]
+	if is_instance_valid(art.figure):
+		for n in art.figure.find_children("*","Node2D",true,false):
+			if n is Art and n!=art and n.figure==art.figure and art in n.seam_guides:owners.append(n)
+	for owner in owners:
+		for i in owner.seam_rules.size():
+			var r=owner.seam_rules[i]
+			var g=owner.seam_guides[i] if i<owner.seam_guides.size() else null
+			var from_a=owner==art and r.get("source")==s.svg_id
+			if not from_a and not (g==art and r.get("shape")==s.svg_id):continue
+			var a=span(owner,find_shape(owner,r.get("source")),r.get("a",""),r.get("b",""),r.get("end_wrap",false))
+			var b=span(g,find_shape(g,r.get("shape")),r.get("c",""),r.get("d",""),r.get("guide_wrap",false))
+			var local=a if from_a else b
+			var peer=b if from_a else a
+			var title=L10n.t("Стык · ")+("A → " if from_a else "B ← ")+(str(peer[0].name) if peer else "?")
+			result.append([title,local,peer,r.get("enabled",true),not a or not b,i,r.get("reverse",false)])
+	var slide=art.effects.get("slide",{})
+	if slide.get("source")==s.svg_id:
+		var idx=int(slide.get("index",-1))
+		var valid=idx>=0 and idx<s.point_ids.size() and slide.get("anchor_id",s.point_ids[idx])==s.point_ids[idx]
+		result.append([L10n.t("Точечный шов"),[art,s,idx,idx] if valid else [],[],slide.get("enabled",true),not valid or not is_instance_valid(art.slide_guide),-1,false])
+	for id in s.curve_smoothing:
+		var i=s.point_ids.find(id)
+		if i>=0 and i<Heat.count(s):result.append([L10n.t("Смягчение · ")+str(i+1),[art,s,i,i+1],[],true,false,-1,false])
+	for id in s.width_profile:
+		var i=s.point_ids.find(id)
+		if i>=0:result.append([L10n.t("Ширина · ")+str(i+1),[art,s,i,i],[],true,false,-1,false])
+	return result
+
+static func match_selection(row,pts,edges):
+	if not row[1] or (not pts and not edges):return true
+	var a=row[1]
+	for i in pts:
+		if i>=a[2] and i<=a[3] or i==0 and a[1].closed and a[3]==Heat.count(a[1]):return true
+	for i in edges:
+		if a[2]<=i and i<a[3]:return true
+	return false
+
+static func paint_links(o,host,rows,focus,filter):
+	for row in rows:
+		var chosen=focus==row
+		if not chosen and (filter==0 or filter==2 and not row[4]):continue
+		var color=BAD if row[4] else LINK if row[3] else IDLE
+		var ends=[]
+		for side in [row[1],row[2]]:
+			if not side or not is_instance_valid(side[0]) or not side[0].is_visible_in_tree():continue
+			var s=side[1]
+			var xf=host.canvas_for(side[0])*s.matrix
+			var pair=[]
+			for i in [side[2],side[3]]:
+				var p=xf*s.curve.get_point_position(i%s.curve.point_count)
+				if p not in pair:
+					pair.append(p)
+					ring(o,p,color,12 if chosen else 10)
+			ends.append(pair)
+			if chosen or focus.is_empty():
+				for i in range(side[2],side[3]):
+					var pts=segment(s,xf,i)
+					o.draw_polyline(pts,Color(color,0.4 if chosen else 0.22),(9 if chosen else 6)*scale_ui(),true)
+		if chosen and ends.size()==2:
+			if row[6]:ends[1].reverse()
+			for i in mini(ends[0].size(),ends[1].size()):
+				o.draw_dashed_line(ends[0][i],ends[1][i],LINK,1.8*scale_ui(),6*scale_ui())
+
+static func legend(o,entries):
+	var u=scale_ui()
+	var font=o.get_theme_default_font()
+	var size_px=int(13*u)
+	var x=12*u
+	for item in entries:
+		var width=font.get_string_size(item[1],HORIZONTAL_ALIGNMENT_LEFT,-1,size_px).x+32*u
+		if x+width>o.size.x:break
+		o.draw_rect(Rect2(x,12*u,width,26*u),Color(INK,0.93))
+		knob(o,Vector2(x+12*u,25*u),item[0],item[2])
+		o.draw_string(font,Vector2(x+23*u,30*u),item[1],HORIZONTAL_ALIGNMENT_LEFT,-1,size_px,Color.WHITE)
+		x+=width+3*u

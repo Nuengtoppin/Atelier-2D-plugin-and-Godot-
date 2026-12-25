@@ -1,12 +1,14 @@
 @tool
 extends RefCounted
+const L10n = preload("localization.gd")
 
 const Diff=preload("source_diff.gd")
 const Reader=preload("importer.gd")
+const SceneLink=preload("scene_link.gd")
 const Art=preload("../runtime/art.gd")
 const Layer=preload("../runtime/layer.gd")
 const Contour=preload("contour.gd")
-const Names={"fill":"заливка","stroke":"штрих","width":"толщина","geometry":"форма","matrix":"трансформация"}
+static var Names={"fill":L10n.t("заливка"),"stroke":L10n.t("штрих"),"width":L10n.t("толщина"),"geometry":L10n.t("форма"),"matrix":L10n.t("трансформация")}
 var host
 var panel=VBoxContainer.new()
 var bar=HBoxContainer.new()
@@ -31,12 +33,12 @@ func edit_match(index):
 	var pair=tasks[active_id]
 	matcher.begin(pair[0],pair[1])
 	if links.has(active_id):matcher.pairs=links[active_id].duplicate()
-	window.title="Точки · "+active_id+"     Слева — сцена, справа — SVG"
+	window.title=L10n.t("Точки · ")+active_id+L10n.t("     Слева — сцена, справа — SVG")
 	window.popup_centered(Vector2i(760,480))
 	show_count()
 
 func show_count():
-	status.text="Пар %d    ·    Без пары слева %d    ·    Новых справа %d"%[matcher.pairs.size(),Contour.count(matcher.old)-matcher.pairs.size(),Contour.count(matcher.fresh)-matcher.pairs.size()]
+	status.text=L10n.t("Пар %d    ·    Без пары слева %d    ·    Новых справа %d")%[matcher.pairs.size(),Contour.count(matcher.old)-matcher.pairs.size(),Contour.count(matcher.fresh)-matcher.pairs.size()]
 
 func confirm_pairs():
 	if not tasks.has(active_id):return
@@ -51,34 +53,34 @@ func setup(plugin):
 	sources.custom_minimum_size.x=150
 	sources.item_selected.connect(func(_i):invalidate())
 	bar.add_child(sources)
-	for title in ["Обновить SVG","Другой SVG…"]:
+	for title in [L10n.t("Обновить SVG"),L10n.t("Другой SVG…")]:
 		var btn=Button.new()
 		btn.text=title
 		bar.add_child(btn)
-		if title=="Обновить SVG":btn.pressed.connect(read_current)
+		if title==L10n.t("Обновить SVG"):btn.pressed.connect(read_current)
 		else:btn.pressed.connect(func():dialog.popup_centered_ratio(0.7))
-	choices.text="Точки…"
+	choices.text=L10n.t("Точки…")
 	choices.disabled=true
 	bar.add_child(choices)
 	choices.get_popup().id_pressed.connect(edit_match)
 	panel.add_child(window)
-	window.ok_button_text="Проверить пары"
+	window.ok_button_text=L10n.t("Проверить пары")
 	var box=VBoxContainer.new()
 	window.add_child(box)
 	var info=Label.new()
-	info.text="ЛКМ по старой точке, затем по новой. ПКМ снимает пару. Сохраняйте порядок обхода."
+	info.text=L10n.t("ЛКМ по старой точке, затем по новой. ПКМ снимает пару. Сохраняйте порядок обхода.")
 	box.add_child(info)
 	matcher.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	box.add_child(matcher)
 	box.add_child(status)
 	matcher.edited.connect(show_count)
 	window.confirmed.connect(confirm_pairs)
-	accept.text="Применить"
+	accept.text=L10n.t("Применить")
 	accept.disabled=true
 	bar.add_child(accept)
 	accept.pressed.connect(apply)
 	var cancel=Button.new()
-	cancel.text="Отмена"
+	cancel.text=L10n.t("Отмена")
 	cancel.pressed.connect(invalidate)
 	bar.add_child(cancel)
 	report.editable=false
@@ -90,7 +92,7 @@ func setup(plugin):
 	dialog.filters=PackedStringArray(["*.svg ; SVG"])
 	dialog.file_selected.connect(preview)
 	panel.add_child(dialog)
-	host.workspace.add_page(panel,"Импорт")
+	host.workspace.add_page(panel,L10n.t("Импорт"))
 	panel.visibility_changed.connect(func():
 		if panel.is_visible_in_tree():
 			host.workspace.stop()
@@ -127,7 +129,7 @@ func invalidate():
 	stamp=""
 	candidate=""
 	accept.disabled=true
-	report.text="Выберите источник и нажмите «Обновить SVG» или укажите другую версию файла."
+	report.text=L10n.t("Выберите источник и нажмите «Обновить SVG» или укажите другую версию файла.")
 
 func current():
 	if sources.selected<0:return null
@@ -135,23 +137,42 @@ func current():
 	var scene=EditorInterface.get_edited_scene_root()
 	return n if scene and is_instance_valid(n) and scene.is_ancestor_of(n) else null
 
+# Resolve the exact source ID for an Art, including an artist-moved layer.
+# For a source folder choose its nearest ancestor, never the outermost SVG.
+func source_for(chosen):
+	var scene=EditorInterface.get_edited_scene_root()
+	if not is_instance_valid(chosen) or not is_instance_valid(scene) or (chosen!=scene and chosen.owner!=scene) or SceneLink.root(chosen,scene):return null
+	if chosen is Art:
+		var id=chosen.document.get("source_id","")
+		if id=="":return null
+		var matches=scene.find_children("*","Node2D",true,false).filter(func(n):return n is Layer and n.owner==scene and not SceneLink.root(n,scene) and n.svg_source.get("id","")==id)
+		return matches[0] if matches.size()==1 else null
+	var n=chosen
+	while is_instance_valid(n) and n!=scene:
+		if n is Layer and not n.svg_source.is_empty():return n
+		n=n.get_parent()
+	return null
+
 func refresh():
+	var preferred=source_for(host.chosen)
+	var previous=current()
+	if not is_instance_valid(preferred):preferred=previous
 	invalidate()
 	sources.clear()
 	var scene=EditorInterface.get_edited_scene_root()
 	if not scene:return
 	for n in scene.find_children("*","Node2D",true,false):
-		if n is Layer and not n.svg_source.is_empty() and n.owner==scene:
+		if n is Layer and not n.svg_source.is_empty() and n.owner==scene and not SceneLink.root(n,scene):
 			var i=sources.item_count
 			sources.add_item(str(scene.get_path_to(n))+" · "+n.svg_source.file.get_file())
 			sources.set_item_metadata(i,n)
 			sources.set_item_tooltip(i,n.svg_source.file)
-			if is_instance_valid(host.chosen) and (host.chosen==n or n.is_ancestor_of(host.chosen) or (host.chosen is Art and host.chosen.document.get("source_id")==n.svg_source.id)):sources.select(i)
-	if sources.item_count==0:report.text="Нет источника. Импортируйте SVG через «Создать» или библиотеку. Старые сцены без снимка исходника не перезаписываются."
+			if n==preferred:sources.select(i)
+	if sources.item_count==0:report.text=L10n.t("Нет источника. Импортируйте SVG через «Создать» или библиотеку. Старые сцены без снимка исходника не перезаписываются.")
 
 	var unit=current()
 	if unit and not unit.svg_source.get("warnings",PackedStringArray()).is_empty():
-		report.text+="\n\nПредупреждения при импорте:\n"+"\n".join(unit.svg_source.warnings)
+		report.text+=L10n.t("\n\nПредупреждения при импорте:\n")+"\n".join(unit.svg_source.warnings)
 
 func read_current():
 	var unit=current()
@@ -179,16 +200,16 @@ func apply():
 	var unit=current()
 	if not unit or stamp.is_empty():return
 	if not host.workspace.layers.guard("import") or host.workspace.layers.protected(unit,true):
-		report.text="Источник или его слой защищён либо открыт черновик. Сначала завершите правку и снимите замок."
+		report.text=L10n.t("Источник или его слой защищён либо открыт черновик. Сначала завершите правку и снимите замок.")
 		return
 	var p=plan(unit,candidate)
 	if p.get("stamp","")!=stamp:
 		var file=candidate
 		preview(file)
-		report.text="Файл или сцена изменились. Проверьте новую сводку.\n"+report.text
+		report.text=L10n.t("Файл или сцена изменились. Проверьте новую сводку.\n")+report.text
 		return
 	var h=host.get_undo_redo()
-	h.create_action("Обновить SVG · "+str(unit.name),UndoRedo.MERGE_DISABLE,unit)
+	h.create_action(L10n.t("Обновить SVG · ")+str(unit.name),UndoRedo.MERGE_DISABLE,unit)
 	for row in p.updates:
 		for prop in row[1]:
 			h.add_do_property(row[0],prop,row[1][prop])
@@ -216,7 +237,7 @@ func apply():
 	h.add_undo_property(unit,"svg_source",unit.svg_source)
 	h.commit_action()
 	refresh()
-	report.text="Применено. Ctrl+Z отменяет всё обновление.\n"+p.message
+	report.text=L10n.t("Применено. Ctrl+Z отменяет всё обновление.\n")+p.message
 
 # SVG paths have no per-anchor identifiers. Only carry point IDs across
 # unambiguous edits with matching topology and unchanged anchor order.
@@ -239,6 +260,7 @@ func plan(unit,file):
 	var incoming=reader.read(file)
 	if incoming.is_empty():return {"message":reader.error}
 	var scene=EditorInterface.get_edited_scene_root()
+	if SceneLink.root(unit,scene) or unit.owner!=scene:return {"message":L10n.t("Связанный экземпляр: откройте исходную сцену.")}
 	var meta=unit.svg_source.duplicate(true)
 	var nodes={}
 	var folders={"":unit}
@@ -251,15 +273,15 @@ func plan(unit,file):
 	var missing=false
 	var weighted=false
 	for n in scene.find_children("*","Node2D",true,false):
-		if not n is Layer:continue
-		if n!=unit and n.svg_source.get("id","")==meta.id:return {"message":"Дублируется ID источника. Обновление запрещено."}
+		if not n is Layer or n.owner!=scene or SceneLink.root(n,scene):continue
+		if n!=unit and n.svg_source.get("id","")==meta.id:return {"message":L10n.t("Дублируется ID источника. Обновление запрещено.")}
 		if unit.is_ancestor_of(n) and n.has_meta("atelier_svg_folder"):
 			var key=n.get_meta("atelier_svg_folder")
-			if folders.has(key):return {"message":"Повтор ID папки "+key}
+			if folders.has(key):return {"message":L10n.t("Повтор ID папки ")+key}
 			folders[key]=n
 		if not n is Art or n.document.get("source_id","")!=meta.id:continue
 		var token=n.document.get("item_id","")
-		if token=="" or nodes.has(token) or n.owner!=scene:return {"message":"Повтор ID рисунка или вложенная сцена. Обновление запрещено."}
+		if token=="" or nodes.has(token) or n.owner!=scene:return {"message":L10n.t("Повтор ID рисунка или вложенная сцена. Обновление запрещено.")}
 		nodes[token]=n
 	var fresh={}
 	for s in incoming.shapes:fresh[s.svg_id]=s
@@ -269,43 +291,43 @@ func plan(unit,file):
 	var prior_order=meta.get("order",meta.items.keys())
 	var common_before=prior_order.filter(func(k):return fresh.has(k))
 	var common_after=order.filter(func(k):return meta.items.has(k))
-	if common_before!=common_after:notes.append("Порядок SVG изменился. Локальный порядок рисунков сохранён.")
+	if common_before!=common_after:notes.append(L10n.t("Порядок SVG изменился. Локальный порядок рисунков сохранён."))
 	for key in ["group_labels","hidden_groups"]:
 		for item in incoming[key]:
 			if meta.get(key,{}).has(item) and meta[key][item]!=incoming[key][item]:
-				notes.append("Изменились имя или видимость SVG-папки "+item+". Локальная настройка сохранена.")
+				notes.append(L10n.t("Изменились имя или видимость SVG-папки ")+item+L10n.t(". Локальная настройка сохранена."))
 	for id in meta.items:
 		var record=meta.items[id]
 		var art=nodes.get(record.id)
 		if not art:
-			notes.append("Оставлен удалённым в сцене · "+id)
+			notes.append(L10n.t("Оставлен удалённым в сцене · ")+id)
 			continue
 		if not fresh.has(id):
 			missing=true
-			notes.append("Нет в SVG, оставлен в сцене · "+id)
+			notes.append(L10n.t("Нет в SVG, оставлен в сцене · ")+id)
 			continue
 		var s=fresh[id]
 		if record.auto or s.has_meta("generated_svg_id"):
-			notes.append("Пропуск · нет явного SVG id · "+id)
+			notes.append(L10n.t("Пропуск · нет явного SVG id · ")+id)
 			continue
 		found+=1
 		if s.layers!=record.base.layers:
-			notes.append("Контур "+id+" перемещён в другую SVG-папку. Пропущен, чтобы сохранить привязки и локальную иерархию.")
+			notes.append(L10n.t("Контур ")+id+L10n.t(" перемещён в другую SVG-папку. Пропущен, чтобы сохранить привязки и локальную иерархию."))
 			continue
 		if (record.get("split",false) or s.has_meta("generated_split_id")) and not Diff.equal(Diff.signature(s).geometry,record.base.geometry):
-			notes.append("Пропуск "+id+" · изменился составной штрих с производным ID. Разделите его в источнике на явные id.")
+			notes.append(L10n.t("Пропуск ")+id+L10n.t(" · изменился составной штрих с производным ID. Разделите его в источнике на явные id."))
 			continue
 		for field in ["shape_labels","hidden_shapes"]:
 			if meta.get(field,{}).has(id) and meta[field][id]!=incoming[field].get(id):
-				notes.append("Изменились имя или видимость SVG-рисунка "+id+". Локальная настройка сохранена.")
+				notes.append(L10n.t("Изменились имя или видимость SVG-рисунка ")+id+L10n.t(". Локальная настройка сохранена."))
 		var matches=art.document.shapes.filter(func(q):return q.svg_id==id)
-		if matches.size()!=1:return {"message":"Нарушена связь контура · "+id}
+		if matches.size()!=1:return {"message":L10n.t("Нарушена связь контура · ")+id}
 		var old=matches[0]
 		var local=Diff.signature(old)
 		var src=Diff.signature(s)
 		snapshot.append([art.get_instance_id(),local,old.point_ids,art.symbol_master])
 		if art.symbol and not art.symbol_master:
-			notes.append("Пропуск · связанный экземпляр "+id)
+			notes.append(L10n.t("Пропуск · связанный экземпляр ")+id)
 			continue
 		var topo=null
 		var merged=old.duplicate()
@@ -318,20 +340,20 @@ func plan(unit,file):
 				record.base[field]=src[field]
 				continue
 			if not Diff.equal(local[field],record.base[field]):
-				notes.append("Конфликт · "+id+" · сохранена местная правка: "+Names[field])
+				notes.append(L10n.t("Конфликт · ")+id+L10n.t(" · сохранена местная правка: ")+Names[field])
 				continue
 			if field=="geometry":
 				if old.point_ids!=record.points or not compatible(record.base.geometry,s,old.point_ids):
 					tasks[id]=[old,s]
 					if not links.has(id):
-						notes.append("Пропуск формы · "+id+" · нажмите «Точки…» для ручного сопоставления")
+						notes.append(L10n.t("Пропуск формы · ")+id+L10n.t(" · нажмите «Точки…» для ручного сопоставления"))
 						continue
 					merged.curve=s.curve
 					topo=Matcher.map_points(old,merged,links[id])
 					if topo is String:return {"message":id+" · "+topo}
 					record.points=merged.point_ids.duplicate()
 					snapshot.append(links[id])
-					notes.append("Сопоставлено пар · "+id+" · "+str(links[id].size()))
+					notes.append(L10n.t("Сопоставлено пар · ")+id+" · "+str(links[id].size()))
 				merged.curve=s.curve
 			else:merged.set(field,s.get(field))
 			changed.append(Names[field])
@@ -339,26 +361,26 @@ func plan(unit,file):
 		if changed.is_empty():continue
 		var targets=art.symbol_members() if art.symbol else [art]
 		for target in targets:
-			if target.owner!=scene or (target!=art and target.symbol_master):return {"message":"Конфликт оригиналов · "+id}
-			if target!=art and host.workspace.layers.protected(target):return {"message":"Связанный экземпляр защищён или скрыт · "+id}
+			if target.owner!=scene or (target!=art and target.symbol_master):return {"message":L10n.t("Конфликт оригиналов · ")+id}
+			if target!=art and host.workspace.layers.protected(target):return {"message":L10n.t("Связанный экземпляр защищён или скрыт · ")+id}
 			var peer=target.document.shapes.filter(func(q):return q.svg_id==id)
-			if peer.size()!=1 or peer[0].point_ids!=old.point_ids or not Diff.equal(Diff.signature(peer[0]),local):return {"message":"Проверьте связанный экземпляр · "+id}
-			if not target.preview_key.is_empty() or not target.line_preview.is_empty():return {"message":"Сначала завершите жест · "+id}
+			if peer.size()!=1 or peer[0].point_ids!=old.point_ids or not Diff.equal(Diff.signature(peer[0]),local):return {"message":L10n.t("Проверьте связанный экземпляр · ")+id}
+			if not target.preview_key.is_empty() or not target.line_preview.is_empty():return {"message":L10n.t("Сначала завершите жест · ")+id}
 			snapshot.append(target.get_instance_id())
 			var changes=topo.prepare(target,merged) if topo else {"document":Contour.replace(target.document,merged)}
-			if changes is String:return {"message":str(target.name)+" · "+changes+" Измените пары или исходный SVG."}
+			if changes is String:return {"message":str(target.name)+" · "+changes+L10n.t(" Измените пары или исходный SVG.")}
 			updates.append([target,changes])
 			if target.skin_owner():weighted=true
-		notes.append("Обновить · "+id+" · "+", ".join(changed))
-	if found==0:return {"message":"Нет совпадающих явных ID. Изменений не будет.\n"+"\n".join(notes)}
+		notes.append(L10n.t("Обновить · ")+id+" · "+", ".join(changed))
+	if found==0:return {"message":L10n.t("Нет совпадающих явных ID. Изменений не будет.\n")+"\n".join(notes)}
 	for s in incoming.shapes:
 		if meta.items.has(s.svg_id):continue
 		var key="" if s.layers.is_empty() else "/"+"/".join(s.layers)
 		if missing:
-			notes.append("Новый ID при исчезновении старого · проверьте переименование · "+s.svg_id)
+			notes.append(L10n.t("Новый ID при исчезновении старого · проверьте переименование · ")+s.svg_id)
 			continue
 		if s.has_meta("generated_svg_id") or s.has_meta("generated_split_id"):
-			notes.append("Пропуск новой детали · задайте явный самостоятельный ID · "+s.svg_id)
+			notes.append(L10n.t("Пропуск новой детали · задайте явный самостоятельный ID · ")+s.svg_id)
 			continue
 		# Explicit SVG paths are independent from display names. Build only
 		# genuinely new folders; never reparent an existing Art node.
@@ -367,7 +389,7 @@ func plan(unit,file):
 		for id in s.layers:
 			parent_key+="/"+id
 			if not folders.has(parent_key) and unit.svg_source.get("group_labels",{}).has(parent_key):
-				notes.append("Пропуск нового элемента · исходная папка удалена или перемещена в сцене · "+s.svg_id)
+				notes.append(L10n.t("Пропуск нового элемента · исходная папка удалена или перемещена в сцене · ")+s.svg_id)
 				blocked=true
 				break
 		if blocked:continue
@@ -377,15 +399,15 @@ func plan(unit,file):
 			if not folders.has(child_key):
 				folders[child_key]=null
 				new_folders.append([child_key,parent_key])
-				notes.append("Добавление SVG-папки · "+child_key)
+				notes.append(L10n.t("Добавление SVG-папки · ")+child_key)
 			elif is_instance_valid(folders[child_key]):
 				snapshot.append(folders[child_key].get_instance_id())
 			parent_key=child_key
 		additions.append([key,s])
-		notes.append("Добавление в SVG-папку · "+s.svg_id)
+		notes.append(L10n.t("Добавление в SVG-папку · ")+s.svg_id)
 
-	if weighted:notes.append("Веса сохранены. Проверьте покрытие изменённой формы сеткой.")
-	if file!=meta.file:notes.append("Сменить источник на "+file)
+	if weighted:notes.append(L10n.t("Веса сохранены. Проверьте покрытие изменённой формы сеткой."))
+	if file!=meta.file:notes.append(L10n.t("Сменить источник на ")+file)
 	meta.file=file
 	meta.version=2
 	meta.group_labels=incoming.group_labels.duplicate(true)
@@ -395,7 +417,7 @@ func plan(unit,file):
 	meta.order=order
 	meta.warnings=incoming.warnings.duplicate()
 	if not updates and not additions and Diff.equal(meta.items,unit.svg_source.items) and (file==unit.svg_source.file or notes.size()>1):
-		notes.append("Нет безопасных изменений для применения.")
+		notes.append(L10n.t("Нет безопасных изменений для применения."))
 		return {"message":"\n".join(notes)}
 	return {"ok":true,"stamp":str(hash(snapshot)),"meta":meta,"updates":updates,"additions":additions,"folders":folders,"new_folders":new_folders,"message":file+"\n"+"\n".join(notes)}
 

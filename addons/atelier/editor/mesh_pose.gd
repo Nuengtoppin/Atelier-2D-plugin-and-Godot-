@@ -1,5 +1,6 @@
 @tool
 extends RefCounted
+const L10n = preload("localization.gd")
 
 var button=Button.new()
 var reset=Button.new()
@@ -24,7 +25,7 @@ func stop(w):
 	mesh=null
 	before={}
 	clipped=false
-	w.host.update_overlays()
+	w.host.redraw_atelier()
 
 func matches(w):
 	return active() and w.available() and w.target==owner and owner.skin_data==before
@@ -47,7 +48,7 @@ func drag(w,p):
 		owner.update_skin(true)
 	else:accepted=next
 	w.report()
-	w.host.update_overlays()
+	w.host.redraw_atelier()
 
 func finish(w):
 	if not matches(w):
@@ -62,7 +63,7 @@ func finish(w):
 	if nonzero:next.pose_offsets=accepted.duplicate()
 	else:next.erase("pose_offsets")
 	stop(w)
-	w.host.change(target,"skin_data",old,next,"Деформация общей сетки")
+	w.host.change(target,"skin_data",old,next,L10n.t("Деформация общей сетки"))
 	w.report()
 
 func input(w,e):

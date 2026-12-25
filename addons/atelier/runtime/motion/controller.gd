@@ -1,14 +1,26 @@
 @tool
 extends Node
+const L10n = preload("../localization.gd")
 
+signal marker_reached(label)
+signal action_finished(id)
+const Actions=preload("actions.gd")
+var actions=Actions.new()
+var managed=false
+var channels=preload("channels.gd").new()
+const Cels=preload("cels.gd")
 const Graph=preload("graph.gd")
 const Player=preload("player.gd")
 const Art=preload("../art.gd")
+const Layer=preload("../layer.gd")
 const UID=&"atelier_motion_id"
+var watched_names={}
+var retargeting=false
 @export_storage var clips:Dictionary={}:
 	set(value):
-		stop()
-		clips=value
+		if not retargeting:stop()
+		clips=normalize_channel_paths(value)
+		if is_inside_tree():watch_channels()
 @export var autoplay=""
 @export var speed=1.0
 @export var repeat=true
@@ -29,16 +41,109 @@ var bindings={}
 var message=""
 var overrides={}
 
+# Channel targets are relative to the Figure. The Godot scene dock resolves
+# NodePath values relative to the controller itself on rename and reparent.
+# Keep these logical paths as strings. Convert legacy scenes on assignment
+# without modifying shared data in a PackedScene or the undo history.
+static func normalize_channel_paths(data:Dictionary) -> Dictionary:
+	for clip in data.values():
+		for channel in clip.get("channels",[]):
+			if channel.get("path") is NodePath:
+				var copy=data.duplicate(true)
+				for item in copy.values():
+					for row in item.get("channels",[]):
+						if row.get("path") is NodePath:row.path=str(row.path)
+				return copy
+	return data
+
+func _enter_tree():
+	watch_channels()
+
+# Only watch authored targets, their ancestors and the drawing alternatives.
+# The same notification runs on a native rename, Undo and Redo.
+func watch_channels():
+	watched_names.clear()
+	var root=get_parent()
+	for clip in clips.values():
+		for channel in clip.get("channels",[]):
+			if channel.kind in ["audio","event"]:continue
+			var path=str(channel.path)
+			if path.begins_with("/") or ".." in path.split("/") or ":" in path:continue
+			var n=root.get_node_or_null(channel.path)
+			if not n:continue
+			if channel.kind=="drawing":
+				for child in n.get_children():
+					if child is Node2D:watched_names[child.get_instance_id()]=str(child.name)
+			while n and n!=root:
+				watched_names[n.get_instance_id()]=str(n.name)
+				n=n.get_parent()
+	if not watched_names.is_empty() and not get_tree().node_renamed.is_connected(retarget):
+		get_tree().node_renamed.connect(retarget)
+
+func retarget(node):
+	var before=watched_names.get(node.get_instance_id())
+	var root=get_parent()
+	if before==null or before==str(node.name) or not root.is_ancestor_of(node):return
+	var folder=str(root.get_path_to(node.get_parent()))
+	var old=before if folder=="." else folder+"/"+before
+	var path=str(root.get_path_to(node))
+	# Copy on rename to preserve other instances and editor history snapshots.
+	var data=clips.duplicate(true)
+	for id in data:
+		var clip=data[id]
+		var moved={}
+		for i in clip.get("channels",[]).size():
+			var row=clip.channels[i]
+			var target=str(row.path)
+			if target==old or target.begins_with(old+"/"):
+				var was=Actions.channel_id(row)
+				row.path=path+target.substr(old.length())
+				moved[was]=Actions.channel_id(row)
+			elif target==folder and row.kind=="drawing":
+				for time in row["keys"]:
+					if row["keys"][time]==before:row["keys"][time]=str(node.name)
+			if id==current:
+				for pair in channels.bindings:
+					if is_same(pair[1],clips[id].channels[i]):pair[1]=row
+		for action in clip.get("actions",{}).values():
+			for j in action.links.size():
+				var link=action.links[j]
+				if moved.has(link):action.links[j]=moved[link]
+		if id==current:
+			if actions.definitions:actions.definitions=clip.actions
+			for key in moved:
+				if actions.times.has(key):
+					actions.times[moved[key]]=actions.times[key]
+					actions.times.erase(key)
+	retargeting=true
+	clips=data
+	retargeting=false
+
 func _ready():
 	set_process(false)
-	if not Engine.is_editor_hint():
+	if clips.has("Timeline") and clips.Timeline.has("cels"):
+		Cels.set_frame(get_parent(),clips.Timeline,0)
+		if get_parent().get_meta("animate_play",{}).get("kind","movie clip")!="movie clip":
+			return
+	if not Engine.is_editor_hint() and not managed:
 		if auto_motors and motors:run_motors()
 		elif clips.has(autoplay):play_clip(autoplay,speed,repeat)
 
 func _exit_tree():
+	if get_tree().node_renamed.is_connected(retarget):get_tree().node_renamed.disconnect(retarget)
+	watched_names.clear()
+	current=""
 	stop()
 
 func stop():
+	actions.clear()
+	var driven_pose=not channels.bindings.is_empty()
+	channels.reset()
+	if driven_pose and is_inside_tree() and current!="":
+		for n in get_parent().find_children("*","Node2D",true,false):
+			if n is Layer and n.figure==get_parent():n.solve()
+	if is_inside_tree() and clips.has(current) and clips[current].has("cels") and not get_parent().is_queued_for_deletion():
+		Cels.set_frame(get_parent(),clips[current],0)
 	set_process(false)
 	for n in motor_nodes:
 		if is_instance_valid(n):n.drive({})
@@ -74,7 +179,7 @@ func open(name):
 		var t=clip.tracks[key]
 		var subject=seen.get(t.id)
 		if not subject:
-			message+="Потерян или повторён ID · "+t.label+"  "
+			message+=L10n.t("Потерян или повторён ID · ")+t.label+"  "
 			continue
 		var active=false
 		for art in drawings:
@@ -83,7 +188,7 @@ func open(name):
 				bindings[art][t.kind]=key
 				active=true
 		if not active:
-			message+="Проверьте назначение · "+t.label+"  "
+			message+=L10n.t("Проверьте назначение · ")+t.label+"  "
 			continue
 		spec.base[key]=0.0
 		var item={"id":key,"target":key,"source":t.source,"mode":"replace","samples":t.samples}
@@ -99,7 +204,15 @@ func open(name):
 	if graph.error!="":
 		message=graph.error
 		return false
+	channels.bind(self,clip)
+	if channels.skipped:message+=L10n.t("Нет цели: ")+", ".join(channels.skipped)
+	actions.configure(clip)
+	if actions.definitions:
+		actions.errors.append_array(Actions.check_targets(root,clip))
+		if actions.errors or message!="":actions.definitions={}
+	for issue in actions.errors:message+=issue+"  "
 	player=Player.new(graph)
+	player.local_times=actions.times
 	current=name
 	set_process(true)
 	apply_axes()
@@ -116,7 +229,9 @@ func set_axes(point:Vector2):
 	axes=point
 	apply_axes()
 
-func apply(xy_only=false):
+func apply(xy_only=false,advance=false):
+	var events=channels.apply_clock(player.clocks.main,advance,actions.times) if player else []
+	if player and clips.has(current):Cels.set_frame(get_parent(),clips[current],player.clocks.main.time)
 	for node in bindings:
 		if not is_instance_valid(node) or not node.is_inside_tree():continue
 		var state={}
@@ -126,10 +241,34 @@ func apply(xy_only=false):
 			state[kind]=overrides.get(key,player.values[key])
 		node.drive(state)
 
+	if not Engine.is_editor_hint():
+		for label in events:marker_reached.emit(label)
+
+func set_parameter(id,value):
+	if not player or active_motors or not actions.place(id,value):return false
+	player.evaluate()
+	apply()
+	return true
+
+func play_action(id,rate=1.0,loop=false):
+	if not player or active_motors or not actions.play(id,rate,loop):return false
+	player.evaluate()
+	apply()
+	return true
+
+func release_parameter(id):
+	if not player or not actions.release(id):return false
+	player.evaluate()
+	apply()
+	return true
+
 func play_clip(name,rate=1.0,loop=true):
 	if not open(name):return false
 	player.play("main",float(rate),loop)
-	apply()
+	channels.halt_audio()
+	var start=player.clocks.main.time==0.0 and rate>0
+	if start:channels.previous=-1.0
+	apply(false,start)
 	return true
 
 func seek(name,seconds):
@@ -139,6 +278,7 @@ func seek(name,seconds):
 	return true
 
 func pause():
+	channels.halt_audio()
 	if player:player.clocks.main.playing=false
 
 # The same bank is used by the editor preview and standalone instances.
@@ -207,9 +347,14 @@ func _process(dt):
 		if bank.advance(active_motors,dt):evaluate_motors()
 		return
 	if not player:return
-	if player.clocks.main.playing:
-		player.advance(dt)
-		apply()
+	var ticking=player.clocks.main.playing
+	var moving=actions.active.values().any(func(a):return a.speed!=0)
+	var done=actions.step(dt) if moving else []
+	if ticking:player.advance(dt)
+	elif moving:player.evaluate()
+	if ticking or moving:apply(false,ticking)
+	for id in done:action_finished.emit(id)
+	if not player:return
 	if is_instance_valid(axis_x) or is_instance_valid(axis_y):
 		var x=Art.Param.angle(axis_x) if is_instance_valid(axis_x) else axes.x
 		var y=Art.Param.angle(axis_y) if is_instance_valid(axis_y) else axes.y

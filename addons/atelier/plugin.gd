@@ -1,6 +1,8 @@
 @tool
 extends EditorPlugin
+const L10n = preload("editor/localization.gd")
 
+const SceneLink=preload("editor/scene_link.gd")
 const Art=preload("runtime/art.gd")
 const Layer=preload("runtime/layer.gd")
 const Reader=preload("editor/importer.gd")
@@ -35,11 +37,17 @@ var subject:Node2D
 var folder:Node2D
 var label:=Label.new()
 var dev_harness:RefCounted
+var edit_screen=preload("editor/edit_screen.gd").new()
+var context_inspector=preload("editor/context_inspector.gd").new()
+var edit_screen_ready=false
+var edit_screen_requested=false
+var edit_visibility_pending=false
 
 # Optional development entry point. Production only handles known, explicitly
 # provided command-line forms; the project-local harness is not a dependency.
 func setup_optional_dev_harness():
-	var path="res://atelier_dev_harness.gd"
+	var path="res://tests/godot/atelier_dev_harness.gd"
+	if not FileAccess.file_exists(path):path="res://atelier_dev_harness.gd"
 	if not FileAccess.file_exists(path):return
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--atelier-") or arg.ends_with("-check") or arg.ends_with("-test") or arg in ["--design","--workshop-drawing","--workshop-polish","--tie-workflow-integrated","--bake-editor","--demo20"]:
@@ -57,6 +65,9 @@ func button(text,callback):
 	return btn
 
 func _enter_tree():
+	# Subscribe before mounting: the editor may restore its tabs during startup.
+	# Do not operate the workspace until all its dependent tools are ready.
+	main_screen_changed.connect(_on_main_screen_changed)
 	set_input_event_forwarding_always_enabled()
 	set_force_draw_over_forwarding_enabled()
 	setup_optional_dev_harness()
@@ -86,6 +97,14 @@ func _enter_tree():
 	brush_quick.setup(self)
 	workspace.ready()
 	effect_context.setup(self)
+	edit_screen.hide()
+	edit_screen.visibility_changed.connect(_queue_edit_visibility_check)
+	EditorInterface.get_editor_main_screen().add_child(edit_screen)
+	edit_screen.setup(self)
+	context_inspector.setup(self)
+	add_inspector_plugin(context_inspector)
+	frame.viewport_adapter=viewport_for
+	picking.multi.viewport_adapter=viewport_for
 	if dev_harness:dev_harness.ready()
 	pen.enabled.toggled.connect(func(on):
 		if on:
@@ -110,11 +129,26 @@ func _enter_tree():
 		stop_drawing())
 	get_undo_redo().version_changed.connect(history_changed)
 	EditorInterface.get_selection().selection_changed.connect(sync)
-	scene_changed.connect(func(_node):sync.call_deferred())
+	scene_changed.connect(_on_scene_changed)
+	edit_screen_ready=true
+	_request_edit_screen(edit_screen_requested)
+	_queue_edit_visibility_check()
 	sync.call_deferred()
 	if dev_harness:dev_harness.late()
 
 func _exit_tree():
+	remove_inspector_plugin(context_inspector)
+	context_inspector.close()
+	edit_screen_ready=false
+	edit_screen_requested=false
+	edit_visibility_pending=false
+	if scene_changed.is_connected(_on_scene_changed):scene_changed.disconnect(_on_scene_changed)
+	if main_screen_changed.is_connected(_on_main_screen_changed):
+		main_screen_changed.disconnect(_on_main_screen_changed)
+	if is_instance_valid(edit_screen):
+		if edit_screen.visibility_changed.is_connected(_queue_edit_visibility_check):edit_screen.visibility_changed.disconnect(_queue_edit_visibility_check)
+		edit_screen.set_active(false)
+		edit_screen.queue_free()
 	dev_harness=null
 	effect_context.close()
 	brush_quick.close()
@@ -139,9 +173,84 @@ func _exit_tree():
 	remove_control_from_container(CONTAINER_CANVAS_EDITOR_MENU,menu)
 	menu.queue_free()
 
-func _handles(object):return object is Node2D
+func _has_main_screen():return true
+func _get_plugin_name():return "Edit"
+func _get_plugin_icon():return EditorInterface.get_base_control().get_theme_icon("Curve2D","EditorIcons")
+func _make_visible(visible):
+	# In 4.8 the main-screen dock has its own visibility and screen signal.
+	# The legacy callback is also emitted by the object editor on deselection
+	# (including scene replacement) without leaving the selected workspace.
+	# Hiding our Control here would hide the still-selected Edit dock itself.
+	var version=Engine.get_version_info()
+	if version.major>4 or (version.major==4 and version.minor>=8):return
+	_request_edit_screen(visible)
+
+# Godot 4.8's legacy main-screen dock may show our Control without calling
+# _make_visible(). Its public screen-change signal is the second supported
+# route. In 4.7 both may fire; set_active() is intentionally idempotent.
+func _on_main_screen_changed(screen_name:String):
+	_request_edit_screen(screen_name==_get_plugin_name())
+
+func _request_edit_screen(visible:bool):
+	edit_screen_requested=visible
+	if edit_screen_ready and is_instance_valid(edit_screen) and is_instance_valid(edit_screen.host):
+		edit_screen.set_active(visible)
+
+# When Godot 4.8 restores a persisted main-screen dock, it may show the
+# mounted Control before reopening any scene, without emitting a screen
+# change. Observe only our own actual visibility and scene readiness. Never
+# select a workspace, inspect Godot's internal tabs, or infer from a config.
+func _on_scene_changed(_node):
+	sync.call_deferred()
+	_queue_edit_visibility_check()
+
+func _queue_edit_visibility_check():
+	if not edit_screen_ready or edit_visibility_pending:return
+	edit_visibility_pending=true
+	_reconcile_edit_visibility.call_deferred()
+
+func _reconcile_edit_visibility():
+	if not edit_screen_ready or not is_inside_tree():
+		edit_visibility_pending=false
+		return
+	# Coalesce transient visibility during native dock restoration and scene
+	# mounting. A later scene_changed notification rechecks if none is ready.
+	await get_tree().process_frame
+	edit_visibility_pending=false
+	if not edit_screen_ready or not is_instance_valid(edit_screen) or not edit_screen.is_inside_tree():return
+	if edit_screen.active or not edit_screen.is_visible_in_tree():return
+	var scene=EditorInterface.get_edited_scene_root()
+	if not is_instance_valid(scene) or not scene.is_inside_tree():return
+	_request_edit_screen(true)
+
+func viewport_for(n:Node2D)->Transform2D:
+	if is_instance_valid(edit_screen) and edit_screen.active:return edit_screen.canvas.camera()
+	return n.get_viewport_transform()
+
+func canvas_for(n:Node2D)->Transform2D:
+	return viewport_for(n)*n.global_transform
+
+func redraw_atelier():
+	context_inspector.schedule()
+	update_overlays()
+	if is_instance_valid(edit_screen) and edit_screen.active:edit_screen.canvas.queue_redraw()
+
+# Main-screen plugins which claim every Node2D can be auto-selected by
+# Godot after a selection/Undo, even when the artist explicitly chose 2D.
+# Native forwarding-always remains enabled independently of _handles.
+func _handles(object):return edit_screen.active and object is Node2D
+
+func _apply_changes():
+	if is_instance_valid(clips) and clips.is_visible_in_tree() and is_instance_valid(clips.motor) and clips.motor.player:
+		clips.stop()
+	# Godot calls this before editor save / scene change. Temporary Edit FK
+	# must never leak into a serialized scene without the explicit Apply.
+	if is_instance_valid(edit_screen) and edit_screen.active and (rig.has_preview() or edit_screen.motion_visible() or edit_screen.gesture_active() or (group_keys.active and group_keys.pending())):
+		edit_screen.cancel_gestures(true)
+		edit_screen.refresh()
 
 func history_changed():
+	context_inspector.schedule()
 	effect_context.schedule()
 	group_keys.on_history()
 	reimporter.invalidate()
@@ -165,6 +274,8 @@ func history_changed():
 		rig.refresh()
 		update_overlays()
 
+	if edit_screen.active:edit_screen.refresh()
+
 func toggle_gizmos():
 	if not is_instance_valid(rig.root):return
 	var list=rig.bones()
@@ -173,7 +284,7 @@ func toggle_gizmos():
 	var show=not list[0].get(prop)
 	rig.select(rig.OFF)
 	var h=get_undo_redo()
-	h.create_action("Видимость костей",UndoRedo.MERGE_DISABLE,rig.root)
+	h.create_action(L10n.t("Видимость костей"),UndoRedo.MERGE_DISABLE,rig.root)
 	for b in list:
 		h.add_do_property(b,prop,show)
 		h.add_undo_property(b,prop,b.get(prop))
@@ -199,21 +310,31 @@ func pick_anchor(scene):
 	if not is_instance_valid(scene) or not scene is Node2D or scene is Layer or scene.has_meta("atelier_group") or workspace.layers.protected(scene):return null
 	var visible_count=0
 	for n in scene.find_children("*","Node2D",true,false):
-		if n.has_meta("atelier_group") and n.owner==scene and n.is_visible_in_tree() and not workspace.layers.protected(n):visible_count+=1
+		if n.has_meta("atelier_group") and n.owner==scene and n.is_visible_in_tree() and (SceneLink.root(n,scene) or not workspace.layers.protected(n)):visible_count+=1
 	return scene if visible_count>0 else null
 
 # Godot's 2D editor may not forward canvas GUI input without a native
 # selection. Wait for native restoration before supplying a neutral anchor.
-func bootstrap_scene_selection(scene):
+func bootstrap_scene_selection(scene,expected_mode=""):
 	for i in 2:await get_tree().process_frame
 	if not is_instance_valid(scene) or scene!=EditorInterface.get_edited_scene_root() or workspace.native_selection or not workspace.enabled.button_pressed or group_keys.active:return
+	if expected_mode!="" and picking.mode!=expected_mode:return
 	if not EditorInterface.get_selection().get_selected_nodes().is_empty():return
 	var anchor=pick_anchor(scene)
 	if not anchor:return
 	picking.select_nodes([anchor])
-	workspace.run("pick")
+	if picking.mode=="":workspace.run("pick")
+	else:workspace.refresh()
+
+# Explicit area selection transfers any unrelated native row to the neutral
+# input anchor, without making the scene root part of the artistic selection.
+func bootstrap_area_selection(scene):
+	if scene!=EditorInterface.get_edited_scene_root() or workspace.native_selection or not picking.area_mode() or workspace.key_held() or group_keys.active or not picking.roots.is_empty():return
+	var anchor=pick_anchor(scene)
+	if anchor and EditorInterface.get_selection().get_selected_nodes()!=[anchor]:picking.select_nodes([anchor])
 
 func sync():
+	context_inspector.schedule()
 	effect_context.schedule()
 	var scene=EditorInterface.get_edited_scene_root()
 	menu.visible=scene is Node2D
@@ -228,6 +349,8 @@ func sync():
 	picking.sync(selected)
 	warp_tool.sync()
 	chosen=selected[0] if selected.size()==1 else null
+	var linked=SceneLink.root(chosen,scene)
+	if linked and chosen!=linked:chosen=null
 	# Native selection_changed can be deferred; sync the canonical Pen target
 	# before showing or routing a canvas-first tool in the new Art.
 	pen._selection()
@@ -239,27 +362,34 @@ func sync():
 		if not keep_drawing:stop_drawing()
 		nodes._edit(chosen if chosen is Art else null)
 		nodes._make_visible(chosen is Art)
-	if is_instance_valid(chosen) and workspace.layers.protected(chosen) and not workspace.key_held():
+	if (linked or (is_instance_valid(chosen) and workspace.layers.protected(chosen))) and not workspace.key_held():
+		var area=picking.mode if picking.area_mode() else "pick"
 		workspace.stop()
 		if workspace.pages.is_visible_in_tree():hide_bottom_panel()
-		picking.mode="pick"
+		picking.mode=area
 	var keep_frame=move_tool.button_pressed and is_instance_valid(chosen) and (chosen is Layer or chosen.has_meta("atelier_group"))
 	if subject!=chosen:stop_move()
-	var g=chosen
+	var g=chosen if not linked else null
 	while g and not g.has_meta("atelier_group"):g=g.get_parent()
 	if not g and scene and scene.has_meta("atelier_group"):g=scene
 	if not g and selected.is_empty() and not workspace.native_selection:g=sole_figure(scene)
 	if g!=rig.root:
+		if edit_screen.active and edit_screen.motion_visible():edit_screen.leave_motion()
 		rig.open(g)
 	workspace.validate_key(scene,g)
 	if first_canvas and scene is Node2D:bootstrap_scene_selection.call_deferred(scene)
-	if first_canvas and selected.is_empty() and g and not workspace.native_selection and not group_keys.active:picking.mode="pick"
+	if first_canvas and selected.is_empty() and g and not workspace.native_selection and not group_keys.active and picking.mode=="":picking.mode="pick"
+	# Explicit area mode still works if the user clears the native tree
+	# selection after activation. Preserve the chosen gesture and avoid
+	# interrupting select_nodes()'s intermediate clear/add transaction.
+	if scene is Node2D and selected.is_empty() and picking.area_mode() and not picking.changing and not workspace.native_selection and not workspace.key_held() and not group_keys.active:
+		bootstrap_scene_selection.call_deferred(scene,picking.mode)
 	if keep_frame and g and subject!=chosen:
 		move_tool.button_pressed=true
 		moving()
 	workspace.refresh()
-	label.text="  "+str(g.name) if g else "  Выбор"
-	if picking.roots.size()>1:label.text="Выбрано · %d"%picking.roots.size()
+	label.text=L10n.t("  Связанный экземпляр · ")+str(linked.name) if linked else ("  "+str(g.name) if g else L10n.t("  Выбор"))
+	if picking.roots.size()>1:label.text=L10n.t("Выбрано · %d")%picking.roots.size()
 	tree_tools.sync()
 	weights.sync()
 	if not group_keys.active:keys.sync()
@@ -272,6 +402,7 @@ func sync():
 	if g and rig.mode.selected==rig.BIND and chosen!=g:
 		rig.rebuild()
 		rig.refresh()
+	if edit_screen.active:edit_screen.sync_scene(scene)
 	update_overlays()
 
 func own(n,scene):
@@ -282,11 +413,26 @@ func attach(parent,n,scene):
 	parent.add_child(n,true)
 	own(n,scene)
 
-func add_tree(parent,n,title):
+# Placement is part of the insertion action, not an untracked transform
+# following commit. The same visible geometry bounds are used in both views.
+func attach_at_world(parent,n,scene,world:Vector2):
+	attach(parent,n,scene)
+	# A packed Figure may arrive in a non-neutral pose. Its ordinary
+	# first-frame skin and parameter updates must precede hit geometry.
+	if n.has_meta("atelier_group"):
+		for layer in n.find_children("*","Node2D",true,false):
+			if layer is Layer:layer.update_skin(true)
+			if layer is Art:layer.refresh_values()
+	var bounds=frame.bounds(n)
+	var center=n.to_global(bounds.get_center()) if bounds!=null else n.global_position
+	n.global_position+=world-center
+
+func add_tree(parent,n,title,world=null):
 	var scene=EditorInterface.get_edited_scene_root()
 	var h=get_undo_redo()
 	h.create_action(title,UndoRedo.MERGE_DISABLE,scene)
-	h.add_do_method(self,"attach",parent,n,scene)
+	if world is Vector2:h.add_do_method(self,"attach_at_world",parent,n,scene,world)
+	else:h.add_do_method(self,"attach",parent,n,scene)
 	h.add_do_reference(n)
 	h.add_undo_method(parent,"remove_child",n)
 	h.commit_action()
@@ -308,7 +454,7 @@ func new_group():
 	var sk=Skeleton2D.new()
 	sk.name="Skeleton2D"
 	group.add_child(sk)
-	add_tree(scene,group,"Создать группу")
+	add_tree(scene,group,L10n.t("Создать группу"))
 	focus(group)
 
 func destination():
@@ -320,7 +466,7 @@ func new_folder():
 	if not is_instance_valid(rig.root):new_group()
 	if not is_instance_valid(rig.root):return
 	var n=item("Folder",null)
-	add_tree(destination(),n,"Создать папку")
+	add_tree(destination(),n,L10n.t("Создать папку"))
 	rig.select(rig.OFF)
 	focus(n)
 
@@ -334,7 +480,7 @@ func draw_new():
 	if not is_instance_valid(rig.root):return
 	var n=item("Ink",null,true)
 	n.document={"shapes":[]}
-	add_tree(destination(),n,"Создать рисунок")
+	add_tree(destination(),n,L10n.t("Создать рисунок"))
 	focus(n)
 	pen._selection()
 	pen._new()
@@ -355,7 +501,7 @@ func item(name_in,parent,art=false):
 	if parent:parent.add_child(n,true)
 	return n
 
-func import_svg(path):
+func import_svg(path,world=null):
 	if not workspace.layers.guard("svg"):return false
 	if not is_instance_valid(target) or not target.is_inside_tree() or target!=rig.root:return
 	var reader=Reader.new()
@@ -385,13 +531,13 @@ func import_svg(path):
 	var parent_folder=folder if is_instance_valid(folder) and target.is_ancestor_of(folder) else target
 	if workspace.layers.protected(parent_folder):
 		unit.free()
-		label.text=" Папка защищена / скрыта."
+		label.text=L10n.t(" Папка защищена / скрыта.")
 		return false
-	add_tree(parent_folder,unit,"Импорт SVG")
+	add_tree(parent_folder,unit,L10n.t("Импорт SVG"),world)
 	rig.select(rig.OFF)
 	focus(unit)
 	workspace.run("pick")
-	label.text="  "+str(z)+" контуров"+(" · "+str(doc.warnings.size())+" предупрежд." if not doc.warnings.is_empty() else "")
+	label.text="  "+str(z)+L10n.t(" контуров")+(" · "+str(doc.warnings.size())+L10n.t(" предупрежд.") if not doc.warnings.is_empty() else "")
 	label.tooltip_text="\n".join(doc.warnings)
 	return true
 
@@ -415,7 +561,7 @@ func moving():
 	rig.select(rig.OFF)
 	subject=chosen if chosen is Layer else rig.root
 	reset_button.show()
-	rig.hint.text="Рамка · "+str(subject.name)+"   Shift — пропорции / 15°   Ctrl — опора   Alt — от края"
+	rig.hint.text=L10n.t("Рамка · ")+str(subject.name)+L10n.t("   Shift — пропорции / 15°   Ctrl — опора   Alt — от края")
 	update_overlays()
 
 func change(node,key,prev,value,title):
@@ -430,6 +576,7 @@ func change(node,key,prev,value,title):
 	h.commit_action()
 
 func _forward_canvas_force_draw_over_viewport(overlay):
+	if edit_screen.active:return
 	if group_keys.active:return
 	if workspace.enabled.button_pressed and menu.visible:
 		surface.draw(overlay)
@@ -441,6 +588,7 @@ func _forward_canvas_force_draw_over_viewport(overlay):
 		effect_context.draw(overlay)
 
 func _forward_canvas_draw_over_viewport(overlay):
+	if edit_screen.active:return
 	if not workspace.enabled.button_pressed or warp_tool.active:return
 	if group_keys.active:
 		group_keys.draw(overlay)
@@ -474,6 +622,7 @@ func _forward_canvas_draw_over_viewport(overlay):
 	frame.paint(overlay,n,move_tool.button_pressed)
 
 func _forward_canvas_gui_input(e):
+	if edit_screen.active:return false
 	if not workspace.enabled.button_pressed:return false
 	# The editor may finish loading a saved scene after our initial deferred sync.
 	if picking.canvas_scene!=EditorInterface.get_edited_scene_root():sync()
@@ -493,6 +642,9 @@ func _forward_canvas_gui_input(e):
 				return true
 			KEY_L:
 				workspace.run("lasso")
+				return true
+			KEY_R:
+				workspace.run("marquee")
 				return true
 			KEY_G:
 				workspace.run("frame")

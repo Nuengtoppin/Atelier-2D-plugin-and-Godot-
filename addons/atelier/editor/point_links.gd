@@ -1,5 +1,7 @@
 @tool
 extends RefCounted
+const L10n = preload("localization.gd")
+const Giz=preload("gizmos.gd")
 
 const Art=preload("../runtime/art.gd")
 const FX=preload("../runtime/effects.gd")
@@ -43,7 +45,7 @@ func valid_targets(mode,a):
 					result.append({"node":n,"shape":s,"mesh":mesh})
 				continue
 			n.refresh_values()
-			var xf=n.get_viewport_transform()*n.global_transform*s.matrix
+			var xf=host.canvas_for(n)*s.matrix
 			if absf(xf.determinant())<0.000001:continue
 			var marks=[]
 			var path=xf*n.before_warp(s,marks if mode==FX.POINT else null)
@@ -71,21 +73,21 @@ func start(a,s,i,mode):
 	cancel()
 	if not current(a,s) or not nodes.usable() or not host.workspace.layers.pose_lock_reason().is_empty() or i<0 or i>=s.point_ids.size() or s.point_ids.count(s.point_ids[i])!=1 or absf(nodes.matrix().determinant())<0.000001:return
 	if a.effects.has("slide"):
-		nodes.info.text="У рисунка уже есть точечная связь. Снимите её во «Влияниях»."
+		nodes.info.text=L10n.t("У рисунка уже есть точечная связь. Снимите её во «Влияниях».")
 		return
 	for token in a.parameters:
 		if a.parameters[token].get("channels",{}).has("slide"):
-			nodes.info.text="Ход уже управляется параметром. Сначала снимите его назначение."
+			nodes.info.text=L10n.t("Ход уже управляется параметром. Сначала снимите его назначение.")
 			return
 	pending={"art":a,"shape":s,"index":i,"id":s.point_ids[i],"mode":mode}
 	candidates=valid_targets(mode,a)
 	pointer=nodes.matrix()*s.curve.get_point_position(i)
 	if candidates.is_empty():
-		cancel("Нет подходящей направляющей в этой Figure.")
+		cancel(L10n.t("Нет подходящей направляющей в этой Figure."))
 		return
-	nodes.info.text="Связь: наведите на "+("узел" if mode==FX.POINT else "контур" if mode==1 else "внутренность выпуклой зоны")+"; ЛКМ/отпустить · Esc отмена."
-	if mode==FX.MESH:nodes.info.text="Выберите точку внутри подсвеченной треугольной сетки · Esc отмена."
-	host.update_overlays()
+	nodes.info.text=L10n.t("Связь: наведите на ")+(L10n.t("узел") if mode==FX.POINT else L10n.t("контур") if mode==1 else L10n.t("внутренность выпуклой зоны"))+L10n.t("; ЛКМ/отпустить · Esc отмена.")
+	if mode==FX.MESH:nodes.info.text=L10n.t("Выберите точку внутри подсвеченной треугольной сетки · Esc отмена.")
+	host.redraw_atelier()
 
 func cancel(message=""):
 	pending={}
@@ -93,7 +95,7 @@ func cancel(message=""):
 	hover={}
 	pressed=false
 	if message!="":nodes.info.text=message
-	if is_instance_valid(host):host.update_overlays()
+	if is_instance_valid(host):host.redraw_atelier()
 
 func target_at(pos):
 	var best=12.0
@@ -106,7 +108,7 @@ func target_at(pos):
 		if mode==FX.MESH:
 			var mesh=FX.MeshAnchor.mesh_for(pending.art,n)
 			if not mesh or mesh!=candidate.mesh or host.workspace.layers.protected(mesh,true):continue
-			var xf=mesh.get_viewport_transform()
+			var xf=host.viewport_for(mesh)
 			if absf(xf.determinant())<0.000001:continue
 			var anchor=FX.MeshAnchor.capture(mesh,xf.affine_inverse()*pos)
 			if not anchor.is_empty():result={"node":n,"shape":s,"point":pos,"mesh":mesh,"anchor":anchor}
@@ -156,7 +158,7 @@ func bind(target):
 		rule.mesh_anchor.owner=a.figure.get_path_to(mesh)
 	data.slide=rule
 	var undo=host.get_undo_redo()
-	undo.create_action("Связь узла",UndoRedo.MERGE_DISABLE,a)
+	undo.create_action(L10n.t("Связь узла"),UndoRedo.MERGE_DISABLE,a)
 	if mode==FX.MESH and mesh_data!=prior_mesh_data:
 		undo.add_do_property(target.mesh,"skin_data",mesh_data)
 		undo.add_undo_property(target.mesh,"skin_data",prior_mesh_data)
@@ -174,21 +176,24 @@ func bind(target):
 func input(e):
 	if pending.is_empty():return false
 	if not source_ok():
-		cancel("Связь отменена: изменился рисунок или режим.")
+		cancel(L10n.t("Связь отменена: изменился рисунок или режим."))
 		return false
 	if e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE:
-		cancel("Связь отменена.")
+		cancel(L10n.t("Связь отменена."))
 		return true
 	if e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_RIGHT:
-		if e.pressed:cancel("Связь отменена.")
+		if e.pressed:cancel(L10n.t("Связь отменена."))
 		return true
 	if e is InputEventMouseMotion:
+		if host.edit_screen.active and pressed and (e.button_mask&MOUSE_BUTTON_MASK_LEFT)==0:
+			cancel(L10n.t("Связь отменена: кнопка отпущена вне холста."))
+			return true
 		pointer=e.position
 		hover=target_at(pointer)
-		if not hover.is_empty() and pending.mode==FX.MESH:nodes.info.text="Сетка: %s · треугольник %d · ЛКМ отпустить"%[hover.mesh.name,hover.anchor.at/3+1]
-		elif not hover.is_empty():nodes.info.text="Цель: %s / %s · отпустите ЛКМ"%[hover.node.name,hover.shape.svg_id]
-		else:nodes.info.text="Наведите на подсвеченную цель · Esc отмена."
-		host.update_overlays()
+		if not hover.is_empty() and pending.mode==FX.MESH:nodes.info.text=L10n.t("Сетка: %s · треугольник %d · ЛКМ отпустить")%[hover.mesh.name,hover.anchor.at/3+1]
+		elif not hover.is_empty():nodes.info.text=L10n.t("Цель: %s / %s · отпустите ЛКМ")%[hover.node.name,hover.shape.svg_id]
+		else:nodes.info.text=L10n.t("Наведите на подсвеченную цель · Esc отмена.")
+		host.redraw_atelier()
 		return true
 	if e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT:
 		if e.pressed:
@@ -196,14 +201,21 @@ func input(e):
 			pointer=e.position
 			hover=target_at(pointer)
 		elif pressed:
+			var prior_hover=hover
+			var stationary=pointer.distance_to(e.position)<1.0
 			pointer=e.position
 			candidates=valid_targets(pending.mode,pending.art)
 			hover=target_at(pointer)
-			if bind(hover):cancel("Связь сохранена. ПКМ по кольцу → свойства / снять.")
+			# Never silently retarget to an overlapping object if the preview
+			# at this exact cursor position became hidden, locked or stale.
+			if host.edit_screen.active and stationary and not prior_hover.is_empty() and (hover.is_empty() or hover.node!=prior_hover.node or hover.shape!=prior_hover.shape):
+				cancel(L10n.t("Цель изменилась. Выберите направляющую заново."))
+				return true
+			if bind(hover):cancel(L10n.t("Связь сохранена. ПКМ по кольцу → свойства / снять."))
 			else:
 				pressed=false
-				nodes.info.text="Укажите подходящую цель; Esc отменяет."
-		host.update_overlays()
+				nodes.info.text=L10n.t("Укажите подходящую цель; Esc отменяет.")
+		host.redraw_atelier()
 		return true
 	return false
 
@@ -216,7 +228,7 @@ func draw(overlay,shape,transform):
 			if pending.mode==FX.MESH:
 				var mesh=FX.MeshAnchor.mesh_for(pending.art,c.node)
 				if not mesh or mesh!=c.mesh:continue
-				var pts=mesh.get_viewport_transform()*mesh.global_transform*mesh.field.posed
+				var pts=host.viewport_for(mesh)*mesh.global_transform*mesh.field.posed
 				for e in mesh.field.edges:overlay.draw_line(pts[e.x],pts[e.y],DIM,1.0,true)
 			elif pending.mode==FX.POINT:
 				for mark in c.points:overlay.draw_arc(mark.point,6,0,TAU,20,DIM,1.3,true)
@@ -230,8 +242,8 @@ func draw(overlay,shape,transform):
 	if r.get("source")!=shape.svg_id or r.get("count")!=shape.curve.point_count or r.get("index",-1)<0 or r.index>=shape.point_ids.size() or r.get("anchor_id")!=shape.point_ids[r.index]:return
 	var a=transform*shape.curve.get_point_position(r.index)
 	var data=FX.solve(nodes.art,shape,r.index)
-	overlay.draw_arc(a,10,0,TAU,24,GOLD if r.enabled and data.warning=="" and not data.blocked else DIM,1.8,true)
+	Giz.ring(overlay,a,Giz.BAD if data.warning!="" else Giz.LINK if r.enabled and not data.blocked else Giz.IDLE)
 	if data.has("end"):
-		var b=nodes.art.get_viewport_transform()*data.end
-		overlay.draw_dashed_line(a,b,GOLD,1.3,6.0)
-		overlay.draw_arc(b,7,0,TAU,24,GOLD,1.3,true)
+		var b=host.viewport_for(nodes.art)*data.end
+		overlay.draw_dashed_line(a,b,Giz.LINK,1.5*Giz.scale_ui(),6.0*Giz.scale_ui())
+		Giz.ring(overlay,b,Giz.LINK,7)

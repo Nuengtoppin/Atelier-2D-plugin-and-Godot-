@@ -1,6 +1,7 @@
 @tool
 extends RefCounted
 
+var local_times={}
 var graph
 var clocks := {}
 var values := {}
@@ -68,7 +69,7 @@ func evaluate():
 					if contributions.erase(t.id): dirty = true
 					signatures.erase(t.id)
 					continue
-				args.append(m.time)
+				args.append(local_times.get("track:"+t.id,m.time))
 			else:
 				for dep in t.inputs: args.append(values[dep])
 			if signatures.get(t.id) != args:

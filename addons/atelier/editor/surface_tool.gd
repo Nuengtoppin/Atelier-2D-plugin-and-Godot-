@@ -1,5 +1,6 @@
 @tool
 extends VBoxContainer
+const L10n = preload("localization.gd")
 
 const Art=preload("../runtime/art.gd")
 var host
@@ -21,6 +22,8 @@ var cursor=Vector2.INF
 var leader
 var decal
 var shape
+var edit_choice
+var edit_scene
 
 func row():
 	var r=HBoxContainer.new()
@@ -50,35 +53,35 @@ func setup(plugin):
 		a.add_child(p)
 	leaders.item_selected.connect(select_leader)
 	decals.item_selected.connect(select_decal)
-	button(a,"Создать",create)
-	button(a,"Наложить",attach.bind(true))
-	button(a,"Отвязать",attach.bind(false))
-	button(a,"Снять поверхность",remove)
+	button(a,L10n.t("Создать"),create)
+	button(a,L10n.t("Наложить"),attach.bind(true))
+	button(a,L10n.t("Отвязать"),attach.bind(false))
+	button(a,L10n.t("Снять поверхность"),remove)
 	var b=row()
-	enabled.text="Объём"
-	lighting.text="Свет"
+	enabled.text=L10n.t("Объём")
+	lighting.text=L10n.t("Свет")
 	b.add_child(enabled)
 	b.add_child(lighting)
-	spin(b,amount,"Высота",0,100,0)
-	spin(b,view,"Поворот",-100,100,0)
-	spin(b,sx,"Сдвиг X",-100,100,0)
-	spin(b,sy,"Сдвиг Y",-100,100,0)
+	spin(b,amount,L10n.t("Высота"),0,100,0)
+	spin(b,view,L10n.t("Поворот"),-100,100,0)
+	spin(b,sx,L10n.t("Сдвиг X"),-100,100,0)
+	spin(b,sy,L10n.t("Сдвиг Y"),-100,100,0)
 	for p in [enabled,lighting]:p.toggled.connect(config)
 	for p in [amount,view]:p.value_changed.connect(config)
 	sx.value_changed.connect(move.bind("surface_x"))
 	sy.value_changed.connect(move.bind("surface_y"))
 	var c=row()
-	brush.text="Кисть высоты"
+	brush.text=L10n.t("Кисть высоты")
 	brush.toggle_mode=true
 	brush.toggled.connect(func(_v):cancel())
 	c.add_child(brush)
-	spin(c,radius,"Радиус",3,350,55)
-	spin(c,strength,"Сила %",1,100,25)
-	button(c,"Сброс высоты",reset)
-	button(c,"Перепривязать контур",rebind)
+	spin(c,radius,L10n.t("Радиус"),3,350,55)
+	spin(c,strength,L10n.t("Сила %"),1,100,25)
+	button(c,L10n.t("Сброс высоты"),reset)
+	button(c,L10n.t("Перепривязать контур"),rebind)
 	status.clip_text=true
 	add_child(status)
-	host.workspace.add_page(self,"Объём")
+	host.workspace.add_page(self,L10n.t("Объём"))
 	visibility_changed.connect(func():
 		if is_visible_in_tree():
 			host.workspace.stop()
@@ -96,7 +99,7 @@ func cancel():
 	if drag and is_instance_valid(drag.node):drag.node.relief_preview={}
 	drag={}
 	cursor=Vector2.INF
-	host.update_overlays()
+	host.redraw_atelier()
 
 func sync():
 	if not is_visible_in_tree() or busy:return
@@ -106,54 +109,88 @@ func sync():
 	var root=host.rig.root
 	var prev=leader
 	var want=decal
-	if host.chosen is Art:
+	var prev_shape=shape
+	var edit=host.edit_screen.active
+	var scene=EditorInterface.get_edited_scene_root()
+	if edit and (edit_choice!=host.chosen or edit_scene!=scene):
+		prev=null
+		want=null
+		prev_shape=null
+		if host.chosen is Art:
+			var chosen=host.chosen
+			if chosen.has_surface():
+				prev=chosen.surface_target
+				want=chosen
+			elif chosen.document.get("shapes",[]).any(func(s):return s.closed and s.curve and s.fill.a>0):
+				prev=chosen
+			else:want=chosen
+	elif not edit and host.chosen is Art:
 		if host.chosen.has_surface():
 			prev=host.chosen.surface_target
 			want=host.chosen
 		elif host.chosen.relief or not prev:prev=host.chosen
 		else:want=host.chosen
+	edit_choice=host.chosen if edit else null
+	edit_scene=scene if edit else null
+	var leader_index=-1
+	var decal_index=-1
+	var eligible=[]
 	leader=null
 	decal=null
 	shape=null
 	if is_instance_valid(root):
 		for n in root.find_children("*","Node2D",true,false):
 			if not n is Art or n.figure!=root:continue
-			decals.add_item("Рисунок · "+str(n.name))
+			if edit and host.workspace.layers.protected(n):continue
+			decals.add_item(L10n.t("Рисунок · ")+str(n.name))
 			decals.set_item_metadata(decals.item_count-1,n)
 			decals.set_item_tooltip(decals.item_count-1,str(root.get_path_to(n)))
-			if n==want:decals.select(decals.item_count-1)
+			if n==want:decal_index=decals.item_count-1
 			if n.surface_target:continue
 			for s in n.document.get("shapes",[]):
 				if not s.closed or not s.curve or s.fill.a<=0:continue
 				if n.relief and n.relief.shape!=s.svg_id:continue
-				leaders.add_item("Основа · "+str(n.name)+" / "+s.svg_id)
+				leaders.add_item(L10n.t("Основа · ")+str(n.name)+" / "+s.svg_id)
 				leaders.set_item_metadata(leaders.item_count-1,[n,s])
-				if n==prev:leaders.select(leaders.item_count-1)
+				leaders.set_item_tooltip(leaders.item_count-1,str(root.get_path_to(n))+" / "+s.svg_id)
+				if n==prev:
+					eligible.append(leaders.item_count-1)
+					if not edit or s==prev_shape or not n.relief.is_empty():leader_index=leaders.item_count-1
+	if edit:
+		if leader_index<0 and eligible.size()==1:leader_index=eligible[0]
+		leaders.select(leader_index)
+		decals.select(decal_index)
+	else:
+		if leader_index>=0:leaders.select(leader_index)
+		if decal_index>=0:decals.select(decal_index)
 	select_leader(leaders.selected)
 
 func select_leader(i):
 	cancel()
-	if i>=0:
+	leader=null
+	shape=null
+	if i>=0 and i<leaders.item_count:
 		var pair=leaders.get_item_metadata(i)
 		leader=pair[0]
 		shape=pair[1]
 	var first=-1
 	for j in decals.item_count:
 		var other=decals.get_item_metadata(j)
-		var blocked=other==leader or not other.relief.is_empty()
+		var blocked=other==leader or not other.relief.is_empty() or (host.edit_screen.active and is_instance_valid(other.surface_target) and other.surface_target!=leader)
 		decals.set_item_disabled(j,blocked)
 		if not blocked and first<0:first=j
-	if decals.selected<0 or decals.is_item_disabled(decals.selected):decals.select(first)
+	if decals.selected<0 or decals.is_item_disabled(decals.selected):decals.select(-1 if host.edit_screen.active else first)
 	select_decal(decals.selected)
 
 func select_decal(i):
-	decal=decals.get_item_metadata(i) if i>=0 else null
+	cancel()
+	decal=decals.get_item_metadata(i) if i>=0 and i<decals.item_count and not decals.is_item_disabled(i) else null
 	refresh()
 
 func refresh():
 	busy=true
 	var data=leader.relief if is_instance_valid(leader) else {}
-	enabled.disabled=data.is_empty()
+	enabled.disabled=data.is_empty() or (host.edit_screen.active and not leader_writable())
 	lighting.disabled=enabled.disabled
 	brush.disabled=enabled.disabled
 	if brush.disabled:brush.button_pressed=false
@@ -164,44 +201,56 @@ func refresh():
 	amount.set_value_no_signal(data.get("height",0))
 	view.set_value_no_signal(data.get("view",0))
 	var linked=is_instance_valid(decal) and is_instance_valid(leader) and decal.surface_target==leader
-	sx.editable=linked
-	sy.editable=linked
+	sx.editable=linked and (not host.edit_screen.active or (leader_writable() and writable(decal)))
+	sy.editable=sx.editable
 	sx.set_value_no_signal(decal.surface_x if linked else 0)
 	sy.set_value_no_signal(decal.surface_y if linked else 0)
-	status.text="Выберите замкнутую заливку и нажмите «Создать». Исходная поверхность плоская."
+	status.text=L10n.t("Выберите замкнутую заливку и нажмите «Создать». Исходная поверхность плоская.")
 	if data:
-		status.text="ЛКМ поднимает, ПКМ опускает. Высота 0 — плоскость. Сдвиг X/Y двигает наложенный рисунок."
-		if not linked:status.text="Выберите плоский рисунок и нажмите «Наложить». Поднимите высоту для объёма."
+		status.text=L10n.t("ЛКМ поднимает, ПКМ опускает. Высота 0 — плоскость. Сдвиг X/Y двигает наложенный рисунок.")
+		if not linked:status.text=L10n.t("Выберите плоский рисунок и нажмите «Наложить». Поднимите высоту для объёма.")
 		if leader.surface_field().prepare(leader) or data.enabled:
 			if leader.surface_field().warning!="":status.text=leader.surface_field().warning
+	if host.edit_screen.active:
+		if not is_instance_valid(leader):status.text=L10n.t("Выберите явную замкнутую заливку в списке «Основа».")
+		elif not leader_writable():status.text=L10n.t("Опора или связанный рисунок защищён. Снимите замок или откройте видимость для правки.")
+		elif data and not linked and leader.surface_field().warning.is_empty():status.text=L10n.t("Выберите явный рисунок для наложения; высота и поворот меняют существующую поверхность.")
 	busy=false
-	host.update_overlays()
+	host.redraw_atelier()
 
 func writable(n):
 	return is_visible_in_tree() and is_instance_valid(n) and n.is_inside_tree() and n.owner==EditorInterface.get_edited_scene_root() and n.figure==host.rig.root and not host.workspace.layers.protected(n) and host.workspace.layers.pose_lock_reason().is_empty()
 
+func leader_writable():
+	if not writable(leader):return false
+	if not host.edit_screen.active:return true
+	if not is_instance_valid(shape) or not leader.document.get("shapes",[]).has(shape) or not shape.closed or not shape.curve or shape.fill.a<=0:return false
+	for n in leader.figure.find_children("*","Node2D",true,false):
+		if n is Art and n.surface_target==leader and host.workspace.layers.protected(n):return false
+	return true
+
 func create():
-	if not writable(leader) or leader.relief or not is_instance_valid(shape) or shape not in leader.document.get("shapes",[]):return
+	if not leader_writable() or leader.relief or not is_instance_valid(shape) or shape not in leader.document.get("shapes",[]):return
 	var data=Art.Relief.create(leader,shape)
 	if not data:
-		status.text="Не удалось построить поверхность. Проверьте замыкание и пересечения."
+		status.text=L10n.t("Не удалось построить поверхность. Проверьте замыкание и пересечения.")
 		return
-	host.change(leader,"relief",leader.relief,data,"Создать поверхность")
+	host.change(leader,"relief",leader.relief,data,L10n.t("Создать поверхность"))
 	sync()
 
 func rebind():
-	if not writable(leader) or not leader.relief:return
+	if not leader_writable() or not leader.relief:return
 	var data=Art.Relief.create(leader,shape)
 	if not data:return
 	for k in ["height","view","light","enabled","stamps"]:data[k]=leader.relief[k]
-	host.change(leader,"relief",leader.relief,data,"Перепривязать поверхность")
+	host.change(leader,"relief",leader.relief,data,L10n.t("Перепривязать поверхность"))
 
 func remove():
 	if not is_visible_in_tree() or not host.workspace.layers.pose_lock_reason().is_empty():return
-	if not writable(leader) or not leader.relief:return
+	if not leader_writable() or not leader.relief:return
 	if leader.figure.find_children("*","Node2D",true,false).any(func(n):return n is Art and n.surface_target==leader and host.workspace.layers.protected(n)):return
 	var h=host.get_undo_redo()
-	h.create_action("Снять поверхность",UndoRedo.MERGE_DISABLE,leader)
+	h.create_action(L10n.t("Снять поверхность"),UndoRedo.MERGE_DISABLE,leader)
 	for n in leader.figure.find_children("*","Node2D",true,false):
 		if n is Art and n.surface_target==leader:
 			h.add_do_property(n,"surface_target",null)
@@ -212,35 +261,65 @@ func remove():
 	sync()
 
 func attach(on):
-	if not writable(leader) or not leader.relief or not writable(decal) or decal==leader:return
+	if not leader_writable() or not leader.relief or not writable(decal) or decal==leader:return
+	if host.edit_screen.active and on and (not decal.relief.is_empty() or (is_instance_valid(decal.surface_target) and decal.surface_target!=leader)):return
 	if not on and decal.surface_target!=leader:return
-	host.change(decal,"surface_target",decal.surface_target,leader if on else null,"Наложение рисунка")
+	host.change(decal,"surface_target",decal.surface_target,leader if on else null,L10n.t("Наложение рисунка"))
 	sync()
 
 func config(_v):
-	if busy or not writable(leader) or not leader.relief:return
+	if busy or not leader_writable() or not leader.relief:return
 	var data=leader.relief.duplicate(true)
 	data.height=amount.value
 	data.view=view.value
 	data.light=lighting.button_pressed
 	data.enabled=enabled.button_pressed
-	host.change(leader,"relief",leader.relief,data,"Параметры поверхности")
+	host.change(leader,"relief",leader.relief,data,L10n.t("Параметры поверхности"))
 	refresh()
 
 func move(v,key):
-	if not busy and writable(decal) and decal.surface_target==leader:host.change(decal,key,decal.get(key),v,"Сдвиг на поверхности")
+	if not busy and writable(decal) and decal.surface_target==leader and (not host.edit_screen.active or leader_writable()):host.change(decal,key,decal.get(key),v,L10n.t("Сдвиг на поверхности"))
 
 func reset():
-	if not writable(leader) or not leader.relief:return
+	if not leader_writable() or not leader.relief:return
 	var data=leader.relief.duplicate(true)
 	data.stamps=PackedVector4Array()
-	host.change(leader,"relief",leader.relief,data,"Очистить карту высоты")
+	host.change(leader,"relief",leader.relief,data,L10n.t("Очистить карту высоты"))
 
 func active():
-	return brush.button_pressed and writable(leader) and leader.relief and leader.relief.enabled
+	return brush.button_pressed and leader_writable() and leader.relief and leader.relief.enabled
 
 func xf():
-	return leader.get_viewport_transform()*leader.global_transform
+	return host.canvas_for(leader)
+
+# An exact mapped cursor on a shared edge/vertex can fall outside both strict
+# triangles by a few floating-point ULPs after the resized canvas's inverse.
+# Retain the existing inverse first. Only the editor brush fallback accepts a
+# small barycentric tolerance; deterministic triangle order, no runtime map
+# change, no extrapolation away from the surface.
+func cursor_material(f,q:Vector2)->Vector2:
+	if not q.is_finite():return Vector2.INF
+	var mapped=f.unmap(q)
+	if mapped.is_finite():return mapped
+	var grid=f.field
+	for k in range(0,grid.triangles.size(),3):
+		var i=grid.triangles[k]
+		var j=grid.triangles[k+1]
+		var h=grid.triangles[k+2]
+		var a=grid.posed[i]
+		var x=grid.posed[j]-a
+		var y=grid.posed[h]-a
+		var det=x.cross(y)
+		if det<=0.00000001:continue
+		var d=q-a
+		var u=d.cross(y)/det
+		var v=x.cross(d)/det
+		var w=1.0-u-v
+		if minf(w,minf(u,v)) < -0.00001:continue
+		var weights=Vector3(maxf(0.0,w),maxf(0.0,u),maxf(0.0,v))
+		weights/=weights.x+weights.y+weights.z
+		return grid.rest[i]*weights.x+grid.rest[j]*weights.y+grid.rest[h]*weights.z
+	return Vector2.INF
 
 func dab(p):
 	if drag.last.is_finite() and p.distance_to(drag.last)<radius.value*0.25:return
@@ -248,7 +327,8 @@ func dab(p):
 	if not f.prepare(leader):return
 	var transform=xf()
 	if absf(transform.determinant())<0.000001:return
-	var q=f.unmap(transform.affine_inverse()*p)
+	var posed=transform.affine_inverse()*p
+	var q=cursor_material(f,posed) if host.edit_screen.active else f.unmap(posed)
 	if not q.is_finite() or not Geometry2D.is_point_in_polygon(q,drag.data.loop):return
 	var r=radius.value/maxf(0.001,transform.x.length())
 	drag.data.stamps.append(Vector4(q.x,q.y,r,strength.value*0.01*(1 if drag.button==1 else -1)))
@@ -256,7 +336,9 @@ func dab(p):
 	leader.relief_preview=drag.data
 
 func input(e):
-	if not active():return false
+	if not active():
+		if drag:cancel()
+		return false
 	if e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE:
 		cancel()
 		return true
@@ -264,22 +346,34 @@ func input(e):
 	cursor=e.position
 	if e is InputEventMouseButton and e.button_index in [1,2]:
 		if e.pressed:
+			if drag:cancel()
 			drag={"node":leader,"data":leader.relief.duplicate(true),"last":Vector2.INF,"button":e.button_index}
 			dab(cursor)
-		elif drag:
+		elif drag and drag.button==e.button_index:
 			var data=drag.data
 			cancel()
-			if data!=leader.relief:host.change(leader,"relief",leader.relief,data,"Высота поверхности")
+			if data!=leader.relief:host.change(leader,"relief",leader.relief,data,L10n.t("Высота поверхности"))
 			refresh()
-		host.update_overlays()
+		host.redraw_atelier()
 		return true
 	if e is InputEventMouseMotion:
+		if drag and host.edit_screen.active and (e.button_mask&(1<<(drag.button-1)))==0:
+			cancel()
+			return true
 		if drag:dab(cursor)
-		host.update_overlays()
+		host.redraw_atelier()
 		return not drag.is_empty()
 	return false
 
 func draw(overlay):
+	if host.edit_screen.active and is_visible_in_tree() and is_instance_valid(leader) and leader.is_visible_in_tree() and not host.workspace.layers.protected(leader) and is_instance_valid(shape) and leader.document.get("shapes",[]).has(shape):
+		var path=host.canvas_for(leader)*shape.matrix*leader.contour(shape)
+		if path.size()>1:overlay.draw_polyline(path,Color("65d9df",0.7),1.5,true)
+		if is_instance_valid(decal) and decal.is_visible_in_tree() and not host.workspace.layers.protected(decal):
+			for s in decal.document.get("shapes",[]):
+				if not s.curve:continue
+				path=host.canvas_for(decal)*s.matrix*decal.contour(s)
+				if path.size()>1:overlay.draw_polyline(path,Color("fdb95d",0.7),1.5,true)
 	if not active():return
 	var f=leader.surface_field()
 	if not f.prepare(leader):return

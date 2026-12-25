@@ -1,0 +1,117 @@
+@tool
+extends RefCounted
+const L10n = preload("../localization.gd")
+const S=preload("source.gd")
+const Shape=preload("../../runtime/shape.gd")
+var token=RegEx.new()
+var src
+
+func _init(source):
+	src=source
+	token.compile(r"[!|\[\]/]|#[0-9a-fA-F]+(?:\.[0-9a-fA-F]+)?|[-+]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)")
+
+func number(t):
+	if not t.begins_with("#"):return float(t)/20.0
+	var parts=t.substr(1).split(".")
+	var v=float(parts[0].hex_to_int())
+	if parts.size()>1:v+=float(parts[1].hex_to_int())/pow(16,parts[1].length())
+	if v>=8388608:v-=16777216
+	return v/20.0
+
+func segments(text):
+	if text.length()>200000 or token.sub(text,"",true).replace(" ","").replace("\n","").replace("\t","").replace("\r","")!="":return []
+	var tokens=token.search_all(text)
+	var i=0
+	var p=Vector2.INF
+	var draws=[]
+	while i<tokens.size():
+		var op=tokens[i].get_string()
+		i+=1
+		if not op in ["!","|","[","]","/"]:return []
+		var vals=[]
+		for j in (4 if op in ["[","]"] else 2):
+			if i>=tokens.size():return []
+			var t=tokens[i].get_string()
+			if not t.is_valid_float() and not t.begins_with("#"):return []
+			var v=number(t)
+			if not is_finite(v) or absf(v)>1000000:return []
+			vals.append(v)
+			i+=1
+		var q=Vector2(vals[-2],vals[-1])
+		if op!="!":
+			if not p.is_finite():return []
+			draws.append([p,Vector2(vals[0],vals[1]) if vals.size()==4 else null,q])
+		p=q
+	return draws
+
+func color(style):
+	var paint=S.child(style,"SolidColor")
+	if not paint.has("tag"):
+		src.warn(L10n.t("Градиент или текстура пропущены"))
+		return Color.TRANSPARENT
+	var c=Color.from_string(paint.a.get("color","#000000"),Color.BLACK)
+	c.a=float(paint.a.get("alpha",1))
+	return c
+
+func build(n):
+	var fills={}
+	var strokes={}
+	for item in S.children(n,"fills"):fills[item.a.get("index","1")]=color(item)
+	for item in S.children(n,"strokes"):
+		var st=S.child(item,"SolidStroke")
+		strokes[item.a.get("index","1")]=[color(S.child(st,"fill")),float(st.a.get("weight",1))]
+	var bins={}
+	for edge in S.children(n,"edges"):
+		var a=edge.a
+		var parts=segments(a.get("edges",""))
+		if not parts:
+			src.warn(L10n.t("Неподдерживаемая запись Edge"))
+			continue
+		var sides=[a.get("fillStyle0","0"),a.get("fillStyle1","0")]
+		var stroke=a.get("strokeStyle","0")
+		var simple=S.children(n,"edges").size()==1 and sides.has("0")
+		for side in 2:
+			if sides[side]=="0":continue
+			var key=sides[side]+":"+(stroke if simple else "0")
+			if not bins.has(key):bins[key]=[]
+			for e in parts:bins[key].append(e if side==1 else [e[2],e[1],e[0]])
+		if stroke!="0" and (not simple or sides==["0","0"]):
+			var key="0:"+stroke
+			if not bins.has(key):bins[key]=[]
+			bins[key].append_array(parts)
+	var shapes=[]
+	for key in bins:
+		var fill=fills.get(key.get_slice(":",0),Color.TRANSPARENT)
+		var pen=strokes.get(key.get_slice(":",1),[Color.TRANSPARENT,0.0])
+		var starts={}
+		for e in bins[key]:
+			if not starts.has(e[0]):starts[e[0]]=[]
+			starts[e[0]].append(e)
+		var paths=0
+		for start in starts:
+			while starts[start]:
+				var c=Curve2D.new()
+				c.add_point(start)
+				var p=start
+				while starts.has(p) and starts[p]:
+					var e=starts[p].pop_back()
+					var incoming=Vector2.ZERO
+					if e[1]!=null:
+						c.set_point_out(c.point_count-1,(e[1]-p)*(2.0/3))
+						incoming=(e[1]-e[2])*(2.0/3)
+					p=e[2]
+					c.add_point(p,incoming)
+					if p==start:break
+				var s=Shape.new()
+				s.closed=p==start
+				s.fill=fill if s.closed else Color.TRANSPARENT
+				if fill.a and not s.closed:src.warn(L10n.t("Незамкнутая заливка пропущена"))
+				if paths>0 and fill.a:src.warn(L10n.t("Составные области разделены. Проверьте отверстия."))
+				paths+=1
+				s.stroke=pen[0]
+				s.width=pen[1]
+				s.curve=c
+				s.svg_id="Path_"+str(shapes.size()+1)
+				s.ensure_ids()
+				if s.fill.a or s.stroke.a:shapes.append(s)
+	return shapes

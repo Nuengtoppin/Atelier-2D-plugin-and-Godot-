@@ -19,10 +19,10 @@ func sync(host,nodes):
 	proxy.remove_meta(KEY)
 
 func canvas(_node:Node2D)->Transform2D:
-	return members[0].get_viewport_transform()*proxy.transform
+	return parent_canvas(_node)*proxy.transform
 
 func parent_canvas(_node:Node2D)->Transform2D:
-	return members[0].get_viewport_transform()
+	return viewport_adapter.call(members[0]) if viewport_adapter.is_valid() else members[0].get_viewport_transform()
 
 func bounds(_node:Node2D,_world=false):
 	var result=null
@@ -83,7 +83,7 @@ func reset(host,_node):
 func finish(host):
 	if drag.kind!=PIVOT and not proxy.transform.is_equal_approx(Transform2D.IDENTITY):
 		var h=host.get_undo_redo()
-		h.create_action("Общая рамка · %d"%members.size(),UndoRedo.MERGE_DISABLE,members[0])
+		h.create_action(L10n.t("Общая рамка · %d")%members.size(),UndoRedo.MERGE_DISABLE,members[0])
 		for data in shared:
 			h.add_do_property(data[0],"basis",data[0].basis)
 			h.add_undo_property(data[0],"basis",data[1])

@@ -1,5 +1,6 @@
 @tool
 extends RefCounted
+const L10n = preload("localization.gd")
 
 const Layer=preload("../runtime/layer.gd")
 const Art=preload("../runtime/art.gd")
@@ -21,23 +22,23 @@ func setup(plugin):
 	parents.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	parents.fit_to_longest_item=false
 	bar.add_child(parents)
-	stacking.text="Разрешить смену порядка слоёв"
+	stacking.text=L10n.t("Разрешить смену порядка слоёв")
 	bar.add_child(stacking)
-	move.text="Перенести"
+	move.text=L10n.t("Перенести")
 	move.pressed.connect(func():
 		if parents.selected>=0:relocate(host.chosen,parents.get_item_metadata(parents.selected)))
 	bar.add_child(move)
-	points.text="Узлы контура"
+	points.text=L10n.t("Узлы контура")
 	points.pressed.connect(func():
 		host.workspace.show_page(host.pen.panel)
 		host.nodes.toggle.button_pressed=true)
 	bar.add_child(points)
 	var check=Button.new()
-	check.text="Проверить связи"
+	check.text=L10n.t("Проверить связи")
 	check.pressed.connect(func():
 		if not is_instance_valid(host.rig.root):return
 		var issues=audit(host.rig.root)
-		report.text="Ошибок связей не найдено." if issues.is_empty() else "\n".join(issues)
+		report.text=L10n.t("Ошибок связей не найдено.") if issues.is_empty() else "\n".join(issues)
 		report.show())
 	bar.add_child(check)
 	panel.add_child(hint)
@@ -47,7 +48,7 @@ func setup(plugin):
 	panel.add_child(report)
 	report.hide()
 	state.clip_text=true
-	plugin.workspace.add_page(panel,"Документ")
+	plugin.workspace.add_page(panel,L10n.t("Документ"))
 	panel.visibility_changed.connect(sync)
 
 func close():
@@ -63,7 +64,7 @@ func sync():
 	stacking.button_pressed=false
 	var root=host.rig.root
 	var n=host.chosen
-	hint.text="Выберите рисунок или папку внутри Figure."
+	hint.text=L10n.t("Выберите рисунок или папку внутри Figure.")
 	state.text=""
 	if not is_instance_valid(root) or not is_instance_valid(n) or not n is Layer:return
 	var options=[root]+root.find_children("*","Node2D",true,false)
@@ -75,16 +76,16 @@ func sync():
 	move.disabled=parents.item_count==0
 	state.text=str(root.get_path_to(n))
 	var mesh=n.skin_owner()
-	if mesh:state.text+="  ·  Сетка "+str(mesh.name)+" · "+str(mesh.field.maps.size())+" костей"
-	if is_instance_valid(n.driver):state.text+="  ·  Кость "+str(n.driver.name)
+	if mesh:state.text+=L10n.t("  ·  Сетка ")+str(mesh.name)+" · "+str(mesh.field.maps.size())+L10n.t(" костей")
+	if is_instance_valid(n.driver):state.text+=L10n.t("  ·  Кость ")+str(n.driver.name)
 	if n is Art:
 		points.disabled=false
-		if n.symbol:state.text+="  ·  "+("Оригинал" if n.symbol_master else "Экземпляр")
-		state.text+="  ·  Параметры "+str(n.parameters.size())
-		if n.effects.has("slide"):state.text+="  ·  Шов "+(str(n.slide_guide.name) if is_instance_valid(n.slide_guide) else "без пути")
-		if not n.patch_rule.is_empty():state.text+="  ·  Автопатч "+(str(n.patch_mask.name) if is_instance_valid(n.patch_mask) else "без маски")
+		if n.symbol:state.text+="  ·  "+(L10n.t("Оригинал") if n.symbol_master else L10n.t("Экземпляр"))
+		state.text+=L10n.t("  ·  Параметры ")+str(n.parameters.size())
+		if n.effects.has("slide"):state.text+=L10n.t("  ·  Шов ")+(str(n.slide_guide.name) if is_instance_valid(n.slide_guide) else L10n.t("без пути"))
+		if not n.patch_rule.is_empty():state.text+=L10n.t("  ·  Автопатч ")+(str(n.patch_mask.name) if is_instance_valid(n.patch_mask) else L10n.t("без маски"))
 	state.tooltip_text=state.text
-	hint.text="Создайте папку для переноса." if move.disabled else "Сохраняются мировое положение и связи. Для смены сетки или кости сначала измените привязку."
+	hint.text=L10n.t("Создайте папку для переноса.") if move.disabled else L10n.t("Сохраняются мировое положение и связи. Для смены сетки или кости сначала измените привязку.")
 
 static func has_shape(node,id):
 	if not is_instance_valid(node) or not node is Art:return false
@@ -95,61 +96,62 @@ static func has_shape(node,id):
 static func audit(root):
 	var issues=[]
 	var bones={}
+	var sources=Art.Param.source_map(root)
 	for b in root.find_children("*","Bone2D",true,false):
 		var key=b.get_meta("atelier_bone_id","")
 		if key=="":continue
-		if bones.has(key):issues.append(str(root.get_path_to(b))+" — повтор ID кости "+str(bones[key]))
+		if bones.has(key):issues.append(str(root.get_path_to(b))+L10n.t(" — повтор ID кости ")+str(bones[key]))
 		bones[key]=b.name
 	for n in root.find_children("*","Node2D",true,false):
 		if not n is Layer:continue
 		var prefix=str(root.get_path_to(n))+" — "
-		if is_instance_valid(n.driver) and not root.is_ancestor_of(n.driver):issues.append(prefix+"кость в другой фигуре")
+		if is_instance_valid(n.driver) and not root.is_ancestor_of(n.driver):issues.append(prefix+L10n.t("кость в другой фигуре"))
 		if n.field:
 			for key in n.field.maps:
-				if not bones.has(key):issues.append(prefix+"для весов не найдена кость "+str(key))
-				if n.field.maps[key].size()!=n.field.rest.size():issues.append(prefix+"число весов не совпадает с сеткой")
+				if not bones.has(key):issues.append(prefix+L10n.t("для весов не найдена кость ")+str(key))
+				if n.field.maps[key].size()!=n.field.rest.size():issues.append(prefix+L10n.t("число весов не совпадает с сеткой"))
 		if not n is Art:continue
 		if n.symbol:
 			var masters=n.symbol_members().filter(func(m):return m.symbol_master)
-			if masters.size()!=1:issues.append(prefix+"нужен один оригинал символа")
+			if masters.size()!=1:issues.append(prefix+L10n.t("нужен один оригинал символа"))
 		var shapes={}
 		for s in n.document.get("shapes",[]):
 			if not s.curve:continue
-			if shapes.has(s.svg_id):issues.append(prefix+"повтор ID контура "+s.svg_id)
+			if shapes.has(s.svg_id):issues.append(prefix+L10n.t("повтор ID контура ")+s.svg_id)
 			shapes[s.svg_id]=s
 			var unique={}
 			for point in s.point_ids:unique[point]=true
-			if unique.size()!=s.curve.point_count or s.point_ids.size()!=unique.size():issues.append(prefix+"нарушены ID узлов "+s.svg_id)
+			if unique.size()!=s.curve.point_count or s.point_ids.size()!=unique.size():issues.append(prefix+L10n.t("нарушены ID узлов ")+s.svg_id)
 		for key in n.parameters:
 			var param=n.parameters[key]
-			if key!=Art.Param.MANUAL and not bones.has(key):issues.append(prefix+"нет кости параметра "+param.title)
+			if key!=Art.Param.MANUAL and not is_instance_valid(sources.get(str(key))):issues.append(prefix+L10n.t("нет однозначного источника параметра ")+param.title)
 			for id in param.tracks:
 				for angle in param.tracks[id]:
 					if not shapes.has(id) or param.tracks[id][angle].size()!=shapes[id].curve.point_count:
-						issues.append(prefix+"несовместимый ключ "+param.title+" · "+str(angle))
+						issues.append(prefix+L10n.t("несовместимый ключ ")+param.title+" · "+str(angle))
 		var slide=n.effects.get("slide",{})
 		if slide:
 			if Art.FX.paired_rule(slide):
 				var pair=Art.FX.contact_plan(n)
-				if pair.get("warning","Парная зона: связь недоступна.")!="":issues.append(prefix+pair.get("warning","Парная зона: связь недоступна."))
-			if not has_shape(n.slide_guide,slide.guide) or not Art.FX.safe(n,n.slide_guide):issues.append(prefix+"проверьте направляющую шва")
+				if pair.get("warning",L10n.t("Парная зона: связь недоступна."))!="":issues.append(prefix+pair.get("warning",L10n.t("Парная зона: связь недоступна.")))
+			if not has_shape(n.slide_guide,slide.guide) or not Art.FX.safe(n,n.slide_guide):issues.append(prefix+L10n.t("проверьте направляющую шва"))
 			if not shapes.has(slide.source) or shapes[slide.source].curve.point_count!=slide.count or slide.index<0 or slide.index>=slide.count or (slide.has("anchor_id") and (shapes[slide.source].point_ids.size()!=slide.count or shapes[slide.source].point_ids[slide.index]!=slide.anchor_id)):
-				issues.append(prefix+"потеряна точка шва")
-			if slide.get("mode")==Art.FX.MESH and slide.enabled and Art.FX.guide_data(n).is_empty():issues.append(prefix+"Проверьте крепление к сетке: нужна новая привязка. ")
+				issues.append(prefix+L10n.t("потеряна точка шва"))
+			if slide.get("mode")==Art.FX.MESH and slide.enabled and Art.FX.guide_data(n).is_empty():issues.append(prefix+L10n.t("Проверьте крепление к сетке: нужна новая привязка. "))
 		if slide.get("mode") in [Art.FX.POINT,Art.FX.ZONE] and is_instance_valid(n.slide_guide) and n.slide_guide is Art:
 				var match_shape=null
 				for s in n.slide_guide.document.get("shapes",[]):
 					if s.svg_id==slide.guide:match_shape=s
 				if match_shape and slide.mode==Art.FX.POINT:
-					if match_shape.point_ids.count(slide.get("target_id",""))!=1:issues.append(prefix+"потерян целевой узел шва")
+					if match_shape.point_ids.count(slide.get("target_id",""))!=1:issues.append(prefix+L10n.t("потерян целевой узел шва"))
 				elif match_shape and slide.mode==Art.FX.ZONE and slide.enabled:
-					if not match_shape.closed or Art.FX.zone_polygon(Art.FX.guide_path(n)).is_empty():issues.append(prefix+"зона шва должна оставаться выпуклой")
+					if not match_shape.closed or Art.FX.zone_polygon(Art.FX.guide_path(n)).is_empty():issues.append(prefix+L10n.t("зона шва должна оставаться выпуклой"))
 		for channel in ["seam","physics","warp","bones"]:
 			for id in n.effects.get(Art.FX.Heat.storage(channel),{}):
 				if not shapes.has(id) or Art.FX.Heat.get_map(n,shapes[id],channel).is_empty():
-					issues.append(prefix+"проверьте температуру линии "+id+" · "+channel)
+					issues.append(prefix+L10n.t("проверьте температуру линии ")+id+" · "+channel)
 				elif channel=="bones" and not Art.LineSkin.available(n,shapes[id]):
-					issues.append(prefix+"проверьте состав костей линии "+id)
+					issues.append(prefix+L10n.t("проверьте состав костей линии ")+id)
 		if n.seam_rules:
 			for s in n.document.get("shapes",[]):
 				if not s.curve:continue
@@ -158,8 +160,8 @@ static func audit(root):
 		if n.clip_warning!="":issues.append(prefix+n.clip_warning)
 		var patch=n.patch_rule
 		if patch:
-			if not has_shape(n.patch_mask,patch.mask) or n.patch_mask.figure!=root:issues.append(prefix+"проверьте маску автопатча")
-			if not shapes.has(patch.source) or shapes[patch.source].curve.point_count!=patch.count or shapes[patch.source].closed!=patch.closed:issues.append(prefix+"разметка не совпадает с контуром")
+			if not has_shape(n.patch_mask,patch.mask) or n.patch_mask.figure!=root:issues.append(prefix+L10n.t("проверьте маску автопатча"))
+			if not shapes.has(patch.source) or shapes[patch.source].curve.point_count!=patch.count or shapes[patch.source].closed!=patch.closed:issues.append(prefix+L10n.t("разметка не совпадает с контуром"))
 	return issues
 
 func influence(parent):
@@ -188,10 +190,10 @@ func relocate(n,dest):
 	var old=n.get_parent()
 	if dest==old or n==dest or n.is_ancestor_of(dest):return false
 	if dest.has_node(NodePath(n.name)) or absf(dest.global_transform.determinant())<0.000001:
-		hint.text="Проверьте имя рисунка и масштаб целевой папки."
+		hint.text=L10n.t("Проверьте имя рисунка и масштаб целевой папки.")
 		return false
 	if influence(old)!=influence(dest):
-		hint.text="Перенос изменит унаследованную сетку или кость. Перенесите папку с привязкой целиком."
+		hint.text=L10n.t("Перенос изменит унаследованную сетку или кость. Перенесите папку с привязкой целиком.")
 		return false
 	# Insert at the nearest gap in preorder. Moving into another subtree
 	# may make preserving the order of rendered siblings impossible.
@@ -210,10 +212,10 @@ func relocate(n,dest):
 		for c in root.find_children("*","Node2D",true,false):
 			if not c is Art or c==n or n.is_ancestor_of(c):continue
 			if n.is_greater_than(c)!=(boundary==c or boundary.is_greater_than(c)):
-				hint.text="Папка находится по другую сторону слоя "+str(c.name)+". Выберите другую папку или разрешите смену порядка."
+				hint.text=L10n.t("Папка находится по другую сторону слоя ")+str(c.name)+L10n.t(". Выберите другую папку или разрешите смену порядка.")
 				return false
 	var h=host.get_undo_redo()
-	h.create_action("Перенести рисунок в папку",UndoRedo.MERGE_DISABLE,root)
+	h.create_action(L10n.t("Перенести рисунок в папку"),UndoRedo.MERGE_DISABLE,root)
 	h.add_do_method(self,"place",n,dest,idx,dest.global_transform.affine_inverse()*n.global_transform)
 	h.add_undo_method(self,"place",n,old,n.get_index(),n.transform)
 	h.commit_action()

@@ -1,0 +1,11 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://addons/atelier/runtime/actor.gd" id="1_6qqlp"]
+[ext_resource type="PackedScene" path="res://examples/Mole/Studio.tscn" id="2_q0lsh"]
+
+[node name="Actor" type="Node2D" unique_id=1453015599]
+script = ExtResource("1_6qqlp")
+clip_name = "Studio"
+
+[node name="Figure" type="Node2D" parent="." unique_id=280827524 instance=ExtResource("2_q0lsh")]
+metadata/atelier_group = true

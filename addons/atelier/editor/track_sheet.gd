@@ -1,5 +1,6 @@
 @tool
 extends Control
+const L10n = preload("localization.gd")
 
 # Shared drawing and hit testing for parameter and clock tracks.
 signal picked(row,at)
@@ -9,6 +10,7 @@ signal scrubbing(on)
 var rows=[]
 var selected=-1
 var timed=false
+var frame_rate=0.0
 var duration=1.0
 var playhead=0.0
 var top=0
@@ -47,13 +49,15 @@ func layout():
 	top=clampi(top,0,maxi(0,rows.size()-page()))
 	bar.set_value_no_signal(top)
 
+func pitch():return 23 if timed else 27
+
 func page():
-	return maxi(1,floori((size.y/sc-31)/27))
+	return maxi(1,floori((size.y/sc-31)/pitch()))
 
 func set_tracks(data,idx):
 	rows=data
 	selected=idx
-	custom_minimum_size.y=(31+clampi(rows.size(),3,8)*27)*sc
+	custom_minimum_size.y=(100 if timed else (31+clampi(rows.size(),3,8)*27))*sc
 	layout()
 	queue_redraw()
 
@@ -68,6 +72,7 @@ func xpos(v):
 
 func position_at(p,i):
 	var f=clampf(inverse_lerp(left()+18*sc,right(),p),0,1)
+	if frame_rate>0:return clampf(roundf(f*duration*frame_rate),0,roundf(duration*frame_rate)-1)/frame_rate
 	return snappedf(f*duration,0.01) if timed else roundf((f*2-1)*rows[i].limit)
 
 func key_x(i,v):
@@ -77,7 +82,7 @@ func label(x,y,t,col=TEXT,width=-1,align=HORIZONTAL_ALIGNMENT_LEFT,sz=13):
 	draw_string(get_theme_default_font(),Vector2(x,y),str(t),align,width,roundi(sz*sc),col)
 
 func center_y(i):
-	return (44.5+(i-top)*27)*sc
+	return (31+(i-top+0.5)*pitch())*sc
 
 func diamond(x,y,r,color):
 	draw_colored_polygon(PackedVector2Array([Vector2(x-r,y),Vector2(x,y-r),Vector2(x+r,y),Vector2(x,y+r)]),color)
@@ -87,12 +92,12 @@ func _draw():
 	draw_rect(Rect2(Vector2.ZERO,size),BG)
 	var w=left()
 	var h=31*sc
-	var row_h=27*sc
+	var row_h=pitch()*sc
 	var cap=mini(rows.size(),top+page())
 	draw_rect(Rect2(0,0,size.x,h),Color("25364a"))
-	label(12*sc,21*sc,"ПАРАМЕТР",MUTED,w-138*sc,HORIZONTAL_ALIGNMENT_LEFT,12)
-	label(w-124*sc,21*sc,"Значение",MUTED,69*sc,HORIZONTAL_ALIGNMENT_CENTER,12)
-	label(w-57*sc,21*sc,"Мотор",MUTED,55*sc,HORIZONTAL_ALIGNMENT_CENTER,12)
+	label(12*sc,21*sc,L10n.t("ДОРОЖКА") if frame_rate else L10n.t("ПАРАМЕТР"),MUTED,w-138*sc,HORIZONTAL_ALIGNMENT_LEFT,12)
+	label(w-124*sc,21*sc,L10n.t("Значение"),MUTED,69*sc,HORIZONTAL_ALIGNMENT_CENTER,12)
+	label(w-57*sc,21*sc,L10n.t("Тип") if frame_rate else L10n.t("Мотор"),MUTED,55*sc,HORIZONTAL_ALIGNMENT_CENTER,12)
 	for i in range(top,cap):
 		var y=center_y(i)
 		var active=i==selected
@@ -101,7 +106,10 @@ func _draw():
 		if active:draw_rect(Rect2(0,y-row_h/2,3*sc,row_h),MINT)
 		var data=rows[i]
 		var col=MINT if active else TEXT
-		label(13*sc,y+5*sc,data.label,col,w-143*sc)
+		var kind=data.get("kind","")
+		var ink={"audio":MINT,"event":GOLD,"drawing":Color("8fc8ff"),"rotation":Color("b8a2f9"),"color":Color("efa2cf"),"alpha":Color("efa2cf")}.get(kind,BLUE)
+		if timed:draw_rect(Rect2(6*sc,y-6*sc,3*sc,12*sc),ink)
+		label(15*sc,y+5*sc,data.label,col,w-143*sc)
 		label(w-126*sc,y+5*sc,data.value,MUTED if not active else TEXT,72*sc,HORIZONTAL_ALIGNMENT_CENTER)
 		var motor_color=GOLD if data.get("running",false) else (MINT if data.get("assigned",false) else MUTED)
 		var mid=Vector2(w-30*sc,y)
@@ -109,9 +117,27 @@ func _draw():
 			for dx in [-4,1]:draw_rect(Rect2(mid+Vector2(dx,-5)*sc,Vector2(3,10)*sc),motor_color)
 		elif data.get("motor",true):
 			draw_colored_polygon(PackedVector2Array([mid+Vector2(-4,-6)*sc,mid+Vector2(6,0)*sc,mid+Vector2(-4,6)*sc]),motor_color)
+		elif timed and kind!="":
+			var words={"drawing":L10n.t("Кадр"),"visible":L10n.t("Вид"),"audio":L10n.t("Звук"),"event":L10n.t("Метка"),"alpha":L10n.t("Альфа"),"parameter":L10n.t("Парам."),"color":L10n.t("Цвет"),"rotation":L10n.t("Угол"),"sx":L10n.t("Шир."),"sy":L10n.t("Выс.")}
+			label(mid.x-27*sc,y+4*sc,words.get(kind,kind.to_upper()),ink,54*sc,HORIZONTAL_ALIGNMENT_CENTER,11)
+		elif data.has("spans") and not data.has("channel"):label(mid.x-20*sc,y+4*sc,L10n.t("Кадр"),BLUE)
 		else:label(mid.x-5*sc,y+4*sc,"—",MUTED)
 		if data.get("xy",false):
-			label(w+19*sc,y+5*sc,"Поле XY   ·   "+str(data.count)+" поз",BLUE)
+			label(w+19*sc,y+5*sc,L10n.t("Поле XY   ·   ")+str(data.count)+L10n.t(" поз"),BLUE)
+			continue
+		if data.has("spans"):
+			for segment in data.spans:
+				var start=xpos(segment[0])
+				var end=xpos(segment[1])
+				var r=Rect2(start,y-8*sc,maxf(1,end-start-2*sc),16*sc)
+				draw_rect(r,Color("3b586e") if segment[2] else (Color("226760") if active else Color("285877")),not segment[2])
+				if segment.size()>4 and segment[4]:
+					var peaks=segment[4]
+					for j in peaks.size():
+						var x=xpos(segment[0]+j*segment[5]/peaks.size())
+						if x>=end:break
+						draw_line(Vector2(x,y-peaks[j]*8*sc),Vector2(x,y+peaks[j]*8*sc),MINT,1.3*sc)
+				if segment[3]!="" and r.size.x>50*sc:label(start+10*sc,y+4*sc,segment[3],TEXT,r.size.x-14*sc,HORIZONTAL_ALIGNMENT_LEFT,11)
 			continue
 		var keys=data.marks
 		if not keys.is_empty():
@@ -119,7 +145,7 @@ func _draw():
 			var b=key_x(i,keys[-1])
 			draw_rect(Rect2(a,y-4*sc,b-a,8*sc),Color("306277") if active else Color("273e52"))
 			draw_line(Vector2(a,y),Vector2(b,y),MINT if active else Color("6385a7"),sc)
-		elif timed:label(w+20*sc,y+4*sc,"+ первый ключ",MUTED,-1,HORIZONTAL_ALIGNMENT_LEFT,12)
+		elif timed:label(w+20*sc,y+4*sc,L10n.t("+ первый ключ"),MUTED,-1,HORIZONTAL_ALIGNMENT_LEFT,12)
 	for i in 41:
 		var ratio=i/40.0
 		var x=xpos(ratio*duration if timed else ratio*2-1)
@@ -128,7 +154,9 @@ func _draw():
 		if major:
 			var n=rows[selected].limit if selected>=0 and selected<rows.size() else 100.0
 			var txt=("%.2f"%(ratio*duration)) if timed else str(snappedf((ratio*2-1)*n,0.1))
-			if i==40:txt+=" с" if timed else ("°" if n==180 else "%")
+			if frame_rate>0:
+				txt=str(mini(roundi(ratio*duration*frame_rate)+1,roundi(duration*frame_rate)))
+			elif i==40:txt+=L10n.t(" с") if timed else ("°" if n==180 else "%")
 			label(x-32*sc,18*sc,txt,MUTED,64*sc,HORIZONTAL_ALIGNMENT_CENTER,11)
 	draw_line(Vector2(w,0),Vector2(w,size.y),Color("405770"),sc)
 	for i in range(top,cap):
@@ -150,7 +178,7 @@ func _draw():
 		var pos=xpos(playhead)
 		draw_line(Vector2(pos,h-6*sc),Vector2(pos,size.y),GOLD,1.5*sc)
 		draw_colored_polygon(PackedVector2Array([Vector2(pos-5*sc,h-7*sc),Vector2(pos+5*sc,h-7*sc),Vector2(pos,h+1*sc)]),GOLD)
-	if not rows:label(15*sc,h+35*sc,"Выберите рисунок и назначьте параметр во вкладке «Ключи».",MUTED)
+	if not rows:label(15*sc,h+35*sc,L10n.t("Выберите рисунок и назначьте параметр во вкладке «Ключи»."),MUTED)
 
 func cancel():
 	if drag.get("scrub",false):scrubbing.emit(false)
@@ -163,14 +191,17 @@ func _gui_input(e):
 		accept_event()
 		return
 	if not e is InputEventMouse or rows.is_empty():return
-	var i=top+floori((e.position.y/sc-31)/27)
+	var i=top+floori((e.position.y/sc-31)/pitch())
 	if e.position.y<31*sc:i=selected if selected>=0 else 0
 	if e is InputEventMouseMotion:
 		hover=i
+		if drag and (e.button_mask&MOUSE_BUTTON_MASK_LEFT)==0:
+			cancel()
+			return
 		if drag and drag.i<rows.size():
 			drag.at=position_at(e.position.x,drag.i)
 			if drag.scrub:picked.emit(drag.i,drag.at)
-		tooltip_text="Моторчик параметра" if e.position.x<left() and e.position.x>left()-58*sc else "Щелчок — перейти. Перетащите ромб, чтобы сдвинуть ключ. Esc — отменить."
+		tooltip_text=L10n.t("Моторчик параметра") if e.position.x<left() and e.position.x>left()-58*sc else L10n.t("Щелчок — перейти. Перетащите ромб, чтобы сдвинуть ключ. Esc — отменить.")
 		queue_redraw()
 		return
 	if not e is InputEventMouseButton:return

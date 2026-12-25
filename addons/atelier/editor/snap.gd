@@ -1,5 +1,6 @@
 @tool
 extends RefCounted
+const L10n = preload("localization.gd")
 
 const Art=preload("../runtime/art.gd")
 const Contour=preload("contour.gd")
@@ -16,9 +17,9 @@ var kind=""
 
 func setup(plugin,row):
 	host=plugin
-	magnet.text="Магнит"
+	magnet.text=L10n.t("Магнит")
 	magnet.toggle_mode=true
-	magnet.tooltip_text="Магнит (Alt+M) для создания/перемещения узла. Не создаёт шов, соединение или зависимость."
+	magnet.tooltip_text=L10n.t("Магнит (Alt+M) для создания/перемещения узла. Не создаёт шов, соединение или зависимость.")
 	row.add_child(magnet)
 	magnet.toggled.connect(func(_on):clear())
 	radius.min_value=2
@@ -27,13 +28,13 @@ func setup(plugin,row):
 	radius.value=12
 	radius.suffix=" px"
 	radius.custom_minimum_size.x=65
-	radius.tooltip_text="Радиус захвата в экранных пикселях"
+	radius.tooltip_text=L10n.t("Радиус захвата в экранных пикселях")
 	row.add_child(radius)
-	options.text="Цели ▾"
-	options.tooltip_text="Отдельные цели магнита"
+	options.text=L10n.t("Цели ▾")
+	options.tooltip_text=L10n.t("Отдельные цели магнита")
 	row.add_child(options)
 	var popup=options.get_popup()
-	for s in ["Опорные точки","Линии (кривые)","Сетка сцены"]:popup.add_check_item(s)
+	for s in [L10n.t("Опорные точки"),L10n.t("Линии (кривые)"),L10n.t("Сетка сцены")]:popup.add_check_item(s)
 	popup.set_item_checked(0,true)
 	popup.set_item_checked(1,true)
 	popup.hide_on_checkable_item_selection=false
@@ -49,7 +50,7 @@ func setup(plugin,row):
 	grid_step.step=1
 	grid_step.value=20
 	grid_step.custom_minimum_size.x=64
-	grid_step.tooltip_text="Шаг сетки в координатах сцены"
+	grid_step.tooltip_text=L10n.t("Шаг сетки в координатах сцены")
 	grid_step.hide()
 	row.add_child(grid_step)
 
@@ -74,7 +75,7 @@ func point(p,skip_art=null,skip_id=""):
 			if not s.curve or s.curve.point_count<1 or (a==skip_art and s.svg_id==skip_id):continue
 			if a.preview_layer!="" and (s.layers.is_empty() or s.layers[0]!=a.preview_layer):continue
 			if s.fill.a<=0.0 and (s.stroke.a<=0.0 or s.width<=0):continue
-			var xf=a.get_viewport_transform()*a.global_transform*s.matrix
+			var xf=host.canvas_for(a)*s.matrix
 			if anchors:
 				for i in Contour.count(s):
 					var q=xf*s.curve.get_point_position(i)
@@ -82,24 +83,24 @@ func point(p,skip_art=null,skip_id=""):
 					if d<best:
 						best=d
 						result=q
-						kind="Узел"
+						kind=L10n.t("Узел")
 			if segments:
 				var pts=xf*s.curve.tessellate(6,2.0)
 				if s.closed and pts.size()>1 and pts[0]!=pts[-1]:pts.append(pts[0])
 				for i in range(1,pts.size()):
 					var q=Geometry2D.get_closest_point_to_segment(p,pts[i-1],pts[i])
 					var d=p.distance_to(q)
-					if d<best and (kind!="Узел" or d<best-3.0):
+					if d<best and (kind!=L10n.t("Узел") or d<best-3.0):
 						best=d
 						result=q
-						kind="Кривая"
+						kind=L10n.t("Кривая")
 	if grid and scene is Node2D:
-		var x=scene.get_viewport_transform()
+		var x=host.viewport_for(scene)
 		if absf(x.determinant())>0.000001:
 			var q=x*((x.affine_inverse()*p).snapped(Vector2.ONE*grid_step.value))
 			if p.distance_to(q)<best:
 				result=q
-				kind="Сетка"
+				kind=L10n.t("Сетка")
 	if kind!="":marker=result
 	return result
 

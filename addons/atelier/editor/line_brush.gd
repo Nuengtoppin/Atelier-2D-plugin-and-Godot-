@@ -1,5 +1,6 @@
 @tool
 extends RefCounted
+const L10n = preload("localization.gd")
 
 const Heat=preload("../runtime/line_heat.gd")
 var button=Button.new()
@@ -34,13 +35,13 @@ func options(ui):
 	target.clear()
 	channel="seam"
 	bone_id=""
-	for item in [["Шов","seam"],["Физика","physics"],["Warp","warp"]]:
+	for item in [[L10n.t("Шов"),"seam"],[L10n.t("Физика"),"physics"],["Warp","warp"]]:
 		target.add_item(item[0])
 		target.set_item_metadata(target.item_count-1,[item[1],""])
 	if f and f.order.size()>1:
 		for j in f.order.size():
 			var b=f.sources[j] if j<f.sources.size() else null
-			target.add_item("Кость · "+(str(b.name) if is_instance_valid(b) else str(f.order[j])))
+			target.add_item(L10n.t("Кость · ")+(str(b.name) if is_instance_valid(b) else str(f.order[j])))
 			target.set_item_metadata(target.item_count-1,["bones",f.order[j]])
 	if ui.ready() and ui.art.dynamic(ui.shape) and not ui.has_slide():
 		target.select(1)
@@ -56,29 +57,29 @@ func separate(data,id):
 
 func setup(ui):
 	var row=ui.line()
-	button.text="Температура линии"
+	button.text=L10n.t("Температура линии")
 	button.toggle_mode=true
 	row.add_child(button)
 	ui.pick(row,target,148)
 	target.item_selected.connect(func(i):choose(ui,i))
-	target.tooltip_text="Карты независимы. Кости доступны для сетки с двумя и более костями."
+	target.tooltip_text=L10n.t("Карты независимы. Кости доступны для сетки с двумя и более костями.")
 	button.toggled.connect(func(on):
 		cancel(ui)
 		if on:
 			ui.soft.stop()
 			ui.edit.button_pressed=true
 		ui.inspect())
-	for name in ["Нагреть","Охладить","Сгладить","Крепление"]:mode.add_item(name)
+	for name in [L10n.t("Нагреть"),L10n.t("Охладить"),L10n.t("Сгладить"),L10n.t("Крепление")]:mode.add_item(name)
 	ui.pick(row,mode,140)
-	ui.spin(row,radius,"Радиус",240,40)
+	ui.spin(row,radius,L10n.t("Радиус"),240,40)
 	radius.min_value=3
-	ui.spin(row,power,"Сила %",100,35)
+	ui.spin(row,power,L10n.t("Сила %"),100,35)
 	power.min_value=1
-	reset_button.text="Сброс карты"
+	reset_button.text=L10n.t("Сброс карты")
 	row.add_child(reset_button)
 	reset_button.pressed.connect(func():reset(ui))
 	mode.item_selected.connect(func(_i):cancel(ui))
-	radius.value_changed.connect(func(_v):ui.host.update_overlays())
+	radius.value_changed.connect(func(_v):ui.host.redraw_atelier())
 
 func cancel(ui):
 	if drag and is_instance_valid(drag.art):
@@ -86,7 +87,7 @@ func cancel(ui):
 		drag.art.queue_redraw()
 	drag={}
 	cursor=Vector2.INF
-	ui.host.update_overlays()
+	ui.host.redraw_atelier()
 
 func stop(ui):
 	cancel(ui)
@@ -103,7 +104,7 @@ func refresh(ui):
 	button.disabled=not ui.ready() or rigid
 	if button.disabled:stop(ui)
 	target.disabled=not ui.ready()
-	reset_button.text="Сброс костей" if channel=="bones" else "Сброс карты"
+	reset_button.text=L10n.t("Сброс костей") if channel=="bones" else L10n.t("Сброс карты")
 	reset_button.disabled=not ui.ready() or Heat.get_map(ui.art,ui.shape,channel).is_empty()
 	ui.radius.editable=not ui.ready() or Heat.get_map(ui.art,ui.shape).is_empty()
 
@@ -116,7 +117,7 @@ func reset(ui):
 	if data.has(key):
 		data[key].erase(ui.shape.svg_id)
 		if data[key].is_empty():data.erase(key)
-		ui.save(data,"Сбросить карту · "+target.text)
+		ui.save(data,L10n.t("Сбросить карту · ")+target.text)
 
 func profile(ui):
 	var m=Heat.get_map(ui.art,ui.shape,channel)
@@ -244,16 +245,19 @@ func input(ui,e):
 				if not data.has(key):data[key]={}
 				m.erase("channel")
 				data[key][ui.shape.svg_id]=m
-				ui.save(data,"Температура линии · "+target.text)
+				ui.save(data,L10n.t("Температура линии · ")+target.text)
 			else:ui.inspect()
 		return true
 	if e is InputEventMouseMotion:
+		if drag and ui.host.edit_screen.active and not e.button_mask & (1 << (drag.button-1)):
+			cancel(ui)
+			return true
 		if drag and drag.kind!=3:
 			var count=maxi(1,ceili(last.distance_to(cursor)/maxf(1.0,radius.value*0.25)))
 			for i in count:dab(last.lerp(cursor,float(i+1)/count))
 			last=cursor
 			preview(ui)
-		ui.host.update_overlays()
+		ui.host.redraw_atelier()
 		return not drag.is_empty()
 	return false
 

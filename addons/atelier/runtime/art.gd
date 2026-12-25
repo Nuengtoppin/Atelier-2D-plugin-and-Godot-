@@ -1,5 +1,6 @@
 @tool
 extends "layer.gd"
+const L10n = preload("localization.gd")
 
 const Shape = preload("shape.gd")
 const Param=preload("parameter.gd")
@@ -95,6 +96,13 @@ var guide_cache=PackedVector2Array()
 var sources={}
 var values={}
 var preview_key={}
+const PoseTangents=preload("pose_tangents.gd")
+# Not exported. Neither a drag nor saving mid-drag changes the resource.
+var pose_draft={}
+
+func pose_curve(s):
+	if pose_draft.get("shape")==s:return pose_draft.curve
+	return PoseTangents.effective(self,s)
 # Transactional preview of effect-property keys; never serialized.
 var preview_channels={}
 var parameter_outputs={}
@@ -376,20 +384,20 @@ func contour(shape,marks=null,override_delta=null):
 		var g=refs[i] if i<refs.size() else null
 		var xf=global_transform*shape.matrix
 		if not is_instance_valid(g) or not g.is_inside_tree() or g.figure!=figure or absf(xf.determinant())<0.000001:
-			seam_warning="Проверьте направляющую стыка."
+			seam_warning=L10n.t("Проверьте направляющую стыка.")
 			continue
 		var s=null
 		for item in g.document.get("shapes",[]):
 			if item.svg_id==r.shape:s=item
 		if not s or not s.curve:
-			seam_warning="Контур направляющей отсутствует."
+			seam_warning=L10n.t("Контур направляющей отсутствует.")
 			continue
 		var a=shape.point_ids.find(r.a)
 		var b=FX.Heat.count(shape) if r.end_wrap else shape.point_ids.find(r.b)
 		var c=s.point_ids.find(r.c)
 		var d=FX.Heat.count(s) if r.guide_wrap else s.point_ids.find(r.d)
 		if a<0 or b<a or c<0 or d<=c or not shape.closed:
-			seam_warning="Нарушена привязка концов стыка."
+			seam_warning=L10n.t("Нарушена привязка концов стыка.")
 			continue
 		var coords=[]
 		g.refresh_values()
@@ -401,7 +409,7 @@ func contour(shape,marks=null,override_delta=null):
 		rules.append({"id":i,"guide":i,"start":a,"end":b,"priority":r.priority,"reverse":r.reverse,"travel":r.travel})
 	if rules:
 		var result=Seams.solve(path,material,rules,guides)
-		if result.errors:seam_warning="Проверьте стыки · "+", ".join(result.errors)
+		if result.errors:seam_warning=L10n.t("Проверьте стыки · ")+", ".join(result.errors)
 		path=result.path
 		material=result.marks
 	if marks!=null:marks.append_array(material)
@@ -472,7 +480,7 @@ func posed_contour(shape,marks=null,override_delta=null):
 	return CurveCorrection.apply(shape,path,material) if active else path
 
 func raw_posed_contour(shape,marks=null,override_delta=null):
-	var c=shape.curve
+	var c=pose_curve(shape)
 	var heat={}
 	var requested=marks
 	var delta=override_delta
@@ -482,6 +490,9 @@ func raw_posed_contour(shape,marks=null,override_delta=null):
 			delta=heat.get("before",heat.delta)
 			if heat.has("line"):marks=[]
 		else:delta=offsets(shape)
+		if pose_draft.get("shape")==shape and not pose_draft.delta.is_empty():
+			delta=delta.duplicate()
+			for i in pose_draft.delta:delta[i]+=pose_draft.delta[i]
 	var changed=false
 	for v in delta:
 		if not v.is_zero_approx():
@@ -626,7 +637,7 @@ func render_to(sink,record_overlay=false):
 					if mask.size()>=3:
 						var cut=Seams.clip_band(polygon,mask)
 						if cut.error=="":clipped=true
-						else:clip_warning="Отверстие или некорректное отсечение. Сохранена исходная заливка."
+						else:clip_warning=L10n.t("Отверстие или некорректное отсечение. Сохранена исходная заливка.")
 						if clipped:
 							for piece in cut.pieces:
 									sink.draw_colored_polygon(piece,shape.fill)

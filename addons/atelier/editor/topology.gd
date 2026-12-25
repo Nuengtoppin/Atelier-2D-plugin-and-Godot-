@@ -1,5 +1,6 @@
 @tool
 extends RefCounted
+const L10n = preload("localization.gd")
 
 const Heat=preload("../runtime/line_heat.gd")
 const Contour=preload("contour.gd")
@@ -28,7 +29,7 @@ static func segment_length(c,j):
 	return seg.get_baked_length()
 
 func split(host,art,s,j,t):
-	if j<0 or j>=Heat.count(s) or t<=0.001 or t>=0.999:return "Выберите место между узлами."
+	if j<0 or j>=Heat.count(s) or t<=0.001 or t>=0.999:return L10n.t("Выберите место между узлами.")
 	var next=Contour.copy_shape(s)
 	var c=next.curve
 	var k=(j+1)%c.point_count
@@ -52,7 +53,7 @@ func split(host,art,s,j,t):
 	source_b=k
 	var left=segment_length(c,j)
 	var right=segment_length(c,j+1)
-	if minf(left,right)<0.001:return "Слишком близко к соседнему узлу."
+	if minf(left,right)<0.001:return L10n.t("Слишком близко к соседнему узлу.")
 	fraction=left/(left+right)
 	# Taper is stored on material anchors, not a resampled screen-space curve.
 	# The new material anchor receives the exact interpolated width.
@@ -65,31 +66,31 @@ func split(host,art,s,j,t):
 	if j>0:
 		old_marks.push_front(0)
 		new_marks.push_front(0)
-	return commit(host,art,next,"Вставить узел")
+	return commit(host,art,next,L10n.t("Вставить узел"))
 
 func erase(host,art,s,i):
 	var n=Contour.count(s)
-	if n<=(3 if s.closed else 2):return "Недостаточно узлов для удаления."
-	if i<0 or i>=n:return "Выберите узел."
-	if i==0 or (not s.closed and i==n-1):return "Начало и конец защищены. Можно удалить промежуточный узел."
+	if n<=(3 if s.closed else 2):return L10n.t("Недостаточно узлов для удаления.")
+	if i<0 or i>=n:return L10n.t("Выберите узел.")
+	if i==0 or (not s.closed and i==n-1):return L10n.t("Начало и конец защищены. Можно удалить промежуточный узел.")
 	var rule=art.effects.get("slide",{})
-	if rule.get("source")==s.svg_id and rule.index==i:return "Здесь шов. Сначала перенесите его на другой узел."
+	if rule.get("source")==s.svg_id and rule.index==i:return L10n.t("Здесь шов. Сначала перенесите его на другой узел.")
 	for param in art.parameters.values():
 		for values in param.tracks.get(s.svg_id,{}).values():
-			if i<values.size() and not values[i].is_zero_approx():return "Узел участвует в ключе. Чтобы не потерять поправку, оставьте его."
+			if i<values.size() and not values[i].is_zero_approx():return L10n.t("Узел участвует в ключе. Чтобы не потерять поправку, оставьте его.")
 	var next=Contour.copy_shape(s)
 	next.curve.remove_point(i)
 	next.point_ids=next.point_ids.duplicate()
 	next.point_ids.remove_at(i)
 	var a=segment_length(s.curve,i-1)
 	var b=segment_length(s.curve,i)
-	if minf(a,b)<0.001:return "Проверьте совпадающие узлы."
+	if minf(a,b)<0.001:return L10n.t("Проверьте совпадающие узлы.")
 	old_marks=[i-1,i,i+1]
 	new_marks=[i-1,i-1+a/(a+b),i]
 	if i>1:
 		old_marks.push_front(0)
 		new_marks.push_front(0)
-	return commit(host,art,next,"Удалить узел")
+	return commit(host,art,next,L10n.t("Удалить узел"))
 
 func transfer_map(m,next):
 	var out=Heat.create(next,{})
@@ -112,21 +113,21 @@ func transfer_map(m,next):
 
 func commit(host,art,next,title):
 	if host.group_keys.active:return host.group_keys.lock_reason()
-	if host.workspace.layers.protected(art):return "Рисунок защищён или скрыт."
-	if art.symbol and not art.symbol_master:return "Откройте оригинал в библиотеке или отвяжите экземпляр."
+	if host.workspace.layers.protected(art):return L10n.t("Рисунок защищён или скрыт.")
+	if art.symbol and not art.symbol_master:return L10n.t("Откройте оригинал в библиотеке или отвяжите экземпляр.")
 	var targets=[art]
 	if art.symbol:
 		for member in art.symbol_members():
 			if member==art:continue
-			if member.symbol_master:return "Два оригинала. Отвяжите лишний в библиотеке."
-			if member.owner!=EditorInterface.get_edited_scene_root():return "Недоступен экземпляр вложенной сцены."
-			if host.workspace.layers.protected(member):return "Связанный экземпляр защищён или скрыт."
+			if member.symbol_master:return L10n.t("Два оригинала. Отвяжите лишний в библиотеке.")
+			if member.owner!=EditorInterface.get_edited_scene_root():return L10n.t("Недоступен экземпляр вложенной сцены.")
+			if host.workspace.layers.protected(member):return L10n.t("Связанный экземпляр защищён или скрыт.")
 			var shapes=art.document.shapes
-			if member.document.shapes.size()!=shapes.size():return "Разные контуры у "+str(member.name)
+			if member.document.shapes.size()!=shapes.size():return L10n.t("Разные контуры у ")+str(member.name)
 			for i in shapes.size():
 				var peer=member.document.shapes[i]
 				if peer.svg_id!=shapes[i].svg_id or peer.point_ids!=shapes[i].point_ids or peer.closed!=shapes[i].closed:
-					return "Проверьте контур "+str(member.name)
+					return L10n.t("Проверьте контур ")+str(member.name)
 			targets.append(member)
 	var plans=[]
 	next.ensure_ids()
@@ -150,24 +151,35 @@ func prepare(art,next):
 	next.ensure_ids()
 	var updates={"document":Contour.replace(art.document,next)}
 	if s and (s.point_ids!=next.point_ids or s.curve.point_count!=next.curve.point_count or s.closed!=next.closed):
-		if art.has_method("paired_target") and art.paired_target(s):return "Опора парной зоны: сначала отключите парный режим, затем измените топологию."
+		if art.has_method("paired_target") and art.paired_target(s):return L10n.t("Опора парной зоны: сначала отключите парный режим, затем измените топологию.")
 		var id=s.svg_id
 		var n=s.curve.point_count
-		if s.point_ids.size()!=n or next.point_ids.size()!=next.curve.point_count:return "Несовместимые ID узлов."
+		if s.point_ids.size()!=n or next.point_ids.size()!=next.curve.point_count:return L10n.t("Несовместимые ID узлов.")
 		for anchor in s.point_ids:
-			if not next.point_ids.has(anchor) and art.references_anchor(s,anchor):return "Узел закреплён в стыке. Сначала измените границы стыка."
+			if not next.point_ids.has(anchor) and art.references_anchor(s,anchor):return L10n.t("Узел закреплён в стыке. Сначала измените границы стыка.")
 		var params=art.parameters.duplicate(true)
 		var effects=art.effects.duplicate(true)
 		var patch=art.patch_rule.duplicate(true)
 		var lookup=[]
 		for token in next.point_ids:lookup.append(s.point_ids.find(token))
 		for param in params.values():
+			var handles=param.get("bezier",{}).get(id,{})
+			for frame in handles:
+				var previous=handles[frame]
+				if previous.size()!=n*2:return L10n.t("Проверьте ключи ручек Безье.")
+				for idx in n:
+					if idx not in lookup and (previous[idx*2]!=Vector2.ZERO or previous[idx*2+1]!=Vector2.ZERO):return L10n.t("Узел участвует в ключе ручек.")
+				var mapped=PackedVector2Array()
+				for idx in lookup:
+					mapped.append(previous[idx*2] if idx>=0 else Vector2.ZERO)
+					mapped.append(previous[idx*2+1] if idx>=0 else Vector2.ZERO)
+				handles[frame]=mapped
 			var keys=param.tracks.get(id,{})
 			for key in keys:
 				var prior=keys[key]
-				if prior.size()!=n:return "У ключа нарушена привязка. Правка отменена."
+				if prior.size()!=n:return L10n.t("У ключа нарушена привязка. Правка отменена.")
 				for index in n:
-					if not lookup.has(index) and not prior[index].is_zero_approx():return "Узел участвует в ключе."
+					if not lookup.has(index) and not prior[index].is_zero_approx():return L10n.t("Узел участвует в ключе.")
 				var values=PackedVector2Array()
 				for i in lookup.size():
 					if lookup[i]>=0:values.append(prior[lookup[i]])
@@ -180,8 +192,8 @@ func prepare(art,next):
 				keys[key]=values
 		var rule=effects.get("slide",{})
 		if rule.get("source")==id:
-			if rule.count!=n or not lookup.has(rule.index) or rule.index<0 or rule.index>=n:return "Не удалось сохранить точку шва."
-			if rule.has("anchor_id") and rule.anchor_id!=s.point_ids[rule.index]:return "Проверьте привязку шва."
+			if rule.count!=n or not lookup.has(rule.index) or rule.index<0 or rule.index>=n:return L10n.t("Не удалось сохранить точку шва.")
+			if rule.has("anchor_id") and rule.anchor_id!=s.point_ids[rule.index]:return L10n.t("Проверьте привязку шва.")
 			rule.index=lookup.find(rule.index)
 			rule.count=lookup.size()
 			rule.anchor_id=next.point_ids[rule.index]
@@ -189,9 +201,9 @@ func prepare(art,next):
 			var maps=effects.get(key,{})
 			if not maps.has(id):continue
 			var old=maps[id]
-			if old.count!=n or old.closed!=s.closed:return "Карта линии не соответствует контуру."
+			if old.count!=n or old.closed!=s.closed:return L10n.t("Карта линии не соответствует контуру.")
 			var result=transfer_map(old,next)
-			if result.is_empty():return "Два крепления совпадут. Правка отменена."
+			if result.is_empty():return L10n.t("Два крепления совпадут. Правка отменена.")
 			if key=="line_bones":
 				result.channels={}
 				for bone in old.channels:
@@ -200,7 +212,7 @@ func prepare(art,next):
 					result.channels[bone]=transfer_map(src,next).weights
 			maps[id]=result
 		if patch.get("source")==id:
-			if patch.count!=n:return "Проверьте разметку автопатча."
+			if patch.count!=n:return L10n.t("Проверьте разметку автопатча.")
 			for i in patch.spans.size():
 				var span=patch.spans[i]
 				patch.spans[i]=Vector3(material_position(span.x,old_marks,new_marks),material_position(span.y,old_marks,new_marks),span.z)
