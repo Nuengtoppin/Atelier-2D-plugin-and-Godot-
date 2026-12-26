@@ -57,6 +57,11 @@ static func normalize_channel_paths(data:Dictionary) -> Dictionary:
 				return copy
 	return data
 
+func _init():
+	# A controller added after the artwork must still pose bones before
+	# Layer._process reads them for rigid bindings and weighted meshes.
+	process_priority = -1
+
 func _enter_tree():
 	watch_channels()
 

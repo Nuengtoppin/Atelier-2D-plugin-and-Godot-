@@ -7,6 +7,7 @@ const CHECKS={
 	"--layer-opacity-check":"res://tests/godot/layer_opacity_check.gd",
 	"--add-file-check":"res://tests/godot/add_file_check.gd",
 	"--open-file-check":"res://tests/godot/open_file_check.gd",
+	"--daisy-check":"res://tests/godot/daisy_check.gd",
 	"--layer-rig-check":"res://tests/godot/layer_rig_check.gd",
 	"--layer-draw-order-demo-check":"res://tests/godot/layer_draw_order_demo_check.gd",
 	"--layer-stack-check":"res://tests/godot/layer_stack_check.gd",
