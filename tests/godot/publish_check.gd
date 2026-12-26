@@ -64,7 +64,13 @@ static func check(h):
 	var other=clips.Look.duplicate(true)
 	other.erase("actions")
 	other.channels=[other.channels[2]]
-	other.channels[0]["keys"]={0.0:0.4,1.0:0.8,3.0:0.0}
+	var curve=Curve.new()
+	curve.add_point(Vector2.ZERO)
+	curve.add_point(Vector2(0.21,0.85),0.3,0.3)
+	curve.add_point(Vector2(0.64,0.42),-0.15,-0.15)
+	curve.add_point(Vector2.ONE)
+	other.channels[0]["keys"]={0.125:0.1,1.0:0.8,1.875:0.0,2.2:0.9,2.75:0.1,3.875:0.7}
+	other.channels[0].transitions={0.125:"hold",1.0:curve,1.875:"ease_in",2.2:"ease_out",2.75:"ease_in_out"}
 	clips.Other=other
 	ui.selected="Other"
 	ui.commit(clips,"Variant")
@@ -77,10 +83,18 @@ static func check(h):
 	ui.commit(clips,"Update")
 	await UI.frames(tree)
 	lib=await publish(tree,ui)
-	assert(lib.get_animation("Other").track_get_key_value(0,1)==1.0)
+	assert(lib.get_animation("Other").value_track_interpolate(0,1.0)==1.0)
 	assert(lib.get_animation("Look").track_get_key_value(2,1)==0.0)
 	assert(FileAccess.get_sha256(BASE+"Native.tscn")==original)
 	print("PASS updating Other preserves Look and leaves native scene byte-identical")
+	var chooser=ui.library
+	chooser.open_library()
+	assert(chooser.selected()=="Other")
+	chooser.name_field.text="Renamed"
+	await preload("clip_library_check.gd").activate(tree,chooser.buttons.rename)
+	assert("AnimationLibrary" in chooser.hint.text and ui.motor.clips.has("Other") and not ui.motor.clips.has("Renamed"))
+	chooser.hide()
+	print("PASS published name protected with visible duplicate instruction")
 	h.edit_screen.leave_motion()
 	await UI.frames(tree)
 	var art=figure.get_node("LeftPupil")

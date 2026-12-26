@@ -4,6 +4,54 @@ const L10n=preload("localization.gd")
 const Actor=preload("../runtime/actor.gd")
 const Param=preload("../runtime/parameter.gd")
 
+const Channels=preload("../runtime/motion/channels.gd")
+
+static func published(figure,id):
+	var source=figure.scene_file_path
+	var path=source.get_basename()+"Animations.tres"
+	if source=="" or not FileAccess.file_exists(path):return false
+	var lib=ResourceLoader.load(path,"",ResourceLoader.CACHE_MODE_IGNORE)
+	return lib is AnimationLibrary and lib.get_meta("atelier_source","")==source and lib.has_animation(id)
+
+# Subdivide each curve span independently of the playback FPS. Check the
+# quarters as well as the centre, which can miss an S curve completely.
+static func refine(anim,index,channel,left,right,tolerance,depth=0):
+	if depth>=14 or right-left<0.00004:return
+	var a=float(Channels.sample(channel,left))
+	var b=float(Channels.sample(channel,right))
+	for u in [0.25,0.5,0.75]:
+		var t=lerpf(left,right,u)
+		if absf(float(Channels.sample(channel,t))-lerpf(a,b,u))<=tolerance:continue
+		var mid=(left+right)*0.5
+		refine(anim,index,channel,left,mid,tolerance,depth+1)
+		anim.track_insert_key(index,mid,float(Channels.sample(channel,mid)))
+		refine(anim,index,channel,mid,right,tolerance,depth+1)
+		return
+
+static func bake(anim,index,channel,node):
+	var times=channel["keys"].keys()
+	times.sort()
+	# A zero key transition holds the prior value until the next key.
+	if times[0]>0:anim.track_insert_key(index,0,node.value,0.0)
+	for i in times.size():
+		var t=times[i]
+		var mode=channel.get("transitions",{}).get(t,"linear")
+		anim.track_insert_key(index,t,float(Channels.sample(channel,t)),0.0 if mode is String and mode=="hold" else 1.0)
+		if i+1==times.size() or (mode is String and mode in ["linear","hold"]):continue
+		var end=times[i+1]
+		var tolerance=maxf(0.000001,absf(channel["keys"][end]-channel["keys"][t])*0.00005)
+		var left=t
+		if mode is Curve:
+			for j in mode.point_count:
+				var x=mode.get_point_position(j).x
+				if x<=0 or x>=1:continue
+				var knot=lerpf(t,end,x)
+				refine(anim,index,channel,left,knot,tolerance)
+				anim.track_insert_key(index,knot,float(Channels.sample(channel,knot)))
+				left=knot
+		refine(anim,index,channel,left,end,tolerance)
+	return true
+
 # The companion scene is created once. Only the selected animation and RESET
 # change on subsequent exports, so game-side scene edits remain intact.
 static func publish(figure,bank,clip):
@@ -39,13 +87,7 @@ static func publish(figure,bank,clip):
 			return L10n.pair("Проверьте источник параметра: ","Check parameter source: ")+str(channel.path)
 		var track=animation.add_track(Animation.TYPE_VALUE)
 		animation.track_set_path(track,path)
-		var times=channel["keys"].keys()
-		times.sort()
-		# Atelier holds the saved pose until the first authored key.
-		if times[0]>0:
-			animation.track_insert_key(track,0,node.value,0.0)
-		for t in times:
-			animation.track_insert_key(track,t,float(channel["keys"][t]))
+		if not bake(animation,track,channel,node):return error_string(ERR_INVALID_DATA)
 	if not animation.get_track_count():
 		return L10n.pair("Нужны ключи общих параметров на временной шкале.","Add time keys for shared parameters first.")
 	if lib.has_animation(bank):lib.remove_animation(bank)

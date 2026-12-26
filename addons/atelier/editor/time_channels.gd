@@ -19,6 +19,8 @@ var paths=[]
 var active=-1
 var waveform={}
 var pending_parameter:Node
+var graph=preload("time_graph.gd").new()
+var graph_button=Button.new()
 
 func setup(panel):
 	ui=panel
@@ -47,6 +49,10 @@ func setup(panel):
 		audio.text=path.get_file() if stream else L10n.t("Аудиофайл…"))
 	panel.button(self,L10n.t("+ В кадр"),write_key)
 	panel.button(self,L10n.t("− Из кадра"),remove_key)
+	graph.setup(panel)
+	graph_button.text=L10n.pair("График…","Graph…")
+	graph_button.pressed.connect(graph.edit_channel)
+	add_child(graph_button)
 	kinds.item_selected.connect(func(_i):refresh())
 	target.item_selected.connect(func(_i):active=-1;options())
 
@@ -99,6 +105,7 @@ func options():
 	tint.visible=id=="color"
 	audio.visible=id=="audio"
 	numeric.visible=not (choices.visible or marker.visible or tint.visible or audio.visible)
+	graph_button.visible=numeric.visible
 	choices.clear()
 	if target.selected<0:return
 	var n=ui.figure.get_node_or_null(paths[target.selected])
@@ -164,6 +171,7 @@ func write_parameters(sources,remove=false):
 				break
 		if remove:
 			if not keys.erase(time_key):continue
+			c.channels[i].get("transitions",{}).erase(time_key)
 			if keys.is_empty():c.channels.remove_at(i)
 		else:keys[time_key]=n.value
 		written=i
@@ -208,6 +216,7 @@ func write_key(remove=false):
 			break
 	if remove:
 		if not row["keys"].erase(at):return
+		row.get("transitions",{}).erase(at)
 		if row["keys"].is_empty():c.channels.remove_at(i)
 	else:row["keys"][at]=v
 	ui.commit(data,L10n.t("Ключ · ")+row.label)
@@ -252,6 +261,10 @@ func move(i,old,dest):
 	if not keys.has(old) or keys.has(dest) or dest<0 or dest>clip().duration:return
 	keys[dest]=keys[old]
 	keys.erase(old)
+	var transitions=data[ui.selected].channels[i].get("transitions",{})
+	if transitions.has(old):
+		transitions[dest]=transitions[old]
+		transitions.erase(old)
 	ui.commit(data,L10n.t("Перенос ключа"))
 	ui.seek(dest)
 

@@ -29,6 +29,7 @@ var stops=OptionButton.new()
 var status=Label.new()
 const Cels=preload("../runtime/motion/cels.gd")
 var channels=preload("time_channels.gd").new()
+var library=preload("clip_library.gd").new()
 var game=preload("game_panel.gd").new()
 var frame_box=SpinBox.new()
 var cel_row=-1
@@ -130,6 +131,7 @@ func setup(plugin):
 	host=plugin
 	pad.clips=self
 	game.setup(self)
+	library.setup(self)
 	var a=row()
 	picker(a,list,125)
 	title.placeholder_text=L10n.t("Имя клипа")
@@ -138,7 +140,7 @@ func setup(plugin):
 	spin(a,length,L10n.t("сек"),0.1,3600,0.1,3)
 	button(a,L10n.t("+ Клип"),create)
 	button(a,L10n.t("Длительность"),resize_clip)
-	button(a,L10n.t("Удалить клип"),delete_clip)
+	button(a,L10n.pair("Библиотека…","Library…"),library.open_library)
 	auto.text=L10n.t("При запуске")
 	a.add_child(auto)
 	button(a,L10n.t("Поле XY"),open_pad)
@@ -320,10 +322,11 @@ func sync():
 		frame_box.max_value=clip.frames
 		fps.set_value_no_signal(clip.fps)
 	fps.editable=not clip.has("cels")
-	fps.tooltip_text=L10n.t("Частота нового клипа и запекания. Текущая шкала сохраняет свой FPS.")
+	fps.tooltip_text=L10n.pair("Примените длительность и FPS. Время ключей сохраняется.","Apply duration and FPS. Key times stay in seconds.")
 	length.editable=not clip.has("cels")
 	for control in title.get_parent().get_children():
 		if control is Button and control.text in [L10n.t("Длительность"),L10n.t("Удалить клип")]:control.disabled=clip.has("cels")
+	list.tooltip_text=selected if selected!="" else L10n.t("Текущий клип")
 	if selected!="":
 		length.set_value_no_signal(motor.clips[selected].duration)
 		timeline.max_value=motor.clips[selected].duration
@@ -560,7 +563,7 @@ func update_sheet():
 	lane.set_tracks(rows,idx)
 	strip.update_readout()
 
-func commit(data,action,node=null,id=""):
+func commit(data,action,node=null,id="",selection=null,replace_id=""):
 	if protect_clock() or (is_instance_valid(node) and host.workspace.layers.protected(node)):return
 	if data.has(selected) and data[selected].get("actions",{}):
 		var errors=Controller.Actions.validate(data[selected],data[selected].actions)
@@ -581,15 +584,37 @@ func commit(data,action,node=null,id=""):
 	if node!=null:
 		h.add_do_method(node,"set_meta",Controller.UID,id)
 		h.add_undo_method(node,"remove_meta",Controller.UID)
+	if replace_id!="":
+		var configs=motor.motors.duplicate(true)
+		for key in configs.keys():
+			if configs[key].get("clip","")!=replace_id:continue
+			var cfg=configs[key]
+			configs.erase(key)
+			if selection=="":continue
+			cfg.clip=selection
+			if cfg.kind in ["axis_x","axis_y"]:
+				cfg.label=selection+(" · X" if cfg.kind=="axis_x" else " · Y")
+			var next_key=str(cfg.id)+"/"+cfg.kind+"/"+selection
+			configs[next_key]=cfg
+		h.add_do_property(motor,"motors",configs)
+		h.add_undo_property(motor,"motors",motor.motors)
 	if motor.autoplay!="" and not data.has(motor.autoplay):
-		h.add_do_property(motor,"autoplay","")
+		h.add_do_property(motor,"autoplay",selection if replace_id==motor.autoplay else "")
 		h.add_undo_property(motor,"autoplay",motor.autoplay)
 	h.add_do_property(motor,"clips",data)
 	if creating:h.add_undo_method(figure,"remove_child",motor)
 	else:h.add_undo_property(motor,"clips",motor.clips)
+	if selection!=null:
+		h.add_do_method(self,"restore_clip",figure,selection)
+		h.add_undo_method(self,"restore_clip",figure,selected)
 	h.add_do_method(self,"update_sheet")
 	h.add_undo_method(self,"update_sheet")
 	h.commit_action()
+	sync()
+
+func restore_clip(owner_figure,id):
+	if owner_figure!=figure:return
+	selected=id
 	sync()
 
 func create():
@@ -600,16 +625,8 @@ func create():
 		return
 	var data=motor.clips.duplicate(true) if motor else {}
 	data[id]={"duration":length.value,"tracks":{},"fps":fps.value,"frames":maxi(1,ceili(length.value*fps.value-0.00001))}
-	selected=id
 	title.clear()
-	commit(data,L10n.t("Создать клип"))
-
-func delete_clip():
-	if cel_clip().has("cels"):return
-	if selected=="":return
-	var data=motor.clips.duplicate(true)
-	data.erase(selected)
-	commit(data,L10n.t("Удалить клип"))
+	commit(data,L10n.t("Создать клип"),null,"",id)
 
 func resize_clip():
 	if cel_clip().has("cels"):return
@@ -624,7 +641,8 @@ func resize_clip():
 			status.text=L10n.t("Сначала удалите ключи за пределами новой длительности.")
 			return
 	data[selected].duration=length.value
-	if cel_clip():data[selected].frames=maxi(1,ceili(length.value*data[selected].fps-0.00001))
+	data[selected].fps=fps.value
+	data[selected].frames=maxi(1,ceili(length.value*fps.value-0.00001))
 	commit(data,L10n.t("Длительность клипа"))
 
 func open_pad(point=null):
@@ -772,4 +790,3 @@ func _process(_dt):
 		update_value()
 		update_sheet()
 		host.redraw_atelier()
-

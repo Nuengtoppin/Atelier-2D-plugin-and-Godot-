@@ -72,9 +72,9 @@ static func check(h):
 	assert(src.value==0.25)
 	d.shared_command(3,src)
 	var c=h.clips
-	c.title.text="Ranges"
-	c.length.value=2
-	c.create()
+	c.library.name_field.text="Ranges"
+	c.library.duration.value=2
+	c.library.buttons.new.pressed.emit()
 	c.channels.select_parameter(src)
 	assert(c.channels.numeric.min_value==-2 and c.channels.numeric.max_value==1)
 	c.seek(0)

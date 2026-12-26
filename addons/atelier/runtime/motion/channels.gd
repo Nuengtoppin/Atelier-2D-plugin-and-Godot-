@@ -22,6 +22,17 @@ static func compatible(n,kind):
 	if kind=="drawing":return n is Layer and not n is Art and not n.has_meta("animate_index")
 	return n is Node2D and kind in NAMES
 
+# Public sampler for preview, playback and AnimationLibrary baking. Keys are
+# in seconds. Each transition belongs to the key starting the interval.
+static func fraction(mode,u:float)->float:
+	if mode is Curve:return clampf(mode.sample(u),0.0,1.0)
+	match mode:
+		"hold":return 0.0 if u<1.0 else 1.0
+		"ease_in":return u*u
+		"ease_out":return u*(2.0-u)
+		"ease_in_out":return smoothstep(0.0,1.0,u)
+	return u
+
 static func sample(track,t):
 	var keys=track["keys"]
 	var times=keys.keys()
@@ -31,6 +42,7 @@ static func sample(track,t):
 	var a=times[i-1]
 	if i==times.size() or track.kind in DISCRETE:return keys[a]
 	var u=clampf(inverse_lerp(a,times[i],t),0,1)
+	u=fraction(track.get("transitions",{}).get(a,"linear"),u)
 	# Hand-authored parameter tracks may mix integral endpoints and a fractional rest.
 	if track.kind=="parameter":return lerpf(float(keys[a]),float(keys[times[i]]),u)
 	return lerp(keys[a],keys[times[i]],u)

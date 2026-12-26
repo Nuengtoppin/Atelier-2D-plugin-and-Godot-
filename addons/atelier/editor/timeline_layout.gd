@@ -54,6 +54,7 @@ func arrange(panel,management,playback,keys):
 	ui.move_child(header,0)
 	header.add_theme_constant_override("separation",4)
 	ui.list.reparent(header)
+	tool("☰",L10n.pair("Библиотека клипов","Clip library"),ui.library.open_library)
 	ui.list.tooltip_text=L10n.t("Текущий клип")
 	tab("clip",L10n.t("Клип"),L10n.t("Создать клип, настроить длительность, FPS и экспорт"),management)
 	header.add_child(VSeparator.new())
