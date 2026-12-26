@@ -70,4 +70,19 @@ func run():
 	controller.stop()
 	assert(equal(snapshot(original),data.cases[100][0]))
 	print("PASS standalone XY: one axis point drives both property tracks; 3 Arts × 3 sampled positions match editor; stop restores named pose")
+	assert(controller.seek("Shared Control Preview",0.5))
+	assert(is_equal_approx(control.value,50) and equal(snapshot(original),data.cases[50][0]))
+	controller.stop()
+	assert(control.value==100)
+	controller.run_motors()
+	var motor_id=""
+	for key in controller.active_motors:
+		if controller.active_motors[key].kind=="shared":motor_id=key
+	assert(motor_id!="")
+	controller.bank.seek(motor_id,0.5)
+	controller.evaluate_motors()
+	assert(is_equal_approx(control.value,50) and equal(snapshot(original),data.cases[50][0]))
+	controller.stop()
+	assert(control.value==100 and equal(snapshot(original),data.cases[100][0]))
+	print("PASS standalone parameter workflow: saved timeline and motor drive the same shared source and restore base")
 	quit()

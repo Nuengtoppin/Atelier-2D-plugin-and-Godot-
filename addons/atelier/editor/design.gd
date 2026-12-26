@@ -34,6 +34,15 @@ var shared_signature=""
 var shared_drag={}
 var shared_source_list=[]
 var scale=1.0
+var advanced=CheckButton.new()
+var create_control:Button
+var pin_toggle:Button
+var pin_box=PanelContainer.new()
+var pin_rows=VBoxContainer.new()
+var pin_widgets={}
+var pin_signature=""
+var pin_state={}
+var pin_hidden=false
 
 func menu(caption,entries):
 	var b=MenuButton.new()
@@ -139,6 +148,10 @@ func setup():
 	scope.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	snapshot=button(bar,L10n.t("Снимок"),L10n.t("Запомнить видимые значения до закрытия проекта. Стрелка у строки вернёт одно значение."),remember)
 	snapshot.icon=host.workspace.icon("Camera2D")
+	create_control=button(box,L10n.pair("+ Параметр","+ Parameter"),L10n.pair("Создать общий ползунок для выделенных рисунков","Create a shared slider for the selected artwork"),new_shared)
+	create_control.icon=host.workspace.icon("Add")
+	pin_toggle=button(box,L10n.pair("Ползунки на холсте","Canvas sliders"),L10n.pair("Показать или скрыть закреплённые ползунки","Show or hide pinned sliders"),func():pin_hidden=not pin_hidden;refresh_pins())
+	pin_toggle.hide()
 	var jump=HBoxContainer.new()
 	box.add_child(jump)
 	button(jump,L10n.t("1D / ключи"),L10n.t("Открыть назначение ключей и дорожки"),activate.bind("keys"))
@@ -156,6 +169,10 @@ func setup():
 	sheet.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	scroll.add_child(sheet)
 	sheet.add_child(shared_box)
+	advanced.text=L10n.pair("Подробные дорожки","Detailed tracks")
+	advanced.tooltip_text=L10n.pair("Показать отдельные дорожки формы и источники","Show internal shape tracks and sources")
+	advanced.toggled.connect(func(_value):schedule())
+	sheet.add_child(advanced)
 	rows.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	sheet.add_child(rows)
 	rows.add_theme_constant_override("separation",1)
@@ -169,6 +186,7 @@ func setup():
 
 func close():
 	cancel_shared_drag()
+	if is_instance_valid(pin_box):pin_box.queue_free()
 	alive=false
 	host.remove_dock(dock)
 	dock.queue_free()
@@ -379,13 +397,17 @@ func refresh():
 	queued=false
 	if not alive:return
 	update_nav()
+	refresh_pins()
 	if not dock.is_visible_in_tree():return
 	var f=host.influences
 	var fx=f.panel.is_visible_in_tree()
 	var xy=host.clips.is_visible_in_tree() and host.clips.pad.active()
-	scope.get_parent().visible=not fx and not xy
-	shared_box.visible=not xy
-	if not xy:refresh_shared()
+	scope.get_parent().visible=true
+	create_control.disabled=not can_new_shared()
+	shared_box.visible=true
+	refresh_shared()
+	advanced.visible=not fx and not xy
+	rows.visible=fx or xy or advanced.button_pressed or shared_source_list.is_empty()
 	if xy:
 		poses(host.clips)
 		return
@@ -414,11 +436,11 @@ func refresh():
 	var k=host.keys
 	var preview=host.motors.is_visible_in_tree() or host.clips.is_visible_in_tree()
 	var held=host.workspace.key_held()
-	scope.text=(L10n.t("Выбор") if scope.button_pressed else L10n.t("Все"))+"  ·  "+str(keys.size())
+	scope.text=(L10n.t("Выбор") if scope.button_pressed else L10n.t("Все"))+"  ·  "+str(shared_source_list.size() if not shared_source_list.is_empty() else keys.size())
 	snapshot.disabled=preview or held or not keys
 	info.text=L10n.t("Ключ приостановлен · только чтение") if host.workspace.key_held() else (L10n.t("Просмотр  ·  текущая поза") if preview else L10n.t("Параметры фигуры"))
-	note.text=L10n.t("Выберите рисунок с ключами") if not keys else L10n.t("Имя → ключи     ▶ → моторчик")
-	if preview:note.text=L10n.t("Ключи формы  →  выход")
+	note.text=L10n.pair("Выберите рисунки → + Параметр","Select artwork → + Parameter") if shared_source_list.is_empty() and not keys else L10n.pair("Имя → ключи · меню → на холст, анимация","Name → keys · menu → pin, animate")
+	if preview:note.text=L10n.pair("Предпросмотр управляет позой; выйдите для ручной правки","Preview owns the pose; exit to adjust manually")
 	for t in visible_tracks:
 		if not is_instance_valid(t.node):continue
 		var controls=widgets[t.key]
@@ -634,7 +656,7 @@ func refresh_shared():
 			var users=shared_targets(n)
 			if not scope.button_pressed or users.any(func(a):return selected.any(func(s):return s==a or s==n or s.is_ancestor_of(a))):
 				list.append(n)
-	if not shared_drag.is_empty() and (not list.has(shared_drag.source) or not shared_ok(shared_drag.source) or host.group_keys.active):
+	if not shared_drag.is_empty() and ((not list.has(shared_drag.source) and not is_pinned(shared_drag.source)) or not shared_ok(shared_drag.source) or host.group_keys.active):
 		cancel_shared_drag()
 	var sig=str(list)
 	if sig!=shared_signature:
@@ -647,8 +669,11 @@ func refresh_shared():
 			var caption=label(shared_box,L10n.t("Общие действия"))
 			caption.modulate=MINT
 		for n in list:
+			var group=VBoxContainer.new()
+			group.add_theme_constant_override("separation",1)
+			shared_box.add_child(group)
 			var row=HBoxContainer.new()
-			shared_box.add_child(row)
+			group.add_child(row)
 			var name=button(row,n.parameter_title,L10n.t("Открыть все рисунки этого параметра"),shared_edit.bind(n))
 			name.flat=true
 			name.clip_text=true
@@ -668,7 +693,20 @@ func refresh_shared():
 			v.custom_minimum_size.x=48*scale
 			v.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 			row.add_child(v)
-			shared_widgets[n]=[name,slider,v]
+			var menu=MenuButton.new()
+			menu.text="⋯"
+			menu.tooltip_text=L10n.pair("Действия параметра","Parameter actions")
+			row.add_child(menu)
+			var popup=menu.get_popup()
+			for action in [L10n.pair("Править ключи","Edit keys"),L10n.pair("Назначить выбранным","Assign to selected"),L10n.pair("Выбрать связанные рисунки","Select affected artwork"),L10n.pair("На таймлайн","Animate"),L10n.pair("Закрепить на холсте","Pin on canvas"),L10n.pair("В нейтраль","Reset to neutral"),L10n.pair("Моторчик","Motor")]:
+				popup.add_item(action)
+			popup.set_item_as_checkable(4,true)
+			menu.about_to_popup.connect(func():update_shared_menu(popup,n))
+			popup.id_pressed.connect(func(i):shared_command(i,n))
+			var marks=label(group,"")
+			marks.add_theme_font_size_override("font_size",int(11*scale))
+			marks.modulate=DIM
+			shared_widgets[n]=[name,slider,v,menu,marks]
 	shared_source_list=list
 	for n in list:
 		if not is_instance_valid(n):continue
@@ -679,6 +717,173 @@ func refresh_shared():
 		controls[1].editable=shared_ok(n)
 		controls[1].set_value_no_signal(n.value)
 		controls[2].text=str(roundi(n.value))+"%"
+		var marks=shared_marks(n)
+		controls[4].text=L10n.pair("Ключи: ","Keys: ")+", ".join(marks)
+		controls[4].tooltip_text=controls[4].text
+
+func can_new_shared():
+	if host.group_keys.active or host.workspace.key_held() or host.keys.editing() or host.motors.is_visible_in_tree() or host.clips.is_visible_in_tree():return false
+	return not host.group_keys.candidates(EditorInterface.get_selection().get_selected_nodes()).is_empty()
+
+func new_shared():
+	if not can_new_shared():return
+	activate("group_keys")
+	var g=host.group_keys
+	var index=g.bones.find(null)
+	if index<0:return
+	g.source.select(index)
+	g.source_selected(index)
+	g.title.text=""
+	g.title.grab_focus()
+
+func shared_marks(n):
+	var values=[0]
+	var token=str(n.get_meta(Param.ID,""))
+	for a in shared_targets(n):
+		var p=a.parameters[token]
+		for track in p.get("tracks",{}).values():
+			for k in track:
+				if not values.has(k):values.append(k)
+		for channel in p.get("channels",{}).values():
+			for k in channel.get("samples",{}):
+				if not values.has(k):values.append(k)
+	values.sort()
+	var result=PackedStringArray()
+	for k in values:result.append(str(k))
+	return result
+
+func update_shared_menu(popup,n):
+	var ok=shared_ok(n)
+	popup.set_item_disabled(0,not ok)
+	popup.set_item_disabled(1,not ok or not can_new_shared())
+	popup.set_item_disabled(2,not ok or shared_targets(n).is_empty())
+	popup.set_item_disabled(3,not ok or host.group_keys.active)
+	popup.set_item_checked(4,is_pinned(n))
+	popup.set_item_disabled(5,not ok or host.group_keys.active)
+	popup.set_item_disabled(6,not ok or host.group_keys.active)
+
+func shared_command(i,n):
+	if not is_instance_valid(n):return
+	if i==4:
+		toggle_pin(n)
+		return
+	if not shared_ok(n):return
+	match i:
+		0:shared_edit(n)
+		1:
+			if not can_new_shared():return
+			activate("group_keys")
+			var g=host.group_keys
+			var index=g.bones.find(n)
+			if index>=0:
+				g.source.select(index)
+				g.source_selected(index)
+		2:
+			if not host.group_keys.active:host.picking.select_nodes(shared_targets(n))
+		3:
+			if host.group_keys.active:return
+			activate("clips")
+			host.clips.channels.select_parameter(n)
+		5:
+			if not host.group_keys.active:shared_adjust(0,n)
+		6:
+			if host.group_keys.active:return
+			host.motors.request=[n,"shared"]
+			activate("motors")
+
+func pin_key(root):
+	var scene=EditorInterface.get_edited_scene_root()
+	if not is_instance_valid(root) or not is_instance_valid(scene) or not (root==scene or scene.is_ancestor_of(root)):return ""
+	if scene.scene_file_path=="":return str(scene.get_instance_id())+":"+str(root.get_instance_id())
+	return (scene.scene_file_path+"|"+str(scene.get_path_to(root))).md5_text()
+
+func pins_for(root):
+	var key=pin_key(root)
+	if key=="":return []
+	if not pin_state.has(key):
+		pin_state[key]=EditorInterface.get_editor_settings().get_project_metadata("atelier_pinned_parameters",key,[])
+	return pin_state[key]
+
+func is_pinned(n):
+	return is_instance_valid(n) and pins_for(Param.source_figure(n)).has(str(n.get_meta(Param.ID,"")))
+
+func toggle_pin(n):
+	var root=Param.source_figure(n)
+	var key=pin_key(root)
+	if key=="" or Param.find_source(root,str(n.get_meta(Param.ID,"")))!=n:return
+	var ids=pins_for(root)
+	var id=str(n.get_meta(Param.ID,""))
+	if ids.has(id):ids.erase(id)
+	else:ids.append(id)
+	pin_state[key]=ids
+	if EditorInterface.get_edited_scene_root().scene_file_path!="":EditorInterface.get_editor_settings().set_project_metadata("atelier_pinned_parameters",key,ids)
+	pin_hidden=false
+	refresh_pins()
+
+func setup_pins():
+	var canvas=host.edit_screen.canvas
+	if pin_box.get_parent()!=null:return
+	canvas.add_child(pin_box)
+	pin_box.name="PinnedParameters"
+	pin_box.mouse_filter=Control.MOUSE_FILTER_STOP
+	pin_box.add_child(pin_rows)
+	pin_box.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	pin_box.position=Vector2(12,12)*scale
+	pin_box.custom_minimum_size.x=238*scale
+	pin_box.hide()
+
+func refresh_pins():
+	if not alive or not is_instance_valid(host.edit_screen.canvas) or not host.edit_screen.canvas.is_inside_tree():return
+	if pin_box.get_parent()==null:setup_pins()
+	var root=shared_current_figure()
+	var list=[]
+	if host.edit_screen.active and is_instance_valid(root):
+		for id in pins_for(root):
+			var n=Param.find_source(root,id)
+			if n is Param.Shared:list.append(n)
+	var sig=str(list)
+	if sig!=pin_signature:
+		pin_signature=sig
+		for c in pin_rows.get_children():
+			pin_rows.remove_child(c)
+			c.queue_free()
+		pin_widgets.clear()
+		if not list.is_empty():
+			var header=HBoxContainer.new()
+			pin_rows.add_child(header)
+			label(header,L10n.pair("Параметры","Parameters")).modulate=MINT
+			button(header,"×",L10n.pair("Скрыть закреплённые ползунки","Hide pinned sliders"),func():pin_hidden=true;pin_box.hide())
+		for n in list:
+			var row=HBoxContainer.new()
+			pin_rows.add_child(row)
+			var t=label(row,n.parameter_title)
+			t.custom_minimum_size.x=76*scale
+			t.tooltip_text=n.parameter_title
+			var slider=HSlider.new()
+			slider.focus_mode=Control.FOCUS_NONE
+			slider.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+			slider.custom_minimum_size.x=96*scale
+			slider.min_value=-100
+			slider.max_value=100
+			slider.step=1
+			slider.tick_count=3
+			slider.drag_started.connect(shared_start.bind(n))
+			slider.value_changed.connect(shared_adjust.bind(n))
+			slider.drag_ended.connect(shared_finish.bind(n))
+			row.add_child(slider)
+			var v=Label.new()
+			v.custom_minimum_size.x=45*scale
+			row.add_child(v)
+			button(row,"×",L10n.pair("Открепить","Unpin"),toggle_pin.bind(n))
+			pin_widgets[n]=[slider,v]
+	pin_box.visible=not list.is_empty() and not pin_hidden and host.edit_screen.canvas.size.x>=290*scale
+	pin_toggle.visible=not list.is_empty()
+	pin_toggle.text=L10n.pair("Показать ползунки на холсте","Show canvas sliders") if pin_hidden else L10n.pair("Скрыть ползунки на холсте","Hide canvas sliders")
+	for n in list:
+		var w=pin_widgets[n]
+		w[0].editable=shared_ok(n)
+		w[0].set_value_no_signal(n.value)
+		w[1].text=str(roundi(n.value))+"%"
 
 func refresh_effect_preview(control):
 	if not is_instance_valid(host):return
@@ -703,4 +908,7 @@ func shared_current_figure():
 	var nodes=EditorInterface.get_selection().get_selected_nodes()
 	if not nodes.is_empty():return Param.selection_figure(nodes)
 	var scene=EditorInterface.get_edited_scene_root()
-	return scene if is_instance_valid(scene) and scene.has_meta("atelier_group") else null
+	if is_instance_valid(scene) and scene.has_meta("atelier_group"):return scene
+	# Keep the current figure for an empty selection only, not for foreign nodes.
+	if is_instance_valid(scene) and is_instance_valid(host.rig.root) and scene.is_ancestor_of(host.rig.root):return host.rig.root
+	return null

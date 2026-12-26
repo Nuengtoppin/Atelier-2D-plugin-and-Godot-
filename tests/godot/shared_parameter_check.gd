@@ -168,10 +168,11 @@ static func check(host):
 	assert(not g.begin() and not g.active)
 	host.picking.select_nodes([silk,light,stripe])
 	assert(Param.selection_figure(EditorInterface.get_selection().get_selected_nodes())==figure)
-	w.layers.run("group_keys")
+	w.desk.create_control.pressed.emit()
 	assert(g.members.size()==3 and g.source.item_count>0)
 	var new_index=g.bones.find(null)
-	select_item(g.source,new_index)
+	assert(g.source.selected==new_index)
+	print("PASS parameter workflow: centralized + Parameter opens one shared driver for selected artwork")
 	g.title.text="Растяжение"
 	g.begin_button.pressed.emit()
 	assert(g.active and g.bone is Param.Shared and g.bone.value==0)
@@ -314,6 +315,42 @@ static func check(host):
 	assert(control.value==100)
 	host.focus(stripe)
 	print("PASS shared: preview slider remains in effect context, signed interpolation; stale context cancels transient drag; same-Figure multiselect preserves driver")
+	# Actual Edit screen, one shared object on both native sliders. No duplicate data.
+	EditorInterface.set_main_screen_editor("Edit")
+	for i in 12:await tree.process_frame
+	assert(host.edit_screen.active)
+	w.run("pick")
+	host.focus(stripe)
+	w.desk.refresh_shared()
+	w.desk.toggle_pin(control)
+	w.desk.refresh_pins()
+	assert(w.desk.pin_widgets.has(control) and w.desk.pin_box.visible)
+	var pin=w.desk.pin_widgets[control][0]
+	assert(pin.editable)
+	pin.drag_started.emit()
+	pin.value=50
+	pin.drag_ended.emit(true)
+	assert(control.value==50 and equal(snapshot(silk),cases[50][0]))
+	w.desk.refresh_shared()
+	assert(w.desk.shared_widgets[control][1].value==50)
+	history.undo()
+	assert(control.value==100)
+	history.redo()
+	assert(control.value==50)
+	w.desk.shared_widgets[control][1].value=100
+	w.desk.refresh_pins()
+	assert(pin.value==100)
+	host.focus(root)
+	w.desk.refresh_pins()
+	assert(w.desk.pin_widgets.is_empty())
+	host.focus(stripe)
+	w.desk.refresh_pins()
+	assert(w.desk.pin_widgets.has(control))
+	w.desk.toggle_pin(control)
+	assert(w.desk.pin_widgets.is_empty())
+	EditorInterface.set_main_screen_editor("2D")
+	for i in 5:await tree.process_frame
+	print("PASS parameter workflow: pinned canvas slider and dock share driver; one history step, selection safety, unpin")
 	# Motion explicit override wins, but author data and other targets stay intact.
 	silk.drive({"warp":90})
 	assert(silk.parameter_value("warp",100)==90 and stripe.parameter_value("slide",50)==85 and control.value==100)
@@ -410,6 +447,41 @@ static func check(host):
 	w.run("pick")
 	assert(equal(snapshot(silk),cases[100][0]))
 	print("PASS motion: existing property motor preview overrides and restores, no per-Art motor duplicate for named source")
+	# The shared menu jumps to the actual numeric parameter channel, not a second driver.
+	host.focus(silk)
+	w.desk.shared_command(3,control)
+	assert(clips.is_visible_in_tree() and clips.channels.kind()=="parameter")
+	clips.title.text="Shared Control Preview"
+	clips.length.value=2
+	assert(press(clips,LocaleText.t("+ Клип")))
+	assert(clips.channels.target.selected>=0 and clips.channels.paths[clips.channels.target.selected]==str(figure.get_path_to(control)))
+	clips.seek(0)
+	clips.channels.numeric.value=0
+	clips.channels.write_key()
+	clips.seek(1)
+	clips.channels.numeric.value=100
+	clips.channels.write_key()
+	clips.seek(0.5)
+	assert(is_equal_approx(control.value,50))
+	assert(equal(snapshot(silk),cases[50][0]))
+	w.run("pick")
+	assert(control.value==100)
+	print("PASS parameter workflow: animate menu chooses existing source; time keys interpolate shared geometry and restore base")
+	host.focus(silk)
+	w.desk.shared_command(6,control)
+	assert(m.is_visible_in_tree() and m.picked>=0 and m.entries[m.picked].node==control and m.entries[m.picked].kind=="shared")
+	m.low.value=0
+	m.high.value=100
+	m.entries[m.picked].meter.value=0.5
+	assert(is_equal_approx(control.value,50))
+	assert(equal(snapshot(silk),cases[50][0]))
+	m.command("reset",-2)
+	assert(control.value==100)
+	m.save()
+	assert(controller.motors.values().any(func(c):return c.kind=="shared"))
+	w.run("pick")
+	assert(control.value==100)
+	print("PASS parameter workflow: one named shared motor drives the real slider; reset, save and leave restore base")
 	var controller_path=str(root.get_path_to(controller))
 	var paths=[str(root.get_path_to(silk)),str(root.get_path_to(light)),str(root.get_path_to(stripe))]
 	var control_path=str(root.get_path_to(control))

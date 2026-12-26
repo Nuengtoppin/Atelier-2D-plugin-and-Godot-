@@ -1,0 +1,465 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" uid="uid://bsidl0aqr3y7v" path="res://addons/atelier/runtime/layer.gd" id="1_cmwnp"]
+[ext_resource type="Script" uid="uid://y66ohtysqi8g" path="res://addons/atelier/runtime/art.gd" id="2_lq507"]
+[ext_resource type="Script" uid="uid://cx068qy1dvre1" path="res://addons/atelier/runtime/warp.gd" id="3_7urxj"]
+[ext_resource type="Script" uid="uid://dutgv77ot30lm" path="res://addons/atelier/runtime/shape.gd" id="4_pjinr"]
+[ext_resource type="Script" uid="uid://vs4h7yx5235h" path="res://addons/atelier/runtime/shared_parameter.gd" id="5_vgq36"]
+[ext_resource type="Script" uid="uid://3vf5o5vej8xg" path="res://addons/atelier/runtime/motion/controller.gd" id="6_0p7bf"]
+
+[sub_resource type="Resource" id="Resource_k84vk"]
+resource_local_to_scene = true
+script = ExtResource("3_7urxj")
+grid = {
+"box": Rect2(152, 64.5, 116, 320.5),
+"delta": PackedVector2Array(0, 0, 0, 0, 0, 0, 0, 0, 7, -3, 0, 0, 0, 0, 0, 0, 0, 0),
+&"smooth": true,
+"x": PackedFloat32Array(0, 0.5, 1),
+"y": PackedFloat32Array(0, 0.5, 1)
+}
+
+[sub_resource type="Curve2D" id="Curve2D_22s1r"]
+_data = {
+"points": PackedVector2Array(0, 0, 18, -6, 183, 79, -18, -6, 0, 0, 237, 79, 0, 0, 0, 0, 258, 316, 0, 0, 0, 0, 210, 375, 0, 0, 0, 0, 162, 316)
+}
+point_count = 5
+
+[sub_resource type="Resource" id="Resource_pxtg7"]
+script = ExtResource("4_pjinr")
+svg_id = "Silk"
+point_ids = PackedStringArray("5ukk7", "es0li", "jumoi", "iwxkx", "me31b")
+layers = PackedStringArray("Tie", "Blade")
+curve = SubResource("Curve2D_22s1r")
+closed = true
+fill = Color(0.09803922, 0.5372549, 0.5921569, 1)
+stroke = Color(0.03529412, 0.14901961, 0.22352941, 1)
+width = 5.0
+
+[sub_resource type="Curve2D" id="Curve2D_ta40b"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, 187, 109, 0, 0, 0, 0, 200, 109, 0, 0, 0, 0, 185, 319, 0, 0, 0, 0, 168, 312)
+}
+point_count = 4
+
+[sub_resource type="Resource" id="Resource_f8t8x"]
+script = ExtResource("4_pjinr")
+svg_id = "Light"
+point_ids = PackedStringArray("cstd6", "ciex6", "mb6j1", "yfbll")
+layers = PackedStringArray("Tie", "Blade")
+curve = SubResource("Curve2D_ta40b")
+closed = true
+fill = Color(0.34509805, 0.8235294, 0.75686276, 1)
+stroke = Color(1, 1, 1, 0)
+width = 1.0
+
+[sub_resource type="Curve2D" id="Curve2D_pf7cm"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, 174, 237, 0, 0, 0, 0, 245, 192, 0, 0, 0, 0, 247, 218, 0, 0, 0, 0, 171, 266)
+}
+point_count = 4
+
+[sub_resource type="Resource" id="Resource_k2n2b"]
+script = ExtResource("4_pjinr")
+svg_id = "Stripe"
+point_ids = PackedStringArray("vfg8k", "wgb6a", "kddxy", "kfcsr")
+layers = PackedStringArray("Tie", "Blade")
+curve = SubResource("Curve2D_pf7cm")
+closed = true
+fill = Color(1, 0.7019608, 0.39607844, 1)
+stroke = Color(1, 1, 1, 0)
+width = 1.0
+
+[sub_resource type="Curve2D" id="Curve2D_l8ky2"]
+_data = {
+"points": PackedVector2Array(0, 0, 38, -10.666668, 153, 48, -38, -10.666668, 0, 0, 267, 48, 0, 0, -16.666672, 8, 235, 113, 16.666672, 8, 0, 0, 185, 113)
+}
+point_count = 4
+
+[sub_resource type="Resource" id="Resource_g7f5n"]
+script = ExtResource("4_pjinr")
+svg_id = "Cap"
+point_ids = PackedStringArray("gcl2g", "odkq1", "sfebo", "fuh7r")
+layers = PackedStringArray("Tie", "Knot")
+curve = SubResource("Curve2D_l8ky2")
+closed = true
+fill = Color(0.21176471, 0.72156864, 0.69803923, 1)
+stroke = Color(0.03529412, 0.14901961, 0.22352941, 1)
+width = 5.0
+
+[sub_resource type="Curve2D" id="Curve2D_1vi2c"]
+_data = {
+"points": PackedVector2Array(0, 0, 31.333328, -8.666668, 163, 53, -30.666672, -8.666668, 0, 0, 256, 53, 0, 0, -28, -7.333332, 252, 62, 28.666672, -7.333332, 0, 0, 167, 62)
+}
+point_count = 4
+
+[sub_resource type="Resource" id="Resource_768wi"]
+script = ExtResource("4_pjinr")
+svg_id = "Edge"
+point_ids = PackedStringArray("2fybd", "n0ban", "un1aw", "7e6m6")
+layers = PackedStringArray("Tie", "Knot")
+curve = SubResource("Curve2D_1vi2c")
+closed = true
+fill = Color(0.53333336, 0.92941177, 0.8117647, 1)
+stroke = Color(1, 1, 1, 0)
+width = 1.0
+
+[node name="Workshop" type="Node2D" unique_id=951190538]
+
+[node name="Figure" type="Node2D" parent="." unique_id=1521680647]
+metadata/atelier_group = true
+
+[node name="Skeleton2D" type="Skeleton2D" parent="Figure" unique_id=489757447]
+
+[node name="Bone_1" type="Bone2D" parent="Figure/Skeleton2D" unique_id=1523078003]
+position = Vector2(210, 85)
+rotation = 1.5707964
+rest = Transform2D(-4.371139e-08, 1, -1, -4.371139e-08, 210, 85)
+auto_calculate_length_and_angle = false
+length = 125.0
+bone_angle = 0.0
+metadata/title = "Bone 1"
+metadata/atelier_bone_id = "grgfo_1785297190723"
+
+[node name="Bone_2" type="Bone2D" parent="Figure/Skeleton2D/Bone_1" unique_id=533053946]
+position = Vector2(124.99999, -1.5258789e-05)
+rotation = 0.26179934
+rest = Transform2D(1, -4.371139e-08, 4.371139e-08, 1, 124.99999, -1.5258789e-05)
+auto_calculate_length_and_angle = false
+length = 135.0
+bone_angle = 0.0
+metadata/title = "Bone 2"
+metadata/atelier_bone_id = "7i2pk_1785414631239"
+
+[node name="tie" type="Node2D" parent="Figure" unique_id=1371746325]
+script = ExtResource("1_cmwnp")
+svg_source = {
+"file": "res://samples/tie.svg",
+"group_labels": {
+"/Tie": "Tie",
+"/Tie/Blade": "Blade",
+"/Tie/Knot": "Knot"
+},
+"hidden_groups": {
+"/Tie": false,
+"/Tie/Blade": false,
+"/Tie/Knot": false
+},
+"hidden_shapes": {
+"Cap": false,
+"Edge": false,
+"Light": false,
+"Silk": false,
+"Stripe": false
+},
+"id": "xots6",
+"items": {
+"Cap": {
+"auto": false,
+"base": {
+"fill": Color(0.21176471, 0.72156864, 0.69803923, 1),
+"geometry": [true, Vector2(153, 48), Vector2(0, 0), Vector2(38, -10.666668), Vector2(267, 48), Vector2(-38, -10.666668), Vector2(0, 0), Vector2(235, 113), Vector2(0, 0), Vector2(-16.666672, 8), Vector2(185, 113), Vector2(16.666672, 8), Vector2(0, 0)],
+"layers": PackedStringArray("Tie", "Knot"),
+"matrix": Transform2D(1, 0, 0, 1, 0, 0),
+"stroke": Color(0.03529412, 0.14901961, 0.22352941, 1),
+"width": 5.0
+},
+"id": "arqwt",
+"points": PackedStringArray("gcl2g", "odkq1", "sfebo", "fuh7r"),
+"split": false
+},
+"Edge": {
+"auto": false,
+"base": {
+"fill": Color(0.53333336, 0.92941177, 0.8117647, 1),
+"geometry": [true, Vector2(163, 53), Vector2(0, 0), Vector2(31.333328, -8.666668), Vector2(256, 53), Vector2(-30.666672, -8.666668), Vector2(0, 0), Vector2(252, 62), Vector2(0, 0), Vector2(-28, -7.333332), Vector2(167, 62), Vector2(28.666672, -7.333332), Vector2(0, 0)],
+"layers": PackedStringArray("Tie", "Knot"),
+"matrix": Transform2D(1, 0, 0, 1, 0, 0),
+"stroke": Color(1, 1, 1, 0),
+"width": 1.0
+},
+"id": "1f87i",
+"points": PackedStringArray("2fybd", "n0ban", "un1aw", "7e6m6"),
+"split": false
+},
+"Light": {
+"auto": false,
+"base": {
+"fill": Color(0.34509805, 0.8235294, 0.75686276, 1),
+"geometry": [true, Vector2(187, 109), Vector2(0, 0), Vector2(0, 0), Vector2(200, 109), Vector2(0, 0), Vector2(0, 0), Vector2(185, 319), Vector2(0, 0), Vector2(0, 0), Vector2(168, 312), Vector2(0, 0), Vector2(0, 0)],
+"layers": PackedStringArray("Tie", "Blade"),
+"matrix": Transform2D(1, 0, 0, 1, 0, 0),
+"stroke": Color(1, 1, 1, 0),
+"width": 1.0
+},
+"id": "2g53s",
+"points": PackedStringArray("cstd6", "ciex6", "mb6j1", "yfbll"),
+"split": false
+},
+"Silk": {
+"auto": false,
+"base": {
+"fill": Color(0.09803922, 0.5372549, 0.5921569, 1),
+"geometry": [true, Vector2(183, 79), Vector2(0, 0), Vector2(18, -6), Vector2(237, 79), Vector2(-18, -6), Vector2(0, 0), Vector2(258, 316), Vector2(0, 0), Vector2(0, 0), Vector2(210, 375), Vector2(0, 0), Vector2(0, 0), Vector2(162, 316), Vector2(0, 0), Vector2(0, 0)],
+"layers": PackedStringArray("Tie", "Blade"),
+"matrix": Transform2D(1, 0, 0, 1, 0, 0),
+"stroke": Color(0.03529412, 0.14901961, 0.22352941, 1),
+"width": 5.0
+},
+"id": "ayf53",
+"points": PackedStringArray("5ukk7", "es0li", "jumoi", "iwxkx", "me31b"),
+"split": false
+},
+"Stripe": {
+"auto": false,
+"base": {
+"fill": Color(1, 0.7019608, 0.39607844, 1),
+"geometry": [true, Vector2(174, 237), Vector2(0, 0), Vector2(0, 0), Vector2(245, 192), Vector2(0, 0), Vector2(0, 0), Vector2(247, 218), Vector2(0, 0), Vector2(0, 0), Vector2(171, 266), Vector2(0, 0), Vector2(0, 0)],
+"layers": PackedStringArray("Tie", "Blade"),
+"matrix": Transform2D(1, 0, 0, 1, 0, 0),
+"stroke": Color(1, 1, 1, 0),
+"width": 1.0
+},
+"id": "shou0",
+"points": PackedStringArray("vfg8k", "wgb6a", "kddxy", "kfcsr"),
+"split": false
+}
+},
+"order": ["Silk", "Light", "Stripe", "Cap", "Edge"],
+"shape_labels": {
+"Cap": "Cap",
+"Edge": "Edge",
+"Light": "Light",
+"Silk": "Silk",
+"Stripe": "Stripe"
+},
+"version": 2,
+"warnings": PackedStringArray()
+}
+metadata/artwork = true
+
+[node name="Tie" type="Node2D" parent="Figure/tie" unique_id=1675082411]
+script = ExtResource("1_cmwnp")
+metadata/artwork = true
+metadata/atelier_svg_folder = "/Tie"
+
+[node name="Blade" type="Node2D" parent="Figure/tie/Tie" unique_id=561989649]
+script = ExtResource("1_cmwnp")
+skin_data = {
+"bounds": Rect2(153.39, 65.89, 113.22, 317.72),
+"cells": Vector2i(4, 12),
+&"faces": PackedInt32Array(0, 25, 26, 1, 2, 3, 31, 28, 29, 39, 36, 37, 43, 45, 18, 11, 47, 10, 13, 14, 15, 15, 48, 13, 41, 44, 43, 34, 31, 32, 27, 29, 28, 0, 27, 25, 27, 0, 1, 31, 34, 33, 45, 17, 18, 49, 46, 47, 37, 8, 39, 29, 32, 31, 27, 1, 3, 36, 33, 34, 47, 44, 10, 25, 28, 24, 40, 18, 19, 34, 37, 36, 17, 45, 16, 3, 29, 27, 27, 28, 25, 28, 31, 30, 23, 24, 28, 28, 30, 23, 29, 3, 4, 33, 30, 31, 22, 23, 30, 30, 33, 22, 29, 5, 32, 5, 29, 4, 5, 6, 32, 33, 36, 35, 22, 35, 21, 35, 22, 33, 34, 32, 6, 36, 39, 38, 20, 21, 35, 35, 38, 20, 37, 34, 6, 38, 35, 36, 37, 6, 7, 38, 41, 40, 20, 40, 19, 40, 20, 38, 8, 37, 7, 41, 38, 39, 8, 9, 42, 40, 43, 18, 39, 42, 41, 43, 40, 41, 42, 39, 8, 44, 41, 42, 10, 42, 9, 43, 46, 45, 42, 10, 44, 46, 43, 44, 48, 45, 46, 45, 48, 16, 44, 47, 46, 47, 11, 12, 46, 49, 48, 12, 13, 49, 48, 15, 16, 13, 48, 49, 49, 47, 12),
+"maps": {
+"7i2pk_1785414631239": PackedFloat32Array(0.062223163, 0.038047407, 0.073675826, 0.11054407, 0.17833397, 0.28903428, 0.42904276, 0.5000079, 0.56343395, 0.67331344, 0.7618284, 0.82187116, 0.9120895, 0.9558057, 0.94333595, 0.9558057, 0.9120894, 0.82187104, 0.7618283, 0.673313, 0.5634337, 0.5000076, 0.4290425, 0.2890342, 0.17833388, 0.11054405, 0.07367582, 0.0536144, 0.10696931, 0.10888053, 0.25377202, 0.16694316, 0.25721288, 0.36669296, 0.36888933, 0.5008896, 0.50182605, 0.50086576, 0.66787267, 0.66536397, 0.76676494, 0.85082424, 0.76333517, 0.90196, 0.90016794, 0.9073423, 0.95019567, 0.9052455, 0.95883787, 0.9579767),
+"grgfo_1785297190723": PackedFloat32Array(0.9377768, 0.96195257, 0.9263241, 0.8894559, 0.82166606, 0.71096575, 0.57095724, 0.49999207, 0.43656605, 0.3266866, 0.23817158, 0.17812881, 0.087910466, 0.044194236, 0.05666409, 0.044194277, 0.08791056, 0.17812894, 0.23817174, 0.32668695, 0.43656632, 0.49999234, 0.57095754, 0.7109659, 0.8216661, 0.889456, 0.9263242, 0.9463856, 0.8930307, 0.8911194, 0.746228, 0.83305687, 0.74278706, 0.63330704, 0.63111067, 0.4991104, 0.49817395, 0.4991342, 0.33212733, 0.334636, 0.2332351, 0.14917575, 0.23666486, 0.09803995, 0.09983204, 0.0926577, 0.0498043, 0.094754554, 0.041162148, 0.042023256)
+},
+&"order": ["grgfo_1785297190723", "7i2pk_1785414631239"],
+&"rings": [PackedInt32Array(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26)],
+&"vertices": PackedVector2Array(185.67513, 75.54479, 213.47905, 72.07194, 239.34258, 77.11283, 241.70227, 103.74367, 244.06197, 130.37451, 246.42166, 157.00534, 248.78136, 183.63618, 251.14105, 210.26703, 253.50075, 236.89786, 255.86044, 263.52872, 258.22015, 290.15955, 260.57983, 316.79037, 243.7199, 337.51407, 226.85994, 358.23773, 210, 378.96143, 193.14006, 358.23773, 176.2801, 337.51407, 159.42017, 316.79037, 161.77986, 290.15955, 164.13956, 263.5287, 166.49925, 236.89786, 168.85895, 210.26703, 171.21864, 183.63617, 173.57834, 157.00534, 175.93803, 130.3745, 178.29773, 103.74367, 180.65742, 77.11283, 210.33684, 110.25944, 197.60767, 135.71777, 223.06601, 135.71777, 184.8785, 161.17612, 210.33684, 161.17612, 235.79517, 161.17612, 197.60767, 186.63443, 223.06601, 186.63443, 184.8785, 212.09277, 210.33684, 212.09277, 235.79517, 212.09277, 197.60767, 237.55112, 223.06601, 237.55112, 184.8785, 263.00943, 210.33684, 263.00943, 235.79517, 263.00943, 197.60767, 288.46777, 223.06601, 288.46777, 184.8785, 313.92612, 210.33684, 313.92612, 235.79517, 313.92612, 197.60767, 339.38443, 223.06601, 339.38443)
+}
+metadata/artwork = true
+metadata/atelier_svg_folder = "/Tie/Blade"
+metadata/atelier_motion_id = "qg56g"
+
+[node name="Silk" type="Node2D" parent="Figure/tie/Tie/Blade" unique_id=1196647721 node_paths=PackedStringArray("warp_space")]
+script = ExtResource("2_lq507")
+warp_space = NodePath("..")
+warp = SubResource("Resource_k84vk")
+parameters = {
+"dpg68_1871431418274": {
+"channels": {
+"warp": {
+"base": 100.0,
+"samples": {
+100: 25.0
+}
+}
+},
+"title": "Растяжение",
+"tracks": {
+"Silk": {
+100: PackedVector2Array(15, -9, 0, 0, 0, 0, 0, 0, 0, 0)
+}
+}
+}
+}
+document = {
+"item_id": "ayf53",
+"shapes": [SubResource("Resource_pxtg7")],
+"source_id": "xots6"
+}
+metadata/artwork = true
+
+[node name="Light" type="Node2D" parent="Figure/tie/Tie/Blade" unique_id=860830272 node_paths=PackedStringArray("warp_space")]
+script = ExtResource("2_lq507")
+warp_space = NodePath("..")
+warp = SubResource("Resource_k84vk")
+parameters = {
+"dpg68_1871431418274": {
+"title": "Растяжение",
+"tracks": {
+"Light": {
+100: PackedVector2Array(8, 5, 0, 0, 0, 0, 0, 0)
+}
+}
+}
+}
+document = {
+"item_id": "2g53s",
+"shapes": [SubResource("Resource_f8t8x")],
+"source_id": "xots6"
+}
+metadata/artwork = true
+
+[node name="Stripe" type="Node2D" parent="Figure/tie/Tie/Blade" unique_id=1712393404 node_paths=PackedStringArray("warp_space", "slide_guide")]
+script = ExtResource("2_lq507")
+warp_space = NodePath("..")
+warp = SubResource("Resource_k84vk")
+slide_guide = NodePath("../Silk")
+effects = {
+&"orders": {
+"Stripe": []
+},
+&"slide": {
+&"anchor_id": "wgb6a",
+"count": 4,
+"enabled": true,
+"guide": "Silk",
+"hi": 100.0,
+"index": 1,
+"lo": 0.0,
+"mode": 1,
+"priority": 50,
+"radius": 1.0,
+"source": "Stripe",
+"strength": 100.0
+}
+}
+parameters = {
+"dpg68_1871431418274": {
+"channels": {
+"slide": {
+"base": 50.0,
+"samples": {
+100: 85.0
+}
+}
+},
+"title": "Растяжение",
+"tracks": {}
+}
+}
+document = {
+"item_id": "shou0",
+"shapes": [SubResource("Resource_k2n2b")],
+"source_id": "xots6"
+}
+metadata/artwork = true
+metadata/atelier_motion_id = "s85te"
+
+[node name="Knot" type="Node2D" parent="Figure/tie/Tie" unique_id=1387863000]
+script = ExtResource("1_cmwnp")
+metadata/artwork = true
+metadata/atelier_svg_folder = "/Tie/Knot"
+
+[node name="Cap" type="Node2D" parent="Figure/tie/Tie/Knot" unique_id=125870940]
+script = ExtResource("2_lq507")
+document = {
+"item_id": "arqwt",
+"shapes": [SubResource("Resource_g7f5n")],
+"source_id": "xots6"
+}
+metadata/artwork = true
+
+[node name="Edge" type="Node2D" parent="Figure/tie/Tie/Knot" unique_id=895977925]
+script = ExtResource("2_lq507")
+document = {
+"item_id": "1f87i",
+"shapes": [SubResource("Resource_768wi")],
+"source_id": "xots6"
+}
+metadata/artwork = true
+
+[node name="Растяжение" type="Node" parent="Figure" unique_id=1615987325]
+script = ExtResource("5_vgq36")
+parameter_title = "Растяжение"
+value = 100.0
+metadata/atelier_bone_id = "dpg68_1871431418274"
+metadata/atelier_motion_id = "mhiqi"
+
+[node name="AtelierMotion" type="Node" parent="Figure" unique_id=1047168695]
+script = ExtResource("6_0p7bf")
+clips = {
+"Shared Control Preview": {
+&"channels": [{
+"keys": {
+0.0: 0.0,
+1.0: 100.0
+},
+"kind": "parameter",
+"label": "Parameter · Растяжение",
+"path": "Растяжение"
+}],
+"duration": 1.9999999999999998,
+"fps": 24.0,
+"frames": 48,
+"tracks": {}
+},
+"Tie XY": {
+"duration": 3.0,
+"fps": 24.0,
+"frames": 72,
+"tracks": {
+"qg56g/warp": {
+"id": "qg56g",
+"kind": "warp",
+"label": "Warp · Blade",
+&"links": [],
+"samples": {
+Vector2(-100, -100): 100.0,
+Vector2(-100, 0): 100.0,
+Vector2(-100, 100): 100.0,
+Vector2(0, -100): 100.0,
+Vector2(0, 0): 100.0,
+Vector2(0, 100): 100.0,
+Vector2(100, -100): 100.0,
+Vector2(100, 0): 100.0,
+Vector2(100, 100): 70.0
+},
+"source": "xy",
+&"triangles": [[Vector2(-100, -100), Vector2(0, -100), Vector2(0, 0)], [Vector2(-100, -100), Vector2(0, 0), Vector2(-100, 0)], [Vector2(0, -100), Vector2(100, -100), Vector2(0, 0)], [Vector2(100, -100), Vector2(100, 0), Vector2(0, 0)], [Vector2(-100, 0), Vector2(0, 0), Vector2(-100, 100)], [Vector2(0, 0), Vector2(0, 100), Vector2(-100, 100)], [Vector2(0, 0), Vector2(100, 0), Vector2(100, 100)], [Vector2(0, 0), Vector2(100, 100), Vector2(0, 100)]]
+},
+"s85te/slide": {
+"id": "s85te",
+"kind": "slide",
+"label": "Seam travel · Stripe",
+&"links": [],
+"samples": {
+Vector2(-100, -100): 50.0,
+Vector2(-100, 0): 50.0,
+Vector2(-100, 100): 50.0,
+Vector2(0, -100): 50.0,
+Vector2(0, 0): 50.0,
+Vector2(0, 100): 50.0,
+Vector2(100, -100): 50.0,
+Vector2(100, 0): 50.0,
+Vector2(100, 100): 20.0
+},
+"source": "xy",
+&"triangles": [[Vector2(-100, -100), Vector2(0, -100), Vector2(0, 0)], [Vector2(-100, -100), Vector2(0, 0), Vector2(-100, 0)], [Vector2(0, -100), Vector2(100, -100), Vector2(0, 0)], [Vector2(100, -100), Vector2(100, 0), Vector2(0, 0)], [Vector2(-100, 0), Vector2(0, 0), Vector2(-100, 100)], [Vector2(0, 0), Vector2(0, 100), Vector2(-100, 100)], [Vector2(0, 0), Vector2(100, 0), Vector2(100, 100)], [Vector2(0, 0), Vector2(100, 100), Vector2(0, 100)]]
+}
+}
+}
+}
+motors = {
+"mhiqi/shared/": {
+"clip": "",
+"curve": "ease",
+"high": 100.0,
+"id": "mhiqi",
+"kind": "shared",
+"label": "Растяжение",
+"low": 0.0,
+"mode": "swing",
+"seconds": 1.5
+}
+}

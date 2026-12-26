@@ -131,6 +131,11 @@ func go_to(timed):
 	if picked<0:return
 	var e=entries[picked]
 	var node=e.node
+	if e.kind=="shared":
+		host.workspace.run("pick")
+		if timed:host.workspace.desk.shared_command(3,node)
+		else:host.workspace.desk.shared_edit(node)
+		return
 	if e.kind=="warp" and e.drawings:node=e.drawings[0]
 	host.focus(node)
 	host.workspace.run("clips" if timed else "keys")
@@ -166,11 +171,12 @@ func sync(force=false):
 	if not is_visible_in_tree() or busy:return
 	var figure=host.rig.root
 	var nodes=figure.find_children("*","Node2D",true,false) if is_instance_valid(figure) else []
+	var shared=figure.find_children("*","",true,false).filter(func(n):return n is Art.Param.Shared and Art.Param.source_figure(n)==figure) if is_instance_valid(figure) else []
 	var saved=null
 	if is_instance_valid(figure):
 		for child in figure.get_children():
 			if child is Controller:saved=child
-	var sig=str([figure,nodes,saved,hash(saved.motors) if saved else 0,hash(saved.clips) if saved else 0])
+	var sig=str([figure,nodes,shared,saved,hash(saved.motors) if saved else 0,hash(saved.clips) if saved else 0])
 	if not force and sig==signature:
 		all_auto.set_pressed_no_signal(saved and saved.auto_motors)
 		return
@@ -188,6 +194,11 @@ func sync(force=false):
 		n.queue_free()
 	all_auto.set_pressed_no_signal(owner_motor and owner_motor.auto_motors)
 	all_auto.disabled=not owner_motor or owner_motor.motors.is_empty()
+	for control in shared:
+		if Art.Param.find_source(figure,str(control.get_meta(Art.Param.ID,"")))!=control or host.workspace.layers.protected(control):continue
+		var related=host.workspace.desk.shared_targets(control)
+		if related.is_empty() or related.any(func(a):return host.workspace.layers.protected(a)):continue
+		add_target(control,"shared",control.parameter_title,[control],-100,100)
 	for art in nodes:
 		if not art is Art or art.figure!=figure:continue
 		for token in art.parameters:

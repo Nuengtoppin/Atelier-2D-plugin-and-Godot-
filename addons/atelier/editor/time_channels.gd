@@ -18,6 +18,7 @@ var stream
 var paths=[]
 var active=-1
 var waveform={}
+var pending_parameter:Node
 
 func setup(panel):
 	ui=panel
@@ -56,6 +57,12 @@ func clip():
 	if is_instance_valid(ui.motor) and ui.motor.clips.has(ui.selected):return ui.motor.clips[ui.selected]
 	return {}
 
+func select_parameter(control):
+	if not is_instance_valid(control) or not is_instance_valid(ui.figure) or not ui.figure.is_ancestor_of(control):return
+	pending_parameter=control
+	kinds.select(Types.NAMES.keys().find("parameter"))
+	refresh()
+
 func refresh():
 	var id=kind()
 	var previous=paths[target.selected] if target.selected>=0 and target.selected<paths.size() else null
@@ -64,6 +71,8 @@ func refresh():
 	active=-1
 	visible=not clip().is_empty()
 	if not visible:return
+	if is_instance_valid(pending_parameter):
+		if not is_instance_valid(ui.figure) or not ui.figure.is_ancestor_of(pending_parameter) or id!="parameter":pending_parameter=null
 	var scene=EditorInterface.get_edited_scene_root()
 	var f=ui.figure
 	var special=id in ["event","audio"]
@@ -76,7 +85,8 @@ func refresh():
 		var path=str(f.get_path_to(n))
 		paths.append(path)
 		target.add_item(str(path))
-		if path==previous or (previous==null and n==ui.host.chosen):target.select(paths.size()-1)
+		if path==previous or (previous==null and n==ui.host.chosen) or n==pending_parameter:target.select(paths.size()-1)
+	pending_parameter=null
 	options()
 
 func options():

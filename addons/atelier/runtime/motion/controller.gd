@@ -33,6 +33,7 @@ var bank=Bank.new()
 var active_motors={}
 var motor_values={}
 var motor_nodes={}
+var shared_motor_nodes={}
 var player
 var current=""
 var axes=Vector2.ZERO
@@ -137,9 +138,13 @@ func _exit_tree():
 
 func stop():
 	actions.clear()
+	var shared_changed=not shared_motor_nodes.is_empty()
+	for n in shared_motor_nodes:
+		if is_instance_valid(n):n.value=shared_motor_nodes[n].base
+	shared_motor_nodes.clear()
 	var driven_pose=not channels.bindings.is_empty()
 	channels.reset()
-	if driven_pose and is_inside_tree() and current!="":
+	if (driven_pose or shared_changed) and is_inside_tree():
 		for n in get_parent().find_children("*","Node2D",true,false):
 			if n is Layer and n.figure==get_parent():n.solve()
 	if is_inside_tree() and clips.has(current) and clips[current].has("cels") and not get_parent().is_queued_for_deletion():
@@ -285,14 +290,24 @@ func pause():
 func setup_motors(configs,targets):
 	stop()
 	var clip=""
+	var shared={ }
+	# Shared drivers own one scalar for every affected drawing. Capture the
+	# undriven value before any compatible XY preview opens its clock.
+	for key in configs:
+		if configs[key].kind!="shared":continue
+		for n in targets.get(key,[]):
+			if n is Art.Param.Shared and Art.Param.source_figure(n)==get_parent():
+				shared[n]={"key":key,"base":n.value}
 	for key in configs:
 		if configs[key].kind in ["axis_x","axis_y"]:
 			clip=configs[key].clip
 			break
 	if clip!="" and clips.has(clip):open(clip)
+	shared_motor_nodes=shared
 	active_motors=configs.duplicate(true)
 	for key in configs:
 		for n in targets.get(key,[]):
+			if not n is Art:continue
 			if not motor_nodes.has(n):motor_nodes[n]={}
 			motor_nodes[n][configs[key].kind]=key
 	set_process(true)
@@ -302,13 +317,15 @@ func run_motors():
 	var targets={}
 	var root=get_parent()
 	var nodes=root.find_children("*","Node2D",true,false)
+	var sources=root.find_children("*","",true,false).filter(func(n):return n is Art.Param.Shared and Art.Param.source_figure(n)==root)
 	for key in motors:
 		var config=motors[key]
-		var found=nodes.filter(func(n):return n.get_meta(UID,"")==config.id)
+		var pool=sources if config.kind=="shared" else nodes
+		var found=pool.filter(func(n):return n.get_meta(UID,"")==config.id)
 		if found.size()!=1:continue
 		if config.kind=="warp":
 			targets[key]=nodes.filter(func(n):return n is Art and n.warp and n.warp_space==found[0])
-		elif found[0] is Art:targets[key]=found
+		elif found[0] is Art or (config.kind=="shared" and found[0] is Art.Param.Shared):targets[key]=found
 	setup_motors(motors,targets)
 	for key in motors:bank.start(key)
 	evaluate_motors()
@@ -333,6 +350,14 @@ func evaluate_motors():
 		player.manual.y=point.y
 		player.evaluate()
 		apply(true)
+	for node in shared_motor_nodes:
+		if not is_instance_valid(node) or not node.is_inside_tree() or Art.Param.source_figure(node)!=get_parent():continue
+		var entry=shared_motor_nodes[node]
+		if motor_values.has(entry.key):node.value=motor_values[entry.key]
+		elif not (player and use_xy and channels.rest.has(node)):node.value=entry.base
+	if not shared_motor_nodes.is_empty() and is_inside_tree():
+		for a in get_parent().find_children("*","Node2D",true,false):
+			if a is Art and a.figure==get_parent():a.refresh_values()
 	for node in motor_nodes:
 		if not is_instance_valid(node) or not node.is_inside_tree():continue
 		var state=node.driven.duplicate() if bindings.has(node) else {}

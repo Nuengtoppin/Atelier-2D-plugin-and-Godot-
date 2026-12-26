@@ -105,6 +105,7 @@ func _process(delta):
 	poll+=delta
 	if poll<0.08:return
 	poll=0.0
+	host.workspace.desk.refresh_pins()
 	var items=visible_art()
 	var stamp=[]
 	for a in items:stamp.append([a.get_instance_id(),a.motion_version,a.global_transform,tint_for(a),a.preview_layer,a.smoothing_enabled()])
