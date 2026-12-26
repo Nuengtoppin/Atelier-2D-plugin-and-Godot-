@@ -430,7 +430,7 @@ func key_status(token,r,i):
 	var samples=art.parameters[token].tracks.get(shape.svg_id,{})
 	var invalid=samples.values().any(func(v):return v.size()!=shape.curve.point_count)
 	if invalid:return [WARN,L10n.t("Некоторые ключи пропускаются: изменилось число узлов. Проверьте ключевые формы.")]
-	var delta=Param.sample(samples,art.values.get(token,0.0),shape.curve.point_count)
+	var delta=Param.shape_sample(art,shape,token)
 	if art.preview_key.get("shape")==shape.svg_id and art.preview_key.get("id")==token:
 		for j in art.preview_key.delta:delta[j]+=art.preview_key.delta[j]
 	if delta[i].is_zero_approx():return [QUIET,L10n.t("На выбранном узле при текущем значении нет поправки.")]

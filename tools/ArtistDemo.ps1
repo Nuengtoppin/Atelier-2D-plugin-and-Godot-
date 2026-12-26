@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [string]$Godot=$env:GODOT,
-    [ValidateSet('Look','Daisy')][string]$Example='Look',
+    [ValidateSet('Look','Daisy','Keyforms')][string]$Example='Look',
     [switch]$Headless
 )
 $ErrorActionPreference='Stop'
@@ -9,7 +9,7 @@ if(!$Godot){$Godot='godot.exe'}
 $engine=(Get-Command $Godot -CommandType Application -ErrorAction Stop).Source
 $root=Split-Path $PSScriptRoot
 $demo=Join-Path ([IO.Path]::GetTempPath()) ('Atelier-Artist-'+[guid]::NewGuid().ToString('N'))
-$main=if($Example -eq 'Look'){'Look/Playground.tscn'}else{'Daisy/Pair.tscn'}
+$main=if($Example -eq 'Daisy'){'Daisy/Pair.tscn'}else{"$Example/Playground.tscn"}
 $studio="res://examples/$Example/Studio.tscn"
 $config=[IO.File]::ReadAllText((Join-Path $root 'project.godot'))
 if($config -notmatch '(?m)^run/main_scene='){throw 'Missing project main scene'}

@@ -59,7 +59,7 @@ static func angle(b:Bone2D)->float:
 	return 180.0 if absf(deg+180.0)<0.0001 else snappedf(deg,0.001)
 
 # Zero is an implicit neutral key. Positive and negative branches are independent.
-static func sample(keys:Dictionary,x:float,count:int)->PackedVector2Array:
+static func sample(keys:Dictionary,x:float,count:int,hold=false)->PackedVector2Array:
 	var result=PackedVector2Array()
 	result.resize(count)
 	if x==0:return result
@@ -70,9 +70,40 @@ static func sample(keys:Dictionary,x:float,count:int)->PackedVector2Array:
 		if absf(k)<=absf(x) and absf(k)>absf(near):near=k
 		if absf(k)>absf(x) and (far==0 or absf(k)<absf(far)):far=k
 	if near!=0:result=keys[near].duplicate()
+	if hold:return result
 	if far!=0:
 		var t=(x-near)/(far-near)
 		for j in count:result[j]=result[j].lerp(keys[far][j],t)
+	return result
+
+const XY=preload("motion/xy_mesh.gd")
+
+# A corner is an additive correction to X, evaluated by the existing XY mesh.
+# Normalize each signed branch separately so an off-center neutral stays at 0.
+static func fraction(axis):
+	var d=axis.domain
+	if axis.value==d[1]:return 0.0
+	return (axis.value-d[1])/absf((d[0] if axis.value<d[1] else d[2])-d[1])
+
+static func shape_sample(art,s,id):
+	var data=art.parameters[id]
+	var result=sample(data.tracks.get(s.svg_id,{}),art.values.get(id,0.0),s.curve.point_count,data.get("hold",false))
+	var corrections=data.get("xy_corners",{}).get(s.svg_id,{})
+	if not corrections:return result
+	var x=art.sources.get(id)
+	if not x is Shared:return result
+	for other in corrections:
+		var y=art.sources.get(other)
+		if not y is Shared or not art.parameters.has(other):continue
+		var field={"diagonals":[true,false,false,true],"at":[fraction(x),fraction(y)]}
+		XY.initial_grid(field)
+		var weights=XY.weights(field)
+		for corner in corrections[other]:
+			var weight=weights.get(corner,0.0)
+			if weight<=0:continue
+			var by_id=corrections[other][corner]
+			for i in s.point_ids.size():
+				if by_id.has(s.point_ids[i]):result[i]+=by_id[s.point_ids[i]]*weight
 	return result
 
 # Work on the already skinned polyline, leaving its bends and the source curve intact.

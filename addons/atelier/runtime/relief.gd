@@ -73,7 +73,7 @@ func prepare(leader):
 	var marks=[]
 	var path=s.matrix*leader.contour(s,marks)
 	preparing=false
-	var key=hash([data,path,marks,leader.driven.get("view",data.view)])
+	var key=hash([data,path,marks,leader.parameter_value("view",data.view)])
 	if key==signature:return true
 	var rest_key=hash([data.loop,data.controls,data.resolution])
 	if binding!=rest_key:
@@ -86,7 +86,7 @@ func prepare(leader):
 	var delta=PackedVector2Array()
 	var extent=minf(field.bounds.size.x,field.bounds.size.y)
 	var height=data.height*0.01
-	var view=leader.driven.get("view",data.view)*0.01
+	var view=leader.parameter_value("view",data.view)*0.01
 	field.paint(data.stamps)
 	for i in field.rest.size():
 		var p=field.rest[i]
@@ -122,7 +122,7 @@ func project(leader,art,s,path,marks):
 	if absf(leader.global_transform.determinant())<0.000001:return path
 	var xf=leader.global_transform.affine_inverse()*art.global_transform*s.matrix
 	if absf(xf.determinant())<0.000001:return path
-	var shift=Vector2(art.driven.get("offset_x",art.surface_x),art.driven.get("offset_y",art.surface_y))*field.bounds.size*0.003
+	var shift=Vector2(art.parameter_value("offset_x",art.surface_x),art.parameter_value("offset_y",art.surface_y))*field.bounds.size*0.003
 	var flat=xf*path
 	for i in flat.size():flat[i]+=shift
 	var dense=split(flat,marks)

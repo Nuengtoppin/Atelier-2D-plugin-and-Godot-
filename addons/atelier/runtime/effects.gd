@@ -276,7 +276,7 @@ static func contact_snapshot(a,b,sa,sb,rule,pairs):
 static func ids(owner,s):
 	var result=[]
 	for id in owner.parameters:
-		if not owner.parameters[id].tracks.get(s.svg_id,{}).is_empty():result.append(id)
+		if owner.parameters[id].tracks.get(s.svg_id,{}) or owner.parameters[id].get("xy_corners",{}).has(s.svg_id):result.append(id)
 	# Scene text sorts dictionary keys. Keep unplaced tracks deterministic too.
 	result.sort()
 	if result.has(Param.MANUAL):
@@ -345,7 +345,7 @@ static func solve(owner,s,watch=-1,before_slide=false):
 	for id in order:
 		var r=settings(owner,s,id)
 		if not r.enabled or r.strength<=0:continue
-		var field=Param.sample(owner.parameters[id].tracks.get(s.svg_id,{}),owner.values.get(id,0.0),n)
+		var field=Param.shape_sample(owner,s,id)
 		if owner.preview_key.get("shape")==s.svg_id and owner.preview_key.get("id")==id:
 			for i in owner.preview_key.delta:field[i]+=owner.preview_key.delta[i]
 		rows.append([id,r,field])

@@ -3,11 +3,13 @@ extends RefCounted
 const UI=preload("edit20_palette_check.gd")
 const L10n=preload("res://addons/atelier/editor/localization.gd")
 const BASE="res://examples/Look/PublishTest"
-static func publish(tree,ui):
+static func publish(tree,ui,base=BASE):
 	var button
 	for item in ui.strip.header.get_children():
 		if item is Button and item.text==L10n.t("В игру…"):button=item
-	await UI.click_button(tree,button)
+	ui.host.workspace.bottom_view.ensure_control_visible(button)
+	await UI.frames(tree,5)
+	await UI.click_button(tree,button,ui.host.workspace.bottom_view)
 	var panel=ui.game
 	assert(panel.visible and panel.publish_button.is_visible_in_tree())
 	var event=InputEventMouseButton.new()
@@ -36,7 +38,7 @@ static func publish(tree,ui):
 	if not ui.is_visible_in_tree():
 		ui.host.edit_screen.choose("clips")
 		await UI.frames(tree,20)
-	return ResourceLoader.load(BASE+"Animations.tres","",ResourceLoader.CACHE_MODE_IGNORE)
+	return ResourceLoader.load(base+"Animations.tres","",ResourceLoader.CACHE_MODE_IGNORE)
 
 static func check(h):
 	var tree=h.get_tree()

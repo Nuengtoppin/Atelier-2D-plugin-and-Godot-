@@ -19,6 +19,9 @@ const ParameterSlider=preload("parameter_slider.gd")
 var pose_slider=ParameterSlider.new()
 var range_row=HBoxContainer.new()
 var range_fields=[]
+var edit_range=Button.new()
+var policy=OptionButton.new()
+var apply_range=Button.new()
 var key_list=OptionButton.new()
 var key_remove=Button.new()
 var channel_remove=Button.new()
@@ -49,6 +52,11 @@ var bones=[]
 var members=[]
 var token=""
 var drafts={}
+var handles={}
+var tools=preload("keyform_tools.gd").new()
+var first_key=Button.new()
+var hold=CheckBox.new()
+var corner_button=Button.new()
 var active=false
 var mutating=false
 var drag={}
@@ -83,6 +91,19 @@ func setup(plugin):
 		field.value=Param.Shared.DEFAULT[i]
 		range_fields.append(field)
 		range_row.add_child(field)
+	edit_range.text=L10n.pair("Диапазон","Range")
+	edit_range.toggle_mode=true
+	edit_range.toggled.connect(func(on):
+		if on and bone is Param.Shared:
+			for i in 3:range_fields[i].value=bone.domain[i]
+		refresh())
+	row.add_child(edit_range)
+	policy.add_item(L10n.pair("Сохранить числа","Keep numbers"))
+	policy.add_item(L10n.pair("Пропорционально","Rescale keys"))
+	range_row.add_child(policy)
+	apply_range.text=L10n.pair("Применить","Apply")
+	apply_range.pressed.connect(func():preload("keyform_range.gd").apply(self))
+	range_row.add_child(apply_range)
 	var actions=HBoxContainer.new()
 	panel.add_child(actions)
 	pose.min_value=-179
@@ -124,6 +145,16 @@ func setup(plugin):
 	pose_slider.value_changed.connect(set_pose)
 	pose_slider.drag_ended.connect(finish_scrub)
 	panel.add_child(pose_slider)
+	tools.setup(panel,host.redraw_atelier)
+	first_key.text=L10n.pair("+ Первый ключ","+ First key")
+	first_key.pressed.connect(start_key)
+	tools.row.add_child(first_key)
+	hold.text=L10n.pair("Ступени","Hold")
+	hold.tooltip_text=L10n.pair("Удерживать форму предыдущего ключа от нейтрали до следующего. Только для выбранных рисунков.","Hold the previous shape outward from neutral until the next key. Applies to these drawings only.")
+	hold.toggled.connect(set_hold)
+	tools.row.add_child(hold)
+	corner_button.pressed.connect(commit_corner)
+	tools.row.add_child(corner_button)
 	panel.add_child(channel_row)
 	var channel_label=Label.new()
 	channel_label.text=L10n.t("Свойство действия")
@@ -317,10 +348,12 @@ func begin():
 	for m in members:m.params=m.art.parameters.duplicate(true)
 	coordinate=Param.source_value(bone)
 	active=true
+	tools.reset()
 	var manager=host.get_undo_redo()
 	session_history=manager.get_history_undo_redo(manager.get_object_history_id(scene))
 	if is_instance_valid(session_history) and not session_history.version_changed.is_connected(on_history):session_history.version_changed.connect(on_history)
 	drafts.clear()
+	handles.clear()
 	channel_drafts.clear()
 	drag.clear()
 	scrubbing=false
@@ -397,13 +430,75 @@ func set_pose(v):
 	refresh()
 	return true
 
+func corner():
+	if not active or not is_instance_valid(figure) or not is_instance_valid(bone) or not bone is Param.Shared or absf(Param.fraction(bone))!=1:return {}
+	for pair in figure.get_meta("atelier_xy_controls",{}).values():
+		if pair.x!=token:continue
+		var y=Param.find_source(figure,pair.y)
+		if not y is Param.Shared or absf(Param.fraction(y))!=1:continue
+		if not members.all(func(m):return is_instance_valid(m.art) and m.art.parameters.has(token) and m.art.parameters.has(pair.y)):continue
+		var index=(2 if Param.fraction(bone)>0 else 0)+(6 if Param.fraction(y)>0 else 0)
+		return {"y":pair.y,"index":index,"title":pair.title}
+	return {}
+
+func commit_corner():
+	if not valid() or drag or scrubbing or handles or channel_drafts:return
+	var pair=corner()
+	if not pair:return
+	var changes={}
+	for m in members:
+		var a=m.art
+		if drafts and not drafts.has(a):continue
+		var data=a.parameters.duplicate(true)
+		var p=data[token]
+		var path=m.shape.svg_id
+		var shapes=p.get("xy_corners",{})
+		var axes=shapes.get(path,{})
+		var corners=axes.get(pair.y,{})
+		if drafts:
+			var delta=corners.get(pair.index,{})
+			for i in drafts[a]:
+				var point=m.shape.point_ids[i]
+				delta[point]=delta.get(point,Vector2.ZERO)+drafts[a][i]
+			corners[pair.index]=delta
+			axes[pair.y]=corners
+			shapes[path]=axes
+			p.xy_corners=shapes
+		else:
+			if not corners.erase(pair.index):continue
+			if not corners:axes.erase(pair.y)
+			if not axes:shapes.erase(path)
+			if not shapes:p.erase("xy_corners")
+		changes[a]=data
+	discard()
+	batch(changes,L10n.pair("Поправка угла XY","XY corner correction"))
+
+func set_hold(enabled):
+	if not valid() or pending() or drag or scrubbing:return
+	var changes={}
+	for m in members:
+		var data=m.art.parameters.duplicate(true)
+		if enabled:data[token].hold=true
+		else:data[token].erase("hold")
+		if data!=m.art.parameters:changes[m.art]=data
+	batch(changes,hold.text)
+
+func start_key():
+	if not valid() or pending() or scrubbing or drag or marks().size()!=1:return
+	var target=90.0
+	if bone is Param.Shared:
+		target=bone.domain[2] if bone.domain[2]!=bone.domain[1] else bone.domain[0]
+	if not set_pose(target):return
+	for m in members:drafts[m.art]={}
+	commit()
+
 func update_preview(a):
 	if not is_instance_valid(a):return
-	if not drafts.has(a) or drafts[a].is_empty():a.preview_key={}
+	if not drafts.get(a,{}) and not handles.get(a,{}):a.preview_key={}
 	else:
 		var m=member(a)
 		if m.is_empty():return
-		a.preview_key={"shape":m.shape.svg_id,"delta":drafts[a].duplicate(),"id":token}
+		a.preview_key={"shape":m.shape.svg_id,"delta":drafts.get(a,{}).duplicate(),"id":token,"handles":handles.get(a,{}).duplicate()}
 	a.queue_redraw()
 
 func member(a):
@@ -442,11 +537,48 @@ func change_draft(a,point,offset):
 
 func cancel_drag():
 	if drag.is_empty():return
-	var a=drag.art
-	if drag.prior.is_empty():drafts.erase(a)
-	else:drafts[a]=drag.prior
-	update_preview(a)
+	restore_drag()
 	drag.clear()
+
+func restore_drag():
+	drafts=drag.prior.duplicate(true)
+	handles=drag.handles.duplicate(true)
+	for item in drag.parts:update_preview(item.art)
+
+func accumulate(target,a,delta):
+	var result=target.get(a,{})
+	for i in delta:
+		var next=result.get(i,Vector2.ZERO)+delta[i]
+		if next.is_zero_approx():result.erase(i)
+		else:result[i]=next
+	if result.is_empty():target.erase(a)
+	else:target[a]=result
+
+func apply_gesture(p):
+	restore_drag()
+	if p.distance_to(drag.start)<0.5:return
+	var changes=tools.evaluate(drag,p)
+	for item in drag.parts:
+		var a=item.art
+		var change=changes[a]
+		if change.points.size()==1 and change.handles.is_empty() and drag.parts.size()==1:
+			var i=change.points.keys()[0]
+			change_draft(a,i,change.points[i])
+			return
+		var rule=FX.settings(a,item.shape,token)
+		if not rule.enabled or rule.strength<=0:
+			restore_drag()
+			notice=L10n.pair("Влияние отключено. Проверьте силу.","Influence disabled. Check strength.")
+			return
+		accumulate(drafts,a,change.points)
+		accumulate(handles,a,change.handles)
+		update_preview(a)
+		var now=pre_anchors(a,item.shape)
+		for i in change.points:
+			if (now[i]-item.anchors[i]-change.points[i]).length()>0.001:
+				restore_drag()
+				notice=L10n.pair("Проверьте приоритет и силу всех участников.","Check priority and strength on all members.")
+				return
 
 func discard():
 	drag.clear()
@@ -458,6 +590,7 @@ func discard():
 				m.art.motion_version+=1
 			m.art.queue_redraw()
 	drafts.clear()
+	handles.clear()
 	channel_drafts.clear()
 	notice=L10n.t("Черновик отменён. Сохранённые ключи не изменились.")
 	refresh()
@@ -474,10 +607,11 @@ func stop(reason=""):
 	session_history=null
 	if active:
 		cancel_scrub()
+		active=false
 		discard()
-	active=false
 	drag.clear()
 	drafts.clear()
+	handles.clear()
 	channel_drafts.clear()
 	bone=null
 	token=""
@@ -490,17 +624,10 @@ func commit():
 	var x=roundi(coordinate)
 	if x==0 or absf(coordinate-x)>0.001:return fail(L10n.pair("Выберите позицию ключа вне нейтрали.","Choose a key position away from neutral."))
 	var changes={}
-	for a in drafts:
-		var m=member(a)
-		if m.is_empty():return fail(L10n.t("Потерян участник."))
-		var data=a.parameters.duplicate(true)
-		var tracks=data[token].tracks
-		var samples=tracks.get(m.shape.svg_id,{}).duplicate(true)
-		var values=Param.sample(samples,x,m.shape.curve.point_count)
-		for i in drafts[a]:values[i]+=drafts[a][i]
-		samples[x]=values
-		tracks[m.shape.svg_id]=samples
-		changes[a]=data
+	for m in members:
+		var a=m.art
+		if drafts.has(a) or handles.has(a):
+			changes[a]=a.PoseTangents.write(a,m.shape,token,x,drafts.get(a,{}),handles.get(a,{}),true)
 	for a in channel_drafts:
 		var data=changes.get(a,a.parameters.duplicate(true))
 		if not data[token].has("channels"):data[token]["channels"]={}
@@ -536,7 +663,14 @@ func refresh():
 	source.disabled=active or bones.is_empty()
 	title.editable=not active and (source.selected<0 or source.selected>=bones.size() or not is_instance_valid(bones[source.selected]) or bones[source.selected] is Bone2D)
 	begin_button.disabled=active or members.is_empty() or bones.is_empty()
-	range_row.visible=not active and source.selected>=0 and source.selected<bones.size() and bones[source.selected]==null
+	edit_range.visible=active and bone is Param.Shared
+	if not edit_range.visible:edit_range.set_pressed_no_signal(false)
+	var resizing=edit_range.button_pressed
+	edit_range.disabled=pending() or scrubbing or not drag.is_empty()
+	policy.visible=resizing
+	apply_range.visible=resizing
+	apply_range.disabled=edit_range.disabled
+	range_row.visible=resizing or (not active and source.selected>=0 and source.selected<bones.size() and bones[source.selected]==null)
 	var driver=bone if active else (bones[source.selected] if source.selected>=0 and source.selected<bones.size() else null)
 	var unit=driver.unit() if driver is Param.Shared else ("°" if driver is Bone2D else "%")
 	var shortcuts=[0,45,90]
@@ -557,13 +691,27 @@ func refresh():
 	commit_button.disabled=not active or not pending() or not drag.is_empty() or scrubbing
 	discard_button.disabled=not active or (not pending() and drag.is_empty())
 	finish_button.disabled=not active or pending() or not drag.is_empty() or scrubbing
+	tools.row.visible=active
+	tools.tool.disabled=not drag.is_empty()
+	hold.disabled=pending() or not drag.is_empty() or scrubbing
+	if active:
+		hold.set_pressed_no_signal(members.all(func(m):return is_instance_valid(m.art) and m.art.parameters.get(token,{}).get("hold",false)))
+	var pair=corner()
+	corner_button.visible=not pair.is_empty()
+	if pair:
+		var saved=members.any(func(m):return m.art.parameters[token].get("xy_corners",{}).get(m.shape.svg_id,{}).get(pair.y,{}).has(pair.index))
+		corner_button.disabled=scrubbing or not drag.is_empty() or not handles.is_empty() or not channel_drafts.is_empty() or (not saved and not drafts)
+		corner_button.text=(L10n.pair("Удалить угол XY","Delete XY corner") if saved and not drafts else L10n.pair("Записать угол XY","Save XY corner"))+" · "+pair.title
+		corner_button.tooltip_text=L10n.pair("Только смещения узлов при крайних X и Y. Обычная запись меняет X.","Point offsets at both extremes only. Regular commit changes X.")
+	first_key.visible=active and marks().size()==1
+	first_key.disabled=pending() or scrubbing or not drag.is_empty()
 	channel_row.visible=active
 	channel_info.visible=active
 	refresh_channel_value()
 	refresh_marks()
 	hint.text=notice if notice!="" else (L10n.t("Тяните цветные узлы. Пунктир — до Warp, поверхности и шва; конечный рисунок отображается одновременно. Ключ в сцене и F5 появится только после записи.") if active else L10n.t("Назначьте один существующий источник или новый именованный ползунок."))
 	if active and coordinate==0:hint.text+=L10n.pair(" Нейтраль — исходная форма."," Neutral is the original shape.")
-	if pending():hint.text+=L10n.t(" Черновик: %d кривых, %d свойств.")%[drafts.size(),channel_drafts.size()]
+	if pending():hint.text+=L10n.t(" Черновик: %d кривых, %d свойств.")%[members.filter(func(m):return drafts.has(m.art) or handles.has(m.art)).size(),channel_drafts.size()]
 	if is_instance_valid(host):
 		host.redraw_atelier()
 		host.workspace.desk.schedule()
@@ -602,6 +750,7 @@ func draw(overlay):
 			var marked=drafts.get(a,{}).has(i)
 			overlay.draw_circle(pts[i],6,Color("132135"))
 			overlay.draw_circle(pts[i],4,Color("ffbb57") if marked else Color("6cf7d5"))
+		tools.draw(overlay,a,m.shape,xf(a,m.shape),pts)
 
 func input(e):
 	if not active:return false
@@ -641,24 +790,28 @@ func input(e):
 			refresh()
 			return true
 		if e is InputEventMouseMotion or (e is InputEventMouseButton and not e.pressed and e.button_index==MOUSE_BUTTON_LEFT):
-			var a=drag.art
-			var change:Vector2=drag.inverse.basis_xform(e.position-drag.start)
-			if drag.prior.is_empty():drafts.erase(a)
-			else:drafts[a]=drag.prior.duplicate()
-			update_preview(a)
 			notice=""
-			change_draft(a,drag.point,change)
+			apply_gesture(e.position)
 			if e is InputEventMouseButton:drag.clear()
 			refresh()
 			return true
 	if not e is InputEventMouseButton or e.button_index!=MOUSE_BUTTON_LEFT:return false
 	if not e.pressed:return true
 	var h=hit(e.position)
-	if h.is_empty():return true
+	if tools.tool.selected==tools.POINT and e.shift_pressed and h:
+		tools.toggle(h.art,h.point)
+		host.redraw_atelier()
+		return true
 	if coordinate==0 or absf(roundf(coordinate)-coordinate)>0.001:
 		fail(L10n.pair("Для правки выберите позицию вне нейтрали.","Choose a position away from neutral to edit."))
 		return true
-	drag={"art":h.art,"point":h.point,"start":e.position,"inverse":xf(h.art,h.shape).affine_inverse(),"prior":drafts.get(h.art,{}).duplicate()}
+	var items=[]
+	for m in members:
+		items.append({"art":m.art,"shape":m.shape,"xf":xf(m.art,m.shape),"anchors":pre_anchors(m.art,m.shape)})
+	drag=tools.begin(e,items,h)
+	if drag:
+		drag.prior=drafts.duplicate(true)
+		drag.handles=handles.duplicate(true)
 	refresh()
 	return true
 
@@ -666,7 +819,7 @@ func lock_reason():
 	return L10n.t("Правится общий ключ. Запишите или отмените черновик, затем завершите режим «Групповой ключ».") if active else ""
 
 func pending():
-	return not drafts.is_empty() or not channel_drafts.is_empty()
+	return not drafts.is_empty() or not handles.is_empty() or not channel_drafts.is_empty()
 
 func source_selected(i):
 	if active or i<0 or i>=bones.size():return
@@ -712,19 +865,27 @@ func eligible_channel(a,kind):
 	if not is_instance_valid(a) or not member(a):return false
 	if kind=="warp" and not a.has_warp():return false
 	if kind=="slide" and (not a.effects.get("slide",{}).get("enabled",false) or a.effects.get("slide",{}).get("mode",-1) not in [1,2]):return false
-	if kind not in ["warp","slide"]:return false
+	if kind=="view" and not a.relief:return false
+	if kind in ["offset_x","offset_y"] and not a.has_surface():return false
+	if kind not in ["warp","slide","view","offset_x","offset_y"]:return false
 	for id in a.parameters:
 		if id!=token and a.parameters[id].get("channels",{}).has(kind):return false
 	return true
 
 func channel_base(a,kind):
-	return float(a.parameters.get(token,{}).get("channels",{}).get(kind,{}).get("base",a.slide_position if kind=="slide" else 100.0))
+	var base=100.0
+	match kind:
+		"slide":base=a.slide_position
+		"view":base=a.relief.get("view",0.0)
+		"offset_x":base=a.surface_x
+		"offset_y":base=a.surface_y
+	return float(a.parameters.get(token,{}).get("channels",{}).get(kind,{}).get("base",base))
 
 func update_channel_targets():
 	channel_target.clear()
 	for m in members:
 		var a=m.art
-		if eligible_channel(a,"warp") or eligible_channel(a,"slide"):
+		if ["warp","slide","view","offset_x","offset_y"].any(func(kind):return eligible_channel(a,kind)):
 			channel_target.add_item(str(a.name))
 			channel_target.set_item_metadata(channel_target.item_count-1,a)
 	update_channel_kinds()
@@ -733,7 +894,8 @@ func update_channel_kinds():
 	channel_kind.clear()
 	if channel_target.selected>=0:
 		var a=channel_target.get_item_metadata(channel_target.selected)
-		for pair in [["warp",L10n.t("Сила Warp")],["slide",L10n.t("Ход шва")]]:
+		for pair in [["warp",L10n.t("Сила Warp")],["slide",L10n.t("Ход шва")],
+				["view",L10n.t("Объём · поворот")],["offset_x",L10n.t("Рисунок X")],["offset_y",L10n.t("Рисунок Y")]]:
 			if eligible_channel(a,pair[0]):
 				channel_kind.add_item(pair[1])
 				channel_kind.set_item_metadata(channel_kind.item_count-1,pair[0])
@@ -744,13 +906,14 @@ func refresh_channel_value():
 	channel_value.editable=enabled
 	channel_apply.disabled=not enabled
 	channel_remove.disabled=true
-	channel_info.text=L10n.t("Нет подходящих свойств: назначьте Warp или скользящий шов вне режима ключа.") if channel_target.item_count==0 else L10n.pair("Свойство следует параметру. В нейтрали действует исходное значение.","The property follows the parameter. Neutral uses the original value.")
+	channel_info.text=L10n.pair("Доступны свойства Warp, скользящего шва и поверхности 2.5D после их назначения.","Assign a Warp, sliding seam or 2.5D surface to key its properties.") if channel_target.item_count==0 else L10n.pair("Свойство следует параметру. В нейтрали действует исходное значение.","The property follows the parameter. Neutral uses the original value.")
 	if channel_target.selected<0 or channel_kind.selected<0:return
 	var a=channel_target.get_item_metadata(channel_target.selected)
 	if not is_instance_valid(a):return
 	var kind=channel_kind.get_item_metadata(channel_kind.selected)
 	channel_remove.disabled=not active or pending() or scrubbing or not a.parameters.get(token,{}).get("channels",{}).has(kind)
 	a.refresh_values()
+	ParameterSlider.limits(channel_value,0 if kind in ["warp","slide"] else -100,100,channel_value.step)
 	channel_value.set_value_no_signal(a.parameter_value(kind,channel_base(a,kind)))
 
 func stage_channel(value):
@@ -758,7 +921,7 @@ func stage_channel(value):
 	var a=channel_target.get_item_metadata(channel_target.selected)
 	var kind=channel_kind.get_item_metadata(channel_kind.selected)
 	if not eligible_channel(a,kind):return false
-	var next=clampf(float(value),0,100)
+	var next=clampf(float(value),channel_value.min_value,100)
 	var d=channel_drafts.get(a,{}).duplicate()
 	d[kind]=next
 	channel_drafts[a]=d

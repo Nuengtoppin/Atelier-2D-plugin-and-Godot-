@@ -111,6 +111,11 @@ Editor 'Look' '--figure-xy-check' 2 820 0 'res://examples/Look/Studio.tscn' $fal
 Runtime 'LookRuntime' 'look_runtime.gd' 2
 Editor 'Publish' '--publish-check' 4 1100 0 'res://examples/Look/Studio.tscn' $false
 Runtime 'PublishRuntime' 'publish_runtime.gd' 6
+Editor 'Keyforms' '--keyforms-check' 8 1100 0 'res://examples/Look/Studio.tscn' $false
+Editor 'KeyformsReopen' '--keyforms-check' 1 650 0 'res://tests/proof/Keyforms.tscn' $false
+Runtime 'KeyformsRuntime' 'keyforms_runtime.gd' 4
+Editor 'KeyformsGlobe' '--keyforms-check' 1 650 0 'res://examples/Studies/GlobeXY.tscn' $false
+Check 'KeyformsExample' @('--script','res://tests/godot/keyforms_runtime.gd','--quit-after','180','--','--example') 4
 Editor 'MotionExit' '--motion-exit-check' 7 1100 0 'res://examples/Look/Studio.tscn' $false
 Editor 'ClipLibrary' '--clip-library-check' 5 850 0 'res://examples/Look/Studio.tscn' $false
 Runtime 'ClipLibraryRuntime' 'clip_library_runtime.gd' 2

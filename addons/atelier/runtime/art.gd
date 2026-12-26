@@ -347,8 +347,8 @@ func offsets(shape):
 	sum.resize(shape.curve.point_count)
 	for id in parameters:
 		var keys=parameters[id].tracks.get(shape.svg_id,{})
-		if keys.is_empty():continue
-		var delta=Param.sample(keys,values.get(id,0.0),sum.size())
+		if keys.is_empty() and not parameters[id].has("xy_corners"):continue
+		var delta=Param.shape_sample(self,shape,id)
 		for j in sum.size():sum[j]+=delta[j]
 	if preview_key.get("shape")==shape.svg_id:
 		for j in preview_key.delta:sum[j]+=preview_key.delta[j]
@@ -496,6 +496,18 @@ func posed_contour(shape,marks=null,override_delta=null):
 		if not v.is_zero_approx():active=true;break
 	return CurveCorrection.apply(shape,path,material) if active else path
 
+func keyform_curve(shape,c,delta):
+	# Skinning projects the original line first. Preserve that stage and
+	# effect priority/mixing whenever the solver owns the displacement.
+	if skin_owner() or effects or FX.has_contact(self):return c
+	var shift=PoseTangents.cubic_offsets(self,shape)
+	if shift.is_empty():return c
+	var curve=c.duplicate()
+	for i in shift.size():
+		curve.set_point_position(i,curve.get_point_position(i)+shift[i])
+		delta[i]-=shift[i]
+	return curve
+
 func raw_posed_contour(shape,marks=null,override_delta=null):
 	var c=pose_curve(shape)
 	var heat={}
@@ -510,6 +522,8 @@ func raw_posed_contour(shape,marks=null,override_delta=null):
 		if pose_draft.get("shape")==shape and not pose_draft.delta.is_empty():
 			delta=delta.duplicate()
 			for i in pose_draft.delta:delta[i]+=pose_draft.delta[i]
+	delta=delta.duplicate()
+	c=keyform_curve(shape,c,delta)
 	var changed=false
 	for v in delta:
 		if not v.is_zero_approx():
@@ -733,6 +747,7 @@ func rendered_contour(shape,marks,screen_xf:Transform2D)->PackedVector2Array:
 	if pose_draft.get("shape")==shape and not pose_draft.delta.is_empty():
 		delta=delta.duplicate()
 		for i in delta.size():delta[i]+=pose_draft.delta[i]
+	c=keyform_curve(shape,c,delta)
 	var out:=PackedVector2Array()
 	var n:int=c.point_count
 	if n<2 or delta.size()!=n:return contour(shape,marks)
