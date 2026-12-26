@@ -32,6 +32,14 @@ static func check(h):
 	I.select_and_compare(h,canvas,art)
 	await frames(tree,30)
 	assert(EditorInterface.get_inspector().get_edited_object()==art)
+	# Edit can show the Parameters dock in the same tab group as Inspector.
+	# Select the native tab as an artist would before editing numeric fields.
+	var dock:Node=EditorInterface.get_inspector()
+	while dock and not dock is EditorDock:dock=dock.get_parent()
+	assert(dock is EditorDock)
+	dock.make_visible()
+	await frames(tree)
+	assert(EditorInterface.get_inspector().is_visible_in_tree())
 	var p=panel(h,art)
 	assert(p!=null and p.state.shape!=null and p.state.point==-1 and not p.style_apply.disabled)
 	print("PASS Edit21: native Inspector parsed Art, Pick exposes selected path with no invented properties")
