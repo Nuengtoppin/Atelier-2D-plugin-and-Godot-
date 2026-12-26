@@ -72,6 +72,9 @@ static func prepare(path:String,intent:String)->Dictionary:
 		if plan.scenes.is_empty():return {"error":"\n".join(job.src.errors)}
 		plan.warnings=PackedStringArray(job.src.warnings)
 		plan.stage=plan.scenes
+		# The composition picker only lists drawings. Keep non-visual and
+		# unreferenced symbols too when publishing the complete document.
+		plan.library=job.packed
 		plan.symbols=job.artwork_choices()
 		plan.has_stage=plan.scenes.any(Animate.has_art)
 		if not plan.has_stage:

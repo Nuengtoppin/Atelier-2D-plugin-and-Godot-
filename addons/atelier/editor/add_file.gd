@@ -328,6 +328,8 @@ func advance()->bool:
 	mode.visible=not symbol.visible
 	if plan.mode=="animate":
 		lines.insert(0,plan.summary)
+		if opening!="" and not plan.library.is_empty():
+			lines.insert(1,L10n.pair("Выберите начальную композицию. Все символы сохранятся в Библиотека → Animate.","Choose the initial composition. All symbols will be available in Library → Animate."))
 		option(L10n.pair("Поддержанные слои и кадры Animate","Supported Animate layers and frames"),"animate")
 		if plan.has_stage:
 			symbol.add_item(L10n.pair("Основные сцены Animate","Animate stages"))

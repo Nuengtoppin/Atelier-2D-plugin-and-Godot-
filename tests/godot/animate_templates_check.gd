@@ -24,6 +24,7 @@ func _initialize():
 	assert(writer.close()==OK)
 	var plan=Adapter.prepare(path,"auto")
 	assert(plan.has("symbols") and not plan.has_stage and plan.symbols.keys()==["Templates/Badge"],str(plan))
+	assert(plan.library.size()==2 and plan.library.has("TargetPoint"))
 	assert(not Adapter.choose_symbol(plan,"") and Adapter.choose_symbol(plan,"Templates/Badge"))
 	var figure=plan.scenes[0].instantiate()
 	var shape=figure.get_node("Badge/Art_1").document.shapes[0]
@@ -33,6 +34,32 @@ func _initialize():
 	assert(figure.get_node("Skeleton2D") is Skeleton2D)
 	figure.free()
 	print("PASS empty stage opens a library symbol with a local gradient, Marker2D and full negative extents")
+	var store=Store.new()
+	store.staging=base
+	assert(DirAccess.make_dir_absolute(base)==OK)
+	plan.library["../Unplaced/Badge"]=plan.library["Templates/Badge"]
+	assert(Store.Catalog.save(store,plan.library))
+	var catalog=Store.Catalog.new()
+	assert(catalog.select_document(base+"/Master.tscn") and catalog.entries.size()==3)
+	var previews=0
+	for file in catalog.entries:
+		assert(file.get_base_dir()==base+"/AnimateLibrary")
+		var instance=load(file).instantiate()
+		if instance is Marker2D:assert(instance.name=="TargetPoint")
+		else:
+			assert(catalog.icon(file)!=null)
+			previews+=1
+		instance.free()
+	assert(previews==2)
+	var hidden=plan.library["Templates/Badge"].instantiate()
+	hidden.get_node("Badge").visible=false
+	var blank=PackedScene.new()
+	assert(blank.pack(hidden)==OK)
+	hidden.free()
+	var guide=Adapter.Animate.as_document(blank).instantiate()
+	assert(guide.get_meta("animate_stage")==Vector2(40,20) and not guide.get_node("Badge").visible)
+	guide.free()
+	print("PASS catalog keeps unplaced symbols, same leaf names and markers under safe local paths")
 	var bytes=FileAccess.get_file_as_bytes(path)
 	var pos=bytes.size()-22
 	assert(bytes.decode_u32(pos)==0x06054b50)

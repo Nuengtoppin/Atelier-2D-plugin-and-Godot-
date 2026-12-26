@@ -3,6 +3,7 @@ extends RefCounted
 ## A document is an ordinary editable PackedScene. Stage the complete set of
 ## scenes before publishing a new directory. No loaded scene is ever repacked.
 const Adapter=preload("file_adapter.gd")
+const Catalog=preload("animate/catalog.gd")
 const L10n=preload("localization.gd")
 const HOME="res://Atelier/Documents"
 const ADDON="res://addons/atelier"
@@ -184,6 +185,7 @@ func create(plan:Dictionary,folder:String="")->Dictionary:
 		var filename:=title+("_%02d"%(i+1) if i else "")+".tscn"
 		if ResourceSaver.save(data.scenes[i],target(filename))!=OK:return failed()
 		names.append(filename)
+	if plan.mode=="animate" and not Catalog.save(self,plan.get("library",{})):return failed()
 	if portable and not save_project(title,names[0],size,plan):return failed()
 	if DirAccess.dir_exists_absolute(dest) or FileAccess.file_exists(dest) or DirAccess.rename_absolute(staging,dest)!=OK:return failed()
 	return {"path":dest.path_join(names[0]),"folder":dest,"names":names,"size":size}

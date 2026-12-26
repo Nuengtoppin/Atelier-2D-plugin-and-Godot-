@@ -30,6 +30,10 @@ static func has_art(scene:PackedScene)->bool:
 			if state.get_node_property_name(i,p)==&"document":return true
 	return false
 
+static func is_anchor(id:String,scene:PackedScene)->bool:
+	var role:=id.get_file().to_lower().replace(" ","").replace("_","")
+	return role in ["targetpoint","registrationpoint","pivot","anchor"] and scene.get_state().get_node_count()<=3 and not has_art(scene)
+
 func artwork_choices()->Dictionary:
 	# A template can have only instructions on its stage. Offer the actual
 	# drawing symbols, prioritising top-level compositions with many layers.
@@ -44,10 +48,10 @@ func artwork_choices()->Dictionary:
 	for id in names:result[id]=packed[id]
 	return result
 
-static func measure(node:Node2D,parent:Transform2D,area:Array):
+static func measure(node:Node2D,parent:Transform2D,area:Array,include_hidden=false):
 	# Symbol coordinates are relative to the registration point, not the
 	# stage. Include all exposed keyframes but ignore hidden guide layers.
-	if not node.visible and not node.has_meta("animate_slot"):return
+	if not include_hidden and not node.visible and not node.has_meta("animate_slot"):return
 	var world:=parent*node.transform
 	if node is Art:
 		for shape in node.document.shapes:
@@ -62,12 +66,15 @@ static func measure(node:Node2D,parent:Transform2D,area:Array):
 				box=Rect2(box.position-pad,box.size+2*pad)
 			area[0]=box if area[0]==null else area[0].merge(box)
 	for child in node.get_children():
-		if child is Node2D:measure(child,world,area)
+		if child is Node2D:measure(child,world,area,include_hidden)
 
 static func as_document(scene:PackedScene):
 	var figure=scene.instantiate()
 	var area=[null]
 	measure(figure,Transform2D.IDENTITY,area)
+	# A template may consist entirely of reference layers. Size the document
+	# from those layers without making them visible in the artwork.
+	if area[0]==null:measure(figure,Transform2D.IDENTITY,area,true)
 	if area[0]==null or not area[0].is_finite():
 		figure.free()
 		return null
@@ -247,8 +254,7 @@ func element(el,parent,root,key,xf):
 			src.errors.append(L10n.t("Слишком много экземпляров"))
 			return
 		title=el.a.get("name",id.get_file())
-		var role=id.get_file().to_lower().replace(" ","").replace("_","")
-		if role in ["targetpoint","registrationpoint","pivot","anchor"] and ps.get_state().get_node_count()<=3 and not has_art(ps):
+		if is_anchor(id,ps):
 			node=Marker2D.new()
 			node.transform=m
 			node.set_meta("animate_slot",key.slot)

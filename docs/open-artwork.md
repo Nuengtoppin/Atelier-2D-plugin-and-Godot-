@@ -28,7 +28,17 @@ PNG output is a single RGBA frame. The available scale factors respect an 8192-p
 
 ## Animate templates and rigging guides
 
-Animate projects sometimes leave the stage empty and keep complete drawings in the library. Choose a drawing from the symbol list in the import dialog. Atelier offers the main stages when they contain supported artwork. When a library symbol is selected, Atelier measures the artwork across keyframes, preserves the local coordinates and sets up a Skeleton2D. Empty target and registration point symbols become native Marker2D nodes. Only the selected composition and its dependencies are saved. The import report covers the source library and may include warnings for other symbols.
+Animate projects sometimes leave the stage empty and keep complete drawings in the library. Choose a drawing from the symbol list in the import dialog. Atelier offers the main stages when they contain supported artwork. When a library symbol is selected, Atelier measures the artwork across keyframes, preserves the local coordinates and sets up a Skeleton2D. Empty target and registration point symbols become native Marker2D nodes. The import report covers the whole source library.
+
+### Using the Animate library
+
+**Open File** and **Open as Project** save every declared symbol in `AnimateLibrary/` beside the document. This includes unused symbols, empty helpers and hidden layers. Keep the directory together with the scene when moving the document. **Add File** inserts just the selected composition and its local dependencies.
+
+1. Open **Edit → Library → Animate**. The number in the selector counts all symbols. Filter by folder or search the original name or path. The thumbnails show the first frame at import. A scene icon can indicate a blank first frame or a hidden reference.
+2. Drag a symbol onto the canvas or click **Instance**. The new instance links to a native Godot scene. Double-click the library item to open its original. Save the original to update linked instances.
+3. For editable local layers choose **Copy**, or select an instance and choose **Make independent**. The composition initially opened from the FLA and its nested artwork are local editable layers. Changes to a library original only affect linked instances.
+
+To bring the library into a document converted by an earlier release, open the source again and copy the new `AnimateLibrary/` folder next to the older scene if that folder is absent. Keep any existing library to preserve its links.
 
 For ZIP-based FLA files with an overstated directory byte count, Atelier checks the entire directory and matches its entries to their local headers. The importer can correct this field in a temporary copy. It reports the correction and leaves the original unchanged. An inconsistent directory or local header still requires a clean FLA or XFL.
 
@@ -47,6 +57,12 @@ In **Rig**, use **Bone chain** or **Joints** to snap to nearby Marker2D nodes. H
 
 Для SVG с предупреждениями выберите **Редактируемые контуры с указанными потерями**, чтобы получить дерево слоёв. **Весь рисунок · слой изображения** создаёт одну текстуру. Векторный импорт сохраняет поддерживаемые группы, контуры и градиенты. Сложные эффекты и SVG-анимация могут потребовать другого способа переноса. Для растеризации сложных SVG нужен Inkscape. Для Animate подходят ZIP-версии FLA и распакованные XFL. Старые бинарные FLA нужно пересохранить в XFL.
 
-Если на сцене Animate нет рисунка, выберите нужный символ из списка библиотеки. В проект попадут выбранная композиция и её вложенные элементы. Предупреждения об эффектах могут относиться и к другим символам библиотеки.
+Если на сцене Animate нет рисунка, выберите начальную композицию из списка. Обе команды открытия сохраняют все объявленные символы FLA или XFL в папку `AnimateLibrary/` рядом со сценой. Переносите её вместе со сценой. Команда **Добавить файл…** вставляет только выбранную композицию с её содержимым.
+
+Откройте **Edit → Библиотека → Animate**. Здесь можно выбрать папку или искать по исходному имени и пути. Миниатюры показывают первый кадр на момент импорта. Значок сцены может означать пустой кадр или скрытую графику.
+
+- Перетащите символ на холст или нажмите **Экземпляр**. Двойной щелчок по символу открывает исходную сцену. Сохраните изменения, чтобы обновить связанные экземпляры.
+- Для правки отдельных слоёв нажмите **Копия** или выберите экземпляр и нажмите **Сделать независимым**. Начальная композиция и её вложенные рисунки остаются редактируемыми локальными слоями.
+- Для старого документа можно повторно открыть исходный FLA и скопировать новую папку `AnimateLibrary/` рядом со старой сценой, если такой папки ещё нет. Существующую библиотеку сохраните, чтобы остались рабочими ссылки на экземпляры.
 
 При векторном импорте SVG флажок **Метки в Marker2D** сохраняет распознанные служебные контуры скрытыми. Снимите его, если метки должны остаться в рисунке. При создании костей и перемещении суставов в **Риг** курсор привязывается к ближайшему Marker2D. Для свободного перемещения удерживайте **Alt**. Кости и привязки создаются отдельно. В режиме трансформации жёлтые ручки задают поворот и точку опоры группы. Они видны только в редакторе.
