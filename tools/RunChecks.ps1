@@ -44,8 +44,18 @@ $results=[System.Collections.Generic.List[object]]::new()
 function Check([string]$Name,[string[]]$Arguments,[int]$Minimum=1,[int]$ExpectedSkips=0){
   $file=Join-Path $logDir ($Name+'.log')
   # The editor writes test scenes/fixtures to tests/proof/; run this on a test copy.
-  & $Godot --headless --language $Language --path $ProjectDir @Arguments 2>&1 | ForEach-Object {"$_"} | Set-Content -LiteralPath $file -Encoding UTF8
-  $code=$LASTEXITCODE
+  # On Windows the console wrapper can wait on inherited pipes after Inkscape
+  # and the actual engine have exited. Wait for the engine and read its log.
+  $engine=$Godot -replace '_console\.exe$','.exe'
+  if($Name -eq 'RasterSVG' -and $env:OS -eq 'Windows_NT' -and $engine -ne $Godot -and (Test-Path -LiteralPath $engine)){
+    $options=@('--headless','--language',$Language,'--path',('"'+$ProjectDir+'"'),'--log-file',('"'+$file+'"'))+$Arguments
+    $process=Start-Process -FilePath $engine -ArgumentList $options -WindowStyle Hidden -PassThru
+    if(!$process.WaitForExit(120000)){throw 'Timed out waiting for the SVG raster check.'}
+    $code=$process.ExitCode
+  } else {
+    & $Godot --headless --language $Language --path $ProjectDir @Arguments 2>&1 | ForEach-Object {"$_"} | Set-Content -LiteralPath $file -Encoding UTF8
+    $code=$LASTEXITCODE
+  }
   $lines=Get-Content -LiteralPath $file
   $pass=@($lines|Where-Object {$_ -match '\bPASS\b'}).Count
   $skip=@($lines|Where-Object {$_ -match '\bSKIP\b'}).Count
