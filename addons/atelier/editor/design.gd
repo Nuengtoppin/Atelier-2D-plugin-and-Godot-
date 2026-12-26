@@ -822,7 +822,7 @@ func shared_command(i,n):
 		3:
 			if host.group_keys.active:return
 			activate("clips")
-			host.clips.channels.select_parameter(n)
+			host.clips.library.open_library(n)
 		5:
 			if not host.group_keys.active:shared_adjust(n.domain[1],n)
 		6:

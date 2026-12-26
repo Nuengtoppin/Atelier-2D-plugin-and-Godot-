@@ -465,9 +465,10 @@ static func check(host):
 	host.focus(silk)
 	w.desk.shared_command(3,control)
 	assert(clips.is_visible_in_tree() and clips.channels.kind()=="parameter")
-	clips.title.text="Shared Control Preview"
-	clips.length.value=2
-	assert(press(clips,LocaleText.t("+ Клип")))
+	clips.library.name_field.text="Shared Control Preview"
+	clips.library.duration.value=2
+	clips.library.buttons.new.pressed.emit()
+	assert(clips.selected=="Shared Control Preview")
 	assert(clips.channels.target.selected>=0 and clips.channels.paths[clips.channels.target.selected]==str(figure.get_path_to(control)))
 	clips.seek(0)
 	clips.channels.numeric.value=0
