@@ -19,6 +19,9 @@ func deviation(a, b):
 	return worst
 
 func check():
+	if "--pair" in OS.get_cmdline_user_args():
+		await check_track(16.0 if "--revised" in OS.get_cmdline_user_args() else 11.0)
+		return
 	var demo = load("res://examples/Daisy/Playground.tscn").instantiate()
 	root.add_child(demo)
 	await process_frame
@@ -86,4 +89,30 @@ func check():
 	assert(finished.size() == 3 and absf(tip.rotation) < 0.001)
 	assert(contour(stem) == neutral)
 	print("PASS Daisy three simultaneous actions, continuous stem and return to rest")
+	quit()
+
+func check_track(expected):
+	var pair = load("res://examples/Daisy/Pair.tscn").instantiate()
+	root.add_child(pair)
+	var player = pair.get_node("AnimationPlayer")
+	var left = pair.get_node("Left")
+	var right = pair.get_node("Right")
+	var path = "Figure/daisy/Daisy/Face/Mouth"
+	var mouth = left.get_node(path)
+	var still = right.get_node(path)
+	assert(left.last_error == "" and right.last_error == "")
+	assert(player.current_animation == "Smile" and player.is_playing())
+	player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+	var rest = still.anchors(still.document.shapes[0])[1]
+	assert(is_equal_approx(still.parameters["@manual"].tracks.Mouth[100][1].y, expected))
+	for t in [0.0, 0.5, 1.0, 1.5, 2.0]:
+		player.seek(t, true)
+		await process_frame
+		var amount = 1.0 - absf(t - 1.0)
+		assert(is_equal_approx(left.get_parameter("smile"), amount * 1200.0 / 23.0))
+		var current = mouth.anchors(mouth.document.shapes[0])[1]
+		assert(current.is_equal_approx(rest + Vector2(0, expected * amount)))
+		assert(right.get_parameter("smile") == null)
+		assert(still.anchors(still.document.shapes[0])[1].is_equal_approx(rest))
+	print("PASS Daisy AnimationPlayer drives left smile only, peak ", expected)
 	quit()

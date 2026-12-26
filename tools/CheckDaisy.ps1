@@ -43,3 +43,18 @@ Set-DaisyMainScene 'examples/Daisy/Playground.tscn'
 Test-DaisyStage Reopen 1 @('--editor','res://examples/Daisy/Studio.tscn','--quit-after','650','--','--workshop','--daisy-check')
 Test-DaisyStage Main 0 @('--fixed-fps','60','--quit-after','90')
 Test-DaisyStage Runtime 3 @('--fixed-fps','60','--script','res://tests/godot/daisy_runtime.gd','--quit-after','100')
+
+Copy-Item "$source/examples/Daisy/Pair.tscn" "$qa/examples/Daisy"
+Set-DaisyMainScene 'examples/Daisy/Pair.tscn'
+$linked = @("$qa/examples/Daisy/Actor.tscn","$qa/examples/Daisy/Pair.tscn")
+$before = (Get-FileHash $linked).Hash
+$editor = @('--editor','res://examples/Daisy/Studio.tscn','--quit-after','650','--','--workshop','--daisy-check')
+$track = @('--fixed-fps','60','--script','res://tests/godot/daisy_runtime.gd','--quit-after','100','--','--pair')
+Test-DaisyStage PairMain 0 @('--fixed-fps','60','--quit-after','130')
+Test-DaisyStage Before 1 $track
+Test-DaisyStage Revise 2 ($editor + '--revise')
+Test-DaisyStage Verify 2 ($editor + '--revised')
+Test-DaisyStage After 1 ($track + '--revised')
+Test-DaisyStage RevisedMain 0 @('--fixed-fps','60','--quit-after','130')
+if (Compare-Object $before (Get-FileHash $linked).Hash) { throw 'Actor or Pair changed during Studio revision' }
+Write-Host 'PASS Actor and Pair unchanged across Studio revision'

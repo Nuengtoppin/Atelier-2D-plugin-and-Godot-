@@ -4,6 +4,10 @@
 
 [Overview](../README.md) · [Tools and keys](tools.md) · [Beta tests](beta-tests.md) · [Troubleshooting](limitations.md)
 
+## From drawing to game
+
+Follow [Daisy](../examples/Daisy/README.md) to compare a rigged flower with its stationary copy, edit a smile and replay the same Godot animation. See the [acceptance plan](pipeline-acceptance.md) for automated and manual checks.
+
 ## Open artwork
 
 In **Edit → File** choose **[Open File…](open-artwork.md)** to start a new tab from SVG, FLA, XFL, PNG or JPEG. **Open as Project…** creates a separate project with the plugin enabled. Use **Add File…** to place artwork into a scene you are already editing.

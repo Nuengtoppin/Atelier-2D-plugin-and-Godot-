@@ -1,54 +1,45 @@
 # Artist pipeline acceptance
 
-This is a test plan for the integrated build. A green component suite alone does
-not establish that an artist can complete the following steps.
+Use [Daisy](../examples/Daisy/README.md) as the common fixture. Record the commit,
+Godot version, locale and disposable project paths. Keep the main scene of the
+source checkout unchanged.
 
-## Prepare a disposable project
+## Automated checks
 
-Record the tested commit, Godot version, locale and source file checksum.
-Use a fresh project copy with Atelier enabled. Use a simple two-part paper fan
-with a stationary handle and a moving blade. Keep one editable SVG version
-and draw a second version from scratch in Edit. Repeat the path below for
-both versions, retaining the same document throughout each run.
+Run these commands from the integration checkout with Godot 4.7.2.
 
-## Follow one object across the editor and game
+```powershell
+python -B tools/check_layout.py
+./tools/RunChecks.ps1 -Godot $env:GODOT
+./tools/CheckDaisy.ps1 -Godot $env:GODOT
+```
 
-1. Use [File > Open File](open-artwork.md) for the SVG. For the drawn version
-   start in an empty scene. Add a contrasting mark to the blade with the drawing
-   tools. Verify layer order and visibility, edit a point, undo and redo. Save
-   the scene, close it and reopen it. Check the mark, bounds and editable layers.
-2. Place the pivot at the handle tip. Bind the blade and mark to the moving
-   part. Preview a rotation. The handle stays still, the mark follows the
-   blade, and resetting the pose returns both to their original positions.
-3. Drive the motion with one named parameter. Check minimum, midpoint and
-   maximum in the dock and pinned control. Verify that one drag creates one
-   undo step. Record two time keys and compare the midpoint with the slider.
-   Preview and stop the motor. Save and reopen. Check bindings, keys and base
-   pose with no transient preview baked into the document.
-4. Save the reusable game resource through the integrated authoring UI.
-   In the disposable project, instance it twice in a host scene and set that
-   scene as the project main scene. F5 runs the configured main scene even
-   when a different tab is active. Keep the repository main scene unchanged.
-5. In a new runtime process load the saved resource from disk. Exercise the
-   exposed control on one instance using the existing game API. Compare
-   transforms at all three values with the editor results. Verify the second
-   instance stays unchanged, an unknown control fails safely, and releasing
-   the override restores playback. Restart and check the saved defaults.
-6. Reopen the authoring scene, change the mark and save again. Verify the
-   game receives the revision without losing the control or rig. Confirm the
-   original SVG checksum and unrelated scenes are unchanged.
+Set `GODOT` to the Godot console executable. Both scripts print the location
+of their disposable project. Keep the first project's `tests/proof/qa07/Summary.json`
+and Python log, plus the second project's stage logs.
 
-## Evidence and release decision
+1. The general suite covers drawing, file import, layer selection and movement,
+   Undo/Redo, rigging, shared parameters, timeline, motors and runtime controls.
+   Record any unexpected skip, warning, error or failed assertion.
+2. CheckDaisy starts from an empty Figure with a Skeleton2D. Insert
+   `samples/daisy.svg` from the library. Bind Face and Crown, undo and redo
+   the binding, paint Stalk weights, author Smile and a shared petal Warp.
+   Save Studio and build Actor once with nod, smile and bloom.
+3. Reopen Studio, launch Playground as the main scene and check simultaneous
+   actions, stem continuity, rigid alignment and return to rest.
+4. Launch Pair as the main scene. Check the left smile and stationary right
+   mouth at 0, 0.5, 1, 1.5 and 2 seconds. In Edit drag the middle anchor
+   of the existing Smile key five units down, reset the slider and save Studio.
+   Reopen Studio and rerun Pair in a new process. Require 11 then 16 units
+   at peak, the same public name and unchanged Actor and Pair files.
 
-- Run `python -B tools/check_layout.py` and `./tools/RunChecks.ps1 -Godot <console-exe>`
-  from the integrated checkout. Retain the disposable project's
-  `tests/proof/qa07/Summary.json`, individual logs and Python result.
-  Investigate every unexpected skip, warning, error or failed assertion.
-- Add a headless editor-to-runtime regression for both paths once the
-  interfaces land. Capture the saved scene paths, control IDs, expected and
-  actual transforms, and any failing step. Do not substitute a prebuilt demo
-  scene for the object authored in the test.
-- After arranging screen access, repeat in the visible editor in Russian and
-  English. Check clipping, selection, pointer input, visual alignment, actual
-  F5 launch and interaction. Record manual results separately. Headless runs
-  cannot establish these visual and input checks.
+## Manual acceptance after screen coordination
+
+- In a fresh copy follow the [Daisy steps](../examples/Daisy/README.md) in
+  Russian and English. Inspect canvas selection, layer scrolling, Ctrl/Shift,
+  native Tree buttons, clipping, Undo/Redo and the actual Ctrl+S and F5 keys.
+- Separately draw a simple flower from scratch in Edit, move its petals into
+  a group and verify stacking and visibility after reopening. Repeat the
+  rig, named control, save and two-instance checks on this new drawing.
+- Record screenshots, language, steps and observed result for failures.
+  Headless input and direct main-scene launches leave these manual checks open.

@@ -1,0 +1,38 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://examples/Daisy/Actor.tscn" id="1"]
+
+[sub_resource type="Animation" id="Smile"]
+resource_name = "Smile"
+length = 2.0
+loop_mode = 1
+tracks/0/type = "value"
+tracks/0/path = NodePath("Left:game/smile/value")
+tracks/0/keys = {
+"times": PackedFloat32Array(0, 1, 2),
+"transitions": PackedFloat32Array(1, 1, 1),
+"update": 0,
+"values": [0.0, 52.173913, 0.0]
+}
+
+[sub_resource type="AnimationLibrary" id="Library"]
+_data = {&"Smile": SubResource("Smile")}
+
+[node name="DaisyPair" type="Node2D"]
+
+[node name="Sky" type="ColorRect" parent="."]
+offset_right = 960.0
+offset_bottom = 640.0
+color = Color(0.083, 0.18, 0.22, 1)
+
+[node name="Left" parent="." instance=ExtResource("1")]
+position = Vector2(-12, 44)
+scale = Vector2(1.2, 1.2)
+
+[node name="Right" parent="." instance=ExtResource("1")]
+position = Vector2(468, 44)
+scale = Vector2(1.2, 1.2)
+
+[node name="AnimationPlayer" type="AnimationPlayer" parent="."]
+libraries = {&"": SubResource("Library")}
+autoplay = "Smile"

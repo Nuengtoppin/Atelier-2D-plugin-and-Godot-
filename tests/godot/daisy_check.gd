@@ -1,6 +1,7 @@
 @tool
 extends RefCounted
 
+const EditInput = preload("edit15_keys_check.gd")
 const UI = preload("tie_workflow_integrated_check.gd")
 const L = preload("res://addons/atelier/editor/localization.gd")
 const Studio = "res://examples/Daisy/Studio.tscn"
@@ -11,7 +12,7 @@ static func check(h):
 	for i in 300:
 		await tree.process_frame
 		if EditorInterface.get_edited_scene_root(): break
-	for i in 20: await tree.process_frame
+	for i in 60: await tree.process_frame
 	var fig = EditorInterface.get_edited_scene_root()
 	if fig.scene_file_path == Studio:
 		var daisy = fig.get_node("daisy/Daisy")
@@ -19,6 +20,13 @@ static func check(h):
 		assert(daisy.get_node("Face").driver == bone and daisy.get_node("Crown").driver == bone)
 		assert(daisy.get_node("Stalk").field.valid)
 		assert(fig.get_node("AtelierMotion").clips.Daisy.actions.size() == 3)
+		var mouth_art = daisy.get_node("Face/Mouth")
+		if "--revise" in OS.get_cmdline_user_args():
+			assert(FileAccess.file_exists("res://Blank.tscn"))
+			await revise(h, mouth_art)
+		if "--revised" in OS.get_cmdline_user_args():
+			assert(is_equal_approx(mouth_art.parameters["@manual"].tracks.Mouth[100][1].y, 16.0))
+			print("PASS Daisy saved corrective key reopened")
 		print("PASS Daisy editor reopened Studio with rig and actions")
 		tree.quit()
 		return
@@ -148,3 +156,28 @@ static func check(h):
 	assert(FileAccess.file_exists(Actor), panel.feedback.text)
 	print("PASS Daisy saved and built three actions")
 	tree.quit()
+
+static func revise(h, mouth):
+	var tree = h.get_tree()
+	EditorInterface.set_main_screen_editor("Edit")
+	for i in 15: await tree.process_frame
+	var screen = h.edit_screen
+	assert(screen.active)
+	screen.canvas.fit()
+	h.focus(mouth)
+	screen.choose("keys")
+	var k = h.keys
+	UI.select_item(k.source, k.source.item_count - 1)
+	assert(k.bound() and k.title.text == "Smile")
+	k.edit.button_pressed = true
+	k.number.value = 100
+	assert(k.editing() and is_equal_approx(k.keys()[100][1].y, 11.0))
+	var p = k.xf() * mouth.anchors(k.shape)[1]
+	EditInput.drag(screen.canvas, p, p + k.xf().basis_xform(Vector2(0, 5)))
+	assert(is_equal_approx(k.keys()[100][1].y, 16.0))
+	k.slider.value = 0
+	k.edit.button_pressed = false
+	screen.choose("pick")
+	# The headless renderer has no thumbnail texture. Save to the same path.
+	EditorInterface.save_scene_as(Studio, false)
+	print("PASS Daisy Edit changed Smile from 11 to 16 and saved Studio")

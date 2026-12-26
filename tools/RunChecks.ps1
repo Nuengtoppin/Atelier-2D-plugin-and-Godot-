@@ -156,7 +156,7 @@ Editor 'Edit19Layout' '--edit19-layout-check' 9 1400 0 'res://examples/Sleeve/Sl
 Editor 'Edit19Activation' '--edit19-activation-check' 5 1400 0 'res://examples/Sleeve/SleeveStudio07.tscn' $false
 Editor 'Edit20Palette' '--edit20-palette-check' 7 1800 0 'res://examples/Sleeve/SleeveStudio07.tscn' $false
 Editor 'Edit21Inspector' '--edit21-inspector-check' 5 1800 0 'res://examples/Sleeve/SleeveStudio07.tscn' $false
-Editor 'LayerStack' '--layer-stack-check' 15 2000 0 'res://Workshop.tscn' $false
+Editor 'LayerStack' '--layer-stack-check' 17 2000 0 'res://Workshop.tscn' $false
 Editor 'DrawOrderGroup' '--layer-draw-order-demo-check' 5 2000 0 'res://Workshop.tscn' $false
 Editor 'LayerRig' '--layer-rig-check' 5 2000 0 'res://examples/Sleeve/SleeveTemplate07.tscn' $false
 Runtime 'LayerRigRuntime' 'layer_rig_runtime_check.gd' 3
@@ -167,6 +167,7 @@ Editor 'Edit23Linked' '--edit23-linked-check' 3 1800 0 'res://examples/Sleeve/Sl
 Editor 'Edit23Reopen' '--edit23-linked-reopen-check' 3 1800 0 'res://tests/proof/_library23_host.tscn' $false
 Runtime 'Edit23Runtime' 'edit23_linked_runtime_check.gd' 3 1000
 Runtime 'Stability' 'stability_check.gd' 10
+Runtime 'ActorTracks' 'actor_tracks_check.gd' 5
 Runtime 'GameRuntime' 'game_runtime_check.gd' 3
 Runtime 'StudioRuntime' 'animate_studio_check.gd' 2
 Runtime 'PoseRuntime' 'atelier_pose_runtime_check.gd' 1
