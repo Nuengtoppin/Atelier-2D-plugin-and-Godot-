@@ -723,6 +723,7 @@ func leave_motion():
 	host.redraw_atelier()
 
 func gesture_active():
+	if host.workspace.desk.pin_layout.moving!="":return true
 	if not host.workspace.layers.opacity.drag.is_empty():return true
 	return (motion_visible() and (host.clips.pad.drag!="" or not host.clips.lane.drag.is_empty())) or not host.group_keys.drag.is_empty() or host.group_keys.scrubbing or host.keys.moving>=0 or host.keys.scrub or not host.workspace.desk.pairs.drag.is_empty() or not host.workspace.desk.shared_drag.is_empty() or not host.surface.drag.is_empty() or host.influences.scrub or host.influences.dragging or not host.influences.heat.drag.is_empty() or not host.patch_tool.drag.is_empty() or host.joins.pick.button_pressed or host.warp_tool.index>=0 or host.weights.cage_pose.active() or host.weights.points.drag>=0 or not host.weights.before.is_empty() or host.pen.draft!=null or host.workspace.layers.primitive_drag or not host.nodes.links.pending.is_empty() or host.rig.moving!=null or host.rig.anchor!=null or host.nodes.drag!=null or host.picking.dragging_frame or not host.picking.pending_frame.is_empty() or not host.picking.trace.is_empty()
 
@@ -730,6 +731,7 @@ func cancel_gestures(reset_pose=false):
 	reference.cancel_sample()
 	if not is_instance_valid(host):return
 	host.workspace.layers.opacity.cancel()
+	host.workspace.desk.pin_layout.cancel()
 	if motion_visible():
 		host.clips.pad.drag=""
 		host.clips.pad.selected=-1
@@ -1047,6 +1049,9 @@ func preview_blocked_for_magnet():
 
 func route(e):
 	if not active or not is_instance_valid(current_scene):return false
+	if host.workspace.desk.pin_layout.moving!="" and e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE:
+		host.workspace.desk.pin_layout.cancel()
+		return true
 	if not host.workspace.desk.pairs.drag.is_empty() and e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE:
 		host.workspace.desk.pairs.cancel()
 		return true

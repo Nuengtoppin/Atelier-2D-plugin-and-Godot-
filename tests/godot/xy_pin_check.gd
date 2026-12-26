@@ -105,7 +105,7 @@ static func check(h):
 		img.get_region(region).save_png("res://tests/proof/PinnedXY.png")
 	var last=motor.field_points()[ID]
 	var grip=pos+Vector2(42,12)*pin.sc
-	drag(tree,grip,grip+Vector2(54,24))
+	drag(tree,grip,grip+Vector2(-180,24))
 	await frames(tree)
 	assert(pin.global_position!=pos and pin.position.is_equal_approx(d.xy_layout(fig).positions[ID]*d.scale) and motor.field_points()[ID]==last)
 	var saved=pin.position

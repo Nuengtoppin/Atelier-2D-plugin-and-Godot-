@@ -10,6 +10,15 @@ Run `./tools/ArtistDemo.ps1 -Godot <path-to-Godot>` from the checkout for a prac
 
 Follow [Daisy](../examples/Daisy/README.md) to compare a rigged flower with its stationary copy, edit a smile and replay the same Godot animation. See the [acceptance plan](pipeline-acceptance.md) for automated and manual checks.
 
+## Arrange controls in Edit
+
+Use **Pin on canvas** from a parameter menu or the pin on an XY card.
+Drag a title vertically to reorder the right column. Drag left to float a
+card. Return its right edge to the column and release at the insertion line.
+Esc cancels a drag. Scroll the column when the timeline leaves little space.
+**Hide canvas pins** keeps the selection of pins, while **×** unpins one.
+Layout belongs to the local editor for each Figure in a saved scene.
+
 ## Open artwork
 
 In **Edit → File** choose **[Open File…](open-artwork.md)** to start a new tab from SVG, FLA, XFL, PNG or JPEG. **Open as Project…** creates a separate project with the plugin enabled. Use **Add File…** to place artwork into a scene you are already editing.

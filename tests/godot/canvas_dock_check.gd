@@ -1,0 +1,158 @@
+@tool
+extends RefCounted
+
+const UI=preload("xy_pin_check.gd")
+const HEAD="@xy/head"
+const GAZE="@xy/gaze"
+
+static func check(h):
+	var tree=h.get_tree()
+	for i in 300:
+		await tree.process_frame
+		if EditorInterface.get_edited_scene_root():break
+	tree.root.size=Vector2i(1640,960)
+	await UI.frames(tree,60)
+	EditorInterface.set_main_screen_editor("Edit")
+	await UI.frames(tree,24)
+	var fig=EditorInterface.get_edited_scene_root()
+	var art=fig.get_node("LeftPupil")
+	var axis=fig.get_node("HeadX")
+	var d=h.workspace.desk
+	var canvas=h.edit_screen.canvas
+	var pairs=d.pairs
+	h.focus(art)
+	d.show_dock()
+	await UI.frames(tree,18)
+	pairs.command(0,HEAD)
+	await UI.frames(tree)
+	var popup=d.shared_widgets[axis][3].get_popup()
+	var layout=d.xy_layout(fig)
+	if "--reopen" in OS.get_cmdline_user_args():
+		var free=d.xy_pins[HEAD]
+		assert(layout.loose.has("xy:"+HEAD))
+		assert(free.position.is_equal_approx((layout.loose["xy:"+HEAD]*d.scale).round()))
+		assert(d.xy_pins[GAZE].position.y<d.pin_box.position.y and popup.is_item_checked(4))
+		assert(art.driven.is_empty() and axis.value==0)
+		print("PASS dock fresh session restores mixed order, loose XY position and pin check marks")
+		tree.quit()
+		return
+	for id in [HEAD,GAZE]:
+		if d.field_pinned(fig,id):d.unpin_field(id)
+	if d.is_pinned(axis):d.toggle_pin(axis)
+	# The non-reopen run exercises a fresh default layout, even after a previous test run.
+	layout.loose.clear()
+	layout.positions.clear()
+	popup.id_pressed.emit(4)
+	await UI.frames(tree)
+	for id in [HEAD,GAZE]:
+		pairs.widgets[id].pin.pressed.emit()
+		await UI.frames(tree)
+	var a=d.xy_pins[HEAD]
+	var b=d.xy_pins[GAZE]
+	var slider=d.pin_box
+	var title=d.pin_widgets[axis][2]
+	var start=slider.get_rect()
+	assert(start.end.y<a.position.y and a.get_rect().end.y<b.position.y)
+	assert(start.end.x==a.get_rect().end.x and start.end.x==b.get_rect().end.x)
+	assert(canvas.size.x-start.end.x<=20*d.scale and b.get_rect().end.y<=canvas.size.y)
+	print("PASS dock real pin commands stack 1D and both XY cards inside the canvas")
+	var grip=b.global_position+Vector2(40,10)*b.sc
+	UI.drag(tree,grip,Vector2(grip.x,canvas.global_position.y+5))
+	await UI.frames(tree)
+	assert(b.position.y<slider.position.y and slider.position.y<a.position.y)
+	var from=title.get_global_rect().get_center()
+	UI.drag(tree,from,from+Vector2(-240,30))
+	await UI.frames(tree)
+	assert(layout.loose.has("1d:head_x") and slider.get_rect().end.x<b.position.x)
+	from=title.get_global_rect().get_center()
+	UI.drag(tree,from,from+Vector2(b.get_rect().end.x-slider.get_rect().end.x,b.get_rect().end.y-slider.position.y))
+	await UI.frames(tree)
+	assert(not layout.loose.has("1d:head_x") and b.position.y<slider.position.y and slider.position.y<a.position.y)
+	assert(axis.value==0 and d.pairs.value(pairs.items[GAZE].axes).is_equal_approx(Vector2(0.4,0)))
+	print("PASS dock reorder across card sizes and detach and redock a slider by title without editing the pose")
+	grip=a.global_position+Vector2(40,10)*a.sc
+	UI.drag(tree,grip,canvas.global_position+Vector2(125,85))
+	await UI.frames(tree)
+	var loose=a.position
+	assert(layout.loose.has("xy:"+HEAD) and loose.x<150)
+	grip=a.global_position+Vector2(40,10)*a.sc
+	UI.drag(tree,grip,canvas.global_position+Vector2(canvas.size.x-95,slider.get_rect().end.y+20))
+	await UI.frames(tree)
+	assert(a.position.y>slider.position.y and not layout.loose.has("xy:"+HEAD))
+	assert(a.get_rect().end.x==b.get_rect().end.x)
+	grip=a.global_position+Vector2(40,10)*a.sc
+	UI.mouse(tree,grip,true)
+	var motion=InputEventMouseMotion.new()
+	motion.position=grip-Vector2(150,0)
+	motion.button_mask=MOUSE_BUTTON_MASK_LEFT
+	tree.root.push_input(motion,true)
+	assert(d.pin_layout.moving!="")
+	var esc=InputEventKey.new()
+	esc.keycode=KEY_ESCAPE
+	esc.pressed=true
+	tree.root.push_input(esc,true)
+	esc.pressed=false
+	tree.root.push_input(esc,true)
+	UI.mouse(tree,motion.position,false)
+	await UI.frames(tree)
+	assert(d.pin_layout.moving=="" and a.get_rect().end.x==b.get_rect().end.x)
+	assert(not layout.loose.has("xy:"+HEAD))
+	UI.drag(tree,grip,canvas.global_position+Vector2(125,85))
+	await UI.frames(tree)
+	assert(a.position==loose)
+	print("PASS dock snap XY back and cancel a second drag with Escape")
+	var camera=canvas.camera()
+	canvas.zoom_at(canvas.size/2,1.1)
+	await UI.frames(tree)
+	assert(not camera.is_equal_approx(canvas.camera()) and a.position==loose)
+	var edge=canvas.size.x-b.get_rect().end.x
+	tree.root.size=Vector2i(1370,768)
+	await UI.frames(tree,24)
+	assert(a.position==loose and is_equal_approx(canvas.size.x-b.get_rect().end.x,edge))
+	tree.root.size=Vector2i(1640,960)
+	await UI.frames(tree,24)
+	assert(a.position==loose and is_equal_approx(canvas.size.x-b.get_rect().end.x,edge))
+	print("PASS dock floating XY and snapped edge survive zoom and editor resize")
+	var extra=[fig.get_node("HeadY"),fig.get_node("GazeX"),fig.get_node("GazeY")]
+	for control in extra:d.toggle_pin(control)
+	await UI.frames(tree)
+	assert(d.pin_widgets.size()==4)
+	var order=layout.stack.duplicate()
+	pairs.widgets[HEAD].key.pressed.emit()
+	await UI.frames(tree,20)
+	assert(h.edit_screen.motion_visible())
+	tree.root.size=Vector2i(1240,650)
+	await UI.frames(tree,25)
+	var scroll=d.pin_layout.scroll
+	assert(scroll.visible and scroll.get_rect().end.y<=canvas.size.y)
+	scroll.value=scroll.max_value
+	await UI.frames(tree)
+	var bottom=d.pin_widgets[extra[-1]][3]
+	assert(bottom.get_rect().end.y<=canvas.size.y and bottom.position.y>0)
+	scroll.value=0
+	h.edit_screen.leave_motion()
+	tree.root.size=Vector2i(1640,960)
+	await UI.frames(tree,25)
+	assert(layout.stack==order and a.position==loose)
+	for control in extra:d.toggle_pin(control)
+	await UI.frames(tree)
+	assert(d.pin_widgets.size()==1 and d.is_pinned(axis))
+	print("PASS dock overflow scrolls inside the canvas with timeline open and restores after collapse")
+	d.pin_toggle.pressed.emit()
+	await UI.frames(tree)
+	assert(not slider.visible and not a.visible and not b.visible and popup.is_item_checked(4))
+	d.pin_toggle.pressed.emit()
+	await UI.frames(tree)
+	assert(slider.visible and a.visible and b.visible and a.position==loose)
+	UI.click(tree,b.global_position+b.close_rect.get_center())
+	await UI.frames(tree)
+	assert(not d.field_pinned(fig,GAZE) and not pairs.widgets[GAZE].pin.button_pressed)
+	pairs.widgets[GAZE].pin.pressed.emit()
+	await UI.frames(tree)
+	b=d.xy_pins[GAZE]
+	grip=b.global_position+Vector2(40,10)*b.sc
+	UI.drag(tree,grip,Vector2(grip.x,canvas.global_position.y+4))
+	await UI.frames(tree)
+	assert(b.position.y<slider.position.y and a.position==loose)
+	print("PASS dock hide, restore, close and re-pin keep the other cards and synchronize Pin")
+	tree.quit()

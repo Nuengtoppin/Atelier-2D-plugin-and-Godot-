@@ -1,0 +1,185 @@
+@tool
+extends RefCounted
+
+# Layout is local to the editor and keyed by scene and Figure. All cards are
+# direct canvas children, so camera transforms never affect drag coordinates.
+signal dropped
+signal scrolled
+var cards={}
+var layout={}
+var moving=""
+var grip=Vector2.ZERO
+var origin=Vector2.ZERO
+var sc=1.0
+var right=0.0
+var scroll=VScrollBar.new()
+var marker=ColorRect.new()
+
+func setup(canvas):
+	canvas.add_child(scroll)
+	scroll.hide()
+	scroll.mouse_force_pass_scroll_events=false
+	scroll.value_changed.connect(func(_v):scrolled.emit())
+	canvas.add_child(marker)
+	marker.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	marker.color=Color("69dfc4")
+	marker.z_index=3
+	marker.hide()
+
+func close():
+	if is_instance_valid(scroll):scroll.queue_free()
+	if is_instance_valid(marker):marker.queue_free()
+
+func cancel(restore=true):
+	if is_instance_valid(cards.get(moving)):
+		cards[moving].z_index=0
+		if restore:cards[moving].position=origin
+	moving=""
+	marker.hide()
+
+func title_input(e,id,handle):
+	if not e is InputEventMouse or not cards.has(id):return
+	var card=cards[id]
+	var at=e.position+handle.global_position-card.get_parent().global_position
+	if e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT:
+		if e.pressed:
+			cancel()
+			card.get_parent().grab_focus()
+			moving=id
+			origin=card.position
+			grip=at-origin
+			card.z_index=2
+		elif moving==id:
+			cancel(false)
+			if origin.distance_to(card.position)<3*sc:
+				card.position=origin
+				return
+			if snapped_to_edge(card):
+				layout.loose.erase(id)
+				layout.stack.erase(id)
+				var before=next_card(card)
+				if before=="":layout.stack.append(id)
+				else:layout.stack.insert(layout.stack.find(before),id)
+			else:
+				layout.loose[id]=card.position/sc
+			dropped.emit()
+	elif e is InputEventMouseMotion and moving==id:
+		if not (e.button_mask&MOUSE_BUTTON_MASK_LEFT):
+			cancel()
+			return
+		card.position=(at-grip).round().clamp(Vector2.ZERO,(card.get_parent().size-card.size).max(Vector2.ZERO))
+		marker.visible=snapped_to_edge(card)
+		if marker.visible:
+			var before=next_card(card)
+			var y=12*sc
+			for other in layout.stack:
+				if not cards.has(other) or layout.loose.has(other) or cards[other]==card:continue
+				if other==before:
+					y=cards[other].position.y
+					break
+				y=cards[other].get_rect().end.y+8*sc
+			marker.size=Vector2(card.size.x,3*sc)
+			marker.position=Vector2(right-card.size.x,clampf(y-5*sc,0,card.get_parent().size.y-marker.size.y))
+
+func snapped_to_edge(card):
+	return card.get_rect().end.x>=right-30*sc
+
+func next_card(card):
+	for id in layout.stack:
+		if not cards.has(id) or layout.loose.has(id) or cards[id]==card:continue
+		if card.position.y+grip.y<cards[id].get_rect().get_center().y:return id
+	return ""
+
+func arrange(canvas,data,active,factor,pad):
+	if moving!="" and active.get(moving)!=cards.get(moving):cancel()
+	if not is_same(data,layout):scroll.set_value_no_signal(0)
+	cards=active
+	layout=data
+	sc=factor
+	if not data.has("stack"):
+		data.stack=[]
+		data.loose={}
+		# Original clip pins used unscaled canvas coordinates.
+		for id in data.positions:data.loose["xy:"+id]=data.positions[id]
+	var inset=roundf(12*sc)
+	var gap=roundf(8*sc)
+	var height=0.0
+	var width=0.0
+	for id in cards:
+		if not data.stack.has(id):data.stack.append(id)
+		if not data.loose.has(id):
+			height+=cards[id].size.y+gap
+			width=maxf(width,cards[id].size.x)
+	var area=Rect2(Vector2.ONE*inset,canvas-Vector2.ONE*2*inset)
+	if pad.has_area() and pad.end.x>area.end.x-width:
+		if pad.position.x>width+2*inset:area.size.x=pad.position.x-inset*2
+		else:
+			area.position.y=pad.end.y+gap
+			area.size.y=canvas.y-inset-area.position.y
+	scroll.visible=height-gap>area.size.y and area.size.y>0
+	if scroll.visible:
+		scroll.size=Vector2(scroll.get_combined_minimum_size().x,area.size.y)
+		scroll.position=Vector2(area.end.x-scroll.size.x,area.position.y)
+		scroll.set_block_signals(true)
+		scroll.max_value=height-gap
+		scroll.page=area.size.y
+		scroll.set_block_signals(false)
+	right=area.end.x-(scroll.size.x+gap if scroll.visible else 0.0)
+	var y=area.position.y-(scroll.value if scroll.visible else 0.0)
+	var occupied=[]
+	if pad.has_area():occupied.append(pad)
+	if scroll.visible:occupied.append(scroll.get_rect())
+	for id in data.stack:
+		if not cards.has(id) or data.loose.has(id):continue
+		var card=cards[id]
+		var pos=Vector2(maxf(0,right-card.size.x),y).round()
+		if moving!=id:
+			card.position=pos
+			if pad.has_area() and card.get_rect().intersects(pad):card.hide()
+		occupied.append(Rect2(pos,card.size))
+		y+=card.size.y+gap
+	for id in data.stack:
+		if not cards.has(id) or not data.loose.has(id):continue
+		var card=cards[id]
+		if moving!=id:
+			if not place_free(card,canvas,sc,data.loose[id],occupied):card.hide()
+		occupied.append(Rect2(data.loose[id]*sc,card.size) if moving==id else card.get_rect())
+
+static func place_free(card,canvas,scale_factor,saved,obstacles):
+	var size=card.size
+	var limit=(canvas-size).max(Vector2.ZERO).floor()
+	var inset=Vector2.ONE*roundf(12*scale_factor)
+	var preferred=saved*scale_factor if saved is Vector2 else inset
+	preferred=preferred.round().clamp(Vector2.ZERO,limit)
+	var gap=ceilf(8*scale_factor)
+	var blocked=[]
+	for rect in obstacles:blocked.append(rect.grow(gap))
+	if vacant(size,preferred,blocked):
+		card.position=preferred
+		return true
+	# Try the edges of occupied cards in both directions. Keep authored
+	# positions on resize, and prefer the nearest available slot on screen.
+	var xs=[preferred.x,0.0,limit.x]
+	var ys=[preferred.y,0.0,limit.y]
+	for rect in blocked:
+		xs.append(ceilf(rect.end.x))
+		xs.append(floorf(rect.position.x-size.x))
+		ys.append(ceilf(rect.end.y))
+		ys.append(floorf(rect.position.y-size.y))
+	var best=INF
+	for x in xs:
+		if x<0 or x>limit.x:continue
+		for y in ys:
+			if y<0 or y>limit.y:continue
+			var at=Vector2(x,y)
+			var score=at.distance_squared_to(preferred)
+			if score<best and vacant(size,at,blocked):
+				card.position=at
+				best=score
+	return best<INF
+
+static func vacant(size,at,blocked):
+	var box=Rect2(at,size)
+	for rect in blocked:
+		if rect.intersects(box):return false
+	return true

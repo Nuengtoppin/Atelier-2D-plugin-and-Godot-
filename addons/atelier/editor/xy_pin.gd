@@ -6,7 +6,7 @@ extends Control
 signal started
 signal finished
 signal cancelled
-signal moved
+signal title_input(event)
 signal changed(point)
 signal expand
 signal unpin
@@ -29,7 +29,6 @@ var point=Vector2.ZERO
 var square=Rect2()
 var close_rect=Rect2()
 var drag=""
-var grip=Vector2.ZERO
 var over_close=false
 var editable=true
 var panel=panel_style(1.0)
@@ -72,6 +71,9 @@ func embed(factor):
 	square=Rect2(Vector2.ONE*9*sc,Vector2.ONE*88*sc)
 
 func arrange(canvas,scale_factor,saved,obstacles):
+	return fit_card(canvas,scale_factor) and preload("canvas_pin_layout.gd").place_free(self,canvas,scale_factor,saved,obstacles)
+
+func fit_card(canvas,scale_factor):
 	# A short canvas shrinks the pad before it starts covering the drawing.
 	var factor=minf(scale_factor,maxf(0.8*scale_factor,minf(canvas.x/390,canvas.y/430)))
 	sc=minf(factor,minf((canvas.x-8)/CARD.x,(canvas.y-8)/CARD.y))
@@ -79,44 +81,6 @@ func arrange(canvas,scale_factor,saved,obstacles):
 	size=(CARD*sc).round()
 	square=Rect2(Vector2(15,28)*sc,Vector2.ONE*106*sc)
 	close_rect=Rect2(Vector2(111,1)*sc,Vector2(24,23)*sc)
-	var limit=(canvas-size).max(Vector2.ZERO).floor()
-	if drag=="window":
-		position=position.clamp(Vector2.ZERO,limit)
-		return true
-	var inset=Vector2.ONE*roundf(12*scale_factor)
-	var preferred=saved*scale_factor if saved is Vector2 else inset
-	preferred=preferred.round().clamp(Vector2.ZERO,limit)
-	var gap=ceilf(8*sc)
-	var blocked=[]
-	for rect in obstacles:blocked.append(rect.grow(gap))
-	if vacant(preferred,blocked):
-		position=preferred
-		return true
-	# Try the edges of occupied cards in both directions. Keep authored
-	# positions on resize, and prefer the nearest available slot on screen.
-	var xs=[preferred.x,0.0,limit.x]
-	var ys=[preferred.y,0.0,limit.y]
-	for rect in blocked:
-		xs.append(ceilf(rect.end.x))
-		xs.append(floorf(rect.position.x-size.x))
-		ys.append(ceilf(rect.end.y))
-		ys.append(floorf(rect.position.y-size.y))
-	var best=INF
-	for x in xs:
-		if x<0 or x>limit.x:continue
-		for y in ys:
-			if y<0 or y>limit.y:continue
-			var at=Vector2(x,y)
-			var score=at.distance_squared_to(preferred)
-			if score<best and vacant(at,blocked):
-				position=at
-				best=score
-	return best<INF
-
-func vacant(at,blocked):
-	var box=Rect2(at,size)
-	for rect in blocked:
-		if rect.intersects(box):return false
 	return true
 
 func show_field(id,axes,marks,current,enabled):
@@ -159,8 +123,7 @@ func _gui_input(e):
 			over_close=hover
 			queue_redraw()
 		if not (e.button_mask&MOUSE_BUTTON_MASK_LEFT):abort_drag()
-		if drag=="window":
-			position=(position+at-grip).clamp(Vector2.ZERO,(get_parent().size-size).max(Vector2.ZERO)).round()
+		if drag=="window":title_input.emit(e)
 		elif drag=="point":seek(at)
 		mouse_default_cursor_shape=CURSOR_POINTING_HAND if hover else (CURSOR_MOVE if not embedded and at.y<24*sc else (CURSOR_CROSS if editable and square.grow(7*sc).has_point(at) else CURSOR_ARROW))
 		return
@@ -169,7 +132,7 @@ func _gui_input(e):
 		var action=drag
 		drag=""
 		if action=="point":finished.emit()
-		elif action=="window":moved.emit()
+		elif action=="window":title_input.emit(e)
 		elif action=="close" and close_rect.has_point(at):unpin.emit()
 		return
 	if embedded:get_viewport().gui_release_focus()
@@ -178,17 +141,20 @@ func _gui_input(e):
 	elif not embedded and at.y<23*sc:
 		if e.double_click:expand.emit()
 		else:
-			grip=at
 			drag="window"
+			title_input.emit(e)
 	elif editable and square.grow(7*sc).has_point(at):
 		drag="point"
 		started.emit()
 		seek(at,true)
 
+static func drag_tip():
+	return L10n.pair("Тяните за имя вверх или вниз для сортировки, влево для свободного размещения. Верните к правому краю для закрепления.","Drag the title up or down to reorder, left to float, or back to the right edge to dock.")
+
 func _get_tooltip(at):
 	if not field:return ""
 	if close_rect.has_point(at):return L10n.pair("Открепить XY","Unpin XY")
-	if not embedded and at.y<24*sc:return title+" · "+L10n.pair("Потяните для перемещения. Двойной щелчок откроет поле XY.","Drag to move. Double-click to open the XY field.")
+	if not embedded and at.y<24*sc:return title+" · "+drag_tip()+" "+L10n.pair("Двойной щелчок откроет поле XY.","Double-click to open the XY field.")
 	if not editable:return L10n.pair("Завершите текущую правку для просмотра XY","Finish the current edit to preview XY")
 	var a=field.axes
 	var limits="X   %s … %s\nY   %s … %s"%[number(a[0]),number(a[1]),number(a[2]),number(a[3])]

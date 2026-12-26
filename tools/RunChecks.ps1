@@ -109,6 +109,8 @@ Check 'FigureXYReopen' @('--editor','res://tests/proof/FigureXY.tscn','--quit-af
 Runtime 'FigureXYRuntime' 'figure_xy_runtime.gd' 2
 Editor 'Look' '--figure-xy-check' 2 820 0 'res://examples/Look/Studio.tscn' $false
 Runtime 'LookRuntime' 'look_runtime.gd' 2
+Editor 'CanvasDock' '--canvas-dock-check' 6 1100 0 'res://examples/Look/Studio.tscn' $false
+Check 'CanvasDockReopen' @('--editor','res://examples/Look/Studio.tscn','--quit-after','820','--','--canvas-dock-check','--reopen') 1
 Editor 'XYMulti' '--xy-multi-check' 5 650 0 'res://examples/ParameterStudio.tscn' $false
 # Preserve project metadata for this second editor process.
 Check 'XYMultiReopen' @('--editor','res://examples/ParameterStudio.tscn','--quit-after','650','--','--xy-multi-check','--reopen') 1

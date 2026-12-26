@@ -106,7 +106,7 @@ static func check(h):
 		img.get_region(Rect2i(region)).save_png("res://tests/proof/XY-Multi.png")
 	var last=second.position
 	var grip=second.global_position+Vector2(38,13)*second.sc
-	UI.drag(tree,grip,grip+Vector2(52,26))
+	UI.drag(tree,grip,grip+Vector2(-180,26))
 	await UI.frames(tree)
 	assert(first.position==old and second.position!=last and second.point==Vector2(2,25))
 	last=second.position
