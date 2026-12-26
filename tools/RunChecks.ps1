@@ -115,7 +115,7 @@ Runtime 'MeshAnchorRuntime' 'mesh_anchor_runtime_check.gd' 1
 Editor 'Import' '--import06-check' 4
 Runtime 'EditableSVG' 'svg_compound_check.gd' 24
 Runtime 'RasterSVG' 'svg_raster_check.gd' 4
-Editor 'OpenFile' '--open-file-check' 7 1500
+Editor 'OpenFile' '--open-file-check' 8 1500
 Editor 'AddFile' '--add-file-check' 6 1200 0 'res://Workshop.tscn' $false
 Editor 'LayerOpacity' '--layer-opacity-check' 5 1200 0 'res://Workshop.tscn' $false
 Editor 'Animate' '--animate-bridge-check' 3

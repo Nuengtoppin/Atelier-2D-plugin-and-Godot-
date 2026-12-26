@@ -38,7 +38,12 @@ func _initialize():
 	store.staging=base
 	assert(DirAccess.make_dir_absolute(base)==OK)
 	plan.library["../Unplaced/Badge"]=plan.library["Templates/Badge"]
-	assert(Store.Catalog.save(store,plan.library))
+	assert(Store.Catalog.save(store,plan.library,base,plan.scenes,PackedStringArray(["Master.tscn"]),plan.symbol))
+	var main=load(base+"/Master.tscn").instantiate()
+	assert(main.get_node("Badge/TargetPoint").scene_file_path.begins_with(base+"/AnimateLibrary/"))
+	assert(main.position==Vector2(20,10) and main.get_node("Skeleton2D") is Skeleton2D)
+	assert(main.get_node("Badge/TargetPoint").position==Vector2(3,4))
+	main.free()
 	var catalog=Store.Catalog.new()
 	assert(catalog.select_document(base+"/Master.tscn") and catalog.entries.size()==3)
 	var previews=0

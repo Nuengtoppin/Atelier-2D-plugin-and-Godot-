@@ -13,16 +13,67 @@ var document:String=""
 static func filename(i:int)->String:
 	return "%04d.tscn"%(i+1)
 
-static func save(store,symbols:Dictionary)->bool:
+# Preflight and Add File keep fully editable local trees. For a saved document
+# replace only the outermost occurrences, using the original cel's overrides.
+static func link_children(parent:Node,owner:Node,masters:Dictionary)->bool:
+	for node in parent.get_children():
+		if not node.has_meta("animate_slot") or not node.has_meta("animate_name"):
+			if not link_children(node,owner,masters):return false
+			continue
+		var id=node.get_meta("animate_name")
+		if not masters.has(id):return false
+		var instance:Node2D=masters[id].instantiate(PackedScene.GEN_EDIT_STATE_INSTANCE)
+		if not instance:return false
+		instance.name=node.name
+		instance.transform=node.transform
+		instance.visible=node.visible
+		instance.modulate=node.modulate
+		instance.set_meta("animate_slot",node.get_meta("animate_slot"))
+		if node.has_meta("animate_play"):instance.set_meta("animate_play",node.get_meta("animate_play"))
+		var at:=node.get_index()
+		parent.remove_child(node)
+		node.free()
+		parent.add_child(instance)
+		parent.move_child(instance,at)
+		instance.owner=owner
+	return true
+
+static func linked_scene(root:Node2D,masters:Dictionary)->PackedScene:
+	var result:=PackedScene.new()
+	var ok:=link_children(root,root,masters) and result.pack(root)==OK
+	root.free()
+	return result if ok else null
+
+# A selected composition is itself a library symbol. A native inherited scene
+# keeps the layer tree and the stage offset without copying its contents.
+static func stage_text(document:PackedScene,source:String)->String:
+	var node:=document.instantiate() as Node2D
+	var text:='[gd_scene format=3]\n\n[ext_resource type="PackedScene" path="%s" id="1_base"]\n\n'%source.c_escape()
+	text+='[node name="Figure" instance=ExtResource("1_base")]\n'
+	text+='position = %s\nmetadata/animate_stage = %s\n'%[var_to_str(node.position),var_to_str(node.get_meta("animate_stage"))]
+	text+='\n[node name="Skeleton2D" type="Skeleton2D" parent="."]\n'
+	node.free()
+	return text
+
+static func save(store,symbols:Dictionary,directory:String="res://",documents:Array=[],names:PackedStringArray=PackedStringArray(),selected:String="")->bool:
 	if symbols.is_empty():return true
-	var names:=symbols.keys()
-	names.sort_custom(func(a,b):return a.naturalnocasecmp_to(b)<0)
-	var rows:=[]
-	for id in names:
+	var ids:=symbols.keys()
+	ids.sort_custom(func(a,b):return a.naturalnocasecmp_to(b)<0)
+	var paths:={}
+	var rows:={}
+	for id in ids:
+		paths[id]=DIR.path_join(filename(rows.size()))
+		rows[id]={"name":id,"anchor":Animate.is_anchor(id,symbols[id]),"art":Animate.has_art(symbols[id])}
+	# ImportDocument finishes children before their parents. Pack against a
+	# private resource namespace, so opening the same FLA twice cannot take
+	# over a live tab or a different project's res://AnimateLibrary resources.
+	var cache:="res://.atelier-symbols-"+Resource.generate_scene_unique_id()+"-"+str(Time.get_ticks_usec())
+	var masters:={}
+	for id in symbols:
 		var packed:PackedScene=symbols[id]
-		var anchor:=Animate.is_anchor(id,packed)
+		var row=rows[id]
 		var root:Node2D
-		if anchor:
+		if row.anchor:
 			root=Marker2D.new()
 			root.set_meta("atelier_group",true)
 			root.set_meta("animate_name",id)
@@ -30,16 +81,31 @@ static func save(store,symbols:Dictionary)->bool:
 			root=packed.instantiate()
 		var label:String=id.get_file().validate_node_name().strip_edges()
 		root.name=label if label!="" else "Symbol"
-		var row:={"name":id,"anchor":anchor,"art":Animate.has_art(packed)}
 		if row.art:row.preview=thumbnail(root)
-		var scene:=PackedScene.new()
-		var ok:=scene.pack(root)==OK
-		root.free()
-		if not ok:return false
-		var path:String=store.target(DIR.path_join(filename(rows.size())))
-		if path=="" or ResourceSaver.save(scene,path)!=OK:return false
-		rows.append(row)
-	return store.write_file(DIR.path_join(INDEX),JSON.stringify({"version":1,"symbols":rows}))
+		var master:=linked_scene(root,masters)
+		if not master:return false
+		master.resource_path=cache.path_join(paths[id])
+		masters[id]=master
+	var stages:=[]
+	if selected=="":
+		for document in documents:
+			var stage:=linked_scene(document.instantiate(),masters)
+			if not stage:return false
+			stages.append(stage)
+	elif not masters.has(selected) or documents.size()!=1:return false
+	# The final directory is published atomically after saving. Set only
+	# the path serialized into ext_resource, without registering that path.
+	for id in masters:
+		masters[id].resource_path=""
+		masters[id].set_path_cache(directory.path_join(paths[id]))
+	for id in masters:
+		var path:String=store.target(paths[id])
+		if path=="" or ResourceSaver.save(masters[id],path)!=OK:return false
+	for i in names.size():
+		if selected!="":
+			if not store.write_file(names[i],stage_text(documents[i],directory.path_join(paths[selected]))):return false
+		elif ResourceSaver.save(stages[i],store.target(names[i]))!=OK:return false
+	return store.write_file(DIR.path_join(INDEX),JSON.stringify({"version":1,"symbols":rows.values()}))
 
 # Build small first-frame swatches once, before publishing. Browsing the
 # library never instantiates symbol scenes or runs their scripts.

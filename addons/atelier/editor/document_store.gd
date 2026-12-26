@@ -183,9 +183,19 @@ func create(plan:Dictionary,folder:String="")->Dictionary:
 	var names:=PackedStringArray()
 	for i in data.scenes.size():
 		var filename:=title+("_%02d"%(i+1) if i else "")+".tscn"
-		if ResourceSaver.save(data.scenes[i],target(filename))!=OK:return failed()
 		names.append(filename)
-	if plan.mode=="animate" and not Catalog.save(self,plan.get("library",{})):return failed()
+	if plan.mode=="animate" and not plan.get("library",{}).is_empty():
+		if not Catalog.save(self,plan.library,"res://" if portable else dest,data.scenes,names,plan.get("symbol","")):return failed()
+	else:
+		for i in data.scenes.size():
+			if ResourceSaver.save(data.scenes[i],target(names[i]))!=OK:return failed()
 	if portable and not save_project(title,names[0],size,plan):return failed()
-	if DirAccess.dir_exists_absolute(dest) or FileAccess.file_exists(dest) or DirAccess.rename_absolute(staging,dest)!=OK:return failed()
-	return {"path":dest.path_join(names[0]),"folder":dest,"names":names,"size":size}
+	# Indexers can briefly hold a new Windows project open after the last
+	# file closes. Retry the directory rename, never an existing destination.
+	for delay in [0,30,80,160,320]:
+		if delay:OS.delay_msec(delay)
+		if DirAccess.dir_exists_absolute(dest) or FileAccess.file_exists(dest):break
+		if DirAccess.rename_absolute(staging,dest)==OK:
+			return {"path":dest.path_join(names[0]),"folder":dest,"names":names,"size":size}
+		if OS.get_name()!="Windows":break
+	return failed()

@@ -12,7 +12,7 @@ var resources:Dictionary={}
 var error:String=""
 var serial:=0
 
-func make(source:Node2D,scene:Node,portable=false)->Node2D:
+func make(source:Node2D,scene:Node,portable=false,library:Dictionary={})->Node2D:
 	nodes.clear()
 	resources.clear()
 	error=""
@@ -22,11 +22,14 @@ func make(source:Node2D,scene:Node,portable=false)->Node2D:
 		return null
 	var all:Array=[source]
 	all.append_array(source.find_children("*","",true,false))
+	var owners:={scene:true}
 	for n in all:
-		var local_symbol=source.has_meta("animate_name") and n.has_meta("animate_name") and n.has_meta("animate_play")
-		if (n!=scene and n.owner!=scene) or (n.scene_file_path!="" and n!=scene) or (n!=source and n.has_meta("atelier_group") and not local_symbol):
+		var local_symbol=source.has_meta("animate_name") and n.has_meta("animate_name") and (n.has_meta("animate_play") or n is Marker2D)
+		var member=library.has(n.scene_file_path) and n.has_meta("animate_name") and n.get_meta("animate_name")==library[n.scene_file_path].name
+		if (n!=scene and not owners.has(n.owner)) or (n.scene_file_path!="" and n!=scene and not member) or (n!=source and n.has_meta("atelier_group") and not local_symbol and not member):
 			error=L10n.t("Вложенные сцены и Figure пока не копируются как шаблон.")
 			return null
+		if member:owners[n]=true
 		var script=n.get_script()
 		if (script and not script.resource_path.begins_with("res://addons/atelier/runtime/")) or (not script and n.get_class() not in ["Node","Node2D","Bone2D","Skeleton2D","Marker2D"]):
 			error=L10n.t("Шаблон поддерживает узлы Atelier и обычные кости, без чужих сцен и скриптов.")
@@ -60,6 +63,7 @@ func make(source:Node2D,scene:Node,portable=false)->Node2D:
 			clone.free()
 			return null
 		nodes[n]=copied
+		if copied.scene_file_path!="":copied.scene_file_path=""
 	for n in all:
 		for p in n.get_property_list():
 			var usage=int(p.usage)
@@ -134,7 +138,6 @@ func make(source:Node2D,scene:Node,portable=false)->Node2D:
 		doc.source_id=manifests[old_id].id
 		doc.item_id=manifests[old_id].items[old_item]
 		nodes[n].document=doc
-	clone.scene_file_path=""
 	return clone
 
 func new_id(n):

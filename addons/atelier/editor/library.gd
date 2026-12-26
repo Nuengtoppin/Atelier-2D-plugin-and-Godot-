@@ -655,6 +655,23 @@ func scene_insert_reason(path=null)->String:
 	if absf(scene.global_transform.determinant())<0.000001:return L10n.t("Корень имеет нулевой масштаб.")
 	return ""
 
+# Permit only native dependencies from the same Animate library. The normal
+# standalone Figure check remains strict. Never link an ancestor into itself.
+func dependency_reason(packed:PackedScene,library:Dictionary,prevent:String,seen:Dictionary)->String:
+	if seen.has(packed):return ""
+	seen[packed]=true
+	var state=packed.get_state()
+	for i in state.get_node_count():
+		var child=state.get_node_instance(i)
+		if not child:continue
+		if not library.has(child.resource_path):
+			return L10n.t("Вложенные или наследованные сцены не поддерживаются в шаблоне Figure.")
+		if child.resource_path==prevent:
+			return L10n.pair("Этот символ уже содержит редактируемую сцену.","This symbol already contains the scene being edited.")
+		var reason=dependency_reason(child,library,prevent,seen)
+		if reason!="":return reason
+	return ""
+
 func insert_scene(path:String,world=null,linked=false)->bool:
 	var scene=EditorInterface.get_edited_scene_root()
 	var reason=scene_insert_reason(path)
@@ -668,11 +685,12 @@ func insert_scene(path:String,world=null,linked=false)->bool:
 	if not packed:
 		notice(L10n.t("Не удалось открыть PackedScene."))
 		return false
+	var members=catalog.entries if catalog.entries.has(path) else {}
+	reason=dependency_reason(packed,members,scene.scene_file_path if linked else "",{})
+	if reason!="":
+		notice(reason)
+		return false
 	var state=packed.get_state()
-	for i in state.get_node_count():
-		if state.get_node_instance(i):
-			notice(L10n.t("Вложенные или наследованные сцены не поддерживаются в шаблоне Figure."))
-			return false
 	var figure=false
 	if state.get_node_count()>0:
 		for i in state.get_node_property_count(0):
@@ -686,7 +704,7 @@ func insert_scene(path:String,world=null,linked=false)->bool:
 		notice(L10n.t("Для вставки нужна самостоятельная сцена Figure. Обычную сцену можно открыть."))
 		return false
 	var copier=preload("template_copy.gd").new()
-	var clone=copier.make(candidate,candidate,true)
+	var clone=copier.make(candidate,candidate,true,members)
 	if not clone:
 		candidate.free()
 		notice(copier.error)
@@ -743,12 +761,21 @@ func override_reason(scene,linked)->String:
 	if packed.pack(scene)!=OK:return L10n.t("Не удалось проверить переопределения сцены.")
 	var state=packed.get_state()
 	var prefix=str(scene.get_path_to(linked))
+	# Removing a node owned by the inherited base only changes the editor
+	# tree until reload. Detach it in the composition which owns the slot.
+	var base=state.get_base_scene_state()
+	while base:
+		for i in base.get_node_count():
+			if str(base.get_node_path(i)).trim_prefix("./")==prefix:
+				return L10n.pair("Унаследованный экземпляр. Откройте содержащий его символ в библиотеке и отделите экземпляр там.","Inherited instance. Open its containing symbol in the library and detach the instance there.")
+		base=base.get_base_scene_state()
 	for i in state.get_node_count():
 		var p=str(state.get_node_path(i)).trim_prefix("./")
 		if p.begins_with(prefix+"/"):return L10n.t("Есть переопределения внутренних узлов. Откройте оригинал.")
 		if p==prefix:
 			for j in state.get_node_property_count(i):
 				var key=str(state.get_node_property_name(i,j))
+				if catalog.entries.has(linked.scene_file_path) and key in ["metadata/animate_slot","metadata/animate_play"]:continue
 				if key not in ["position","rotation","scale","skew","transform","visible","z_index","z_as_relative","modulate","self_modulate","metadata/atelier_group"]:
 					return L10n.t("Неподдерживаемое переопределение корня. Откройте оригинал.")
 	return ""
@@ -756,7 +783,9 @@ func override_reason(scene,linked)->String:
 func make_unique()->bool:
 	var scene=EditorInterface.get_edited_scene_root()
 	var linked=SceneLink.root(host.chosen,scene)
-	if not linked or linked!=host.chosen or linked.get_parent()!=scene or not switch_reason().is_empty():return false
+	if not linked or linked!=host.chosen or not switch_reason().is_empty():return false
+	var members=catalog.entries if catalog.entries.has(linked.scene_file_path) else {}
+	if linked.get_parent()!=scene and members.is_empty():return false
 	if scene.scene_file_path=="" or not FileAccess.file_exists(linked.scene_file_path):
 		notice(L10n.t("Сначала сохраните сцену и убедитесь, что исходник существует."))
 		return false
@@ -767,7 +796,7 @@ func make_unique()->bool:
 		return false
 	host.workspace.stop()
 	var copier=preload("template_copy.gd").new()
-	var clone=copier.make(linked,linked,true)
+	var clone=copier.make(linked,linked,true,members)
 	if not clone:
 		notice(copier.error)
 		return false
@@ -785,12 +814,13 @@ func make_unique()->bool:
 	return true
 
 func replace_instance(scene,from,to,index,linked):
-	if from.get_parent()!=scene:return
-	scene.remove_child(from)
-	scene.add_child(to,true)
+	var parent=from.get_parent()
+	if not parent or (parent!=scene and parent.owner!=scene):return
+	parent.remove_child(from)
+	parent.add_child(to,true)
 	if linked:to.owner=scene
 	else:host.own(to,scene)
-	scene.move_child(to,index)
+	parent.move_child(to,index)
 	focus_replacement.call_deferred(scene,to)
 
 func focus_replacement(scene,node):

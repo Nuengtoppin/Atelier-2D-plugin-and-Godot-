@@ -220,6 +220,9 @@ func activate_layer():
 	var row=list.get_selected()
 	if row and list.get_selected_column()==0:
 		var n=row.get_metadata(0)
+		if is_instance_valid(n) and SceneLink.root(n,scene):
+			host.workspace.library.open_original(n.scene_file_path)
+			return
 		if is_instance_valid(n) and is_folder(n):
 			row.collapsed=not row.collapsed
 			return
@@ -782,7 +785,8 @@ func build_group(parent,tree_parent,children,rank,old):
 		if linked:tip=L10n.t("Связанный экземпляр · ")+n.scene_file_path+L10n.t(" · правка внутри исходной сцены")
 		if not n.is_visible_in_tree():tip+=L10n.t(" · скрыт")
 		if effective_locked(n):tip+=L10n.t(" · защищён")
-		tip+=L10n.pair(" · F2 или двойной щелчок — переименовать"," · F2 or double-click to rename") if n is Art else L10n.pair(" · Двойной щелчок — раскрыть / свернуть; F2 — имя"," · Double-click to expand/collapse; F2 to rename")
+		if linked:tip+=L10n.pair(" · Двойной щелчок открывает оригинал"," · Double-click to open the original")
+		else:tip+=L10n.pair(" · F2 или двойной щелчок — переименовать"," · F2 or double-click to rename") if n is Art else L10n.pair(" · Двойной щелчок — раскрыть / свернуть; F2 — имя"," · Double-click to expand/collapse; F2 to rename")
 		if n is Art and not linked:item.set_metadata(1,tip)
 		else:item.set_tooltip_text(0,tip)
 		item.set_selectable(1,false)
