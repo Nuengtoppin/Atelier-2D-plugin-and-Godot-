@@ -40,6 +40,27 @@ and Python log, plus the second project's stage logs.
 
 ## Manual acceptance after screen coordination
 
+### Open report: linked line may lag during a drag
+
+A tester saw the original anchor and a dashed line to its new position
+while the visible stroke appeared stationary. This has not been reproduced
+visually. The dashed connector represents the source and solved positions.
+It does not establish whether the stroke was redrawn.
+
+1. In Edit, use Nodes to link an interior point on an open line to another
+   contour with Slide. Right-click the linked ring and choose **Link ·
+   properties…**. Check that **Seam** opens with **Travel** visible.
+2. Move Travel slowly, pause with the mouse held, then release. Repeat
+   separately by dragging the source point, moving the guide and making a
+   new link. Note which gesture reproduces the lag and whether the link
+   was already committed.
+3. Compare the stroke, original ring and solved ring before, during and
+   after each gesture. Record the link mode, zoom, active tool and whether
+   the stroke catches up on release or only after a viewport refresh.
+   Headless contour sampling during Travel cannot verify screen repaint.
+
+### General checks
+
 - In a fresh copy follow the [Daisy steps](../examples/Daisy/README.md) in
   Russian and English. Inspect canvas selection, layer scrolling, Ctrl/Shift,
   native Tree buttons, clipping, Undo/Redo and the actual Ctrl+S and F5 keys.

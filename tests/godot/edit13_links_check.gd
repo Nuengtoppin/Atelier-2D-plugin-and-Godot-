@@ -104,9 +104,15 @@ static func check(h):
 	print("PASS Edit13: actual context slide, target preview/arc travel, shared native Undo and Edit Redo")
 	h.focus(thread)
 	w.modes.nodes.pressed.emit()
+	var desk=h.workspace.desk
+	desk.change_part(0)
 	point_menu(h,1,33)
 	var f=h.influences
 	assert(w.mode=="fx" and f.panel.is_visible_in_tree() and f.art==thread and f.index==1)
+	for i in 4:await tree.process_frame
+	assert(desk.fx_mode==1 and desk.part[1].button_pressed and f.travel.is_visible_in_tree() and f.travel.editable,str([desk.fx_mode,f.travel.is_visible_in_tree(),f.travel.editable]))
+	assert(f.shape==s and f.token==FX.SEAM and thread.effects==rule)
+	print("PASS Edit13: Link properties opens Seam with visible Travel on the selected anchor")
 	assert(f.soft.active.disabled and f.soft.grab.disabled)
 	var old_travel=thread.slide_position
 	f.travel.value=clampf(old_travel+20,0,100)

@@ -121,7 +121,7 @@ Editor 'KeyformsRig' '--keyforms-check' 1 820 0 'res://examples/Daisy/Studio.tsc
 Editor 'KeyformsSurface' '--keyforms-check' 1 650 0 'res://examples/Studies/GlobeXY.tscn' $false
 Check 'KeyformsPlayground' @('--script','res://tests/godot/keyforms_runtime.gd','--quit-after','180','--','--example') 5
 Editor 'MotionExit' '--motion-exit-check' 7 1100 0 'res://examples/Look/Studio.tscn' $false
-Editor 'ClipLibrary' '--clip-library-check' 5 850 0 'res://examples/Look/Studio.tscn' $false
+Editor 'ClipLibrary' '--clip-library-check' 6 850 0 'res://examples/Look/Studio.tscn' $false
 Runtime 'ClipLibraryRuntime' 'clip_library_runtime.gd' 2
 Editor 'AuthoringWorkspace' '--authoring-workspace-check' 6 1100 0 'res://examples/Look/Studio.tscn' $false
 Runtime 'AuthoringRuntime' 'authoring_runtime.gd' 1
@@ -147,7 +147,7 @@ Editor 'Import' '--import06-check' 4
 Runtime 'EditableSVG' 'svg_compound_check.gd' 24
 Runtime 'RasterSVG' 'svg_raster_check.gd' 4
 Editor 'OpenFile' '--open-file-check' 8 1500
-Editor 'AddFile' '--add-file-check' 6 1200 0 'res://Workshop.tscn' $false
+Editor 'AddFile' '--add-file-check' 7 1200 0 'res://Workshop.tscn' $false
 Editor 'LayerOpacity' '--layer-opacity-check' 5 1200 0 'res://Workshop.tscn' $false
 Editor 'Animate' '--animate-bridge-check' 3
 Runtime 'AnimateRuntime' 'animate_bridge_check.gd' 2
@@ -176,7 +176,7 @@ Editor 'CurveUX' '--curve-ux-check' 8 1000 0 'res://Workshop.tscn' $false
 Runtime 'CurveUXRuntime' 'curve_ux_runtime.gd' 3
 Editor 'Edit11Curves' '--edit11-curve-check' 7 1400 0 'res://Workshop.tscn'
 Editor 'Edit12Deform' '--edit12-deform-check' 6 1400 0 'res://Workshop.tscn'
-Editor 'Edit13Links' '--edit13-links-check' 9 1400 0 'res://Workshop.tscn'
+Editor 'Edit13Links' '--edit13-links-check' 10 1400 0 'res://Workshop.tscn'
 Editor 'Edit14Surface' '--edit14-surface-check' 6 1400 0 'res://Workshop.tscn'
 Editor 'Edit14Globe' '--edit14-globe-check' 2 1400 0 'res://examples/Studies/GlobeXY.tscn'
 Editor 'Edit15Keys' '--edit15-keys-check' 6 1600 0 'res://Workshop.tscn'
@@ -190,7 +190,7 @@ Editor 'Edit19Layout' '--edit19-layout-check' 9 1400 0 'res://examples/Sleeve/Sl
 Editor 'Edit19Activation' '--edit19-activation-check' 5 1400 0 'res://examples/Sleeve/SleeveStudio07.tscn' $false
 Editor 'Edit20Palette' '--edit20-palette-check' 7 1800 0 'res://examples/Sleeve/SleeveStudio07.tscn' $false
 Editor 'Edit21Inspector' '--edit21-inspector-check' 5 1800 0 'res://examples/Sleeve/SleeveStudio07.tscn' $false
-Editor 'LayerStack' '--layer-stack-check' 17 2000 0 'res://Workshop.tscn' $false
+Editor 'LayerStack' '--layer-stack-check' 19 2000 0 'res://Workshop.tscn' $false
 Editor 'DrawOrderGroup' '--layer-draw-order-demo-check' 5 2000 0 'res://Workshop.tscn' $false
 Editor 'LayerRig' '--layer-rig-check' 5 2000 0 'res://examples/Sleeve/SleeveTemplate07.tscn' $false
 Runtime 'LayerRigRuntime' 'layer_rig_runtime_check.gd' 3

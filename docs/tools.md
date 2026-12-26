@@ -2,7 +2,7 @@
 
 [Artist guide](README.md) · [Test scenes](beta-tests.md) · [Limits](limitations.md)
 
-Focus the canvas before pressing a shortcut. Hover over the left toolbar for tool names. Finish a draft or click **Back to base** if a preview has locked editing.
+Focus the canvas before pressing a shortcut. Hover over the left toolbar for tool names. Finish a draft or click **Exit preview** to leave a motion preview. Apply or reset a temporary FK pose before switching tools.
 
 ## Main tools
 
@@ -11,8 +11,8 @@ Focus the canvas before pressing a shortcut. Hover over the left toolbar for too
 | Select, Box select, Lasso | Top bar | Pick a drawing, path, fill, stroke or folder | Check the target selector first. Hidden or locked parents affect their children. |
 | Transform | Top bar | Move, turn or scale the selection around a pivot | Selection must be editable. |
 | Fit, zoom and pan | Top bar or canvas | Center the artwork, zoom with the wheel and pan with the middle button | Fit again if a large panel opens. |
-| Nodes | Draw | Move anchors and Bézier handles, insert points, adjust local width | Topology changes can be blocked by shape keys or links. |
-| Pen, Line +, Outline +, Shape + | Draw | Extend a drawing or start an open stroke, closed outline or filled path | Closed fills need at least three anchors. |
+| Nodes | Draw | Move anchors and Bézier handles, bend segments, insert points, adjust local width | Topology changes can be blocked by shape keys or links. |
+| Pen | Draw | Enter ends an open stroke. Click the first anchor to close a path. | Choose an open path in the list to resume it. |
 | Rectangle, Ellipse | Draw | Drag out an editable path | Tiny drag boxes are rejected. |
 | Snap and Result | Draw → Nodes | Snap a base point or compare the final edge | Snap creates no persistent binding. |
 | In pose · Base / Key | Draw → Nodes | Adjust all poses or a single corrective key | A key needs a nonzero source value and a solvable edit. |

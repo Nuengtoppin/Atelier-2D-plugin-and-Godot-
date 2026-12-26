@@ -609,11 +609,13 @@ func begin_preview():
 	if not has_preview() and edit_preview_mode() and is_instance_valid(root):
 		solve()
 		preview_base=capture_pose()
+		host.workspace.desk.schedule()
 
 func reset_preview():
 	if not has_preview():return
 	var old=preview_base
 	preview_base={}
+	host.workspace.desk.schedule()
 	restore_pose(old)
 	refresh_numeric()
 	host.update_overlays()
@@ -624,6 +626,7 @@ func apply_preview():
 	var old=preview_base
 	var next=capture_pose()
 	preview_base={}
+	host.workspace.desk.schedule()
 	var changed=false
 	for b in old.rotations:
 		if not next.rotations.has(b):

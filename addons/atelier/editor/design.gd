@@ -622,6 +622,7 @@ func shared_targets(control):
 	return result
 
 func shared_ok(control,navigate=false):
+	if navigate and host.edit_screen.active and host.rig.has_preview():return false
 	if not is_instance_valid(control) or not control.is_inside_tree() or host.workspace.layers.protected(control):return false
 	var root=Param.source_figure(control)
 	var scene=EditorInterface.get_edited_scene_root()
@@ -760,6 +761,7 @@ func refresh_shared():
 		controls[4].tooltip_text=controls[4].text
 
 func can_new_shared():
+	if host.edit_screen.active and host.rig.has_preview():return false
 	if host.group_keys.active or host.workspace.key_held() or host.keys.editing():return false
 	if not host.edit_screen.active and host.edit_screen.motion_visible():return false
 	return not host.group_keys.candidates(EditorInterface.get_selection().get_selected_nodes()).is_empty()

@@ -27,8 +27,8 @@ In **Edit → File** choose **[Open File…](open-artwork.md)** to start a new t
 
 1. Open a copy of `Workshop.tscn` in the test project. In your own project, create and save a scene with a **Node2D** root. Enable Atelier in **Project Settings → Plugins**.
 2. Open **Edit → Rig**. Hover over the left toolbar and click **Create Figure with skeleton**. A Figure groups drawings and a native skeleton.
-3. Switch to **Draw → Shape +**. Place at least three anchors. Drag as you place an anchor to form a curve. Click the first point or press **Enter** to close the fill. **Line +** produces an open stroke.
-4. Press **Alt+N**. Squares are anchors and circles are Bézier handles. Double-click a segment to insert a point. Right-click a point to see its available operations.
+3. Choose **Draw → Pen**. Place three anchors and drag as you place one to make a curve. Click the first anchor to close the path and enable fill if needed. To keep a stroke open, press **Enter**. Select an open path in the Pen list to continue it.
+4. Press **Alt+N**. Squares are anchors and circles are Bézier handles. Drag a segment to bend it or double-click to insert a point. Right-click a point to see its available operations.
 5. In **Inspector**, change the fill or stroke and click **Apply style**. Press **Ctrl+Z** once to undo that style change. Save the scene and reopen it.
 
 ## Read the workspace
@@ -38,6 +38,33 @@ Use **Layers** to select a drawing by name or reveal a hidden parent. Use the Go
 Choose **Atelier Layers → + Add → [Add File…](add-file.md)** for SVG, PNG/JPEG or Animate artwork. Use **Reference…** for a drawing guide that stays out of the game. The **Library** also places scenes, saved drawings and SVGs. Keep SVG IDs stable across revisions and review **Update SVG…** before applying changes.
 
 Select **Rig → Bone chain**, place the joints and press **Enter**. Use **Joints · rest** for the resting chain and **FK · pose** to preview a bend. Preview is temporary. **Apply FK** writes a change to the scene and **Reset pose** discards the preview. For a first weighted bend use the prepared [Tie test](beta-tests.md#tie--rig-and-deformation).
+
+For a rigid binding, select one drawing, several drawings, a folder or a Figure. Choose **Rig → Bind**, check the target count and click the bone. Undo restores the selection’s previous bindings in one step. Apply or reset an FK preview before changing the selection. **Delete bone** in the rest tool checks references before removing a leaf bone.
+
+For a sliding link, right-click the linked anchor in **Nodes** and choose **Link · properties…**. The **Seam** tab opens for that anchor. Adjust **Travel** there. If a parameter controls travel, use its slider in Parameters.
+
+## Reuse artwork from the Library
+
+Use **Add File…** for new material and **Open File…** for a separate tab.
+In **Library**, choose a folder in Layers first and check **Into** before inserting.
+Scene drawings and symbols live in the current scene. A drawing copy is independent.
+To share vector shapes, select an original on the canvas, choose **⋯ → Create symbol**
+and place an instance from Scene symbols. The same menu can detach an instance.
+
+Project files stay in their existing folders. Search by name or choose a folder.
+Insert a project image or editable curves explicitly. Use **Update SVG…** to review
+changes to an existing import. Select a whole Figure and use **⋯** to save a new
+scene. Open it separately, insert a linked instance, or insert an independent copy
+at the scene root. Ordinary project scenes only open.
+
+**Figure animations** opens an existing clip on the timeline. **Motion presets**
+previews a curve on the selected Motors track. Use Assign in Motors to save it.
+
+Select a PNG and a vector drawing (or its entire SVG folder) under the same parent
+and press **Ctrl+G**. Expand the group to edit either element. Use **Move to parent**
+on a child to take it out one level. Drop a nested layer on its Figure row or
+in the empty list area to return it to the Figure root with draw order preserved.
+Use **Ctrl+Shift+G** on an ordinary group to ungroup all its children.
 
 ## Choose where a curve edit goes
 

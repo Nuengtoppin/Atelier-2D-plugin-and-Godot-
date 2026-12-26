@@ -472,6 +472,9 @@ func point_command(id):
 		if id in [30,31,32,35]:
 			links.start(art,context_data.shape,context_data.index,{30:3,31:1,32:4,35:5}[id])
 		elif id==33:
+			var slide=art.effects.get("slide",{})
+			if slide.get("source")!=context_data.shape.svg_id or slide.get("index")!=context_data.index:return
+			if slide.has("anchor_id") and slide.anchor_id!=context_data.anchor_id:return
 			var shape_id=context_data.shape.svg_id
 			var index=context_data.index
 			host.workspace.run("fx")
@@ -481,7 +484,8 @@ func point_command(id):
 					host.influences.shapes.select(i)
 					host.influences.select_shape()
 					host.influences.index=index
-					host.influences.inspect()
+					# Reveal Seam and Travel without starting a brush or an edit gesture.
+					host.workspace.desk.change_part(1)
 					break
 		elif id==34:
 			var r=art.effects.get("slide",{})

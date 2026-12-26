@@ -63,6 +63,32 @@ static func check(h):
 	l.show()
 	h.new_group()
 	var figure=h.chosen
+	h.new_folder()
+	var ink_folder=h.chosen
+	ink_folder.position=Vector2(47,29)
+	h.draw_new()
+	var ink=h.chosen
+	h.workspace.run("pick")
+	l.show()
+	h.picking.select_nodes([ink])
+	await tree.process_frame
+	l.refresh()
+	assert(ink.name=="Ink" and ink.get_parent()==ink_folder)
+	var ink_world=ink.global_transform
+	var ink_payload={"atelier_layers":[ink],"scene":root}
+	var blank=Vector2(20,l.list.size.y-10)
+	assert(not l.list.get_item_at_position(blank),str(l.list.size))
+	var ink_area=l.list.get_item_area_rect(l.items[ink],0)
+	var bottom=Vector2(ink_area.get_center().x,ink_area.end.y-2)
+	assert(l.can_drop_layer(bottom,ink_payload) and l.drop_plan(bottom,ink_payload).destination==figure)
+	assert(l.can_drop_layer(blank,ink_payload))
+	l.drop_layer(blank,ink_payload)
+	assert(ink.get_parent()==figure and ink.global_transform.is_equal_approx(ink_world),l.status.text)
+	assert(NativeHistory.native(h.edit_screen) and ink.get_parent()==ink_folder)
+	assert(NativeHistory.native(h.edit_screen) and not ink.is_inside_tree())
+	assert(NativeHistory.native(h.edit_screen) and not ink_folder.is_inside_tree())
+	h.focus(figure)
+	print("PASS new Ink in nested folder drops into blank Tree area at Figure root, reversible")
 	var arts=[]
 	for i in 6:
 		assert(h.rig.root==figure)
@@ -189,6 +215,25 @@ static func check(h):
 	assert(NativeHistory.native(h.edit_screen,true))
 	assert(move.get_parent()==dest and move.global_transform.is_equal_approx(old) and reference.slide_guide==move)
 	print("PASS Layer tree: real Tree drop into transformed folder preserves world coordinates and a direct Node reference, Undo/Redo")
+	h.picking.select_nodes([move])
+	l.refresh()
+	l.list.scroll_to_item(l.items[figure])
+	await tree.process_frame
+	var root_area=l.list.get_item_area_rect(l.items[figure],0)
+	for y in [root_area.position.y+1,root_area.get_center().y,root_area.end.y-2]:
+		var root_pos=Vector2(root_area.get_center().x,y)
+		assert(l.can_drop_layer(root_pos,drop) and l.drop_plan(root_pos,drop).destination==figure)
+	l.drop_layer(root_area.get_center(),drop)
+	l.refresh()
+	assert(move.get_parent()==figure and l.order==snapshot and move.global_transform.is_equal_approx(old) and reference.slide_guide==move)
+	assert(NativeHistory.native(h.edit_screen) and move.get_parent()==dest)
+	h.picking.select_nodes([move])
+	l.refresh()
+	l.edit_more.get_popup().id_pressed.emit(l.MOVE_PARENT)
+	l.refresh()
+	assert(move.get_parent()==figure and l.order==snapshot and move.global_transform.is_equal_approx(old) and reference.slide_guide==move)
+	assert(NativeHistory.native(h.edit_screen) and move.get_parent()==dest)
+	print("PASS nested layer to Figure via Tree and parent command, order, transform, reference, Undo")
 	h.picking.select_nodes([folder])
 	await key_group(tree,l.list,true)
 	l.refresh()

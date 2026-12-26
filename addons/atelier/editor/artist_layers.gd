@@ -75,6 +75,7 @@ const DUPLICATE_IMAGE=910
 const DELETE_IMAGE=911
 const ADD_REFERENCE=912
 const FIT_REFERENCE=913
+const MOVE_PARENT=914
 const DrawOrderGroup=preload("draw_order_group.gd")
 var rename_dialog=ConfirmationDialog.new()
 var rename_field=LineEdit.new()
@@ -134,6 +135,7 @@ func add_layer_commands(menu):
 	menu.add_item(L10n.pair("На задний план","Send to back"),BACK)
 	menu.add_item(L10n.pair("Сгруппировать  Ctrl+G","Group  Ctrl+G"),GROUP_LAYERS)
 	menu.add_item(L10n.pair("Разгруппировать  Ctrl+Shift+G","Ungroup  Ctrl+Shift+G"),UNGROUP_LAYERS)
+	menu.add_item(L10n.pair("Вынести из группы","Move to parent"),MOVE_PARENT)
 	menu.add_check_item(L10n.pair("Папка как один слой","Folder as a single layer"),DRAW_ORDER_GROUP)
 	var current=EditorInterface.get_selection().get_selected_nodes()
 	var index=menu.get_item_index(DRAW_ORDER_GROUP)
@@ -220,6 +222,16 @@ func toggle_draw_order_group():
 	refresh()
 	if plan.meta!=null and items.has(folder):items[folder].collapsed=true
 	return true
+
+func move_to_parent():
+	apply_selection()
+	var picked=EditorInterface.get_selection().get_selected_nodes()
+	if picked.is_empty():return false
+	var folder=picked[0].get_parent()
+	if not folder is Layer or folder is Art or picked.any(func(n):return not n is Layer or n.get_parent()!=folder):
+		status.text=L10n.pair("Выберите слои одной вложенной папки.","Choose layers in one nested folder.")
+		return false
+	return host.tree_tools.relocate_layers(Array(picked),folder.get_parent())
 
 func group_selection(ungroup=false):
 	apply_selection()
@@ -341,6 +353,8 @@ func drag_layer(pos):
 		if layer_problem(a)!="":return null
 	var label=Label.new()
 	label.text=str(n.name) if picked.size()==1 else L10n.pair("Слоёв: ","Layers: ")+str(picked.size())
+	if n is Layer and n.get_parent()!=n.figure:
+		label.text+=L10n.pair("  ·  на Figure или пустое место — в корень","  ·  drop on Figure or empty space for root")
 	list.set_drag_preview(label)
 	return {"atelier_layers":picked,"scene":scene}
 
@@ -352,10 +366,18 @@ func drop_plan(pos,data):
 	for n in picked:
 		if not is_instance_valid(n) or not items.has(n) or not items[n].is_selected(0) or layer_problem(n)!="":return {}
 	var item=list.get_item_at_position(pos)
-	if not item or not item.is_visible_in_tree():return {}
+	var root=picked[0].figure
+	var nested=is_instance_valid(root) and not protected(root) and picked.all(func(n):return n.figure==root and n.get_parent()!=root)
+	var to_root={"reparent":picked,"destination":root}
+	if not item:
+		return to_root if nested and Rect2(Vector2.ZERO,list.size).has_point(pos) else {}
+	if not item.is_visible_in_tree():return {}
 	var target=item.get_metadata(0)
 	var section=list.get_drop_section_at_position(pos)
 	if not is_instance_valid(target):return {}
+	if nested:
+		if target==root or (section!=0 and target.get_parent()==root):return to_root
+		if section>0 and target is Layer and target.figure==root and not item.get_next_visible():return to_root
 	if section==0:
 		if not is_folder(target) or protected(target) or picked.any(func(n):return n==target or n.is_ancestor_of(target) or n.get_parent()==target):return {}
 		var figure=target.figure if target is Layer else target
@@ -374,6 +396,8 @@ func can_drop_layer(pos,data):
 	if not data is Dictionary or not data.has("atelier_layers"):return false
 	list.drop_mode_flags=Tree.DROP_MODE_INBETWEEN|Tree.DROP_MODE_ON_ITEM
 	var plan=drop_plan(pos,data)
+	if plan.has("reparent"):
+		status.text=L10n.pair("Перенести в ","Move into ")+str(plan.destination.name)+L10n.pair(" · сохранить порядок"," · keep draw order")
 	if not plan.has("changes") and not plan.has("reparent"):
 		status.text=plan.get("why",L10n.pair("Перетащите между слоями или на папку.","Drop between layers or onto a folder."))
 	return plan.has("changes") or plan.has("reparent")
@@ -1125,6 +1149,7 @@ func on_command(id):
 			_:image_action(id)
 		return
 	if id==DRAW_ORDER_GROUP:toggle_draw_order_group();return
+	if id==MOVE_PARENT:move_to_parent();return
 	if id==GROUP_LAYERS:group_selection();return
 	if id==UNGROUP_LAYERS:group_selection(true);return
 	if id==RENAME:begin_rename.call_deferred();return
@@ -1532,5 +1557,3 @@ func apply_order(plan):
 	h.commit_action()
 	status.text=L10n.t("Порядок изменён. Родители, кости и контуры остались прежними.")
 	schedule()
-
-

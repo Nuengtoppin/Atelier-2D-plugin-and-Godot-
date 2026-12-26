@@ -113,11 +113,11 @@ static func check(h):
 	for row in l.legacy_rows:assert(not row.visible)
 	assert(l.earlier.get_parent()==l.edit_row and l.later.get_parent()==l.edit_row)
 	var layer_menu=l.edit_more.get_popup()
-	for id in [l.RENAME,l.FRONT,l.BACK,l.GROUP_LAYERS,l.UNGROUP_LAYERS,l.DRAW_ORDER_GROUP]:
+	for id in [l.RENAME,l.FRONT,l.BACK,l.GROUP_LAYERS,l.UNGROUP_LAYERS,l.DRAW_ORDER_GROUP,l.MOVE_PARENT]:
 		var index=layer_menu.get_item_index(id)
 		assert(index>=0 and not layer_menu.is_item_disabled(index))
 	for i in layer_menu.item_count:
-		if not layer_menu.is_item_separator(i) and layer_menu.get_item_id(i) not in [l.RENAME,l.FRONT,l.BACK,l.GROUP_LAYERS,l.UNGROUP_LAYERS,l.DRAW_ORDER_GROUP]:
+		if not layer_menu.is_item_separator(i) and layer_menu.get_item_id(i) not in [l.RENAME,l.FRONT,l.BACK,l.GROUP_LAYERS,l.UNGROUP_LAYERS,l.DRAW_ORDER_GROUP,l.MOVE_PARENT]:
 			assert(layer_menu.is_item_disabled(i))
 	var band=root.get_node("Figure_Copy/sleeve/Sleeve/Cuff/Band")
 	var shade=root.get_node("Figure_Copy/sleeve/Sleeve/Cloth/Shade")

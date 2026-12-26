@@ -61,6 +61,15 @@ static func check(h):
 	h.change(folder,"transform",folder.transform,Transform2D(-0.2,Vector2(0.92,1.08),0,Vector2(18,9)),"Source fixture folder")
 	lib.dock.make_visible()
 	lib.source.select(0)
+	lib.rebuild()
+	assert(lib.folders.visible and lib.folders.item_count>1)
+	for j in lib.folders.item_count:
+		if lib.folders.get_item_metadata(j)==file.get_base_dir():
+			lib.folders.select(j)
+			lib.folders.item_selected.emit(j)
+			break
+	assert(lib.folders.selected>0 and find(lib,file)>=0)
+	lib.folders.select(0)
 	lib.search.text="tie.svg"
 	lib.rebuild()
 	var index=find(lib,file)
@@ -189,12 +198,14 @@ static func check(h):
 	assert(silk.parameters.values()[0].tracks.Silk.has(50) and silk.parameters.values()[0].tracks.Silk[50].size()==mapped.size())
 	assert(light.document==light_doc)
 	print("PASS Edit17: explicit existing correspondence dialog maps added anchor and remaps key while retaining old IDs")
-	# Copy template via actual existing Library button, not duplicate geometry.
+	# Copy the whole Figure through the selection menu.
 	w.choose("pick")
 	h.focus(fig)
 	lib.update_state()
 	assert(not lib.copy_template.disabled)
-	lib.copy_template.pressed.emit()
+	lib.selection_menu()
+	assert(lib.context.visible and lib.context.get_popup().get_item_index(2)>=0)
+	lib.context.get_popup().id_pressed.emit(2)
 	var clone=h.chosen
 	assert(clone!=fig and clone.has_meta("atelier_group"))
 	var copy_unit=clone.get_node("Folder/tie")
