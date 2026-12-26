@@ -1,13 +1,13 @@
 # Add File in Atelier Layers
 
-Open a scene with a Node2D root in **Edit**. Select a Figure or a folder and choose **Atelier Layers → + Add → Add File…**. The same action is available on right-click and under **Import**. Drop files on the tree to choose a destination or on the canvas to center them at the pointer. The FileSystem dock also supports dragging files. Selecting a drawing places new siblings beside it. In an empty scene the first successful import creates its Figure and Skeleton2D.
+Open a scene with a Node2D root in **Edit**. Select a Figure or a folder and choose **Atelier Layers → + Add → Add File…**. The same action is available on right-click and under **File**. Drop files on the tree to choose a destination or on the canvas to center them at the pointer. The FileSystem dock also supports dragging files. Selecting a drawing places new siblings beside it. In an empty scene the first successful import creates its Figure and Skeleton2D.
 
 A selection of up to 32 files is one scene action. The importer examines each source before insertion. If a file fails or you cancel a choice, the batch adds no nodes. Select a visible, unlocked local group when the current destination is protected. **Ctrl+Z** removes the batch and **Ctrl+Shift+Z** returns it. **Shift+F** fits the selected artwork while the canvas has focus. **F** fits the scene. The report button shows file names, conversion warnings and the scene holding the imported resources. Save the scene with **Ctrl+S**.
 
 | Source | Result |
 | --- | --- |
 | PNG and JPEG | A movable Image layer. The lossless Godot texture is embedded in the saved scene. The original source filename is retained for identification. |
-| SVG | [Editable artwork](svg-editable.md) when supported. Review omissions before accepting a partial conversion. **Import → Image Layer…** also accepts a simple SVG directly as an image. |
+| SVG | [Editable artwork](svg-editable.md) when supported. Review omissions before accepting a partial conversion. **File → Image Layer…** also accepts a simple SVG directly as an image. |
 | ZIP-based FLA, XFL or DOMDocument.xml | Local Figures with the supported layers, vector shapes, symbols and held frames. Check the report for unsupported elements, tweening and effects. The importer never plays ActionScript. |
 | Drawing guide | Choose **+ Add → Reference…** to load an [editor-only reference](svg-raster.md). Select multiple PNG/JPEG files there for a frame sequence. |
 

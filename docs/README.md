@@ -4,6 +4,10 @@
 
 [Overview](../README.md) · [Tools and keys](tools.md) · [Beta tests](beta-tests.md) · [Troubleshooting](limitations.md)
 
+## Open artwork
+
+In **Edit → File** choose **[Open File…](open-artwork.md)** to start a new tab from SVG, FLA, XFL, PNG or JPEG. **Open as Project…** creates a separate project with the plugin enabled. Use **Add File…** to place artwork into a scene you are already editing.
+
 ## Start with a blank drawing
 
 1. Open a copy of `Workshop.tscn` in the test project. In your own project, create and save a scene with a **Node2D** root. Enable Atelier in **Project Settings → Plugins**.

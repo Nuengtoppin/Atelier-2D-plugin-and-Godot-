@@ -72,6 +72,8 @@ static func prepare(path:String,intent:String)->Dictionary:
 		plan.choice=not plan.warnings.is_empty()
 		plan.mode="animate"
 		plan.summary=L10n.pair("Сцен %d · символов %d · %.2f кадр/с","%d scenes · %d symbols · %.2f fps")%[plan.scenes.size(),job.library.size(),job.fps]
+	elif intent=="auto" and path.get_extension().to_lower() in ["fla","xfl"]:
+		return {"error":L10n.pair("Нужен FLA в формате ZIP или распакованный XFL. В Animate сохраните копию как XFL и выберите DOMDocument.xml.","Expected a ZIP-based FLA or unpacked XFL. In Animate save a copy as XFL and choose DOMDocument.xml.")}
 	else:
 		return {"error":L10n.pair("Неизвестный формат или файл недоступен. Проверьте содержимое файла.","Unsupported or unreadable file. Check its contents.")}
 	return plan

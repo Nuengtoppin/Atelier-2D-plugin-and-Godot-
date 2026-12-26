@@ -15,6 +15,16 @@ Draw Bézier curves, rig them with bones and refine the outline while the charac
 
 [Release notes](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/releases/tag/v0.26.0-beta.2) · [Artist guide](docs/README.md) · [Tools and shortcuts](docs/tools.md) · [SHA-256 checksums](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/releases/download/v0.26.0-beta.2/SHA256SUMS.txt) · [Русский](#русский)
 
+## Open artwork in this development build
+
+In **Edit → File**, choose **[Open File…](docs/open-artwork.md)** for a new tab or **Open as Project…** for a separate, portable Godot project. Keep drawing in Atelier, then use **Export PNG…** or flatten a copy into a single image layer.
+
+- **SVG** imports editable shapes, groups, compound paths and linear or radial gradients. Check the report for approximations or unsupported features.
+- **Animate** imports a subset of ZIP-based FLA and unpacked XFL, including layers, vector shapes, symbols and held frames. ActionScript is never executed.
+- **PNG and JPEG** open as embedded image layers. You can also drag them onto an existing drawing.
+
+Complex SVG raster conversion uses a local Inkscape installation. Ready-made scenes run without it. These changes are in the development source. The beta 2 downloads above predate this workflow.
+
 ## What you can do in Edit
 
 - **Draw** — create layered vector artwork, edit anchors and handles, and import supported SVG paths as editable curves.
@@ -49,6 +59,8 @@ Use **Save Scene As…** before editing a sample. The Tie stripe can fall back t
 Для первой пробы распакуйте проект и импортируйте `project.godot`. На галстуке проверьте сгиб и деформацию, а на кроте сравните кадры **13** и **19**. **F5** запускает игровую сцену с двумя кротами. Работайте с копиями сцен.
 
 **Python не нужен.** Достаточно обычного Godot 4.7.2 Standard и готового плагина. Версия .NET тоже подходит. В проекте со стендами плагин уже включён. Откройте `examples/Tie/Tie.tscn` или `examples/Mole/Studio.tscn`.
+
+**В текущей ветке разработки** откройте **Edit → Файл → Открыть файл…** для новой вкладки или **Открыть как проект…** для отдельного проекта Godot. SVG сохраняет поддерживаемые группы, контуры и градиенты. Для ZIP-версий FLA и распакованного XFL поддерживается часть возможностей Animate, включая слои, символы и кадры. PNG и JPEG открываются как слои изображения. Экспорт PNG и сведение в отдельную копию находятся в том же меню. В архивах Beta 2 этих команд ещё нет.
 
 ## Working on Atelier
 

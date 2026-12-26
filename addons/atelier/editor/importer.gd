@@ -28,6 +28,7 @@ var warnings:=PackedStringArray()
 var group_opacity:Dictionary={}
 var shape_opacity:Dictionary={}
 var root_opacity:=1.0
+var page_size:=Vector2.ZERO
 var partial:=false
 var visits:=0
 var expanded_bytes:=0
@@ -49,6 +50,7 @@ func _read(source:String,previous:Dictionary,allow_partial:bool) -> Dictionary:
 	group_opacity={}
 	shape_opacity={}
 	root_opacity=1.0
+	page_size=Vector2.ZERO
 	has_animation=false
 	has_stylesheet=false
 	anonymous_uses.clear()
@@ -137,7 +139,7 @@ func _read(source:String,previous:Dictionary,allow_partial:bool) -> Dictionary:
 		warn(message)
 	_visit(root.children[0], {}, Transform2D.IDENTITY, PackedStringArray(), "", 0)
 	if error != "":
-		error+=L10n.pair(" Для просмотра попробуйте Импорт → Подложка.", " For preview try Import → Reference.")
+		error+=L10n.pair(" Для просмотра попробуйте Файл → Подложка.", " For preview try File → Reference.")
 		return {}
 	if shapes.is_empty():
 		error = L10n.t("Нет поддержанных контуров SVG.")
@@ -183,7 +185,7 @@ func _document(source: String, previous: Dictionary) -> Dictionary:
 	for key in bindings:
 		if not seen.has(key) and not missing.has(key):
 			missing.append(key)
-	return {"source":source, "shapes":shapes, "bindings":bindings, "missing":missing,
+	return {"source":source, "shapes":shapes, "bindings":bindings, "missing":missing,"page_size":page_size,
 		"group_labels":group_labels,"shape_labels":shape_labels,
 		"group_opacity":group_opacity,"shape_opacity":shape_opacity,"opacity":root_opacity,"partial":partial,
 		"hidden_groups":hidden_groups,"hidden_shapes":hidden_shapes,"warnings":warnings}
@@ -281,6 +283,7 @@ func _visit(node:Dictionary,inherited:Dictionary,matrix:Transform2D,layers:Packe
 		page_matrix=matrix
 		matrix=matrix*local_box
 		page=Vector2(_length(attrs.get("width",str(viewport.x)),"width"),_length(attrs.get("height",str(viewport.y)),"height"))
+		if depth==0:page_size=page
 		viewport=page/Vector2(local_box.x.x,local_box.y.y)
 		if viewport.x<=0 or viewport.y<=0 or not viewport.is_finite():
 			error=L10n.t("Некорректный viewport SVG.")
@@ -605,7 +608,7 @@ func _paint(value: String, current:String="black") -> Color:
 	if value=="none":return Color.TRANSPARENT
 	if value.to_lower()=="currentcolor":value=current
 	if value.begins_with("url("):
-		error=L10n.t("Градиент, узор или внешний paint server ")+value+L10n.pair(" не поддерживается. Используйте сплошной цвет или откройте SVG как подложку в Edit → Импорт → Подложка PNG/JPEG/SVG…", " is unsupported. Use a solid color or open the SVG in Edit → Import → Reference PNG/JPEG/SVG…")
+		error=L10n.t("Градиент, узор или внешний paint server ")+value+L10n.pair(" не поддерживается. Используйте сплошной цвет или откройте SVG как подложку в Edit → Файл → Подложка PNG/JPEG/SVG…", " is unsupported. Use a solid color or open the SVG in Edit → File → Reference PNG/JPEG/SVG…")
 		return Color.TRANSPARENT
 	if value.begins_with("rgb(") or value.begins_with("rgba("):
 		if not value.ends_with(")"):

@@ -1,9 +1,15 @@
 @tool
 extends Node
-## One picker, one batch plan and one scene history action for every entry
-## point. No provisional Figure or resources are created while a dialog is open.
+## One picker and preflight for scene insertions, new tabs and portable projects.
+## No provisional Figure or files are created while a dialog is open.
 const L10n=preload("localization.gd")
 const Adapter=preload("file_adapter.gd")
+const Documents=preload("document_store.gd")
+var output=preload("artwork_output.gd").new()
+var file_menu:PopupMenu
+var destination:=EditorFileDialog.new()
+var opening:=""
+var loading:=""
 const Art=Adapter.Art
 const Layer=Adapter.Layer
 const BITMAP_FILTER="*.png,*.jpg,*.jpeg,*.svg ; PNG / JPEG / SVG"
@@ -36,6 +42,12 @@ func setup(edit):
 	layers.files=self
 	edit.reference.mount_footer(layers)
 	edit.add_child(self)
+	output.setup(self)
+	add_child(destination)
+	destination.access=EditorFileDialog.ACCESS_FILESYSTEM
+	destination.file_mode=EditorFileDialog.FILE_MODE_OPEN_DIR
+	destination.dir_selected.connect(save_document)
+	destination.canceled.connect(cancel)
 	picker=host.dialog
 	picker.access=EditorFileDialog.ACCESS_FILESYSTEM
 	picker.files_selected.connect(submit)
@@ -67,6 +79,8 @@ func setup(edit):
 		report.popup_centered_clamped())
 	edit.get_window().files_dropped.connect(external_drop)
 	host.get_undo_redo().version_changed.connect(clear_report)
+	if Documents.STARTUP in OS.get_cmdline_user_args():
+		activate.call_deferred(str(ProjectSettings.get_setting("application/run/main_scene","")),"","")
 
 func clear_report():
 	if last_report=="":return
@@ -75,6 +89,7 @@ func clear_report():
 	last_report=""
 
 func cancel():
+	opening=""
 	plans.clear()
 	index=0
 	replacement=null
@@ -84,6 +99,7 @@ func cancel():
 	intent="auto"
 	create_figure=false
 	question.hide()
+	question.ok_button_text=L10n.pair("Добавить","Add")
 
 func message(summary:String,details:String="",failed:=false):
 	last_report=summary+("\n"+details if details!="" else "")
@@ -98,13 +114,15 @@ func message(summary:String,details:String="",failed:=false):
 		screen.svg_issue.show()
 
 func fail(reason:String,path:String="")->bool:
-	var short=L10n.pair("Файл не добавлен","File not added")
+	var short=L10n.pair("Файл не открыт","File not opened") if opening!="" else L10n.pair("Файл не добавлен","File not added")
 	if path!="":short+=" · "+path.get_file()
 	message(short+" · "+reason.get_slice("\n",0),reason,true)
 	cancel()
 	return false
 
 func _ready_for_import()->bool:
+	if opening!="":
+		return scene==EditorInterface.get_edited_scene_root() and can_switch()
 	return is_instance_valid(scene) and EditorInterface.get_edited_scene_root()==scene and scene is Node2D and not screen.gesture_active() and not screen.motion_visible() and not host.rig.has_preview() and not host.group_keys.active and layers.pose_lock_reason().is_empty()
 
 func _can_insert()->bool:
@@ -117,6 +135,7 @@ func _can_insert()->bool:
 	return parent.has_meta("atelier_group") or (parent is Layer and is_instance_valid(parent.figure))
 
 func begin(target=null,kind:="auto",replace=null,at=null)->bool:
+	if busy():return false
 	cancel()
 	clear_report()
 	scene=EditorInterface.get_edited_scene_root()
@@ -151,6 +170,81 @@ func begin(target=null,kind:="auto",replace=null,at=null)->bool:
 func open(target=null):
 	if begin(target):show_picker()
 
+func busy()->bool:
+	return loading!="" or destination.visible or question.visible or picker.visible or output.busy()
+
+func can_switch()->bool:
+	return host.workspace.library.switch_reason()=="" and not screen.motion_visible() and not host.group_keys.active and not host.workspace.key_held() and not host.keys.editing()
+
+func start_document(portable:=false)->bool:
+	if busy():return false
+	cancel()
+	clear_report()
+	opening="project" if portable else "tab"
+	scene=EditorInterface.get_edited_scene_root()
+	if not can_switch():return fail(L10n.pair("Завершите текущую правку.","Finish the current edit first."))
+	return true
+
+func open_document(portable:=false):
+	if start_document(portable):show_picker()
+
+func save_document(folder:String="")->bool:
+	if plans.size()!=1 or opening=="" or not _ready_for_import() or (opening=="project")!=(folder!=""):
+		return fail(L10n.pair("Документ изменился. Откройте файл заново.","Document changed. Open the file again."))
+	var plan=plans[0]
+	var result=Documents.new().create(plan,folder)
+	if result.has("error"):return fail(result.error,plan.path)
+	var summary=plan.path.get_file()+" · "+describe(plan)
+	var lines=PackedStringArray([result.path])
+	lines.append_array(plan.warnings)
+	cancel()
+	if folder!="":
+		var project=result.folder.path_join("project.godot")
+		var pid=OS.create_process(OS.get_executable_path(),["--editor","--path",result.folder,"res://"+result.names[0],"--",Documents.STARTUP])
+		var info=L10n.pair("Проект создан · ","Project created · ") if pid>0 else L10n.pair("Откройте в Godot · ","Open in Godot · ")
+		message(info+project,summary+"\n"+"\n".join(lines),pid<=0)
+		return true
+	var fs=EditorInterface.get_resource_filesystem()
+	for file in result.names:fs.update_file(result.folder.path_join(file))
+	loading=result.path
+	open_tab.call_deferred(result.path,summary,"\n".join(lines))
+	return true
+
+func open_tab(path:String,summary:String,details:String):
+	EditorInterface.open_scene_from_path(path)
+	activate(path,summary,details)
+
+func activate(path:String,summary:String,details:String):
+	# Wait for the requested native tab. Keep the scene that was active
+	# during preflight, including its selection and undo history, untouched.
+	if path.begins_with("uid://"):path=ResourceUID.get_id_path(ResourceUID.text_to_id(path))
+	if path=="":return
+	loading=path
+	for _step in 300:
+		await get_tree().process_frame
+		var root=EditorInterface.get_edited_scene_root()
+		if not is_instance_valid(root) or root.scene_file_path!=path or not root.is_inside_tree():continue
+		EditorInterface.set_main_screen_editor("Edit")
+		layers.show()
+		host.workspace.run("pick")
+		var selected=root
+		for node in root.get_children():
+			if node is Layer and not layers.protected(node):
+				selected=node
+				break
+		host.focus(selected)
+		EditorInterface.set_main_screen_editor("Edit")
+		layers.refresh()
+		if summary!="":message(summary,details)
+		for _frame in 3:await get_tree().process_frame
+		if root==EditorInterface.get_edited_scene_root() and screen.active:
+			screen.canvas.fit()
+			screen.canvas.grab_focus()
+		loading=""
+		return
+	loading=""
+	message(L10n.pair("Сцена сохранена. Откройте её в Godot.","Scene saved. Open it in Godot."),path,true)
+
 func open_reference():
 	if begin(null,"reference"):show_picker()
 
@@ -161,15 +255,19 @@ func replace_image(node):
 	if node is Adapter.ImageLayer and begin(node.get_parent(),"image",node):show_picker()
 
 func show_picker():
-	picker.file_mode=EditorFileDialog.FILE_MODE_OPEN_FILE if replacement else EditorFileDialog.FILE_MODE_OPEN_FILES
+	picker.file_mode=EditorFileDialog.FILE_MODE_OPEN_FILE if replacement or opening!="" else EditorFileDialog.FILE_MODE_OPEN_FILES
 	picker.title=L10n.pair("Добавить файл…","Add File…")
 	picker.filters=PackedStringArray([FORMATS,BITMAP_FILTER,"*.fla,*.xfl,DOMDocument.xml ; Animate / XFL"]) if intent=="auto" else PackedStringArray([BITMAP_FILTER])
-	if intent=="reference":picker.title=L10n.pair("Подложка · файл или серия кадров","Reference · file or frame sequence")
+	if opening=="tab":picker.title=L10n.pair("Открыть файл · новый документ Atelier","Open File · New Atelier Document")
+	elif opening=="project":picker.title=L10n.pair("Открыть как проект · выбрать исходный файл","Open as Project · Choose a Source File")
+	elif intent=="reference":picker.title=L10n.pair("Подложка · файл или серия кадров","Reference · file or frame sequence")
 	elif intent=="image":picker.title=L10n.pair("Заменить изображение" if replacement else "Слой изображения","Replace Image" if replacement else "Image Layer")
 	if screen.active and host.picking.mode=="":host.picking.mode="pick"
 	picker.popup_centered_ratio(0.7)
 
 func drop(paths,target=null,at=null)->bool:
+	if paths.size()==1 and target==null and not EditorInterface.get_edited_scene_root() is Node2D:
+		return start_document() and submit(paths)
 	if not begin(target,"auto",null,at):return false
 	return submit(paths)
 
@@ -192,7 +290,7 @@ func submit(paths)->bool:
 		if success:remember_reference(before)
 		cancel()
 		return success
-	if paths.size()>LIMIT or (replacement!=null and paths.size()!=1):
+	if paths.size()>LIMIT or ((opening!="" or replacement!=null) and paths.size()!=1):
 		return fail(L10n.pair("До 32 файлов за раз. Для замены выберите один.","Up to 32 files per batch. Choose one to replace."))
 	var decoded:=0
 	var bytes:=0
@@ -217,6 +315,7 @@ func advance()->bool:
 	if index==plans.size():return commit()
 	var plan=plans[index]
 	question.title=plan.path.get_file()
+	if opening!="":question.ok_button_text=L10n.pair("Выбрать папку…","Choose Folder…") if opening=="project" else L10n.pair("Открыть","Open")
 	var lines=plan.warnings.duplicate()
 	mode.clear()
 	if plan.mode=="animate":
@@ -229,7 +328,7 @@ func advance()->bool:
 		lines.append_array(data.warnings)
 		lines.append(L10n.pair("Размер рисунка %s · начало %s","Drawing size %s · origin %s")%[data.size,data.get("origin",Vector2.ZERO)])
 		if intent!="reference":option(L10n.pair("Весь рисунок · слой изображения","Full drawing · Image layer"),"image")
-		if intent!="image" and plans.size()==1 and screen.reference.can_choose():
+		if opening=="" and intent!="image" and plans.size()==1 and screen.reference.can_choose():
 			option(L10n.pair("Подложка · только в редакторе","Reference · editor only"),"reference")
 	if mode.item_count==0:return fail("\n".join(lines),plan.path)
 	detail.text="\n".join(lines)
@@ -282,6 +381,15 @@ func remember_reference(old):
 
 func commit()->bool:
 	if not _ready_for_import():return fail(L10n.pair("Сцена изменилась.","Scene has changed."))
+	if opening=="tab":return save_document()
+	if opening=="project":
+		destination.title=L10n.pair("Выберите папку для нового проекта · ","Choose a parent folder for a new project · ")+Documents.name_for(plans[0].path)
+		var dir:=ProjectSettings.globalize_path(str(plans[0].path)).get_base_dir()
+		if not Documents.project_parent_ok(dir):
+			dir=ProjectSettings.globalize_path("res://project.godot").get_base_dir().get_base_dir()
+		if Documents.project_parent_ok(dir):destination.current_dir=dir
+		destination.popup_centered_ratio(0.7)
+		return true
 	if plans.size()==1 and plans[0].mode=="reference":
 		var plan=plans[0]
 		var data=plan.pixels

@@ -154,7 +154,7 @@ func _draw():
 		rendered_ids.append(a.get_instance_id())
 	draw_set_transform_matrix(Transform2D.IDENTITY)
 	draw_pass+=1
-	if rendered_ids.is_empty() and not has_reference:draw_string(get_theme_default_font(),Vector2(22,38),L10n.pair("Слои → Добавить файл… или перетащите файл сюда","Layers → Add File… or drop a file here"),HORIZONTAL_ALIGNMENT_LEFT,-1,15,Color("b8c5d3"))
+	if rendered_ids.is_empty() and not has_reference:draw_string(get_theme_default_font(),Vector2(22,38),L10n.pair("Файл → Открыть файл… или перетащите файл сюда","File → Open File… or drop a file here"),HORIZONTAL_ALIGNMENT_LEFT,-1,15,Color("b8c5d3"))
 	if host.picking.canvas_scene==scene and is_instance_valid(scene):
 		var issue=selected_fill_issue()
 		if issue and issue.preview.size()>1:Giz.path(self,issue.preview,Giz.BAD)
