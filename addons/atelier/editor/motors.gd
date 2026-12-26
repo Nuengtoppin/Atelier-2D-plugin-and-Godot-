@@ -198,7 +198,7 @@ func sync(force=false):
 		if Art.Param.find_source(figure,str(control.get_meta(Art.Param.ID,"")))!=control or host.workspace.layers.protected(control):continue
 		var related=host.workspace.desk.shared_targets(control)
 		if related.is_empty() or related.any(func(a):return host.workspace.layers.protected(a)):continue
-		add_target(control,"shared",control.parameter_title,[control],-100,100)
+		add_target(control,"shared",control.parameter_title,[control],control.domain[0],control.domain[2])
 	for art in nodes:
 		if not art is Art or art.figure!=figure:continue
 		for token in art.parameters:
@@ -227,7 +227,9 @@ func sync(force=false):
 		for name in owner_motor.clips:
 			if field!="" and owner_motor.clips.has(field) and field!=name:continue
 			if not owner_motor.clips[name].tracks.values().any(func(t):return t.source=="xy"):continue
-			for axis in ["x","y"]:add_target(figure,"axis_"+axis,name+" · "+axis.to_upper(),[],-100,100,name)
+			var bounds=Controller.Field.bounds(owner_motor.clips[name])
+			add_target(figure,"axis_x",name+" · X",[],bounds[0],bounds[1],name)
+			add_target(figure,"axis_y",name+" · Y",[],bounds[2],bounds[3],name)
 			break
 	if not entries:
 		request=[]
@@ -295,9 +297,20 @@ func select(i):
 	for j in entries.size():entries[j].button.set_pressed_no_signal(j==i)
 	var e=entries[i]
 	var c=data[e.uid]
-	for p in [low,high]:
-		p.min_value=0 if c.kind in ["slide","warp"] else (-180 if c.kind.begins_with("angle/") else -100)
-		p.max_value=180 if c.kind.begins_with("angle/") else 100
+	var lo=0 if c.kind in ["slide","warp"] else (-180 if c.kind.begins_with("angle/") else -100)
+	var hi=180 if c.kind.begins_with("angle/") else 100
+	var step=0.1
+	if c.kind=="shared":
+		lo=e.node.domain[0]
+		hi=e.node.domain[2]
+		step=minf(step,e.node.increment())
+	elif c.kind in ["axis_x","axis_y"]:
+		var bounds=Controller.Field.bounds(owner_motor.clips[e.clip])
+		var offset=0 if c.kind=="axis_x" else 2
+		lo=bounds[offset]
+		hi=bounds[offset+1]
+		step=0.001
+	for p in [low,high]:preload("parameter_slider.gd").limits(p,lo,hi,step)
 	low.value=c.low
 	high.value=c.high
 	seconds.value=c.seconds
@@ -368,7 +381,10 @@ func show_values():
 		var playing=state.get("playing",false)
 		e.play.text="Ⅱ" if playing else "▶"
 		e.meter.set_value_no_signal(preview.bank.phase(uid))
-		e.number.text=(str(snappedf(preview.motor_values[uid],0.1))+("°" if e.kind.begins_with("angle/") else "%")) if preview.motor_values.has(uid) else "—"
+		var unit="°" if e.kind.begins_with("angle/") else "%"
+		if e.kind=="shared":unit=e.node.unit()
+		elif e.kind in ["axis_x","axis_y"]:unit=""
+		e.number.text=str(snappedf(preview.motor_values[uid],0.001))+unit if preview.motor_values.has(uid) else "—"
 		e.info.text=("● " if e.assigned else "○ ")+str(c.seconds)+L10n.t(" с · ")+Bank.MODES[c.mode]+" · "+Bank.CURVES[c.curve]
 		e.info.modulate=Color("69e5ca") if e.assigned else Color("afbed1")
 	phase.set_value_no_signal(preview.bank.phase(entries[picked].uid))

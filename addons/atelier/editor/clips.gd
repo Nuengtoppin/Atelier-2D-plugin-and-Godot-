@@ -21,6 +21,10 @@ var seconds=SpinBox.new()
 var x=SpinBox.new()
 var y=SpinBox.new()
 var value=SpinBox.new()
+var axis_dialog=ConfirmationDialog.new()
+var axis_fields=[]
+var axis_error=Label.new()
+var axis_target=[]
 var stops=OptionButton.new()
 var status=Label.new()
 const Cels=preload("../runtime/motion/cels.gd")
@@ -182,8 +186,8 @@ func setup(plugin):
 	source.add_item(L10n.t("Время"))
 	source.add_item(L10n.t("Поза XY"))
 	picker(c,source,108)
-	spin(c,x,"X",-180,180,1,0)
-	spin(c,y,"Y",-180,180,1,0)
+	spin(c,x,"X",-100,100,1,0)
+	spin(c,y,"Y",-100,100,1,0)
 	spin(c,value,"%",-100,100,0.1,0)
 	button(c,L10n.t("+ Ключ"),record)
 	picker(c,stops,135)
@@ -192,6 +196,24 @@ func setup(plugin):
 	status.clip_text=true
 	add_child(status)
 	strip.arrange(self,a,b,c)
+	add_child(axis_dialog)
+	axis_dialog.title=L10n.pair("Диапазоны XY · весь клип","XY ranges · entire clip")
+	axis_dialog.dialog_hide_on_ok=false
+	var box=VBoxContainer.new()
+	axis_dialog.add_child(box)
+	var fields=GridContainer.new()
+	fields.columns=2
+	box.add_child(fields)
+	box.add_child(axis_error)
+	axis_error.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	axis_error.add_theme_color_override("font_color",Color("ffbc80"))
+	for axis in ["X","Y"]:
+		for caption in [L10n.pair("от","min"),L10n.pair("до","max")]:
+			var field=SpinBox.new()
+			spin(fields,field,axis+" "+caption,-100000,100000,0.001,0)
+			field.custom_minimum_size.x=152*EditorInterface.get_editor_scale()
+			axis_fields.append(field)
+	axis_dialog.confirmed.connect(apply_axes)
 	list.item_selected.connect(func(i):
 		stop()
 		selected=list.get_item_text(i)
@@ -223,7 +245,23 @@ func close():
 	host.workspace.pages.remove_child(self)
 	queue_free()
 
+# Paused XY edits are drafts. Remember even axes with no existing keys,
+# since the clock only restores values for channels it has already bound.
+var parameter_preview={}
+
+func preview_parameter(n):
+	if not parameter_preview.has(n):parameter_preview[n]=n.value
+
+func clear_parameter_preview():
+	if parameter_preview.is_empty():return
+	for n in parameter_preview:
+		if is_instance_valid(n):n.value=parameter_preview[n]
+	parameter_preview.clear()
+	host.redraw_atelier()
+	host.workspace.desk.schedule()
+
 func stop():
+	clear_parameter_preview()
 	pad.drag=""
 	pad.selected=-1
 	lane.cancel()
@@ -322,6 +360,48 @@ func track():
 	if not is_instance_valid(motor) or not motor.clips.has(selected):return {}
 	return motor.clips[selected].tracks.get(track_key(),{})
 
+func xy_bounds():
+	if not is_instance_valid(motor) or not motor.clips.has(selected):return Field.DEFAULT_AXES
+	return Field.bounds(motor.clips[selected])
+
+func edit_axes():
+	if not is_instance_valid(motor) or not motor.clips.has(selected) or protect_clock():
+		status.text=L10n.pair("Сначала выберите доступный клип.","Select an editable clip first.")
+		return
+	var bounds=xy_bounds()
+	for i in 4:axis_fields[i].value=bounds[i]
+	axis_target=[motor,selected]
+	axis_error.text=""
+	axis_dialog.popup_centered()
+
+func apply_axes():
+	if not is_instance_valid(motor) or axis_target!=[motor,selected] or not motor.clips.has(selected) or protect_clock():return
+	var bounds=axis_fields.map(func(field):return field.value)
+	if not Field.XY.valid_axes(bounds):
+		axis_error.text=L10n.pair("На каждой оси минимум должен быть меньше максимума.","Each axis needs a minimum below its maximum.")
+		return
+	if bounds==xy_bounds():
+		axis_dialog.hide()
+		return
+	var data=motor.clips.duplicate(true)
+	var clip=data[selected]
+	for t in clip.tracks.values():
+		if t.source!="xy":continue
+		for p in t.samples:
+			if p.x<bounds[0]-0.00001 or p.x>bounds[1]+0.00001 or p.y<bounds[2]-0.00001 or p.y>bounds[3]+0.00001:
+				axis_error.text=L10n.pair("За границей диапазона останется поза ","Range would exclude pose ")+str(p)
+				return
+	for cfg in motor.motors.values():
+		if cfg.get("clip","")!=selected or cfg.kind not in ["axis_x","axis_y"]:continue
+		var i=0 if cfg.kind=="axis_x" else 2
+		if minf(cfg.low,cfg.high)<bounds[i] or maxf(cfg.low,cfg.high)>bounds[i+1]:
+			axis_error.text=L10n.pair("Сначала сузьте диапазон моторчика XY.","Narrow the XY motor range first.")
+			return
+	axis_dialog.hide()
+	clip.axes=bounds
+	commit(data,L10n.pair("Диапазоны XY","XY ranges"))
+	seek(seconds.value)
+
 func pick_target():
 	if busy:return
 	busy=true
@@ -347,6 +427,10 @@ func pick_target():
 			stops.add_item(str(p)+" → "+str(t.samples[p]))
 			stops.set_item_metadata(stops.item_count-1,p)
 	source.disabled=not t.is_empty()
+	var bounds=xy_bounds()
+	var step=1.0 if bounds==Field.DEFAULT_AXES else 0.001
+	preload("parameter_slider.gd").limits(x,bounds[0],bounds[1],step)
+	preload("parameter_slider.gd").limits(y,bounds[2],bounds[3],step)
 	x.visible=source.selected==1
 	y.visible=x.visible
 	status.text=L10n.t("Ромб — ключ. Перетаскивайте ромбы по времени. Нажмите на треугольник у параметра для моторчика.")
@@ -481,6 +565,7 @@ func commit(data,action,node=null,id=""):
 		if errors:
 			status.text=errors[0]+L10n.t(" · Сначала измените привязку в «В игру…».")
 			return
+	clear_parameter_preview()
 	var h=host.get_undo_redo()
 	var scene=EditorInterface.get_edited_scene_root()
 	h.create_action(action,UndoRedo.MERGE_DISABLE,figure)
@@ -540,7 +625,7 @@ func resize_clip():
 	if cel_clip():data[selected].frames=maxi(1,ceili(length.value*data[selected].fps-0.00001))
 	commit(data,L10n.t("Длительность клипа"))
 
-func open_pad():
+func open_pad(point=null):
 	if selected=="" or targets.selected<0:
 		status.text=L10n.t("Создайте клип и выберите вход.")
 		return
@@ -550,7 +635,8 @@ func open_pad():
 	pad.enabled=true
 	source.select(1)
 	pick_target()
-	seek(seconds.value)
+	if point is Vector2:pad.set_point(point)
+	else:seek(seconds.value)
 	host.redraw_atelier()
 
 func make_grid():
@@ -569,7 +655,7 @@ func record_pose():
 	for key in data[selected].tracks:
 		var t=data[selected].tracks[key]
 		if t.source!="xy" or not motor.player.values.has(key):continue
-		Field.put(t,pos,float(motor.overrides.get(key,motor.player.values[key])))
+		Field.put(t,pos,float(motor.overrides.get(key,motor.player.values[key])),xy_bounds())
 		count+=1
 	if count==0:
 		status.text=L10n.t("Сначала назначьте сетку на нужные дорожки.")
@@ -589,8 +675,8 @@ func record(grid=false):
 	if not tracks.has(key):
 		tracks[key]={"id":id,"kind":e.kind,"label":e.label,"source":"xy" if source.selected else "time","samples":{}}
 	var p=Vector2(x.value,y.value) if source.selected else seconds.value
-	if grid:Field.grid(tracks[key],value.value)
-	elif source.selected:Field.put(tracks[key],p,float(value.value))
+	if grid:Field.grid(tracks[key],value.value,xy_bounds())
+	elif source.selected:Field.put(tracks[key],p,float(value.value),xy_bounds())
 	else:tracks[key].samples[p]=float(value.value)
 	commit(data,L10n.t("Ключ клипа"),e.node if fresh else null,id)
 	seek(seconds.value)
@@ -605,7 +691,7 @@ func remove_key():
 		if not t.samples.has(p):
 			status.text=L10n.t("Сначала выберите точку поля XY.")
 			return
-		Field.erase(t,p)
+		Field.erase(t,p,xy_bounds())
 	else:t.samples.erase(stops.get_item_metadata(stops.selected))
 	if t.samples.is_empty():tracks.erase(track_key())
 	commit(data,L10n.t("Удалить ключ клипа"))
@@ -623,6 +709,7 @@ func jump(i):
 	value.set_value_no_signal(track().samples[p])
 
 func clear_preview():
+	clear_parameter_preview()
 	if is_instance_valid(motor):motor.overrides.clear()
 
 func play(direction):

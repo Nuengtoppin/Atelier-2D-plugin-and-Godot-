@@ -9,6 +9,7 @@ var actions=Actions.new()
 var managed=false
 var channels=preload("channels.gd").new()
 const Cels=preload("cels.gd")
+const Field=preload("pose_field.gd")
 const Graph=preload("graph.gd")
 const Player=preload("player.gd")
 const Art=preload("../art.gd")
@@ -38,6 +39,9 @@ var player
 var current=""
 var axes=Vector2.ZERO
 var preview_axes=false
+# Per-clip XY inputs are transient. They share the normal track compiler but
+# have no timeline, actions, cels or channel bindings of their own.
+var field_players={}
 var bindings={}
 var message=""
 var overrides={}
@@ -160,6 +164,7 @@ func stop():
 	motor_nodes.clear()
 	bank.states.clear()
 	preview_axes=false
+	clear_fields(false)
 	active_motors.clear()
 	motor_values.clear()
 	for node in bindings:
@@ -170,11 +175,9 @@ func stop():
 	current=""
 	message=""
 
-func open(name):
-	if player and current==name:return true
-	if not clips.has(name) or not is_inside_tree():return false
-	stop()
+func build_graph(name,targets,only_xy):
 	var clip=clips[name]
+	var bounds=Field.bounds(clip)
 	var spec={"base":{"x":0.0,"y":0.0},"clips":{name:float(clip.duration)},"motors":{"main":name},"tracks":[]}
 	var seen={}
 	var root=get_parent()
@@ -187,6 +190,7 @@ func open(name):
 			else:seen[id]=node
 	for key in clip.tracks:
 		var t=clip.tracks[key]
+		if only_xy and t.source!="xy":continue
 		var subject=seen.get(t.id)
 		if not subject:
 			message+=L10n.t("Потерян или повторён ID · ")+t.label+"  "
@@ -194,8 +198,8 @@ func open(name):
 		var active=false
 		for art in drawings:
 			if (t.kind=="warp" and art.warp and art.warp_space==subject) or (art==subject and t.kind!="warp"):
-				if not bindings.has(art):bindings[art]={}
-				bindings[art][t.kind]=key
+				if not targets.has(art):targets[art]={}
+				targets[art][t.kind]=key
 				active=true
 		if not active:
 			message+=L10n.t("Проверьте назначение · ")+t.label+"  "
@@ -207,10 +211,17 @@ func open(name):
 			item.clip=name
 		else:
 			item.inputs=["x","y"]
-			item.axes=[-100.0,100.0,-100.0,100.0]
-			if t.has("triangles"):item.faces=preload("pose_field.gd").mesh(t).faces
+			item.axes=bounds
+			if t.has("triangles"):item.faces=Field.mesh(t,bounds).faces
 		spec.tracks.append(item)
-	var graph=Graph.new(spec)
+	return Graph.new(spec)
+
+func open(name):
+	if player and current==name:return true
+	if not clips.has(name) or not is_inside_tree():return false
+	stop()
+	var clip=clips[name]
+	var graph=build_graph(name,bindings,false)
 	if graph.error!="":
 		message=graph.error
 		return false
@@ -218,7 +229,7 @@ func open(name):
 	if channels.skipped:message+=L10n.t("Нет цели: ")+", ".join(channels.skipped)
 	actions.configure(clip)
 	if actions.definitions:
-		actions.errors.append_array(Actions.check_targets(root,clip))
+		actions.errors.append_array(Actions.check_targets(get_parent(),clip))
 		if actions.errors or message!="":actions.definitions={}
 	for issue in actions.errors:message+=issue+"  "
 	player=Player.new(graph)
@@ -227,6 +238,46 @@ func open(name):
 	set_process(true)
 	apply_axes()
 	return true
+
+func field_points():
+	var result={}
+	for id in field_players:result[id]=field_players[id].point
+	return result
+
+func preview_field(id,point):
+	if not is_inside_tree() or not clips.has(id) or not active_motors.is_empty():return false
+	var entry=field_players.get(id)
+	if entry==null:
+		var targets={}
+		var graph=build_graph(id,targets,true)
+		if graph.error!="" or targets.is_empty():return false
+		entry={"player":Player.new(graph),"targets":targets}
+	entry.point=Field.clamp_point(Field.bounds(clips[id]),point)
+	entry.player.manual.x=entry.point.x
+	entry.player.manual.y=entry.point.y
+	entry.player.evaluate()
+	# Moving one card takes priority only for the properties it actually owns.
+	field_players.erase(id)
+	field_players[id]=entry
+	drive_tracks()
+	return true
+
+func release_field(id):
+	if not field_players.has(id):return
+	var released=field_players[id].targets.keys()
+	field_players.erase(id)
+	drive_tracks(false,released)
+
+func clear_fields(reapply=true):
+	if field_players.is_empty():return
+	var released={}
+	for entry in field_players.values():
+		for node in entry.targets:released[node]=true
+	field_players.clear()
+	if reapply:drive_tracks(false,released.keys())
+	else:
+		for node in released:
+			if is_instance_valid(node):node.drive({})
 
 func apply_axes():
 	if not player:return
@@ -242,17 +293,29 @@ func set_axes(point:Vector2):
 func apply(xy_only=false,advance=false):
 	var events=channels.apply_clock(player.clocks.main,advance,actions.times) if player else []
 	if player and clips.has(current):Cels.set_frame(get_parent(),clips[current],player.clocks.main.time)
-	for node in bindings:
-		if not is_instance_valid(node) or not node.is_inside_tree():continue
-		var state={}
-		for kind in bindings[node]:
-			var key=bindings[node][kind]
-			if xy_only and clips[current].tracks[key].source!="xy":continue
-			state[kind]=overrides.get(key,player.values[key])
-		node.drive(state)
-
+	drive_tracks(xy_only)
 	if not Engine.is_editor_hint():
 		for label in events:marker_reached.emit(label)
+
+# Art.drive replaces its whole transient state. Merge per drawing AND channel
+# before a single write, including empty states for the last released owner.
+func drive_tracks(xy_only=false,released=[]):
+	var states={}
+	for node in released:states[node]={}
+	for entry in field_players.values():
+		for node in entry.targets:
+			if not states.has(node):states[node]={}
+			for kind in entry.targets[node]:
+				states[node][kind]=entry.player.values[entry.targets[node][kind]]
+	if player:
+		for node in bindings:
+			if not states.has(node):states[node]={}
+			for kind in bindings[node]:
+				var key=bindings[node][kind]
+				if xy_only and clips[current].tracks[key].source!="xy":continue
+				states[node][kind]=overrides.get(key,player.values[key])
+	for node in states:
+		if is_instance_valid(node) and node.is_inside_tree():node.drive(states[node])
 
 func set_parameter(id,value):
 	if not player or active_motors or not actions.place(id,value):return false
@@ -351,6 +414,7 @@ func evaluate_motors():
 		for n in bindings:
 			if is_instance_valid(n):n.drive({})
 	if player and use_xy:
+		if clips[current].has("axes"):point=Field.clamp_point(clips[current].axes,point)
 		player.manual.x=point.x
 		player.manual.y=point.y
 		player.evaluate()

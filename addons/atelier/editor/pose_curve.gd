@@ -70,7 +70,7 @@ func reason(n,s):
 	if skin and (not skin.field or not skin.field.valid):return L10n.t("Сетка не готова")
 	if mode==KEY:
 		var x=value(a,token)
-		if is_zero_approx(x):return L10n.t("Ноль защищён · задайте ненулевую позу")
+		if is_zero_approx(x):return L10n.pair("Нейтраль защищена · выберите другую позу","Neutral is protected · choose another pose")
 		if absf(x-roundf(x))>0.001:return L10n.t("Укажите целую позицию ключа")
 		if not a.effects.get("rules",{}).get(s.svg_id,{}).is_empty():return L10n.t("Для ключей с приоритетами используйте «Движение»")
 	return ""
@@ -131,7 +131,10 @@ func draw(n,o,s):
 	G.draw_controls(o,g.items,n.selection,[],hover,not held.is_empty())
 	var label=L10n.t("В позе · ")+(L10n.t("Ключ") if mode==KEY else L10n.t("Основа"))
 	var entries=[[tone,label,true]]
-	if token!="":entries.append([G.HOT,source_name(a,token)+" · "+str(value(a,token)),false])
+	if token!="":
+		var src=Param.find_source(a.figure,token)
+		var caption=src.caption() if src is Param.Shared else str(value(a,token))
+		entries.append([G.HOT,source_name(a,token)+" · "+caption,false])
 	if n.selection:entries.append([G.ACTIVE,L10n.t("Узел ")+str(n.selection[0]%C.count(s)+1),true])
 	var why=reason(n,s)
 	if why!="":entries.append([G.BAD,why,false])

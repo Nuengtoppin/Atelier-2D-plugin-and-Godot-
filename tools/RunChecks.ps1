@@ -104,6 +104,12 @@ Editor 'Group' '--group-keys-check' 9
 Runtime 'GroupRuntime' 'group_keys_runtime_check.gd' 1
 Editor 'Shared' '--shared-parameter-check' 13 650 0 'res://Workshop.tscn' $false
 Runtime 'SharedRuntime' 'shared_parameter_runtime_check.gd' 3
+Editor 'FigureXY' '--figure-xy-check' 5 820 0 'res://examples/ParameterStudio.tscn' $false
+Runtime 'FigureXYRuntime' 'figure_xy_runtime.gd' 2
+Editor 'XYMulti' '--xy-multi-check' 5 650 0 'res://examples/ParameterStudio.tscn' $false
+Editor 'XYPin' '--xy-pin-check' 5 650 0 'res://examples/ParameterStudio.tscn' $false
+Editor 'ParameterRanges' '--parameter-ranges-check' 5 650 0 'res://examples/ParameterStudio.tscn' $false
+Runtime 'ParameterRangesRuntime' 'parameter_ranges_runtime.gd' 2
 Editor 'Links' '--links-check' 6
 Runtime 'LinksRuntime' 'links_runtime_check.gd' 1
 Editor 'Contact' '--contact-check' 11 650 0 'res://Workshop.tscn' $false
