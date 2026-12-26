@@ -12,14 +12,17 @@ var grip=Vector2.ZERO
 var origin=Vector2.ZERO
 var sc=1.0
 var right=0.0
+var left=0.0
+var left_scroll=VScrollBar.new()
 var scroll=VScrollBar.new()
 var marker=ColorRect.new()
 
 func setup(canvas):
-	canvas.add_child(scroll)
-	scroll.hide()
-	scroll.mouse_force_pass_scroll_events=false
-	scroll.value_changed.connect(func(_v):scrolled.emit())
+	for bar in [scroll,left_scroll]:
+		canvas.add_child(bar)
+		bar.hide()
+		bar.mouse_force_pass_scroll_events=false
+		bar.value_changed.connect(func(_v):scrolled.emit())
 	canvas.add_child(marker)
 	marker.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	marker.color=Color("69dfc4")
@@ -27,6 +30,7 @@ func setup(canvas):
 	marker.hide()
 
 func close():
+	if is_instance_valid(left_scroll):left_scroll.queue_free()
 	if is_instance_valid(scroll):scroll.queue_free()
 	if is_instance_valid(marker):marker.queue_free()
 
@@ -54,7 +58,10 @@ func title_input(e,id,handle):
 			if origin.distance_to(card.position)<3*sc:
 				card.position=origin
 				return
-			if snapped_to_edge(card):
+			var side=snap_side(card)
+			layout.left.erase(id)
+			if side!="":
+				if side=="left":layout.left.append(id)
 				layout.loose.erase(id)
 				layout.stack.erase(id)
 				var before=next_card(card)
@@ -67,32 +74,42 @@ func title_input(e,id,handle):
 		if not (e.button_mask&MOUSE_BUTTON_MASK_LEFT):
 			cancel()
 			return
-		card.position=(at-grip).round().clamp(Vector2.ZERO,(card.get_parent().size-card.size).max(Vector2.ZERO))
-		marker.visible=snapped_to_edge(card)
+		var limit=card.get_parent().size-card.size-Vector2(0,roundf(12*sc))
+		card.position=(at-grip).round().clamp(Vector2.ZERO,limit.max(Vector2.ZERO))
+		var side=snap_side(card)
+		marker.visible=side!=""
 		if marker.visible:
 			var before=next_card(card)
 			var y=12*sc
 			for other in layout.stack:
+				if layout.left.has(other)!=(side=="left"):continue
 				if not cards.has(other) or layout.loose.has(other) or cards[other]==card:continue
 				if other==before:
 					y=cards[other].position.y
 					break
 				y=cards[other].get_rect().end.y+8*sc
 			marker.size=Vector2(card.size.x,3*sc)
-			marker.position=Vector2(right-card.size.x,clampf(y-5*sc,0,card.get_parent().size.y-marker.size.y))
+			marker.position=Vector2(left if side=="left" else right-card.size.x,clampf(y-5*sc,0,card.get_parent().size.y-marker.size.y))
 
-func snapped_to_edge(card):
-	return card.get_rect().end.x>=right-30*sc
+func snap_side(card):
+	var l=card.position.x-left
+	var r=right-card.get_rect().end.x
+	if minf(l,r)>30*sc:return ""
+	return "left" if l<r else "right"
 
 func next_card(card):
+	var on_left=snap_side(card)=="left"
 	for id in layout.stack:
+		if layout.left.has(id)!=on_left:continue
 		if not cards.has(id) or layout.loose.has(id) or cards[id]==card:continue
 		if card.position.y+grip.y<cards[id].get_rect().get_center().y:return id
 	return ""
 
 func arrange(canvas,data,active,factor,pad):
 	if moving!="" and active.get(moving)!=cards.get(moving):cancel()
-	if not is_same(data,layout):scroll.set_value_no_signal(0)
+	if not is_same(data,layout):
+		for bar in [scroll,left_scroll]:bar.set_value_no_signal(0)
+	if not data.has("left"):data.left=[]
 	cards=active
 	layout=data
 	sc=factor
@@ -103,46 +120,65 @@ func arrange(canvas,data,active,factor,pad):
 		for id in data.positions:data.loose["xy:"+id]=data.positions[id]
 	var inset=roundf(12*sc)
 	var gap=roundf(8*sc)
-	var height=0.0
-	var width=0.0
-	for id in cards:
-		if not data.stack.has(id):data.stack.append(id)
-		if not data.loose.has(id):
-			height+=cards[id].size.y+gap
-			width=maxf(width,cards[id].size.x)
-	var area=Rect2(Vector2.ONE*inset,canvas-Vector2.ONE*2*inset)
-	if pad.has_area() and pad.end.x>area.end.x-width:
-		if pad.position.x>width+2*inset:area.size.x=pad.position.x-inset*2
-		else:
-			area.position.y=pad.end.y+gap
-			area.size.y=canvas.y-inset-area.position.y
-	scroll.visible=height-gap>area.size.y and area.size.y>0
-	if scroll.visible:
-		scroll.size=Vector2(scroll.get_combined_minimum_size().x,area.size.y)
-		scroll.position=Vector2(area.end.x-scroll.size.x,area.position.y)
-		scroll.set_block_signals(true)
-		scroll.max_value=height-gap
-		scroll.page=area.size.y
-		scroll.set_block_signals(false)
-	right=area.end.x-(scroll.size.x+gap if scroll.visible else 0.0)
-	var y=area.position.y-(scroll.value if scroll.visible else 0.0)
 	var occupied=[]
 	if pad.has_area():occupied.append(pad)
-	if scroll.visible:occupied.append(scroll.get_rect())
+	for id in cards:
+		if not data.stack.has(id):data.stack.append(id)
+	var lanes=[[],[]]
 	for id in data.stack:
-		if not cards.has(id) or data.loose.has(id):continue
-		var card=cards[id]
-		var pos=Vector2(maxf(0,right-card.size.x),y).round()
-		if moving!=id:
-			card.position=pos
-			if pad.has_area() and card.get_rect().intersects(pad):card.hide()
-		occupied.append(Rect2(pos,card.size))
-		y+=card.size.y+gap
+		if cards.has(id) and not data.loose.has(id):lanes[int(data.left.has(id))].append(id)
+	var split=not lanes[0].is_empty() and not lanes[1].is_empty()
+	var safe=canvas-Vector2(0,inset)
+	for i in 2:
+		var bar=left_scroll if i else scroll
+		var area=Rect2(Vector2.ONE*inset,canvas-Vector2.ONE*2*inset)
+		if split:
+			area.size.x=floorf((area.size.x-gap)/2)
+			if not i:area.position.x=canvas.x-inset-area.size.x
+		var height=-gap
+		var width=0.0
+		for id in lanes[i]:
+			height+=cards[id].size.y+gap
+			width=maxf(width,cards[id].size.x)
+		var rail=bar.get_combined_minimum_size().x+gap
+		var edge=area.position.x if i else area.end.x-minf(area.size.x,width+rail)
+		if pad.has_area() and Rect2(edge,area.position.y,width+rail,area.size.y).intersects(pad):
+			var room=area.end.x-pad.end.x if i else pad.position.x-area.position.x
+			if room>=width+rail+gap:
+				if i:area.position.x=pad.end.x+gap
+				area.size.x=room-gap
+			else:
+				area.position.y=pad.end.y+gap
+				area.size.y=safe.y-area.position.y
+		bar.visible=height>area.size.y and area.size.y>0
+		if bar.visible:
+			bar.size=Vector2(rail-gap,area.size.y)
+			bar.position=Vector2(area.position.x if i else area.end.x-bar.size.x,area.position.y)
+			bar.set_block_signals(true)
+			bar.max_value=height
+			bar.page=area.size.y
+			bar.set_block_signals(false)
+			occupied.append(bar.get_rect())
+		else:rail=0
+		if i:left=area.position.x+rail
+		else:right=area.end.x-rail
+		var y=area.position.y-(bar.value if bar.visible else 0.0)
+		for id in lanes[i]:
+			var card=cards[id]
+			if moving!=id:
+				if card is PanelContainer:card.size.x=minf(card.size.x,maxf(0,area.size.x-rail))
+				elif card.size.x>area.size.x-rail or card.size.y>area.size.y:
+					if not card.fit_card(Vector2(area.size.x-rail,area.size.y),sc):card.hide()
+				card.position=Vector2(left if i else right-card.size.x,y).round()
+				var rect=card.get_rect()
+				if rect.end.y>safe.y or rect.end.y<=area.position.y or rect.intersects(pad):card.hide()
+				if card.visible:occupied.append(rect)
+			y+=card.size.y+gap
 	for id in data.stack:
 		if not cards.has(id) or not data.loose.has(id):continue
 		var card=cards[id]
 		if moving!=id:
-			if not place_free(card,canvas,sc,data.loose[id],occupied):card.hide()
+			if not place_free(card,safe,sc,data.loose[id],occupied):card.hide()
 		occupied.append(Rect2(data.loose[id]*sc,card.size) if moving==id else card.get_rect())
 
 static func place_free(card,canvas,scale_factor,saved,obstacles):

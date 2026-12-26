@@ -7,6 +7,7 @@ const CHECKS={
 	"--publish-check":"res://tests/godot/publish_check.gd",
 	"--clip-library-check":"res://tests/godot/clip_library_check.gd",
 	"--motion-exit-check":"res://tests/godot/motion_exit_check.gd",
+	"--authoring-workspace-check":"res://tests/godot/authoring_workspace_check.gd",
 	"--canvas-dock-check":"res://tests/godot/canvas_dock_check.gd",
 	"--layer-opacity-check":"res://tests/godot/layer_opacity_check.gd",
 	"--add-file-check":"res://tests/godot/add_file_check.gd",

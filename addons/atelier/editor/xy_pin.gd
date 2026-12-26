@@ -149,7 +149,7 @@ func _gui_input(e):
 		seek(at,true)
 
 static func drag_tip():
-	return L10n.pair("Тяните за имя вверх или вниз для сортировки, влево для свободного размещения. Верните к правому краю для закрепления.","Drag the title up or down to reorder, left to float, or back to the right edge to dock.")
+	return L10n.pair("Тяните за имя к левому или правому краю для закрепления, вверх и вниз для сортировки, к центру для свободного размещения.","Drag the title to either edge to dock, up or down to reorder, or toward the centre to float.")
 
 func _get_tooltip(at):
 	if not field:return ""

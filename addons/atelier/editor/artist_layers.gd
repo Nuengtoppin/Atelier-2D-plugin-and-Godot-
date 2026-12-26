@@ -12,6 +12,10 @@ var files
 var dock=EditorDock.new()
 var box=VBoxContainer.new()
 var list=Tree.new()
+const Shared=preload("../runtime/shared_parameter.gd")
+var relations=preload("figure_links.gd").new()
+var links_menu=PopupMenu.new()
+var link_owner
 var layer_icons=preload("layer_icons.gd").new()
 var context=PopupMenu.new()
 var status=Label.new()
@@ -160,6 +164,13 @@ func setup_layer_commands():
 	box.add_child(rename_dialog)
 
 func layer_key(e):
+	# An already selected row can start a native multi-selection drag
+	# instead of emitting button_clicked. Resolve the link before that drag.
+	if e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_LEFT and list.get_button_id_at_position(e.position)==2:
+		list.accept_event()
+		var item=list.get_item_at_position(e.position)
+		if item:show_links(item.get_metadata(0),e.position)
+		return
 	# Tree.item_mouse_selected is not emitted for every right click on a
 	# previously selected row. Handle the hit and empty space identically.
 	if e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_RIGHT:
@@ -474,6 +485,8 @@ func setup():
 	list.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	list.custom_minimum_size.y=90
 	box.add_child(list)
+	list.add_child(links_menu)
+	links_menu.index_pressed.connect(open_link)
 	status.autowrap_mode=TextServer.AUTOWRAP_OFF
 	status.clip_text=true
 	status.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -564,7 +577,7 @@ func apply_filter():
 			var n=row[0]
 			var parent=row[1]
 			if not filter_collapsed.has(n):filter_collapsed[n]=items[n].collapsed
-			matched[n]=str(n.name).to_lower().contains(query) or matched.get(parent,false)
+			matched[n]=str(n.name).to_lower().contains(query) or matched.get(parent,false) or (not is_folder(n) and relations.matches(n,query))
 			shown[n]=matched[n] or n in selection
 		for i in range(rows.size()-1,-1,-1):
 			var n=rows[i][0]
@@ -685,6 +698,7 @@ func refresh():
 			if scene is Art:order.append(scene)
 			collect(scene,scene)
 		else:collect(scene,null)
+	relations.collect(rows)
 	order.sort_custom(func(a,b):return above(a,b,{}))
 	var rank={}
 	for i in order.size():rank[order[i]]=i
@@ -713,6 +727,18 @@ func refresh():
 			tint=list.get_theme_color("font_color")
 		item.set_icon_modulate(0,host.picking.selection_color() if highlighted else tint)
 		item.set_custom_color(0,host.picking.selection_color() if highlighted else (Color("8593a6") if not n.is_visible_in_tree() else list.get_theme_color("font_color")))
+		var linked=relations.links.get(n,{})
+		var idx=item.get_button_by_id(0,2)
+		if linked.is_empty() or SceneLink.root(n,scene):
+			if idx>=0:item.erase_button(0,idx)
+		else:
+			if idx<0:
+				item.add_button(0,host.workspace.icon("Link"),2)
+				idx=item.get_button_by_id(0,2)
+			item.set_button_tooltip_text(0,idx," · ".join(linked.values()))
+			var related=n in host.workspace.desk.browser.related
+			item.set_button_color(0,idx,Color("69dfc4") if related else Color.WHITE)
+			if related and not highlighted:item.set_custom_color(0,Color("69dfc4"))
 		if n in requested:
 			if not item.is_selected(0):item.select(0)
 		elif item.is_selected(0):item.deselect(0)
@@ -839,10 +865,45 @@ func toggle_fill():
 	status.text=err if err!="" else L10n.t("Заливка изменена; контур, точки и связи не менялись.")
 	schedule()
 
+func show_links(n,at):
+	if not is_instance_valid(n) or not items.has(n) or not relations.links.has(n):return
+	link_owner=n
+	links_menu.clear()
+	for key in relations.links[n]:
+		links_menu.add_item(relations.links[n][key])
+		links_menu.set_item_metadata(links_menu.item_count-1,key)
+	links_menu.popup(Rect2i(Vector2i(list.get_screen_position()+at),Vector2i.ZERO))
+
+func open_link(index):
+	if not is_instance_valid(link_owner) or not link_owner.is_inside_tree() or not items.has(link_owner) or index<0 or index>=links_menu.item_count:return
+	var key=links_menu.get_item_metadata(index)
+	if not relations.links.get(link_owner,{}).has(key):return
+	if host.workspace.key_held() or host.keys.editing() or host.group_keys.active or pose_drag():return
+	var browser=host.workspace.desk.browser
+	host.picking.select_nodes([link_owner])
+	if key is Shared:
+		browser.inspect_source(key)
+	elif key is Bone2D:
+		host.focus(key)
+		host.workspace.run("pose")
+	elif key.begins_with("clip:"):browser.open_clip(key.trim_prefix("clip:"))
+	else:
+		# A folder can aggregate a tool belonging only to a descendant.
+		if is_folder(link_owner):
+			for art in order:
+				if link_owner.is_ancestor_of(art) and relations.links.get(art,{}).has(key):
+					host.picking.select_nodes([art])
+					reveal(art)
+					break
+		host.workspace.run(key)
+
 func on_layer_button(item,_column,id,mouse_button):
 	if mouse_button!=MOUSE_BUTTON_LEFT:return
 	var n=item.get_metadata(0)
 	if not is_instance_valid(n) or not items.has(n) or SceneLink.root(n,scene):return
+	if id==2:
+		if not links_menu.visible:show_links(n,list.get_local_mouse_position())
+		return
 	var reason=pose_lock_reason()
 	if not reason.is_empty():
 		status.text=reason

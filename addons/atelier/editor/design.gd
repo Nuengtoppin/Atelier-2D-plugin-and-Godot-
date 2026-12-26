@@ -29,6 +29,7 @@ var alive=false
 var drag=""
 var signature=""
 var visible_tracks=[]
+var browser=preload("figure_browser.gd").new()
 var shared_box=VBoxContainer.new()
 var shared_widgets={}
 var shared_signature=""
@@ -184,6 +185,8 @@ func setup():
 	var sheet=VBoxContainer.new()
 	sheet.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	scroll.add_child(sheet)
+	sheet.add_child(browser)
+	browser.setup(self)
 	pairs.setup(host,create_bar,sheet)
 	sheet.add_child(shared_box)
 	sheet.add_child(field_box)
@@ -428,6 +431,7 @@ func refresh():
 	create_control.disabled=not can_new_shared()
 	shared_box.visible=true
 	refresh_shared()
+	browser.refresh()
 	advanced.visible=not fx and not xy
 	rows.visible=fx or xy or advanced.button_pressed or (shared_source_list.is_empty() and pairs.items.is_empty())
 	if xy:
@@ -884,6 +888,7 @@ func unpin_field(id):
 	if not field_pinned(root,id):return
 	xy_layout(root).pins.erase(id)
 	xy_layout(root).get("stack",[]).erase("xy:"+id)
+	xy_layout(root).get("left",[]).erase("xy:"+id)
 	save_xy(root)
 	if is_instance_valid(xy_preview) and xy_preview==xy_controller(root):
 		xy_preview.release_field(id)
@@ -1113,7 +1118,9 @@ func set_pins(root,ids):
 	if key=="":return
 	var layout=xy_layout(root)
 	for old in pins_for(root):
-		if not ids.has(old):layout.get("stack",[]).erase("1d:"+old)
+		if not ids.has(old):
+			layout.get("stack",[]).erase("1d:"+old)
+			layout.get("left",[]).erase("1d:"+old)
 	pin_state[key]=ids
 	if EditorInterface.get_edited_scene_root().scene_file_path!="":EditorInterface.get_editor_settings().set_project_metadata("atelier_pinned_parameters",key,ids)
 	if ids:hidden_pins.erase(key)

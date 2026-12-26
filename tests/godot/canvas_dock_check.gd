@@ -31,7 +31,8 @@ static func check(h):
 		var free=d.xy_pins[HEAD]
 		assert(layout.loose.has("xy:"+HEAD))
 		assert(free.position.is_equal_approx((layout.loose["xy:"+HEAD]*d.scale).round()))
-		assert(d.xy_pins[GAZE].position.y<d.pin_box.position.y and popup.is_item_checked(4))
+		assert(d.xy_pins[GAZE].position.x<d.pin_box.position.x and popup.is_item_checked(4))
+		assert(layout.left.has("xy:"+GAZE) and d.xy_pins[GAZE].position.x<30*d.scale)
 		assert(art.driven.is_empty() and axis.value==0)
 		print("PASS dock fresh session restores mixed order, loose XY position and pin check marks")
 		tree.quit()
@@ -40,6 +41,8 @@ static func check(h):
 		if d.field_pinned(fig,id):d.unpin_field(id)
 	if d.is_pinned(axis):d.toggle_pin(axis)
 	# The non-reopen run exercises a fresh default layout, even after a previous test run.
+	layout.stack.clear()
+	layout.left.clear()
 	layout.loose.clear()
 	layout.positions.clear()
 	popup.id_pressed.emit(4)
@@ -117,6 +120,27 @@ static func check(h):
 	for control in extra:d.toggle_pin(control)
 	await UI.frames(tree)
 	assert(d.pin_widgets.size()==4)
+	var additions=[]
+	for i in 10:
+		var source=d.Param.Shared.new()
+		source.set_meta(d.Param.ID,"extra_"+str(i))
+		source.parameter_title="Extra "+str(i)
+		fig.add_child(source)
+		source.owner=fig
+		additions.append(source)
+		d.toggle_pin(source)
+	await UI.frames(tree)
+	# Transfer seven sliders by their real title handles.
+	for n in [axis]+additions.slice(0,6):
+		var card=d.pin_widgets[n][3]
+		var bar=d.pin_layout.scroll
+		bar.value+=card.position.y-14*d.scale
+		await UI.frames(tree,3)
+		var handle=d.pin_widgets[n][2].get_global_rect().get_center()
+		UI.drag(tree,handle,canvas.global_position+Vector2(15,60))
+		await UI.frames(tree,3)
+		assert(layout.left.has("1d:"+str(n.get_meta(d.Param.ID))))
+	assert(layout.left.size()==7)
 	var order=layout.stack.duplicate()
 	pairs.widgets[HEAD].key.pressed.emit()
 	await UI.frames(tree,20)
@@ -127,17 +151,40 @@ static func check(h):
 	assert(scroll.visible and scroll.get_rect().end.y<=canvas.size.y)
 	scroll.value=scroll.max_value
 	await UI.frames(tree)
-	var bottom=d.pin_widgets[extra[-1]][3]
+	var left=d.pin_layout.left_scroll
+	assert(left.visible and left.value==0)
+	left.value=left.max_value
+	await UI.frames(tree)
+	assert(is_equal_approx(scroll.value,scroll.max_value-scroll.page))
+	var bottom=d.pin_widgets[additions[-1]][3]
+	var last_left
+	for id in layout.stack:
+		if layout.left.has(id):last_left=d.pin_layout.cards[id]
+	for card in [last_left,bottom]:
+		assert(card.visible and card.get_rect().end.y<=canvas.size.y-11*d.scale)
+	assert(last_left.get_rect().end.x<bottom.position.x)
+	left.value=0
+	print("PASS dock independent left and right overflow, last cards clear timeline")
 	assert(bottom.get_rect().end.y<=canvas.size.y and bottom.position.y>0)
 	scroll.value=0
 	h.edit_screen.leave_motion()
 	tree.root.size=Vector2i(1640,960)
 	await UI.frames(tree,25)
-	assert(layout.stack==order and a.position==loose)
+	assert(layout.stack==order)
+	for source in additions:
+		d.toggle_pin(source)
+		fig.remove_child(source)
+		source.queue_free()
+	await UI.frames(tree)
+	from=d.pin_widgets[axis][2].get_global_rect().get_center()
+	UI.drag(tree,from,canvas.global_position+Vector2(canvas.size.x-10,20))
+	await UI.frames(tree)
+	assert(layout.left.is_empty() and a.position==loose)
 	for control in extra:d.toggle_pin(control)
 	await UI.frames(tree)
 	assert(d.pin_widgets.size()==1 and d.is_pinned(axis))
 	print("PASS dock overflow scrolls inside the canvas with timeline open and restores after collapse")
+	popup=d.shared_widgets[axis][3].get_popup()
 	d.pin_toggle.pressed.emit()
 	await UI.frames(tree)
 	assert(not slider.visible and not a.visible and not b.visible and popup.is_item_checked(4))
@@ -154,5 +201,10 @@ static func check(h):
 	UI.drag(tree,grip,Vector2(grip.x,canvas.global_position.y+4))
 	await UI.frames(tree)
 	assert(b.position.y<slider.position.y and a.position==loose)
+	UI.drag(tree,a.global_position+Vector2(40,10)*a.sc,canvas.global_position+canvas.size*0.45)
+	await UI.frames(tree)
+	UI.drag(tree,b.global_position+Vector2(40,10)*b.sc,canvas.global_position+Vector2(12,10))
+	await UI.frames(tree)
+	assert(layout.left.has("xy:"+GAZE) and b.position.x<30*d.scale)
 	print("PASS dock hide, restore, close and re-pin keep the other cards and synchronize Pin")
 	tree.quit()
