@@ -1,0 +1,11 @@
+[gd_scene format=3 uid="uid://bthpvivq8pvy2"]
+
+[ext_resource type="Script" uid="uid://dynqai5mael2d" path="res://addons/atelier/runtime/actor.gd" id="1_tom12"]
+[ext_resource type="PackedScene" uid="uid://ce2g6rrbly0j4" path="res://examples/Daisy/Studio.tscn" id="2_dldfh"]
+
+[node name="Actor" type="Node2D" unique_id=1888724394]
+script = ExtResource("1_tom12")
+clip_name = "Daisy"
+
+[node name="Figure" type="Node2D" parent="." unique_id=1749668194 instance=ExtResource("2_dldfh")]
+metadata/atelier_group = true

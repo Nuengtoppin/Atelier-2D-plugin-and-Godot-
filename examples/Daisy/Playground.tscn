@@ -1,0 +1,41 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://examples/Daisy/Actor.tscn" id="1"]
+[ext_resource type="Script" path="res://examples/Daisy/playground.gd" id="2"]
+
+[node name="Daisy" type="Node2D"]
+script = ExtResource("2")
+
+[node name="Sky" type="ColorRect" parent="."]
+offset_right = 960.0
+offset_bottom = 640.0
+color = Color(0.083, 0.18, 0.22, 1)
+
+[node name="Actor" parent="." instance=ExtResource("1")]
+position = Vector2(186, 24)
+scale = Vector2(1.4, 1.4)
+
+[node name="Actions" type="HBoxContainer" parent="."]
+offset_left = 192.0
+offset_top = 558.0
+offset_right = 768.0
+offset_bottom = 610.0
+theme_override_constants/separation = 12
+
+[node name="Nod" type="Button" parent="Actions"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 20
+text = "1   Nod"
+
+[node name="Smile" type="Button" parent="Actions"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 20
+text = "2   Smile"
+
+[node name="Bloom" type="Button" parent="Actions"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 20
+text = "3   Bloom"

@@ -332,7 +332,10 @@ func solve():
 func solve_figure(figure):
 	if not is_instance_valid(figure) or not figure.is_inside_tree():return
 	for node in figure.find_children("*","Node2D",true,false):
-		if node.has_method("solve") and node.has_meta("artwork") and is_instance_valid(node.driver):node.solve()
+		if not node is Layer or not node.has_meta("artwork"):continue
+		if is_instance_valid(node.driver):node.solve()
+		# Keep the mesh in the same pose as rigid children during canvas input.
+		if node.field:node.update_skin()
 
 func uses_multi_binding():
 	return EditorInterface.get_selection().get_selected_nodes().size()>1

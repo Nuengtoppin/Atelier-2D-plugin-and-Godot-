@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="420" height="420" viewBox="0 0 420 420">
+<g id="Daisy">
+<g id="Stalk">
+<path id="Stem" d="M201 375 C202 300 202 220 201 130 L219 130 C218 220 218 300 219 375 Z" fill="#60bc92" stroke="#184c51" stroke-width="5"/>
+<path id="Leaf" d="M210 320 C151 330 115 308 98 260 C154 251 197 273 210 320 Z" fill="#58c29c" stroke="#184c51" stroke-width="5"/>
+<path id="Vein" d="M130 278 Q168 290 207 319" fill="none" stroke="#184c51" stroke-width="4"/>
+</g>
+<g id="Crown">
+<path id="Ray0" d="M210 130 C120 -5 300 -5 210 130 Z" fill="#ffc264" stroke="#573544" stroke-width="4"/>
+<path id="Ray1" d="M210 130 C217 -32 362 74 210 130 Z" fill="#ff9b59" stroke="#573544" stroke-width="4"/>
+<path id="Ray2" d="M210 130 C311 3 366 174 210 130 Z" fill="#ffc264" stroke="#573544" stroke-width="4"/>
+<path id="Ray3" d="M210 130 C366 86 311 257 210 130 Z" fill="#ff9b59" stroke="#573544" stroke-width="4"/>
+<path id="Ray4" d="M210 130 C362 186 217 292 210 130 Z" fill="#ffc264" stroke="#573544" stroke-width="4"/>
+<path id="Ray5" d="M210 130 C300 265 120 265 210 130 Z" fill="#ff9b59" stroke="#573544" stroke-width="4"/>
+<path id="Ray6" d="M210 130 C203 292 58 186 210 130 Z" fill="#ffc264" stroke="#573544" stroke-width="4"/>
+<path id="Ray7" d="M210 130 C109 257 54 86 210 130 Z" fill="#ff9b59" stroke="#573544" stroke-width="4"/>
+<path id="Ray8" d="M210 130 C54 174 109 3 210 130 Z" fill="#ffc264" stroke="#573544" stroke-width="4"/>
+<path id="Ray9" d="M210 130 C58 74 203 -32 210 130 Z" fill="#ff9b59" stroke="#573544" stroke-width="4"/>
+</g>
+<g id="Face">
+<path id="Disk" d="M210 73 C286 73 286 187 210 187 C134 187 134 73 210 73 Z" fill="#fff2b6" stroke="#573544" stroke-width="5"/>
+<path id="Left" d="M187 109 C196 109 196 130 187 130 C178 130 178 109 187 109 Z" fill="#422842"/>
+<path id="Right" d="M233 109 C242 109 242 130 233 130 C224 130 224 109 233 109 Z" fill="#422842"/>
+<path id="Mouth" d="M191 144 C199 146 203 147 210 147 C217 147 221 146 229 144" fill="none" stroke="#422842" stroke-width="5"/>
+</g>
+</g>
+</svg>
