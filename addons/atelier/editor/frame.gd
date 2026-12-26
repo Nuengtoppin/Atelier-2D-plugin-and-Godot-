@@ -51,7 +51,10 @@ func geometry_bounds(n:Node2D,world,rest):
 	return null
 
 func pivot(n,box):
-	return n.get_meta(KEY) if n.has_meta(KEY) else box.get_center()
+	if n.has_meta(KEY):return n.get_meta(KEY)
+	for child in n.get_children():
+		if child is Marker2D and child.has_meta("atelier_svg_anchor"):return child.position
+	return box.get_center()
 
 func canvas(n:Node2D)->Transform2D:
 	return (viewport_adapter.call(n) if viewport_adapter.is_valid() else n.get_viewport_transform())*n.global_transform

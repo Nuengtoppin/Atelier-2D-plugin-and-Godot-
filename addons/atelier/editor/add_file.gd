@@ -22,6 +22,8 @@ var picker:EditorFileDialog
 var question:=ConfirmationDialog.new()
 var detail:=TextEdit.new()
 var mode:=OptionButton.new()
+var symbol:=OptionButton.new()
+var markers:=CheckBox.new()
 var resolution:=OptionButton.new()
 var report:=AcceptDialog.new()
 var report_text:=TextEdit.new()
@@ -59,7 +61,10 @@ func setup(edit):
 	question.canceled.connect(cancel)
 	var box:=VBoxContainer.new()
 	question.add_child(box)
-	for control in [detail,mode,resolution]:box.add_child(control)
+	for control in [detail,mode,symbol,markers,resolution]:box.add_child(control)
+	markers.tooltip_text=L10n.pair("Сохранить служебные контуры скрытыми и добавить Marker2D для привязки костей. Снимите флажок для точной копии меток.","Keep the original guide outlines hidden and add Marker2D bone snap targets. Uncheck to keep the original marks.")
+	symbol.fit_to_longest_item=false
+	symbol.get_popup().max_size.y=roundi(440*EditorInterface.get_editor_scale())
 	question.ok_button_text=L10n.pair("Добавить","Add")
 	detail.editable=false
 	detail.wrap_mode=TextEdit.LINE_WRAPPING_BOUNDARY
@@ -318,11 +323,25 @@ func advance()->bool:
 	if opening!="":question.ok_button_text=L10n.pair("Выбрать папку…","Choose Folder…") if opening=="project" else L10n.pair("Открыть","Open")
 	var lines=plan.warnings.duplicate()
 	mode.clear()
+	symbol.clear()
+	symbol.visible=plan.mode=="animate" and not plan.get("symbols",{}).is_empty()
+	mode.visible=not symbol.visible
 	if plan.mode=="animate":
 		lines.insert(0,plan.summary)
 		option(L10n.pair("Поддержанные слои и кадры Animate","Supported Animate layers and frames"),"animate")
+		if plan.has_stage:
+			symbol.add_item(L10n.pair("Основные сцены Animate","Animate stages"))
+			symbol.set_item_metadata(0,"")
+		for id in plan.symbols:
+			symbol.add_item(id)
+			symbol.set_item_metadata(symbol.item_count-1,id)
+		symbol.select(0)
 	if not plan.get("doc",{}).is_empty():
-		option(L10n.pair("Редактируемые контуры с указанными потерями","Editable artwork with listed omissions"),"vector")
+		option(L10n.pair("Редактируемые контуры с указанными потерями","Editable artwork with listed omissions") if plan.doc.partial else L10n.pair("Редактируемые контуры","Editable artwork"),"vector")
+		if not plan.doc.anchors.is_empty():
+			markers.text=L10n.pair("Метки в Marker2D · %d · скрыть контуры","Guide marks as Marker2D · %d · hide outlines")%plan.doc.anchors.size()
+			markers.button_pressed=true
+			lines.insert(0,markers.tooltip_text)
 	if plan.get("pixels",{}).has("image"):
 		var data=plan.pixels
 		lines.append_array(data.warnings)
@@ -340,6 +359,7 @@ func advance()->bool:
 
 func update_resolution():
 	if mode.selected<0:return
+	markers.visible=mode.get_selected_metadata()=="vector" and not plans[index].doc.anchors.is_empty()
 	resolution.visible=mode.get_selected_metadata() in ["image","reference"]
 	if not resolution.visible:return
 	var size:Vector2=plans[index].pixels.size
@@ -352,6 +372,12 @@ func confirm():
 	if index>=plans.size() or mode.selected<0:return
 	var plan=plans[index]
 	plan.mode=mode.get_selected_metadata()
+	if plan.mode=="vector":
+		plan.doc.use_markers=markers.visible and markers.button_pressed
+		if plan.doc.use_markers:plan.warnings.append(markers.text)
+	if plan.mode=="animate" and not Adapter.choose_symbol(plan,symbol.get_selected_metadata()):
+		detail.text=L10n.pair("Нет видимых контуров. Выберите другой символ.","No visible paths. Choose a different symbol.")
+		return
 	if plan.mode in ["image","reference"]:
 		var scale=float(resolution.get_selected_id())
 		if scale!=1:
@@ -433,7 +459,7 @@ func commit()->bool:
 	return true
 
 func describe(plan:Dictionary)->String:
-	if plan.mode=="animate":return plan.summary
+	if plan.mode=="animate":return plan.summary+(" · "+plan.symbol if plan.get("symbol","")!="" else "")
 	if plan.mode=="image":
 		var data=plan.pixels
 		return L10n.pair("Изображение · %d × %d px · размер на холсте %s","Image · %d × %d px · canvas size %s")%[data.image.get_width(),data.image.get_height(),data.size]

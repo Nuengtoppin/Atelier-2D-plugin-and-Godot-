@@ -20,6 +20,69 @@ var cost=0
 var sizes={}
 var dimensions=Vector2.ZERO
 var in_memory:=false
+var referenced:={}
+var markers:=0
+
+static func has_art(scene:PackedScene)->bool:
+	var state:=scene.get_state()
+	for i in state.get_node_count():
+		for p in state.get_node_property_count(i):
+			if state.get_node_property_name(i,p)==&"document":return true
+	return false
+
+func artwork_choices()->Dictionary:
+	# A template can have only instructions on its stage. Offer the actual
+	# drawing symbols, prioritising top-level compositions with many layers.
+	var scores:={}
+	for id in packed:
+		if not has_art(packed[id]):continue
+		var tl=S.child(S.child(library[id],"timeline"),"DOMTimeline")
+		scores[id]=S.children(tl,"layers").size()+(0 if referenced.has(id) else 100000)
+	var names=scores.keys()
+	names.sort_custom(func(a,b):return scores[a]>scores[b] if scores[a]!=scores[b] else a.naturalnocasecmp_to(b)<0)
+	var result:={}
+	for id in names:result[id]=packed[id]
+	return result
+
+static func measure(node:Node2D,parent:Transform2D,area:Array):
+	# Symbol coordinates are relative to the registration point, not the
+	# stage. Include all exposed keyframes but ignore hidden guide layers.
+	if not node.visible and not node.has_meta("animate_slot"):return
+	var world:=parent*node.transform
+	if node is Art:
+		for shape in node.document.shapes:
+			var xf:Transform2D=world*shape.matrix
+			var box=null
+			for point in shape.curve.tessellate(6,2.0):
+				var pos:Vector2=xf*point
+				box=Rect2(pos,Vector2.ZERO) if box==null else box.expand(pos)
+			if box==null:continue
+			if shape.stroke.a>0 and shape.width>0:
+				var pad:Vector2=Vector2(Vector2(xf.x.x,xf.y.x).length(),Vector2(xf.x.y,xf.y.y).length())*shape.width*0.5
+				box=Rect2(box.position-pad,box.size+2*pad)
+			area[0]=box if area[0]==null else area[0].merge(box)
+	for child in node.get_children():
+		if child is Node2D:measure(child,world,area)
+
+static func as_document(scene:PackedScene):
+	var figure=scene.instantiate()
+	var area=[null]
+	measure(figure,Transform2D.IDENTITY,area)
+	if area[0]==null or not area[0].is_finite():
+		figure.free()
+		return null
+	var offset:Vector2=area[0].position.floor()
+	figure.position=-offset
+	figure.set_meta("animate_stage",(area[0].end.ceil()-offset).max(Vector2.ONE))
+	if not figure.get_node_or_null("Skeleton2D"):
+		var skeleton:=Skeleton2D.new()
+		skeleton.name="Skeleton2D"
+		figure.add_child(skeleton)
+		skeleton.owner=figure
+	var result:=PackedScene.new()
+	var ok:=result.pack(figure)==OK
+	figure.free()
+	return result if ok else null
 
 # Add File needs complete, undoable local nodes. Keep conversion in memory
 # until the artist has accepted all losses for every file in the batch.
@@ -37,9 +100,14 @@ func add(parent,node,title,root):
 	return node
 
 func convert(path,output):
+	var result=convert_source(path,output)
+	src.close()
+	return result
+
+func convert_source(path,output):
 	var doc=src.read(path)
 	if doc.get("tag")!="DOMDocument":
-		src.errors.append(L10n.t("Нет корневого DOMDocument"))
+		if src.errors.is_empty():src.errors.append(L10n.t("Нет корневого DOMDocument"))
 		return ""
 	if not in_memory and (not output.begins_with("res://") or ".." in output or DirAccess.dir_exists_absolute(output) or output.get_file()==""):
 		src.errors.append(L10n.t("Нужна новая папка внутри проекта"))
@@ -171,14 +239,25 @@ func element(el,parent,root,key,xf):
 		title="Art_"+str(key.at+1)
 	elif el.tag=="DOMSymbolInstance":
 		var id=el.a.get("libraryItemName","")
+		referenced[id]=true
 		var ps=symbol(id)
 		if not ps:return
 		cost+=sizes.get(id,1)
 		if cost>30000:
 			src.errors.append(L10n.t("Слишком много экземпляров"))
 			return
-		node=ps.instantiate()
 		title=el.a.get("name",id.get_file())
+		var role=id.get_file().to_lower().replace(" ","").replace("_","")
+		if role in ["targetpoint","registrationpoint","pivot","anchor"] and ps.get_state().get_node_count()<=3 and not has_art(ps):
+			node=Marker2D.new()
+			node.transform=m
+			node.set_meta("animate_slot",key.slot)
+			node.visible=key.at==0
+			add(parent,node,title,root)
+			key.blank=false
+			markers+=1
+			return
+		node=ps.instantiate()
 		var type=el.a.get("symbolType",library[id].a.get("symbolType","movie clip"))
 		if type=="button":src.warn(L10n.t("Кнопка показана первым кадром"))
 		node.set_meta("animate_play",{"kind":type,"first":int(el.a.get("firstFrame",0)),"mode":el.a.get("loop","loop")})

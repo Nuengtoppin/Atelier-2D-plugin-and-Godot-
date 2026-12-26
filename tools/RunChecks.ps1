@@ -171,6 +171,7 @@ Runtime 'GameRuntime' 'game_runtime_check.gd' 3
 Runtime 'StudioRuntime' 'animate_studio_check.gd' 2
 Runtime 'PoseRuntime' 'atelier_pose_runtime_check.gd' 1
 Runtime 'AnimateFrames' 'animate_frames_check.gd' 3
+Runtime 'AnimateTemplates' 'animate_templates_check.gd' 4
 Editor 'StabilityEditor' '--stability-editor-check' 3 800 0 'res://examples/Mole/Studio.tscn' $false
 $results | Format-Table -AutoSize
 $results | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $logDir 'Summary.json') -Encoding UTF8

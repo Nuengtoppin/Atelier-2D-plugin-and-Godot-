@@ -26,6 +26,16 @@ A separate project includes **project.godot**, its main scene, the installed Ate
 
 PNG output is a single RGBA frame. The available scale factors respect an 8192-pixel side limit and 16,777,216 pixels overall. A larger scale renders vector edges at higher resolution. It does not add detail to source bitmaps. Set print dimensions or a color profile in your print application.
 
+## Animate templates and rigging guides
+
+Animate projects sometimes leave the stage empty and keep complete drawings in the library. Choose a drawing from the symbol list in the import dialog. Atelier offers the main stages when they contain supported artwork. When a library symbol is selected, Atelier measures the artwork across keyframes, preserves the local coordinates and sets up a Skeleton2D. Empty target and registration point symbols become native Marker2D nodes. Only the selected composition and its dependencies are saved. The import report covers the source library and may include warnings for other symbols.
+
+For ZIP-based FLA files with an overstated directory byte count, Atelier checks the entire directory and matches its entries to their local headers. The importer can correct this field in a temporary copy. It reports the correction and leaves the original unchanged. An inconsistent directory or local header still requires a clean FLA or XFL.
+
+In an editable SVG, the option **Guide marks as Marker2D** recognizes outlined circles in guide groups and unfilled outlines in named registration groups. It keeps those outlines hidden in the tree. Other artwork in the same group stays intact. Uncheck the option to preserve their original visibility. A full-image import includes all visible marks from the source.
+
+In **Rig**, use **Bone chain** or **Joints** to snap to nearby Marker2D nodes. Hold **Alt** to place a point freely. The marker supplies a position. Create and bind bones separately. In **Transform**, the upper yellow handle rotates a group and the central cross sets its pivot. Neither handle appears in PNGs or the running game.
+
 ## По-русски
 
 Включите плагин в Godot и откройте **Edit → Файл**. Для начала работы пустую сцену создавать не нужно.
@@ -36,3 +46,7 @@ PNG output is a single RGBA frame. The available scale factors respect an 8192-p
 - **Экспорт PNG…** сохраняет видимые слои текущего кадра с прозрачным фоном. **Свести в один слой · новая копия…** создаёт отдельную вкладку с одним изображением.
 
 Для SVG с предупреждениями выберите **Редактируемые контуры с указанными потерями**, чтобы получить дерево слоёв. **Весь рисунок · слой изображения** создаёт одну текстуру. Векторный импорт сохраняет поддерживаемые группы, контуры и градиенты. Сложные эффекты и SVG-анимация могут потребовать другого способа переноса. Для растеризации сложных SVG нужен Inkscape. Для Animate подходят ZIP-версии FLA и распакованные XFL. Старые бинарные FLA нужно пересохранить в XFL.
+
+Если на сцене Animate нет рисунка, выберите нужный символ из списка библиотеки. В проект попадут выбранная композиция и её вложенные элементы. Предупреждения об эффектах могут относиться и к другим символам библиотеки.
+
+При векторном импорте SVG флажок **Метки в Marker2D** сохраняет распознанные служебные контуры скрытыми. Снимите его, если метки должны остаться в рисунке. При создании костей и перемещении суставов в **Риг** курсор привязывается к ближайшему Marker2D. Для свободного перемещения удерживайте **Alt**. Кости и привязки создаются отдельно. В режиме трансформации жёлтые ручки задают поворот и точку опоры группы. Они видны только в редакторе.

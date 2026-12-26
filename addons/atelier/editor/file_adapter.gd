@@ -53,7 +53,9 @@ static func prepare(path:String,intent:String)->Dictionary:
 					plan.warnings.append(reason)
 					if reason!=reader.error:plan.warnings.append(reader.error)
 					plan.mode="image"
-			if not plan.doc.is_empty():plan.warnings=plan.doc.warnings.duplicate()
+			if not plan.doc.is_empty():
+				plan.warnings=plan.doc.warnings.duplicate()
+				if not plan.doc.anchors.is_empty():plan.choice=true
 		else:
 			plan.choice=true
 		if plan.choice:
@@ -69,14 +71,33 @@ static func prepare(path:String,intent:String)->Dictionary:
 		plan.scenes=job.prepare(path)
 		if plan.scenes.is_empty():return {"error":"\n".join(job.src.errors)}
 		plan.warnings=PackedStringArray(job.src.warnings)
-		plan.choice=not plan.warnings.is_empty()
+		plan.stage=plan.scenes
+		plan.symbols=job.artwork_choices()
+		plan.has_stage=plan.scenes.any(Animate.has_art)
+		if not plan.has_stage:
+			if plan.symbols.is_empty():return {"error":L10n.pair("В сценах и библиотеке Animate нет поддерживаемой графики.","No supported artwork in the Animate stage or library.")}
+			plan.warnings.insert(0,L10n.pair("На сцене нет рисунка. Выберите символ из библиотеки Animate.","No artwork on stage. Choose an Animate library symbol."))
+		plan.choice=not plan.warnings.is_empty() or not plan.symbols.is_empty()
 		plan.mode="animate"
 		plan.summary=L10n.pair("Сцен %d · символов %d · %.2f кадр/с","%d scenes · %d symbols · %.2f fps")%[plan.scenes.size(),job.library.size(),job.fps]
+		if job.markers:plan.warnings.append(L10n.pair("Пустые символы точек привязки перенесены в Marker2D.","Empty anchor symbols converted to Marker2D."))
 	elif intent=="auto" and path.get_extension().to_lower() in ["fla","xfl"]:
 		return {"error":L10n.pair("Нужен FLA в формате ZIP или распакованный XFL. В Animate сохраните копию как XFL и выберите DOMDocument.xml.","Expected a ZIP-based FLA or unpacked XFL. In Animate save a copy as XFL and choose DOMDocument.xml.")}
 	else:
 		return {"error":L10n.pair("Неизвестный формат или файл недоступен. Проверьте содержимое файла.","Unsupported or unreadable file. Check its contents.")}
 	return plan
+
+static func choose_symbol(plan:Dictionary,id:String)->bool:
+	if id=="":
+		if not plan.has_stage:return false
+		plan.scenes=plan.stage
+	elif plan.symbols.has(id):
+		var scene=Animate.as_document(plan.symbols[id])
+		if not scene:return false
+		plan.scenes=[scene]
+	else:return false
+	plan.symbol=id
+	return true
 
 static func name_for(path:String)->String:
 	var result:=path.get_file().get_basename().validate_node_name().strip_edges()
@@ -110,6 +131,14 @@ static func svg_tree(path:String,doc:Dictionary):
 		art.visible=not doc.hidden_shapes.get(shape.svg_id,false)
 		Manifest.register_shape(unit.svg_source,art,shape)
 		parent.add_child(art,true)
+		if doc.get("use_markers",false) and doc.anchors.has(shape.svg_id):
+			var info=doc.anchors[shape.svg_id]
+			var marker:=Marker2D.new()
+			marker.name="Anchor"
+			marker.position=info.point
+			marker.set_meta("atelier_svg_anchor",shape.svg_id)
+			groups.get(info.parent,unit).add_child(marker,true)
+			art.visible=false
 	return unit
 
 static func build(plan:Dictionary)->Array:

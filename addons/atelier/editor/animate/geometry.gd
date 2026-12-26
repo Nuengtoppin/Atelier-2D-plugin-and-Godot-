@@ -4,7 +4,9 @@ const L10n = preload("../localization.gd")
 const S=preload("source.gd")
 const Shape=preload("../../runtime/shape.gd")
 var token=RegEx.new()
+var selection=RegEx.create_from_string("S[1-7](?=[!|\\[\\]/\\s]|$)")
 var src
+const Paint=Shape.SvgPaint
 
 func _init(source):
 	src=source
@@ -19,7 +21,10 @@ func number(t):
 	return v/20.0
 
 func segments(text):
-	if text.length()>200000 or token.sub(text,"",true).replace(" ","").replace("\n","").replace("\t","").replace("\r","")!="":return []
+	if text.length()>200000:return []
+	# Animate inserts selection flags between a coordinate and the next edge.
+	if "S" in text:text=selection.sub(text," ",true)
+	if token.sub(text,"",true).replace(" ","").replace("\n","").replace("\t","").replace("\r","")!="":return []
 	var tokens=token.search_all(text)
 	var i=0
 	var p=Vector2.INF
@@ -53,15 +58,57 @@ func color(style):
 	c.a=float(paint.a.get("alpha",1))
 	return c
 
+func gradient(style):
+	var node=S.child(style,"RadialGradient")
+	var radial=node.has("tag")
+	if not radial:node=S.child(style,"LinearGradient")
+	if not node.has("tag"):return null
+	var paint=Paint.new()
+	paint.object_bounds=false
+	paint.transform=S.matrix(node)
+	if not paint.transform.is_finite() or absf(paint.transform.determinant())<0.000000000001:return null
+	# Animate gradient coordinates span 16384 twips on either side of zero.
+	var unit=16384.0/20.0
+	paint.kind=Paint.Kind.RADIAL if radial else Paint.Kind.LINEAR
+	paint.start=Vector2.ZERO if radial else Vector2.LEFT*unit
+	paint.end=Vector2.RIGHT*unit*(clampf(float(node.a.get("focalPointRatio",0)),-0.999,0.999) if radial else 1.0)
+	paint.radius=unit
+	match node.a.get("spreadMethod","pad"):
+		"reflect":paint.spread=Paint.Spread.REFLECT
+		"repeat":paint.spread=Paint.Spread.REPEAT
+	var colors=PackedColorArray()
+	var ratios=PackedFloat32Array()
+	for entry in node.kids:
+		if entry.tag!="GradientEntry":continue
+		var c=Color.from_string(entry.a.get("color","#000000"),Color.BLACK)
+		c.a=clampf(float(entry.a.get("alpha",1)),0,1)
+		var ratio=clampf(float(entry.a.get("ratio",0)),0,1)
+		if not is_finite(c.a) or not is_finite(ratio) or (not ratios.is_empty() and ratio<ratios[-1]-0.000001) or colors.size()>=256:return null
+		colors.append(c)
+		ratios.append(ratio)
+	if colors.size()<2:return null
+	paint.stops=Gradient.new()
+	paint.stops.offsets=ratios
+	paint.stops.colors=colors
+	return paint
+
 func build(n):
 	var fills={}
 	var strokes={}
-	for item in S.children(n,"fills"):fills[item.a.get("index","1")]=color(item)
+	var gradients={}
+	for item in S.children(n,"fills"):
+		var id=item.a.get("index","1")
+		var paint=gradient(item)
+		if paint:gradients[id]=paint
+		fills[id]=Color.WHITE if paint else color(item)
 	for item in S.children(n,"strokes"):
 		var st=S.child(item,"SolidStroke")
 		strokes[item.a.get("index","1")]=[color(S.child(st,"fill")),float(st.a.get("weight",1))]
 	var bins={}
-	for edge in S.children(n,"edges"):
+	var edges=S.children(n,"edges")
+	var painted=edges.filter(func(item):return item.a.has("edges"))
+	if not edges.is_empty() and painted.is_empty():src.warn(L10n.t("Неподдерживаемая запись Edge"))
+	for edge in painted:
 		var a=edge.a
 		var parts=segments(a.get("edges",""))
 		if not parts:
@@ -69,7 +116,7 @@ func build(n):
 			continue
 		var sides=[a.get("fillStyle0","0"),a.get("fillStyle1","0")]
 		var stroke=a.get("strokeStyle","0")
-		var simple=S.children(n,"edges").size()==1 and sides.has("0")
+		var simple=painted.size()==1 and sides.has("0")
 		for side in 2:
 			if sides[side]=="0":continue
 			var key=sides[side]+":"+(stroke if simple else "0")
@@ -105,6 +152,7 @@ func build(n):
 				var s=Shape.new()
 				s.closed=p==start
 				s.fill=fill if s.closed else Color.TRANSPARENT
+				if s.closed:s.fill_gradient=gradients.get(key.get_slice(":",0))
 				if fill.a and not s.closed:src.warn(L10n.t("Незамкнутая заливка пропущена"))
 				if paths>0 and fill.a:src.warn(L10n.t("Составные области разделены. Проверьте отверстия."))
 				paths+=1

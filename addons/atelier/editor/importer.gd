@@ -29,6 +29,7 @@ var group_opacity:Dictionary={}
 var shape_opacity:Dictionary={}
 var root_opacity:=1.0
 var page_size:=Vector2.ZERO
+var anchors:={}
 var partial:=false
 var visits:=0
 var expanded_bytes:=0
@@ -51,6 +52,7 @@ func _read(source:String,previous:Dictionary,allow_partial:bool) -> Dictionary:
 	shape_opacity={}
 	root_opacity=1.0
 	page_size=Vector2.ZERO
+	anchors.clear()
 	has_animation=false
 	has_stylesheet=false
 	anonymous_uses.clear()
@@ -185,7 +187,7 @@ func _document(source: String, previous: Dictionary) -> Dictionary:
 	for key in bindings:
 		if not seen.has(key) and not missing.has(key):
 			missing.append(key)
-	return {"source":source, "shapes":shapes, "bindings":bindings, "missing":missing,"page_size":page_size,
+	return {"source":source, "shapes":shapes, "bindings":bindings, "missing":missing,"page_size":page_size,"anchors":anchors.duplicate(),
 		"group_labels":group_labels,"shape_labels":shape_labels,
 		"group_opacity":group_opacity,"shape_opacity":shape_opacity,"opacity":root_opacity,"partial":partial,
 		"hidden_groups":hidden_groups,"hidden_shapes":hidden_shapes,"warnings":warnings}
@@ -478,6 +480,24 @@ func _visit(node:Dictionary,inherited:Dictionary,matrix:Transform2D,layers:Packe
 			shape_labels[shape.svg_id]=attrs.get("inkscape:label",shape.svg_id)
 			hidden_shapes[shape.svg_id]=bool(style.get("_hidden",false))
 			shapes.append(shape)
+			if fill.a==0 and stroke.a>0 and width>0:
+				record_anchor(shape,node.tag)
+
+# Only unfilled marks in explicitly named guide groups are candidates.
+# Preserve adjacent artwork even when the guide group also contains fills.
+func record_anchor(shape:Shape,tag:String):
+	var key:=""
+	for layer in shape.layers:
+		var before:=key
+		key+="/"+layer
+		var label:=str(group_labels.get(key,"")).strip_edges().to_lower().replace("_"," ")
+		if label in ["registration point","точка регистрации","точка привязки","pivot","точка опоры"] or (tag=="circle" and label in ["guide","guides","направляющая","направляющие"]):
+			var bounds=null
+			for point in shape.curve.tessellate(6,2.0):
+				bounds=Rect2(point,Vector2.ZERO) if bounds==null else bounds.expand(point)
+			if bounds!=null and bounds.has_area():
+				anchors[shape.svg_id]={"parent":before,"point":shape.matrix*bounds.get_center()}
+			return
 
 # Keep the entire drawing in editable mode. A nested viewport can clip a
 # symbol, so require a loss choice only when its bounds actually overflow.

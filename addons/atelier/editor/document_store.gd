@@ -35,6 +35,7 @@ static func project_parent_ok(folder:String)->bool:
 static func vector_area(doc:Dictionary)->Rect2:
 	var box=null
 	for s in doc.shapes:
+		if doc.get("use_markers",false) and doc.anchors.has(s.svg_id):continue
 		if doc.hidden_shapes.get(s.svg_id,false):continue
 		var key:=""
 		var hidden:=false
