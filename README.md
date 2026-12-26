@@ -1,17 +1,19 @@
 # Atelier 2D for Godot
 
-**[Public beta · v0.26.0-beta.1](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/releases/tag/v0.26.0-beta.1)** · Godot 4.7.2 · English / Русский · [MIT](LICENSE)
+**[Public beta · v0.26.0-beta.2](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/releases/tag/v0.26.0-beta.2)** · Godot 4.7.2 · English / Русский · [MIT](LICENSE)
 
 Draw Bézier curves, rig them with bones and refine the outline while the character is posed. Atelier adds an **Edit** workspace to Godot, with a frame-by-frame timeline and actions you can trigger from GDScript.
 
+**Godot 4.7.2 Standard is enough.** Atelier uses GDScript. Both downloads run without Python, a build step or a separate installer.
+
 | Try the beta with sample scenes | Use Atelier in your own project |
 | --- | --- |
-| **[↓ Download test project · ZIP](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/releases/download/v0.26.0-beta.1/Atelier2D-0.26.0-beta.1-test-project.zip)** | **[↓ Download plugin only · ZIP](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/releases/download/v0.26.0-beta.1/Atelier2D-0.26.0-beta.1-plugin.zip)** |
+| **[↓ Download test project · ZIP](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/releases/download/v0.26.0-beta.2/Atelier2D-0.26.0-beta.2-test-project.zip)** | **[↓ Download plugin only · ZIP](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/releases/download/v0.26.0-beta.2/Atelier2D-0.26.0-beta.2-plugin.zip)** |
 | Extract the ZIP, import `project.godot` and open a test scene. The plugin is enabled. | Copy `addons/atelier` into a **copy** of your project. Enable **Atelier 2D** in **Project Settings → Plugins**. |
 
-**[Browse the beta source](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/tree/v0.26.0-beta.1)**. The downloads above keep the original scene paths. The current source groups the scenes under **examples/**.
+**[Browse the beta source](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/tree/v0.26.0-beta.2)**. Beta 2 groups the test scenes under `examples/`. Upgrading from Beta 1? [Check the moved paths](docs/structure.md#upgrading-from-beta-1) before replacing any sample scenes.
 
-[Release notes](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/releases/tag/v0.26.0-beta.1) · [Artist guide](docs/README.md) · [Tools and shortcuts](docs/tools.md) · [SHA-256 checksums](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/releases/download/v0.26.0-beta.1/SHA256SUMS.txt) · [Русский](#русский)
+[Release notes](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/releases/tag/v0.26.0-beta.2) · [Artist guide](docs/README.md) · [Tools and shortcuts](docs/tools.md) · [SHA-256 checksums](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/releases/download/v0.26.0-beta.2/SHA256SUMS.txt) · [Русский](#русский)
 
 ## What you can do in Edit
 
@@ -25,15 +27,14 @@ Draw Bézier curves, rig them with bones and refine the outline while the charac
 | [Tie · rigging and deformation](docs/beta-tests.md#tie--rig-and-deformation) | [Mole · frames and game actions](docs/beta-tests.md#mole--frames-and-game-actions) |
 | --- | --- |
 | [![Tie with a two-bone rig in Edit](docs/screenshots/beta-tie.png)](docs/screenshots/beta-tie.png) | [![Mole on frame 13 with seven timeline tracks](docs/screenshots/beta-mole.png)](docs/screenshots/beta-mole.png) |
-| **Source** · `examples/Tie/Tie.tscn` | **Source** · `examples/Mole/Studio.tscn` |
-| **Beta 1 ZIP** · `proof/TieIntegrated_Run_7590384.tscn` | **Beta 1 ZIP** · `AnimateDemo/Studio.tscn` |
+| `examples/Tie/Tie.tscn` | `examples/Mole/Studio.tscn` |
 | In **Rig**, preview a 15° bend on `Bone_2`. Reset the pose, then move the center of the Warp grid. Watch how the stripe follows the fabric. | Select `Знак`, open **Motion → Time clips** and compare frames **13** and **19**. Press **F5** to try two independently controlled instances. |
 
 For a closer look at editing in a pose, [adjust the sleeve at 20°](docs/beta-tests.md#sleeve--correct-one-pose) and compare the neighboring poses.
 
 ## Before you test
 
-Tested on **Windows 11 with Godot 4.7.2 .NET** and the Compatibility renderer. The plugin uses GDScript. The interface follows Godot’s editor language. Russian and English are supported, with English as the fallback. Scene and track names keep their original spelling.
+Tested on **Windows 11 with Godot 4.7.2 Standard and .NET** and the Compatibility renderer. The plugin uses GDScript. The interface follows Godot’s editor language. Russian and English are supported, with English as the fallback. Scene and track names keep their original spelling.
 
 Use **Save Scene As…** before editing a sample. The Tie stripe can fall back to its original shape if a stitch fails. In Studio, eye variants may overlap until you select a frame. SVG import is partial and Animate import is experimental.
 
@@ -41,13 +42,13 @@ Use **Save Scene As…** before editing a sample. The Tie stripe can fall back t
 
 ## Русский
 
-**[Публичная бета v0.26.0-beta.1](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/releases/tag/v0.26.0-beta.1)** добавляет в Godot рабочий экран **Edit** для рисования, риггинга, правки кривых в позе и покадровой анимации. Язык интерфейса берётся из настроек редактора.
+**[Публичная бета v0.26.0-beta.2](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/releases/tag/v0.26.0-beta.2)** добавляет в Godot рабочий экран **Edit** для рисования, риггинга, правки кривых в позе и покадровой анимации. Язык интерфейса берётся из настроек редактора.
 
-[Скачать проект со стендами](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/releases/download/v0.26.0-beta.1/Atelier2D-0.26.0-beta.1-test-project.zip) · [Скачать только плагин](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/releases/download/v0.26.0-beta.1/Atelier2D-0.26.0-beta.1-plugin.zip)
+[Скачать проект со стендами](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/releases/download/v0.26.0-beta.2/Atelier2D-0.26.0-beta.2-test-project.zip) · [Скачать только плагин](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/releases/download/v0.26.0-beta.2/Atelier2D-0.26.0-beta.2-plugin.zip)
 
 Для первой пробы распакуйте проект и импортируйте `project.godot`. На галстуке проверьте сгиб и деформацию, а на кроте сравните кадры **13** и **19**. **F5** запускает игровую сцену с двумя кротами. Работайте с копиями сцен.
 
-Из исходников откройте `examples/Tie/Tie.tscn` или `examples/Mole/Studio.tscn`. В опубликованном ZIP пути прежние, они приведены в таблице выше.
+**Python не нужен.** Достаточно обычного Godot 4.7.2 Standard и готового плагина. Версия .NET тоже подходит. В проекте со стендами плагин уже включён. Откройте `examples/Tie/Tie.tscn` или `examples/Mole/Studio.tscn`.
 
 ## Working on Atelier
 

@@ -2,6 +2,8 @@
 
 The published **v0.26.0-beta.1** downloads and [tagged source](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/tree/v0.26.0-beta.1) keep their original layout. Use a new version and a new tag for the next release.
 
+Building and publishing are maintainer tasks. Artists can install either ZIP directly in Godot without Python.
+
 ## Validate the source
 
 1. Run [both language suites and the portable test](structure.md#run-checks-on-windows) on `develop`. Check the status of the working tree and review any skipped checks.
