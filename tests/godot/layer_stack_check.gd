@@ -21,6 +21,23 @@ static func click_row(tree,l,n,shift=false,ctrl=false):
 	e.button_mask=0
 	tree.root.push_input(e,true)
 	for i in 6:await tree.process_frame
+static func canvas_click(tree,canvas,point,shift=false):
+	assert(Rect2(Vector2.ZERO,canvas.size).has_point(point))
+	var e=InputEventMouseButton.new()
+	e.position=canvas.get_global_rect().position+point
+	e.button_index=MOUSE_BUTTON_LEFT
+	e.button_mask=MOUSE_BUTTON_MASK_LEFT
+	e.shift_pressed=shift
+	e.pressed=true
+	tree.root.push_input(e,true)
+	await tree.process_frame
+	# Release Shift before the mouse, as can happen on a quick click.
+	e.shift_pressed=false
+	e.pressed=false
+	e.button_mask=0
+	tree.root.push_input(e,true)
+	for i in 4:await tree.process_frame
+
 static func key_group(tree,control,shift=false):
 	control.grab_focus()
 	var e=InputEventKey.new()
@@ -108,8 +125,14 @@ static func check(h):
 	# Reversible grouping preserves actual draw order, world transforms and IDs.
 	var snapshot=l.order.duplicate()
 	var children=Array(figure.get_children())
-	h.picking.select_nodes([arts[0],arts[2]])
-	await key_group(tree,h.edit_screen.canvas)
+	var canvas=h.edit_screen.canvas
+	canvas.fit()
+	for i in 4:await tree.process_frame
+	var edit=preload("edit09_check.gd")
+	await canvas_click(tree,canvas,edit.find_hit(h,arts[0]))
+	await canvas_click(tree,canvas,edit.find_hit(h,arts[2]),true)
+	assert(h.picking.roots.size()==2 and l.items[arts[0]].is_selected(0) and l.items[arts[2]].is_selected(0))
+	await key_group(tree,canvas)
 	l.refresh()
 	var folder=h.chosen
 	assert(folder!=null and folder.get_child_count()==2 and arts[0].get_parent()==folder and arts[2].get_parent()==folder)
@@ -122,12 +145,27 @@ static func check(h):
 	l.refresh()
 	assert(folder.is_inside_tree() and l.order==snapshot)
 	print("PASS Layer tree: canvas Ctrl+G for noncontiguous grouping, unchanged render order and exact hierarchy restored after Undo/Redo")
+	l.items[folder].collapsed=true
+	await canvas_click(tree,canvas,edit.find_hit(h,arts[0]))
+	assert(h.picking.roots==[arts[0]] and l.items[arts[0]].is_selected(0))
+	assert(not l.items[folder].collapsed,"Canvas pick hidden by folded parent")
+	assert(l.list.get_selected()==l.items[arts[0]])
+	l.items[folder].collapsed=true
+	l.refresh()
+	assert(l.items[folder].collapsed)
+	await canvas_click(tree,canvas,edit.find_hit(h,arts[2]),true)
+	assert(h.picking.roots.size()==2 and l.items[arts[0]].is_selected(0) and l.items[arts[2]].is_selected(0))
+	await canvas_click(tree,canvas,edit.find_hit(h,arts[0]),true)
+	assert(h.picking.roots==[arts[2]] and not l.items[arts[0]].is_selected(0) and l.items[arts[2]].is_selected(0))
+	print("PASS Layer tree: viewport click reveals folded drawing and Shift at press extends selection")
 	# Rendered placement stays exact when moving to a transformed local folder.
 	h.focus(figure)
 	h.new_folder()
 	var dest=h.chosen
 	dest.transform=Transform2D(0.33,Vector2(1.3,0.8),0.12,Vector2(70,-40))
 	var move=arts[1]
+	assert(h.tree_tools.relocate_layers([move],folder))
+	assert(move.get_parent()==folder)
 	var old=move.global_transform
 	var reference=arts[4]
 	reference.slide_guide=move
@@ -135,6 +173,7 @@ static func check(h):
 	l.refresh()
 	var drop={"atelier_layers":[move],"scene":root}
 	l.list.drop_mode_flags=Tree.DROP_MODE_ON_ITEM|Tree.DROP_MODE_INBETWEEN
+	l.items[dest].collapsed=true
 	l.list.scroll_to_item(l.items[dest])
 	for i in 5:await tree.process_frame
 	var area=l.list.get_item_area_rect(l.items[dest],0)
@@ -144,9 +183,9 @@ static func check(h):
 	l.drop_layer(point,drop)
 	l.refresh()
 	assert(move.get_parent()==dest and move.global_transform.is_equal_approx(old) and reference.slide_guide==move,str(l.status.text))
-	assert(l.order==snapshot and l.items[move].is_selected(0))
+	assert(l.order==snapshot and l.items[move].is_selected(0) and not l.items[dest].collapsed)
 	assert(NativeHistory.native(h.edit_screen))
-	assert(move.get_parent()==figure and move.global_transform.is_equal_approx(old) and reference.slide_guide==move)
+	assert(move.get_parent()==folder and move.global_transform.is_equal_approx(old) and reference.slide_guide==move)
 	assert(NativeHistory.native(h.edit_screen,true))
 	assert(move.get_parent()==dest and move.global_transform.is_equal_approx(old) and reference.slide_guide==move)
 	print("PASS Layer tree: real Tree drop into transformed folder preserves world coordinates and a direct Node reference, Undo/Redo")
@@ -219,6 +258,27 @@ static func check(h):
 	assert(not l.group_selection(true) and plain.is_inside_tree() and art.get_parent()==plain)
 	motor.clips.Test.channels.pop_back()
 	print("PASS Layer tree: ungroup refuses a referenced group with no mutation")
+	h.picking.select_nodes([move])
+	h.edit_screen.modes.nodes.pressed.emit()
+	h.pen.width.value=7.5
+	h.pen.apply_style.pressed.emit()
+	assert(is_equal_approx(move.document.shapes[0].width,7.5))
+	assert(move.document.shapes[0].fill.a>0)
+	h.pen.fill_switch.button_pressed=false
+	assert(move.document.shapes[0].fill.a==0)
+	h.edit_screen.modes.pick.pressed.emit()
+	l.refresh()
+	l.opacity.number.value=63
+	assert(is_equal_approx(move.modulate.a,0.63))
+	var protected_art=arts[3]
+	for id in [1,0]:
+		l.refresh()
+		l.list.button_clicked.emit(l.items[protected_art],1,id,MOUSE_BUTTON_LEFT)
+		assert(not h.picking.allowed(protected_art))
+	assert(not protected_art.visible and protected_art.get_meta("_edit_lock_",false))
+	var moved_path=root.get_path_to(move)
+	var protected_path=root.get_path_to(protected_art)
+	var moved_ids=move.document.shapes[0].point_ids.duplicate()
 	var saved="res://tests/proof/LayerWorkflowSaved.tscn"
 	var storage=PackedScene.new()
 	assert(storage.pack(root)==OK and ResourceSaver.save(storage,saved)==OK)
@@ -264,3 +324,19 @@ static func check(h):
 	assert(NativeHistory.native(h.edit_screen,true))
 	assert(not draw_group.has_meta(l.DrawOrderGroup.KEY))
 	print("PASS Draw-order group: restore original global stacking and all original Z values; native toggle Undo/Redo")
+	EditorInterface.open_scene_from_path(saved)
+	for i in 30:await tree.process_frame
+	var reopened=EditorInterface.get_edited_scene_root()
+	assert(reopened.scene_file_path==saved and reopened!=root)
+	var part=reopened.get_node(moved_path)
+	var hidden=reopened.get_node(protected_path)
+	assert(not hidden.visible and hidden.get_meta("_edit_lock_",false))
+	# Node2D saves decomposed local transforms. Compare the reconstructed
+	# drawing in world units, including near-zero translations.
+	for probe in [Vector2.ZERO,Vector2(100,0),Vector2(0,100)]:
+		assert((part.global_transform*probe).distance_to(old*probe)<0.001,str(part.global_transform," vs ",old))
+	assert(is_equal_approx(part.modulate.a,0.63))
+	var shape=part.document.shapes[0]
+	assert(shape.point_ids==moved_ids and shape.fill.a==0 and is_equal_approx(shape.width,7.5))
+	assert(l.items.has(part) and l.items.has(hidden))
+	print("PASS Layer tree: editor reopens moved outline, style, opacity, visibility and lock")
