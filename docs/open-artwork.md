@@ -35,10 +35,10 @@ Animate projects sometimes leave the stage empty and keep complete drawings in t
 **Open File** and **Open as Project** save every declared symbol in `AnimateLibrary/` beside the document. This includes unused symbols, empty helpers and hidden layers. Keep the directory together with the scene when moving the document. **Add File** inserts just the selected composition and its local dependencies.
 
 1. Open **Edit → Library → Animate**. The number in the selector counts all symbols. Filter by folder or search the original name or path. The thumbnails show the first frame at import. A scene icon can indicate a blank first frame or a hidden reference.
-2. Drag a symbol onto the canvas or click **Instance**. The new instance links to a native Godot scene. Double-click the library item to open its original. Save the original to update linked instances.
-3. For editable local layers choose **Copy**, or select an instance and choose **Make independent**. The composition initially opened from the FLA and its nested artwork are local editable layers. Changes to a library original only affect linked instances.
+2. Double-click a symbol in **Library** or an instance in **Atelier Layers**. Edit the original in its own tab and press **Ctrl+S**. Godot updates the original placements, nested occurrences and instances dragged onto the canvas. Each instance keeps its position, transform and frame settings.
+3. Drag a symbol or click **Instance** for a linked placement. Choose **Copy** for fully independent layers. **Make independent** detaches a local instance. To detach an inherited placement, open the containing symbol and detach it there. This edits the containing symbol everywhere it is used.
 
-To bring the library into a document converted by an earlier release, open the source again and copy the new `AnimateLibrary/` folder next to the older scene if that folder is absent. Keep any existing library to preserve its links.
+Each symbol lives in a native Godot scene. When a symbol is chosen as the starting composition, the document inherits from its scene and keeps the canvas offset and skeleton in the document. For a structural edit to the composition, open its library original. Use **Open File** or **Open as Project** to convert older FLA/XFL sources again. Older local layers remain separate so that importing cannot overwrite existing edits.
 
 For ZIP-based FLA files with an overstated directory byte count, Atelier checks the entire directory and matches its entries to their local headers. The importer can correct this field in a temporary copy. It reports the correction and leaves the original unchanged. An inconsistent directory or local header still requires a clean FLA or XFL.
 
@@ -61,8 +61,9 @@ In **Rig**, use **Bone chain** or **Joints** to snap to nearby Marker2D nodes. H
 
 Откройте **Edit → Библиотека → Animate**. Здесь можно выбрать папку или искать по исходному имени и пути. Миниатюры показывают первый кадр на момент импорта. Значок сцены может означать пустой кадр или скрытую графику.
 
-- Перетащите символ на холст или нажмите **Экземпляр**. Двойной щелчок по символу открывает исходную сцену. Сохраните изменения, чтобы обновить связанные экземпляры.
-- Для правки отдельных слоёв нажмите **Копия** или выберите экземпляр и нажмите **Сделать независимым**. Начальная композиция и её вложенные рисунки остаются редактируемыми локальными слоями.
-- Для старого документа можно повторно открыть исходный FLA и скопировать новую папку `AnimateLibrary/` рядом со старой сценой, если такой папки ещё нет. Существующую библиотеку сохраните, чтобы остались рабочими ссылки на экземпляры.
+- Дважды щёлкните по символу в библиотеке или по экземпляру в **Слоях Atelier**. Измените оригинал в отдельной вкладке и нажмите **Ctrl+S**. Обновятся исходные размещения в шаблоне, вложенные символы и новые связанные экземпляры. Каждый экземпляр сохраняет положение, поворот, масштаб и настройки кадра.
+- Перетаскивание и кнопка **Экземпляр** добавляют связанный объект. **Копия** вставляет полностью независимые слои. Команда **Сделать независимым** отделяет локальный экземпляр. Для унаследованного элемента откройте в библиотеке содержащий его символ и отделите элемент там. Изменение отразится во всех экземплярах этого символа.
+- Если начальная композиция выбрана из библиотеки, основная сцена наследует её. Положение рисунка на странице и скелет остаются в документе. Для изменения структуры композиции откройте её оригинал в библиотеке.
+- Чтобы получить связи для ранее импортированного файла, откройте исходный FLA или XFL заново в отдельном документе. Локальные правки старого документа останутся в прежней сцене.
 
 При векторном импорте SVG флажок **Метки в Marker2D** сохраняет распознанные служебные контуры скрытыми. Снимите его, если метки должны остаться в рисунке. При создании костей и перемещении суставов в **Риг** курсор привязывается к ближайшему Marker2D. Для свободного перемещения удерживайте **Alt**. Кости и привязки создаются отдельно. В режиме трансформации жёлтые ручки задают поворот и точку опоры группы. Они видны только в редакторе.

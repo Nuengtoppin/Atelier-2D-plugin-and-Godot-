@@ -4,6 +4,7 @@ const L10n = preload("localization.gd")
 const Giz=preload("gizmos.gd")
 
 const Layer=preload("../runtime/layer.gd")
+const SceneLink=preload("scene_link.gd")
 
 enum { OFF, CHAIN, JOINT, BIND, POSE }
 var host
@@ -264,8 +265,9 @@ func marker_points()->PackedVector2Array:
 	var result:=PackedVector2Array()
 	if not is_instance_valid(root) or not root.is_inside_tree():return result
 	var inv:Transform2D=root.global_transform.affine_inverse()
+	var scene=EditorInterface.get_edited_scene_root()
 	for m in root.find_children("*","Marker2D",true,false):
-		if m.is_visible_in_tree() and m.owner==EditorInterface.get_edited_scene_root():
+		if m.is_visible_in_tree() and (m.owner==scene or SceneLink.root(m,scene)!=null):
 			result.append(inv*m.global_position)
 	return result
 

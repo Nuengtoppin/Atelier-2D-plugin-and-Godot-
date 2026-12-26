@@ -256,6 +256,7 @@ func element(el,parent,root,key,xf):
 		title=el.a.get("name",id.get_file())
 		if is_anchor(id,ps):
 			node=Marker2D.new()
+			node.set_meta("animate_name",id)
 			node.transform=m
 			node.set_meta("animate_slot",key.slot)
 			node.visible=key.at==0
