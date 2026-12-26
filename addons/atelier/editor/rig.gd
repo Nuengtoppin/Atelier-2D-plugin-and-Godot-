@@ -4,6 +4,7 @@ const L10n = preload("localization.gd")
 const Giz=preload("gizmos.gd")
 
 const Layer=preload("../runtime/layer.gd")
+const Art=preload("../runtime/art.gd")
 const SceneLink=preload("scene_link.gd")
 
 enum { OFF, CHAIN, JOINT, BIND, POSE }
@@ -22,6 +23,7 @@ var cursor:=Vector2.ZERO
 var press_angle:=0.0
 var old_angle:=0.0
 var targets:Array=[]
+var binding_caption=""
 var unlink:=Button.new()
 var bone_choice:=OptionButton.new()
 var branch_choice:=OptionButton.new()
@@ -110,7 +112,7 @@ func select(index):
 	unlink.disabled=true
 	if index!=OFF and root:
 		if index==BIND: rebuild()
-		if index!=BIND:
+		if index!=BIND and not host.edit_screen.active:
 			# Geometry/pose tools operate the existing figure without losing the artist's layer.
 			var keep=index in [JOINT,POSE] and is_instance_valid(host.chosen) and host.chosen is Layer and root.is_ancestor_of(host.chosen)
 			if not keep:EditorInterface.edit_node(root)
@@ -154,9 +156,13 @@ func refresh():
 		var label=str(node.driver.name) if not unlink.disabled else L10n.t("без кости")
 		hint.text="→ "+label+L10n.t("  · нажмите кость")
 	if mode.selected==BIND and uses_multi_binding():
-		var members=binding_nodes()
-		unlink.disabled=members.is_empty() or not members.any(func(n):return is_instance_valid(n.driver))
-		hint.text=L10n.pair("Выбрано слоёв: %d • нажмите кость", "%d selected layers • click a bone")%members.size()
+		var plan=binding_plan()
+		unlink.disabled=plan.detach.is_empty()
+		binding_caption="%s · %d"%[plan.title,plan.total]
+		hint.text=binding_caption+L10n.pair(" • нажмите кость • связано %d • пропуск %d"," • click a bone • linked %d • skipped %d")%[plan.linked,plan.skipped]
+		if plan.skipped:hint.text+=L10n.pair(" (защита, веса или связь)"," (protected, weighted or linked)")
+		if not unlink.disabled:hint.text+=L10n.pair(" • отвязать от "," • unlink from ")+str(plan.detach[0].driver.name)
+		elif plan.linked:hint.text+=L10n.pair(" • выберите кость в FK"," • choose bone in FK")
 	layer.disabled=uses_multi_binding()
 	if mode.selected==BIND and targets.is_empty():hint.text=L10n.t("Сначала импортируйте SVG")
 	if mode.selected==CHAIN and chain!=null and anchor!=null:hint.text=L10n.pair("Щелчок — звено от конца кости • Enter — закончить", "Click to extend from bone tip • Enter to finish")
@@ -232,7 +238,7 @@ func rebuild():
 	layer.clear()
 	targets.clear()
 	for node in root.find_children("*","Node2D",true,false):
-		if not node.has_meta("artwork") or not node.has_method("rebase"):continue
+		if not node is Layer or node.figure!=root or not node.has_meta("artwork"):continue
 		targets.append(node)
 		layer.add_item("  ".repeat(maxi(0,root.get_path_to(node).get_name_count()-1))+str(node.name))
 		layer.set_item_tooltip(layer.item_count-1,str(root.get_path_to(node)))
@@ -293,10 +299,13 @@ func draw_tools(overlay,passive=false):
 			var p:=xf*point
 			for axis in [Vector2.RIGHT,Vector2.DOWN]:
 				overlay.draw_line(p-axis*5*Giz.scale_ui(),p+axis*5*Giz.scale_ui(),Giz.OK,1.4,true)
+	var active_bone=numeric_bone if mode.selected in [JOINT,POSE,BIND] else null
+	if mode.selected==BIND and not uses_multi_binding():
+		active_bone=targets[layer.selected].driver if layer.selected>=0 and is_instance_valid(targets[layer.selected]) else null
 	for b in bones():
 		var a:Vector2=xf*(root.global_transform.affine_inverse()*b.global_transform).origin
 		var z:Vector2=xf*end(b)
-		var selected:bool=b==moving or b==chain or (mode.selected in [JOINT,POSE] and b==numeric_bone) or (mode.selected==BIND and layer.selected>=0 and is_instance_valid(targets[layer.selected]) and targets[layer.selected].driver==b)
+		var selected:bool=b==moving or b==chain or b==active_bone
 		var color=Color.WHITE if b==moving else Giz.ACTIVE if selected else Giz.HOT
 		var axis=(z-a).normalized()
 		var wing=axis.orthogonal()*minf(6*Giz.scale_ui(),a.distance_to(z)*0.12)
@@ -366,23 +375,146 @@ func solve_figure(figure):
 		# Keep the mesh in the same pose as rigid children during canvas input.
 		if node.field:node.update_skin()
 
+func references_bone(value,b,ids,seen,depth=0):
+	if depth>32:return true # Uninspectable cyclic data: fail closed.
+	match typeof(value):
+		TYPE_OBJECT:
+			if value is Node:return value==b
+			if value is Resource and not value is Script and not seen.has(value):
+				seen[value]=true
+				if value is Animation:
+					for i in value.get_track_count():
+						if references_bone(value.track_get_path(i),b,ids,seen,depth+1):return true
+				for prop in value.get_property_list():
+					if prop.usage & PROPERTY_USAGE_STORAGE and references_bone(value.get(prop.name),b,ids,seen,depth+1):return true
+		TYPE_DICTIONARY:
+			for k in value:
+				if references_bone(k,b,ids,seen,depth+1) or references_bone(value[k],b,ids,seen,depth+1):return true
+		TYPE_ARRAY,TYPE_PACKED_STRING_ARRAY:
+			for item in value:
+				if references_bone(item,b,ids,seen,depth+1):return true
+		TYPE_STRING,TYPE_STRING_NAME,TYPE_NODE_PATH:
+			var token=str(value).trim_prefix("node:")
+			var target=token.get_slice(":",0).get_file()
+			if ids.has(token) or target==str(b.name) or target=="%"+str(b.name):return true
+	return false
+
+func delete_blocker(b):
+	var scene=EditorInterface.get_edited_scene_root()
+	if not is_instance_valid(b) or mode.selected!=JOINT or not bones().has(b) or b.owner!=scene or host.workspace.layers.protected(b) or moving!=null or has_preview():
+		return L10n.pair("Выберите доступную кость в режиме суставов.","Select an editable bone in Joint mode.")
+	if b.get_child_count()>0:return L10n.pair("Сначала переместите или удалите дочерние узлы.","Move or remove child nodes first.")
+	var persistent=func(c):return (c.flags & Object.CONNECT_PERSIST)!=0
+	if b.get_incoming_connections().any(persistent) or b.get_signal_list().any(func(s):return b.get_signal_connection_list(s.name).any(persistent)):
+		return L10n.pair("Сначала отключите сигналы кости.","Disconnect bone signals first.")
+	if skeleton().get_modification_stack()!=null:return L10n.pair("У скелета есть модификаторы.","Skeleton has modifiers.")
+	var ids=[]
+	for key in [&"atelier_bone_id",&"atelier_motion_id"]:
+		if str(b.get_meta(key,""))!="":ids.append(str(b.get_meta(key)))
+	var seen={}
+	for node in [scene]+scene.find_children("*","",true,false):
+		if node==b:continue
+		if node is Layer and node.driver==b:return L10n.pair("Сначала отвяжите слой %s.","Unlink layer %s first.")%node.name
+		for prop in node.get_property_list():
+			if (prop.usage & PROPERTY_USAGE_STORAGE)==0:continue
+			if references_bone(node.get(prop.name),b,ids,seen):
+				return L10n.pair("Кость используется в %s · %s. Сначала снимите связь.","Bone in use by %s · %s. Remove the reference first.")%[node.name,prop.name]
+	return ""
+
+func delete_leaf(b):
+	var reason=delete_blocker(b)
+	if reason!="":return reason
+	var parent=b.get_parent()
+	var h=host.get_undo_redo()
+	h.create_action(L10n.pair("Удалить кость","Delete bone"),UndoRedo.MERGE_DISABLE,root)
+	h.add_do_method(parent,"remove_child",b)
+	h.add_undo_method(parent,"add_child",b)
+	h.add_undo_method(parent,"move_child",b,b.get_index())
+	h.add_undo_method(b,"set_owner",b.owner)
+	h.add_undo_reference(b)
+	h.commit_action()
+	refresh()
+	host.update_overlays()
+	return ""
+
+func inspect_bone(b):
+	if has_preview() or not bones().has(b):return
+	numeric_bone=b
+	host.workspace.run("pose")
+	refresh_numeric()
+
 func uses_multi_binding():
-	return EditorInterface.get_selection().get_selected_nodes().size()>1
+	var selected=EditorInterface.get_selection().get_selected_nodes()
+	if selected.size()>1:return true
+	if not host.edit_screen.active or selected.size()!=1:return false
+	var n=selected[0]
+	return n==root or (targets.has(n) and not n is Art)
+
+# Keep a folder as a single rigid unit when it is clean. Split only around
+# existing drivers, locks or weights. Never detach a different bone in bulk.
+func binding_plan():
+	var selected=EditorInterface.get_selection().get_selected_nodes()
+	var plan={"title":str(selected[0].name) if selected.size()==1 else L10n.pair("Выбор","Selection"),
+		"total":0,"skipped":0,"linked":0,"attach":[],"detach":[]}
+	var drivers=[]
+	for n in selected:
+		if n!=root and not targets.has(n):
+			plan.skipped+=1
+			continue
+		if selected.any(func(other):return other!=n and (other==root or targets.has(other)) and other.is_ancestor_of(n)):continue
+		collect_bindings(n,plan,drivers)
+	var active=drivers[0] if drivers.size()==1 else numeric_bone
+	plan.detach=plan.detach.filter(func(n):return n.driver==active)
+	return plan
+
+func collect_bindings(n,plan,drivers):
+	var descendants=n.find_children("*","Node2D",true,false).filter(func(c):return c is Layer and c.figure==root and c.has_meta("artwork"))
+	var children=descendants.filter(func(c):
+		var parent=c.get_parent()
+		while parent!=n:
+			if parent is Layer:return false
+			parent=parent.get_parent()
+		return true)
+	if n==root:
+		for child in children:collect_bindings(child,plan,drivers)
+		return
+	var count=descendants.filter(func(c):return c is Art).size()+int(n is Art)
+	var blocked=host.workspace.layers.protected(n) or n.skin_owner()!=null or is_instance_valid(n.upstream())
+	var split=descendants.any(func(c):return is_instance_valid(c.driver) or c.field!=null or host.workspace.layers.protected(c))
+	if split and not blocked and not is_instance_valid(n.driver) and not children.is_empty():
+		for child in children:collect_bindings(child,plan,drivers)
+		if n is Art:
+			plan.total+=1
+			plan.skipped+=1
+		return
+	plan.total+=count
+	if count==0 or blocked or split or host.workspace.layers.protected(n,true):
+		plan.skipped+=count
+	elif is_instance_valid(n.driver):
+		plan.linked+=count
+		if bones().has(n.driver):
+			plan.detach.append(n)
+			if not drivers.has(n.driver):drivers.append(n.driver)
+	else:plan.attach.append(n)
 
 func binding_nodes():
 	if not is_instance_valid(root):return []
-	var selected=EditorInterface.get_selection().get_selected_nodes()
-	if selected.size()<=1:
-		return [targets[layer.selected]] if layer.selected>=0 and layer.selected<targets.size() else []
-	# Do not partially bind a mixed or non-art selection. Parent+child selection
-	# binds the parent only, allowing unmodified local and explicit child drivers.
-	for n in selected:
-		if not is_instance_valid(n) or not root.is_ancestor_of(n) or not n.has_meta("artwork") or not n.has_method("rebase") or not targets.has(n):return []
-	return selected.filter(func(n):return not selected.any(func(other):return other!=n and other.is_ancestor_of(n)))
+	if uses_multi_binding():
+		var plan=binding_plan()
+		return plan.attach+plan.detach
+	return [targets[layer.selected]] if layer.selected>=0 and layer.selected<targets.size() else []
 
 func bind_layer(b):
 	if host.group_keys.active or (b!=null and not bones().has(b)):return
-	var members=binding_nodes()
+	if b:
+		if host.workspace.layers.protected(b):return
+		numeric_bone=b
+	var members=[]
+	if uses_multi_binding():
+		var plan=binding_plan()
+		members=plan.attach if b else plan.detach
+		refresh()
+	else:members=binding_nodes()
 	if members.is_empty():return
 	for node in members:
 		if not is_instance_valid(node) or not root.is_ancestor_of(node) or host.workspace.layers.protected(node,true):return

@@ -7,6 +7,8 @@ const FX=preload("../runtime/effects.gd")
 var soft=preload("soft_tool.gd").new()
 var heat=preload('line_brush.gd').new()
 var host
+var member:Node
+var member_roots=[]
 var panel=VBoxContainer.new()
 var shapes=OptionButton.new()
 var guide=OptionButton.new()
@@ -151,15 +153,30 @@ func close():
 func ready():
 	return not host.group_keys.active and is_instance_valid(art) and art.is_inside_tree() and not host.workspace.layers.protected(art) and is_instance_valid(shape) and shape.curve and index<shape.curve.point_count
 
+# Explicit member from Effects stays editable only inside its original
+# selection. Never silently choose the first Art in a selected Figure.
+func inspect_member(n):
+	member=n
+	member_roots=host.picking.roots.duplicate()
+	return target_art()==n
+
+func target_art():
+	if is_instance_valid(member) and host.edit_screen.active and member.is_inside_tree() and member.figure==host.rig.root:
+		if host.picking.roots==member_roots and member_roots.any(func(n):return is_instance_valid(n) and (n==member or n.is_ancestor_of(member))):
+			return member
+	member=null
+	member_roots.clear()
+	return host.chosen if host.chosen is Art and is_instance_valid(host.rig.root) else null
+
 func writable():
-	return ready() and panel.is_visible_in_tree() and art==host.chosen and host.workspace.layers.pose_lock_reason().is_empty() and art.document.get("shapes",[]).has(shape)
+	return ready() and panel.is_visible_in_tree() and art==target_art() and host.workspace.layers.pose_lock_reason().is_empty() and art.document.get("shapes",[]).has(shape)
 
 func editing():
 	return writable() and edit.button_pressed
 
 func sync(force=false):
 	if not panel.is_visible_in_tree():return
-	var next=host.chosen if host.chosen is Art and is_instance_valid(host.rig.root) else null
+	var next=target_art()
 	var items=[]
 	var sig=str(next)
 	if next:

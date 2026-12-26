@@ -56,6 +56,9 @@ var rig_y=SpinBox.new()
 var rig_angle=SpinBox.new()
 var rig_numeric:Button
 var rig_unlink:Button
+var rig_delete:Button
+var bone_dialog:=ConfirmationDialog.new()
+var pending_bone:Bone2D
 var rig_apply:Button
 var rig_reset:Button
 var rig_hint=Label.new()
@@ -249,6 +252,7 @@ func setup(plugin):
 	# cancels a protected draft/preview and never changes the selected Art.
 	for id in CATEGORIES:
 		var tab=button(tabs,CATEGORIES[id],show_category.bind(id))
+		tab.action_mode=BaseButton.ACTION_MODE_BUTTON_PRESS
 		tab.toggle_mode=true
 		tab.custom_minimum_size=Vector2(112,34)*EditorInterface.get_editor_scale()
 		tab.add_theme_color_override("font_pressed_color",Color("72ebd1"))
@@ -456,6 +460,11 @@ func setup(plugin):
 		host.rig.numeric_apply.pressed.emit()
 		refresh())
 	rig_unlink=button(rig_tools,L10n.t("Отвязать"),func():host.rig.unlink.pressed.emit();refresh())
+	rig_delete=button(rig_tools,L10n.pair("Удалить кость","Delete bone"),request_bone_delete)
+	rig_tools.add_child(bone_dialog)
+	bone_dialog.title=rig_delete.text
+	bone_dialog.get_ok_button().text=rig_delete.text
+	bone_dialog.confirmed.connect(confirm_bone_delete)
 	rig_apply=button(rig_tools,L10n.t("Применить FK"),func():host.rig.apply_preview();refresh())
 	rig_reset=button(rig_tools,L10n.t("Сброс позы"),func():host.rig.cancel();refresh())
 	rig_hint.clip_text=true
@@ -510,14 +519,31 @@ func context_row(row:HBoxContainer):
 	row.add_theme_constant_override("separation",4)
 	context_rows[row]=scroll_wrap(row,layout)
 
+func request_bone_delete():
+	var rig=host.rig
+	if locked or mode!="joint" or not is_instance_valid(rig.numeric_bone):return
+	pending_bone=rig.numeric_bone
+	var reason=rig.delete_blocker(pending_bone)
+	bone_dialog.get_ok_button().disabled=reason!=""
+	bone_dialog.dialog_text=reason if reason!="" else L10n.pair("Удалить кость %s? Можно отменить.","Delete bone %s? You can undo this.")%rig.root.get_path_to(pending_bone)
+	bone_dialog.popup_centered()
+
+func confirm_bone_delete():
+	refresh()
+	if not active or locked or mode!="joint" or pending_bone!=host.rig.numeric_bone:return
+	var reason=host.rig.delete_leaf(pending_bone)
+	refresh()
+	if reason!="":rig_hint.text=reason
+
 func show_category(id:String,update=true):
+	# Resolve pending tool changes before accepting an explicit tab press.
+	if update and active and not updating:refresh()
 	if not category_rows.has(id):return
 	if category!=id:palette_scroll.scroll_vertical=0
 	category=id
 	for key in category_rows:
 		category_rows[key].visible=key==id
 		category_buttons[key].set_pressed_no_signal(key==id)
-	if update and active and not updating:refresh()
 
 func compact_button(b:Button,id:String,native_icon=""):
 	var scale=EditorInterface.get_editor_scale()
@@ -790,12 +816,13 @@ func cancel_gestures(reset_pose=false):
 
 func choose(id):
 	if not active or not is_instance_valid(current_scene) or not supports(id):return
+	if host.rig.has_preview():return
 	if id in MOTION_MODES and motion_visible():
 		if motion_protected(id):leave_motion();refresh();return
 		leave_motion()
 		refresh()
 	if locked:return
-	if id in ["svg","import"] and (gesture_active() or host.rig.has_preview()):return
+	if id in ["svg","import"] and gesture_active():return
 	if id=="frame" and not host.picking.frame_allowed():return
 	if is_instance_valid(host.chosen) and host.chosen.has_meta("atelier_image") and id in ["nodes","pen","keys","fill"]+FX_MODES:
 		host.workspace.layers.status.text=host.workspace.layers.image_warning()
@@ -888,7 +915,7 @@ func refresh():
 	if mode!=last_mode:
 		last_mode=mode
 		if MODE_CATEGORY.has(mode):
-			show_category(MODE_CATEGORY[mode])
+			show_category(MODE_CATEGORY[mode],false)
 			reveal_mode.call_deferred(mode)
 	mode_caption.text="  "+(modes[mode].tooltip_text if modes.has(mode) else mode)
 	mode_caption.tooltip_text=mode_caption.text
@@ -897,7 +924,7 @@ func refresh():
 	var preview=rig.has_preview()
 	for id in modes:
 		modes[id].set_pressed_no_signal(mode==id)
-		modes[id].disabled=locked or (id in ["nodes","pen"] and (not host.chosen is Art or not host.picking.allowed(host.chosen))) or (id in RIG_MODES and (not rigged or (id!="bind" and host.workspace.layers.protected(rig.root,true))))
+		modes[id].disabled=locked or preview or (id in ["nodes","pen"] and (not host.chosen is Art or not host.picking.allowed(host.chosen))) or (id in RIG_MODES and (not rigged or (id!="bind" and host.workspace.layers.protected(rig.root,true))))
 	if not host.chosen is Art:modes.pen.disabled=locked or preview or (is_instance_valid(host.chosen) and host.workspace.layers.protected(host.chosen))
 	modes.frame.disabled=locked or preview or not host.picking.frame_allowed()
 	document_button.disabled=locked or preview or not rigged
@@ -905,7 +932,9 @@ func refresh():
 	bones_button.set_pressed_no_signal(bones_visible)
 	modes.warp.disabled=locked or preview or host.warp_tool.drawings().is_empty()
 	modes.weights.disabled=locked or preview or (not host.chosen is Layer and host.weights.selection_owner()==null)
-	for id in FX_MODES:modes[id].disabled=locked or preview or not host.chosen is Art or host.workspace.layers.protected(host.chosen)
+	for id in FX_MODES:
+		var subject=host.influences.target_art() if id=="fx" else host.chosen
+		modes[id].disabled=locked or preview or not subject is Art or host.workspace.layers.protected(subject) or subject.has_meta("atelier_image")
 	modes.keys.disabled=locked or preview or not host.chosen is Art or host.workspace.layers.protected(host.chosen)
 	modes.group_keys.disabled=locked or preview or host.picking.roots.is_empty()
 	if is_instance_valid(host.chosen) and host.chosen.has_meta("atelier_image"):
@@ -998,7 +1027,7 @@ func refresh():
 		pen_hint.text=host.pen.hint.text
 		pen_hint.tooltip_text=pen_hint.text
 	info.text=(str(host.chosen.name)+" · " if is_instance_valid(host.chosen) else "")+node.info.text if mode=="nodes" else L10n.t("%d объектов · колесо масштаб · СКМ панорама")%host.picking.roots.size()
-	notice.text=(L10n.pair("Стоп оставляет клип открытым. Для правки рисунка выйдите из просмотра.","Stop keeps the clip open. Exit preview to edit artwork.") if motion_visible() else (L10n.t("Групповой ключ: запишите или отмените черновик; затем Завершить.") if host.group_keys.active else (L10n.t("Ключ формы: правьте ненулевую позу; В основу завершает режим.") if host.keys.editing() else L10n.t("Ключ удержан или открыт предпросмотр. Здесь только просмотр."))) if locked else (L10n.t("FK предпросмотр · изменения не записаны. Применить или сбросить; смена режима/сцены и сохранение сбрасывают.") if preview else L10n.t("Общий проект и история · Перо, примитивы, узлы, связь с узлом, цепь, rest, привязка и FK. Warp, сетка, связи и температуры, стыки, AutoPatch, поверхность, ключи формы и общие параметры. Моторчики, клипы и поле XY используют общие дорожки и предпросмотр. Мягкий контур пока 2D.")))
+	notice.text=(L10n.pair("Стоп оставляет клип открытым. Для правки рисунка выйдите из просмотра.","Stop keeps the clip open. Exit preview to edit artwork.") if motion_visible() else (L10n.t("Групповой ключ: запишите или отмените черновик; затем Завершить.") if host.group_keys.active else (L10n.t("Ключ формы: правьте ненулевую позу; В основу завершает режим.") if host.keys.editing() else L10n.t("Ключ удержан или открыт предпросмотр. Здесь только просмотр."))) if locked else (L10n.pair("FK · примените или сбросьте позу. При смене экрана, сцены или сохранении поза сбрасывается.","FK · Apply or Reset before switching tools. Changing screen, scene or saving resets the preview.") if preview else L10n.t("Общий проект и история · Перо, примитивы, узлы, связь с узлом, цепь, rest, привязка и FK. Warp, сетка, связи и температуры, стыки, AutoPatch, поверхность, ключи формы и общие параметры. Моторчики, клипы и поле XY используют общие дорожки и предпросмотр. Мягкий контур пока 2D.")))
 	notice.tooltip_text=notice.text
 	if not locked and not preview:notice.text=L10n.t("%d объектов · колесо — масштаб · СКМ — панорама")%host.picking.roots.size()
 	if SceneLink.selected(EditorInterface.get_edited_scene_root()):
@@ -1034,6 +1063,8 @@ func refresh_rig(rig,rigged):
 	rig_angle.visible=mode=="pose"
 	rig_numeric.visible=numeric_mode
 	rig_unlink.visible=binding
+	rig_delete.visible=mode=="joint"
+	rig_delete.disabled=locked or not is_instance_valid(rig.numeric_bone) or rig.moving!=null
 	rig_apply.visible=mode=="pose"
 	rig_reset.visible=mode=="pose"
 	rig_numeric.text=L10n.t("Задать конец · rest") if mode=="joint" else L10n.t("Предпросмотр угла FK")
@@ -1057,10 +1088,11 @@ func refresh_rig(rig,rigged):
 	rig_layers.disabled=locked or rig_layers.item_count==0 or rig.uses_multi_binding()
 	if binding and rig.uses_multi_binding():
 		rig_layers.clear()
-		rig_layers.add_item(L10n.pair("Выбрано слоёв: %d", "%d selected layers")%rig.binding_nodes().size())
-	var members=rig.binding_nodes() if binding else []
-	var target_valid=not members.is_empty() and members.all(func(n):return is_instance_valid(n) and not host.workspace.layers.protected(n,true))
-	rig_unlink.disabled=locked or rig.unlink.disabled or not target_valid
+		rig_layers.add_item(rig.binding_caption)
+	rig_unlink.disabled=locked or rig.unlink.disabled
+	if binding and not rig.uses_multi_binding():
+		var members=rig.binding_nodes()
+		if members.is_empty() or host.workspace.layers.protected(members[0],true):rig_unlink.disabled=true
 	rig_apply.disabled=locked or not rig.has_preview() or rig.moving!=null or host.workspace.layers.protected(rig.root,true)
 	rig_reset.disabled=not rig.has_preview()
 	rig_hint.text=rig.hint.text if mode!="pose" else L10n.t("FK · тяните середину кости или задайте угол относительно rest. Применить FK — одна запись Undo; Сброс — без записи.")

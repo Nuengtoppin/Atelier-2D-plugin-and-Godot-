@@ -437,7 +437,7 @@ func sync():
 	surface.sync()
 	patch_tool.sync()
 	influences.sync()
-	if g and rig.mode.selected==rig.BIND and chosen!=g:
+	if g and rig.mode.selected==rig.BIND:
 		rig.rebuild()
 		rig.refresh()
 	if edit_screen.active:edit_screen.sync_scene(scene)

@@ -684,6 +684,12 @@ func refresh():
 	if not alive:return
 	var next=EditorInterface.get_edited_scene_root()
 	var same=scene==next
+	# A queued refresh must not replace a just-clicked row with the old
+	# editor selection before the Tree's deferred multi_select runs.
+	if pending_selection and same:
+		schedule()
+		return
+	if not same:pending_selection=false
 	scene=next
 	if not same:
 		filter_collapsed.clear()
@@ -878,12 +884,12 @@ func open_link(index):
 	if not relations.links.get(link_owner,{}).has(key):return
 	if host.workspace.key_held() or host.keys.editing() or host.group_keys.active or pose_drag():return
 	var browser=host.workspace.desk.browser
+	if key is Bone2D:
+		host.rig.inspect_bone(key)
+		return
 	host.picking.select_nodes([link_owner])
 	if key is Shared:
 		browser.inspect_source(key)
-	elif key is Bone2D:
-		host.focus(key)
-		host.workspace.run("pose")
 	elif key.begins_with("clip:"):browser.open_clip(key.trim_prefix("clip:"))
 	else:
 		# A folder can aggregate a tool belonging only to a descendant.
@@ -941,6 +947,10 @@ func apply_selection():
 	if not pending_selection:return
 	pending_selection=false
 	if not alive:return
+	if host.edit_screen.active and host.rig.has_preview():
+		status.text=L10n.pair("Сначала примените или сбросьте позу FK.","Apply or reset FK before changing selection.")
+		schedule()
+		return
 	if pose_drag():
 		status.text=L10n.t("Завершите или отмените правку ключа перед сменой выделения.")
 		schedule()
@@ -1177,7 +1187,7 @@ func guard(id):
 	if SceneLink.selected(EditorInterface.get_edited_scene_root()) and id not in ["pick","select","marquee","lasso","parent","outer"]:
 		status.text=L10n.t("Связанный экземпляр: откройте исходную сцену или сделайте независимым.")
 		return false
-	if host.edit_screen.active and host.rig.has_preview() and id not in ["pose","pick","chain","bind","joint","lasso","marquee","nodes"]:
+	if host.edit_screen.active and host.rig.has_preview():
 		status.text=L10n.t("Сначала примените или сбросьте предпросмотр позы FK.")
 		return false
 	if host.edit_screen.active and id in ["svg","import","library_insert"] and host.edit_screen.gesture_active():

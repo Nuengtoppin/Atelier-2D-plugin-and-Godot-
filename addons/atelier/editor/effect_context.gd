@@ -797,7 +797,12 @@ func open_tool(action,extra={},epoch=-1):
 	if not host.workspace.layers.guard(route):return
 	# Explicit card click can focus a member of an inspected group. Merely
 	# selecting from the scope list above never changes the scene selection.
-	if host.chosen!=n:host.focus(n)
+	if host.edit_screen.active and route=="bind":
+		host.workspace.run("bind")
+		return
+	if host.edit_screen.active and route in ["fx","slide","seam","linewarp","linebone","physics"]:
+		if not host.influences.inspect_member(n):return
+	elif host.chosen!=n:host.focus(n)
 	if action=="nodes":
 		host.workspace.run("nodes")
 		var nodes=host.nodes
