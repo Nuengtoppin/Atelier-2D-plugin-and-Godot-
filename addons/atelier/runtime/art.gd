@@ -585,11 +585,57 @@ func original():
 		if n.symbol_master:return n
 	return null
 
+const SvgPaint=preload("svg_paint.gd")
+const SvgFill=preload("svg_fill.gd")
+
+# Inspector aliases expose the active SVG resources without serializing an
+# extra copy. They remain attached when a contour editor replaces a Shape.
+@export var fill_gradient:SvgPaint:
+	get:return _first_paint("fill_gradient")
+	set(value):_replace_paint("fill_gradient",value)
+@export var stroke_gradient:SvgPaint:
+	get:return _first_paint("stroke_gradient")
+	set(value):_replace_paint("stroke_gradient",value)
+
+func _first_paint(key:String):
+	var shapes=document.get("shapes",[])
+	if shapes.is_empty() or not shapes[0] is Shape:return null
+	return shapes[0].get(key)
+
+func _replace_paint(key:String,value:SvgPaint):
+	var shapes=document.get("shapes",[])
+	if shapes.is_empty() or not shapes[0] is Shape or shapes[0].get(key)==value:return
+	var next=document.duplicate()
+	next.shapes=shapes.duplicate()
+	next.shapes[0]=shapes[0].duplicate()
+	next.shapes[0].set(key,value)
+	document=next
+
+func _validate_property(property:Dictionary):
+	if property.name in ["fill_gradient","stroke_gradient"]:
+		property.usage=PROPERTY_USAGE_EDITOR if _first_paint(property.name) else PROPERTY_USAGE_NONE
+
+func _watch_paint(doc:Dictionary,connect_signals:bool):
+	for s in doc.get("shapes",[]):
+		if not s is Shape:continue
+		for paint in [s.fill_gradient,s.stroke_gradient]:
+			if not paint:continue
+			if connect_signals and not paint.changed.is_connected(_paint_changed):paint.changed.connect(_paint_changed)
+			elif not connect_signals and paint.changed.is_connected(_paint_changed):paint.changed.disconnect(_paint_changed)
+
+func _paint_changed():
+	motion_version+=1
+	queue_redraw()
+
 @export_storage var document: Dictionary = {}:
 	set(value):
+		var had_paint=fill_gradient!=null or stroke_gradient!=null
+		_watch_paint(document,false)
 		for s in value.get("shapes",[]):
 			if s is Shape:s.ensure_ids()
 		document = value
+		_watch_paint(document,true)
+		if had_paint or fill_gradient or stroke_gradient:notify_property_list_changed()
 		bodies.clear()
 		motion_version+=1
 		textures.clear()
@@ -610,16 +656,62 @@ func shade_triangles(indices,points,colors):
 
 const VariableStroke=preload("variable_stroke.gd")
 
+func paint_bounds(points:PackedVector2Array)->Rect2:
+	var bounds=Rect2(points[0],Vector2.ZERO)
+	for p in points:bounds=bounds.expand(p)
+	return bounds
+
+func emit_fill(sink,shape:Shape,points:PackedVector2Array,bounds:Rect2):
+	if shape.fill_gradient and sink.has_method("paint_polygon"):
+		sink.paint_polygon(points,shape.fill,shape.fill_gradient,bounds)
+	else:sink.draw_colored_polygon(points,shape.fill)
+
+func subpaths(shape:Shape)->Array:
+	var paths=[]
+	if shape.compound_owner!="":
+		for s in document.get("shapes",[]):
+			if s==shape or s.compound_owner!=shape.svg_id:continue
+			paths.append(contour(s))
+		return paths
+	for i in shape.compound_curves.size():
+		var curve=shape.compound_curves[i]
+		var sub=curve.tessellate(6,2.0)
+		if shape.compound_closed[i] and sub.size()>1 and sub[0]!=sub[-1]:sub.append(sub[0])
+		paths.append(project_path(shape,sub))
+	return paths
+
+func compound_ink(shape:Shape,points:PackedVector2Array,more:Array)->Dictionary:
+	return SvgFill.tessellate([points]+more,shape.even_odd)
+
+func draw_compound(sink,shape:Shape,points:PackedVector2Array,more:Array,shape_index:int,record_overlay:bool):
+	if shape.fill.a>0:
+		var ink=compound_ink(shape,points,more)
+		if not ink.is_empty():
+			if sink.has_method("paint_mesh"):sink.paint_mesh(ink,shape.fill,shape.fill_gradient,paint_bounds(ink.points))
+			elif sink.has_method("shade_triangles"):
+				var colors=PackedColorArray()
+				colors.resize(ink.points.size())
+				colors.fill(shape.fill)
+				sink.shade_triangles(ink.indices,ink.points,colors)
+			if record_overlay:overlay_paths.append([shape.matrix,points,true,0.0,shape_index,ink])
+		elif record_overlay:overlay_failed_fills[shape_index]=points
+	if shape.stroke.a>0 and shape.width>0:
+		for path in more:
+			if path.size()>1:emit_stroke(sink,shape,path,null,shape_index,record_overlay)
+
 func emit_stroke(sink,shape,path,marks,shape_index,record_overlay):
 	var r=VariableStroke.representation(shape,path,marks)
 	if r.kind=="none":return
 	if r.kind=="mesh":
 		var ink_outline=VariableStroke.editor_ink(r.ink)
-		if sink.has_method("shade_ink"):sink.shade_ink(r.ink,ink_outline.outlines)
+		if shape.stroke_gradient and sink.has_method("paint_mesh"):sink.paint_mesh(r.ink,shape.stroke,shape.stroke_gradient,paint_bounds(path))
+		elif sink.has_method("shade_ink"):sink.shade_ink(r.ink,ink_outline.outlines)
 		else:sink.shade_triangles(r.ink.indices,r.ink.points,r.ink.colors)
 		if record_overlay:overlay_paths.append([shape.matrix,path,false,0.0,shape_index,ink_outline])
 		return
-	sink.draw_polyline(path,shape.stroke,shape.width,true)
+	if shape.stroke_gradient and sink.has_method("paint_line"):
+		sink.paint_line(path,shape.stroke,shape.width,shape.stroke_gradient,paint_bounds(path))
+	else:sink.draw_polyline(path,shape.stroke,shape.width,true)
 	if record_overlay and path.size()>1:overlay_paths.append([shape.matrix,path,false,shape.width,shape_index])
 
 # Rendering tolerance is separate from the solver's material topology. Plain
@@ -668,6 +760,7 @@ func render_to(sink,record_overlay=false):
 	refresh_values()
 	for shape_index in document.get("shapes",[]).size():
 		var shape:Shape=document.shapes[shape_index]
+		if shape.compound_owner!="" and shape.compound_owner!=shape.svg_id:continue
 		if preview_layer != "" and (shape.layers.is_empty() or shape.layers[0] != preview_layer):
 			continue
 		if not shape.png.is_empty():
@@ -684,7 +777,9 @@ func render_to(sink,record_overlay=false):
 		var points:PackedVector2Array=rendered_contour(shape,widths,sink.screen_transform(shape.matrix)) if sink.has_method("screen_transform") else contour(shape,widths)
 		if points.size()<2:continue
 		sink.draw_set_transform_matrix(shape.matrix)
-		if shape.fill.a > 0 and points.size() >= 3:
+		if shape.compound_owner!="" or not shape.compound_curves.is_empty():
+			draw_compound(sink,shape,points,subpaths(shape),shape_index,record_overlay)
+		elif shape.fill.a > 0 and points.size() >= 3:
 			var polygon := points.duplicate()
 			if polygon[0] == polygon[-1]:
 				polygon.resize(polygon.size() - 1)
@@ -699,15 +794,17 @@ func render_to(sink,record_overlay=false):
 						else:clip_warning=L10n.t("Отверстие или некорректное отсечение. Сохранена исходная заливка.")
 						if clipped:
 							for piece in cut.pieces:
-									sink.draw_colored_polygon(piece,shape.fill)
+									emit_fill(sink,shape,piece,paint_bounds(polygon) if shape.fill_gradient else Rect2())
 									if record_overlay:overlay_paths.append([shape.matrix,piece,true,0.0,shape_index])
 				if not clipped:
-					if relief.is_empty() or not surface_field().shade(self,shape,polygon,sink):sink.draw_colored_polygon(polygon, shape.fill)
+					if shape.fill_gradient or relief.is_empty() or not surface_field().shade(self,shape,polygon,sink):emit_fill(sink,shape,polygon,paint_bounds(polygon) if shape.fill_gradient else Rect2())
 					if record_overlay:overlay_paths.append([shape.matrix,polygon.duplicate(),true,0.0,shape_index])
 				# Opaque uninked fills only. Never restore a masked ink segment.
 				if not sink.has_method("screen_transform") and not clipped and has_warp() and warp.grid.get("smooth",false) and shape.fill.a==1.0 and (shape.stroke.a==0 or shape.width<=0):
 					polygon.append(polygon[0])
 					sink.draw_polyline(polygon,shape.fill,0.25,true)
+			elif shape.has_meta("svg_fill_rule"):
+				draw_compound(sink,shape,points,[],shape_index,record_overlay)
 			elif record_overlay:
 				overlay_failed_fills[shape_index]=polygon
 		# Ink remains independent of fill triangulation.

@@ -29,6 +29,10 @@ func geometry_bounds(n:Node2D,world,rest):
 	if world:inv=Transform2D.IDENTITY
 	for art in nodes:
 		if not art is Art or not art.is_visible_in_tree():continue
+		if art.has_method("image_outline"):
+			for point in (inv*art.global_transform)*art.image_outline(rest):
+				result=Rect2(point,Vector2.ZERO) if result==null else result.expand(point)
+			continue
 		for shape in art.document.get("shapes",[]):
 			if shape.curve==null:continue
 			var xf:Transform2D=inv*art.global_transform*shape.matrix
@@ -47,7 +51,10 @@ func geometry_bounds(n:Node2D,world,rest):
 	return null
 
 func pivot(n,box):
-	return n.get_meta(KEY) if n.has_meta(KEY) else box.get_center()
+	if n.has_meta(KEY):return n.get_meta(KEY)
+	for child in n.get_children():
+		if child is Marker2D and child.has_meta("atelier_svg_anchor"):return child.position
+	return box.get_center()
 
 func canvas(n:Node2D)->Transform2D:
 	return (viewport_adapter.call(n) if viewport_adapter.is_valid() else n.get_viewport_transform())*n.global_transform

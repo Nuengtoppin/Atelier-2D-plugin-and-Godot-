@@ -1,5 +1,6 @@
 @tool
 extends RefCounted
+const Manifest=preload("res://addons/atelier/editor/svg_manifest.gd")
 const Reader=preload("res://addons/atelier/editor/importer.gd")
 const Art=preload("res://addons/atelier/runtime/art.gd")
 const Diff=preload("res://addons/atelier/editor/source_diff.gd")
@@ -11,6 +12,9 @@ static func find_art(unit,id):
 
 static func check(host):
 	var tree=host.get_tree()
+	for _i in 300:
+		if EditorInterface.get_edited_scene_root()!=null:break
+		await tree.process_frame
 	for i in 45:await tree.process_frame
 	if EditorInterface.get_edited_scene_root().scene_file_path.contains("TieIntegrated_Run"):
 		await integrated(host)
@@ -79,6 +83,27 @@ static func check(host):
 	assert(is_equal_approx(cloned.document.shapes[0].fill.a,.6))
 	copy.free()
 	print("PASS import06: resource save/reopen retains provenance and geometry")
+	var external=ProjectSettings.globalize_path("user://external_source.svg")
+	var out=FileAccess.open(external,FileAccess.WRITE)
+	out.store_string(FileAccess.get_file_as_string(file))
+	out.close()
+	r.refresh()
+	r.dialog.file_selected.emit(external)
+	assert(not r.accept.disabled,r.report.text)
+	r.accept.pressed.emit()
+	assert(unit.svg_source.file=="external_source.svg" and Manifest.resolve(unit.svg_source)==ProjectSettings.localize_path(external))
+	assert(hist.undo() and Manifest.resolve(unit.svg_source)==rev)
+	assert(hist.redo() and Manifest.resolve(unit.svg_source)==ProjectSettings.localize_path(external))
+	assert(book.pack(root)==OK and ResourceSaver.save(book,save)==OK)
+	assert(not FileAccess.get_file_as_string(save).contains(external.get_base_dir()))
+	var reopened=ResourceLoader.load(save,"",ResourceLoader.CACHE_MODE_IGNORE).instantiate()
+	var existing=reopened.get_node(root.get_path_to(unit))
+	assert(Manifest.resolve(existing.svg_source)==ProjectSettings.localize_path(external))
+	reopened.free()
+	r.refresh()
+	r.read_current()
+	assert(r.current_hash==FileAccess.get_sha256(external))
+	print("PASS import06: external SVG paths stay in local project metadata across Undo, Redo and reopen")
 	tree.quit()
 
 static func integrated(host):

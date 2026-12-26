@@ -44,8 +44,18 @@ $results=[System.Collections.Generic.List[object]]::new()
 function Check([string]$Name,[string[]]$Arguments,[int]$Minimum=1,[int]$ExpectedSkips=0){
   $file=Join-Path $logDir ($Name+'.log')
   # The editor writes test scenes/fixtures to tests/proof/; run this on a test copy.
-  & $Godot --headless --language $Language --path $ProjectDir @Arguments 2>&1 | ForEach-Object {"$_"} | Set-Content -LiteralPath $file -Encoding UTF8
-  $code=$LASTEXITCODE
+  # On Windows the console wrapper can wait on inherited pipes after Inkscape
+  # and the actual engine have exited. Wait for the engine and read its log.
+  $engine=$Godot -replace '_console\.exe$','.exe'
+  if($Name -eq 'RasterSVG' -and $env:OS -eq 'Windows_NT' -and $engine -ne $Godot -and (Test-Path -LiteralPath $engine)){
+    $options=@('--headless','--language',$Language,'--path',('"'+$ProjectDir+'"'),'--log-file',('"'+$file+'"'))+$Arguments
+    $process=Start-Process -FilePath $engine -ArgumentList $options -WindowStyle Hidden -PassThru
+    if(!$process.WaitForExit(120000)){throw 'Timed out waiting for the SVG raster check.'}
+    $code=$process.ExitCode
+  } else {
+    & $Godot --headless --language $Language --path $ProjectDir @Arguments 2>&1 | ForEach-Object {"$_"} | Set-Content -LiteralPath $file -Encoding UTF8
+    $code=$LASTEXITCODE
+  }
   $lines=Get-Content -LiteralPath $file
   $pass=@($lines|Where-Object {$_ -match '\bPASS\b'}).Count
   $skip=@($lines|Where-Object {$_ -match '\bSKIP\b'}).Count
@@ -81,7 +91,7 @@ function Runtime([string]$Name,[string]$Script,[int]$Minimum,[int]$Frames=1000){
   Check $Name @('--script',('res://tests/godot/'+$Script),'--quit-after',"$Frames") $Minimum
 }
 # Complete initial import before an editor callback tries to access the scene.
-Check 'WarmImport' @('--editor','res://Workshop.tscn','--quit-after','300') 0
+Check 'WarmImport' @('--import') 0
 if(!$results[0].OK){throw 'Initial editor import failed; see WarmImport.log'}
 Editor 'Localization' '--localization-check' 3 600 0 'res://examples/Mole/Studio.tscn' $false
 Editor 'Core' '--workshop-check' 16
@@ -103,6 +113,11 @@ Runtime 'MeshRuntime' 'mesh_cage_runtime_check.gd' 1
 Editor 'MeshAnchor' '--mesh-anchor-check' 7
 Runtime 'MeshAnchorRuntime' 'mesh_anchor_runtime_check.gd' 1
 Editor 'Import' '--import06-check' 4
+Runtime 'EditableSVG' 'svg_compound_check.gd' 24
+Runtime 'RasterSVG' 'svg_raster_check.gd' 4
+Editor 'OpenFile' '--open-file-check' 7 1500
+Editor 'AddFile' '--add-file-check' 6 1200 0 'res://Workshop.tscn' $false
+Editor 'LayerOpacity' '--layer-opacity-check' 5 1200 0 'res://Workshop.tscn' $false
 Editor 'Animate' '--animate-bridge-check' 3
 Runtime 'AnimateRuntime' 'animate_bridge_check.gd' 2
 Editor 'Tie' '--tie-workflow-integrated' 34 2500
@@ -156,6 +171,7 @@ Runtime 'GameRuntime' 'game_runtime_check.gd' 3
 Runtime 'StudioRuntime' 'animate_studio_check.gd' 2
 Runtime 'PoseRuntime' 'atelier_pose_runtime_check.gd' 1
 Runtime 'AnimateFrames' 'animate_frames_check.gd' 3
+Runtime 'AnimateTemplates' 'animate_templates_check.gd' 5
 Editor 'StabilityEditor' '--stability-editor-check' 3 800 0 'res://examples/Mole/Studio.tscn' $false
 $results | Format-Table -AutoSize
 $results | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $logDir 'Summary.json') -Encoding UTF8

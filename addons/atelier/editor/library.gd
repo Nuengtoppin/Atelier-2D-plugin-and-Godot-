@@ -4,7 +4,13 @@ const L10n = preload("localization.gd")
 
 const SceneLink=preload("scene_link.gd")
 const Art=preload("../runtime/art.gd")
+const ImageLayer=preload("../runtime/image_layer.gd")
 const Layer=preload("../runtime/layer.gd")
+const Catalog=preload("animate/catalog.gd")
+const ANIMATE=4
+var catalog=Catalog.new()
+var folders=OptionButton.new()
+var insert_row=GridContainer.new()
 var host
 var dock=EditorDock.new()
 var search=LineEdit.new()
@@ -47,6 +53,8 @@ func setup(plugin,ui):
 	source.add_item(L10n.t("Рисунки сцены"))
 	source.add_item(L10n.t("Символы сцены"))
 	source.add_item(L10n.t("Сцены проекта · Figure"))
+	source.fit_to_longest_item=false
+	source.clip_text=true
 	source.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	source.item_selected.connect(func(_i):rebuild())
 	row.add_child(source)
@@ -63,6 +71,11 @@ func setup(plugin,ui):
 			if path is String and FileAccess.file_exists(path):
 				EditorInterface.get_file_system_dock().navigate_to_path(path))
 	row.add_child(reveal_file)
+	folders.fit_to_longest_item=false
+	folders.clip_text=true
+	folders.item_selected.connect(func(_i):rebuild())
+	folders.hide()
+	box.add_child(folders)
 	search.placeholder_text=L10n.t("Поиск по имени или папке")
 	search.clear_button_enabled=true
 	search.right_icon=ui.icon("Search")
@@ -90,7 +103,10 @@ func setup(plugin,ui):
 	insert.icon=ui.icon("Add")
 	insert.pressed.connect(func():
 		if list.is_anything_selected():place(list.get_item_metadata(list.get_selected_items()[0]),source.selected==2))
-	box.add_child(insert)
+	box.add_child(insert_row)
+	insert.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	insert_linked.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	insert_row.add_child(insert)
 	open_scene_button.text=L10n.t("Открыть исходную сцену")
 	open_scene_button.icon=ui.icon("PackedScene")
 	open_scene_button.pressed.connect(open_selected)
@@ -100,7 +116,7 @@ func setup(plugin,ui):
 	insert_linked.tooltip_text=L10n.t("Нативный экземпляр .tscn; редактируйте исходник, а не его внутренние слои.")
 	insert_linked.pressed.connect(func():
 		if list.is_anything_selected():place(list.get_item_metadata(list.get_selected_items()[0]),true))
-	box.add_child(insert_linked)
+	insert_row.add_child(insert_linked)
 	open_linked_button.text=L10n.t("Открыть оригинал экземпляра")
 	open_linked_button.pressed.connect(open_linked)
 	box.add_child(open_linked_button)
@@ -125,6 +141,8 @@ func setup(plugin,ui):
 	save_template.tooltip_text=L10n.t("Новая самостоятельная сцена (.tscn), без изменения исходника")
 	save_template.pressed.connect(begin_save)
 	box.add_child(save_template)
+	for button in [insert,insert_linked,open_scene_button,open_linked_button,unique_button]:
+		button.clip_text=true
 	save_dialog.access=EditorFileDialog.ACCESS_RESOURCES
 	save_dialog.file_mode=EditorFileDialog.FILE_MODE_SAVE_FILE
 	save_dialog.add_filter("*.tscn",L10n.t("Сцена Godot"))
@@ -146,7 +164,41 @@ func scan():
 	collect(EditorInterface.get_resource_filesystem().get_filesystem())
 	files.sort()
 	scene_files.sort()
+	refresh_catalog(true)
 	rebuild()
+
+func refresh_catalog(rescan=false):
+	var scene=EditorInterface.get_edited_scene_root()
+	var previous=catalog.folder
+	if not catalog.select_document(scene.scene_file_path if scene else "",rescan):return false
+	var current=folders.get_selected_metadata() if folders.selected>=0 and previous==catalog.folder else null
+	folders.clear()
+	if catalog.entries.is_empty():
+		if source.item_count>ANIMATE:
+			if source.selected==ANIMATE:
+				source.select(0)
+				search.clear()
+			source.remove_item(ANIMATE)
+		return true
+	var first=source.item_count==ANIMATE
+	if first:source.add_item("Animate")
+	source.set_item_text(ANIMATE,"Animate · %d"%catalog.entries.size())
+	if first or previous!=catalog.folder:
+		source.select(ANIMATE)
+		search.clear()
+	folders.add_item(L10n.pair("Все папки","All folders"))
+	var seen={}
+	for row in catalog.entries.values():
+		var folder=row.name.get_base_dir()
+		if seen.has(folder):continue
+		seen[folder]=true
+		var i=folders.item_count
+		var label=folder if folder!="" else L10n.pair("Корень","Root")
+		folders.add_item(label.get_file())
+		folders.get_popup().set_item_tooltip(i,label)
+		folders.set_item_metadata(i,folder)
+		if current==folder:folders.select(i)
+	return true
 
 func collect(dir):
 	if not dir:return
@@ -156,6 +208,7 @@ func collect(dir):
 		elif path.get_extension().to_lower() in ["tscn","scn"]:scene_files.append(path)
 	for i in dir.get_subdir_count():
 		var child=dir.get_subdir(i)
+		if child.get_name()==Catalog.DIR and FileAccess.file_exists(child.get_path().path_join(Catalog.INDEX)):continue
 		if child.get_name()!="addons":collect(child)
 
 func rebuild():
@@ -166,7 +219,16 @@ func rebuild():
 	list.clear()
 	var scene=EditorInterface.get_edited_scene_root()
 	var items=files
-	if source.selected==3:items=scene_files
+	var animate=source.selected==ANIMATE
+	folders.visible=animate
+	folders.tooltip_text=str(folders.get_selected_metadata()) if folders.selected>0 else ""
+	insert_row.columns=2 if animate else 1
+	explain.visible=not animate
+	symbol_button.get_parent().visible=not animate
+	copy_template.visible=not animate
+	save_template.visible=not animate
+	if source.selected==ANIMATE:items=catalog.entries.keys()
+	elif source.selected==3:items=scene_files
 	elif source.selected>0:
 		items=[]
 		if scene:
@@ -176,10 +238,24 @@ func rebuild():
 	for entry in items:
 		var file=entry is String
 		var path=entry if file else str(scene.get_path_to(entry))
+		if source.selected==ANIMATE:
+			path=catalog.entries[entry].name
+			if folders.selected>0 and path.get_base_dir()!=folders.get_selected_metadata():continue
 		if not search.text.is_empty() and path.findn(search.text)<0:continue
 		var image=fallback if source.selected!=3 else dock.get_theme_icon("PackedScene","EditorIcons")
-		var i=list.add_item(path.get_file().get_basename() if file else str(entry.name),image)
-		if not file:
+		var label=path.get_file().get_basename() if file else str(entry.name)
+		if source.selected==ANIMATE:label=path.get_file()
+		var i=list.add_item(label,image)
+		if source.selected==ANIMATE:
+			var row=catalog.entries[entry]
+			var icon=catalog.icon(entry)
+			if not icon:icon=dock.get_theme_icon("Marker2D" if row.get("anchor")==true else "PackedScene","EditorIcons")
+			list.set_item_icon(i,icon)
+			if row.get("art")==false:path+=" · "+("Marker2D" if row.get("anchor")==true else L10n.pair("без рисунка","no artwork"))
+			elif not row.get("preview",""):path+=" · "+L10n.pair("нет видимой графики в первом кадре","no visible artwork on frame one")
+		elif entry is ImageLayer:
+			if entry.source and entry.source.texture:list.set_item_icon(i,entry.source.texture)
+		elif not file:
 			var key=[]
 			for shape in entry.document.shapes:key.append(shape.get_instance_id())
 			if not thumbnails.has(key):thumbnails[key]=thumbnail(entry)
@@ -192,9 +268,16 @@ func rebuild():
 	thumbnails=keep
 	if not list.is_anything_selected() and list.item_count:list.select(0)
 	info.text=(L10n.t("%d объектов") % list.item_count) if list.item_count else (L10n.t("Нет совпадений") if search.text else L10n.t("Папка пуста"))
-	insert.text=[L10n.t("Импортировать редактируемый SVG"),L10n.t("Копировать рисунок"),L10n.t("Создать экземпляр"),L10n.t("Вставить независимую Figure")][source.selected]
+	insert.text=[L10n.t("Импортировать редактируемый SVG"),L10n.t("Копировать рисунок"),L10n.t("Создать экземпляр"),L10n.t("Вставить независимую Figure"),L10n.pair("Копия","Copy")][source.selected]
+	insert_linked.text=L10n.pair("Экземпляр","Instance") if animate else L10n.t("Вставить связанный экземпляр")
+	open_scene_button.text=L10n.pair("Открыть оригинал","Open original") if animate else L10n.t("Открыть исходную сцену")
 	insert.tooltip_text=L10n.t("Или перетащите из этой библиотеки на холст. ")+(L10n.t("Редактируемые кривые и исходная иерархия; не Texture2D") if source.selected==0 else (L10n.t("Общая геометрия, собственные привязки") if source.selected==2 else L10n.t("Независимая геометрия без привязок")))
 	explain.text=L10n.t("Сцены из Godot · открыть исходник, вставить экземпляр со связью либо независимую Figure. Обычные сцены только открываются.") if source.selected==3 else L10n.t("Файлы из FileSystem Godot · SVG здесь → кривые и папки Atelier. Обычный импорт Godot → Texture2D в 2D.")
+	if source.selected==ANIMATE:explain.text=L10n.pair("Перетащите символ на холст для вставки связанного экземпляра. Двойной щелчок открывает оригинал.","Drag to place a linked instance. Double-click to edit the original.")
+	source.tooltip_text=explain.text
+	if animate:
+		info.tooltip_text=explain.text
+		info.text+=" · "+L10n.pair("перетащите на холст","drag onto canvas")
 	explain.tooltip_text=explain.text
 	update_state()
 
@@ -237,18 +320,22 @@ func placement_reason():
 	if absf(destination.global_transform.determinant())<0.000001:return L10n.t("Папка имеет нулевой масштаб.")
 	return ""
 
+func scene_resource(resource):
+	return resource is String and (catalog.entries.has(resource) or scene_files.has(resource))
+
 func valid_resource(resource,link,scene):
-	if resource is String:return FileAccess.file_exists(resource) and ((not link and resource.get_extension().to_lower()=="svg") or scene_files.has(resource))
+	if resource is String:return FileAccess.file_exists(resource) and ((not link and resource.get_extension().to_lower()=="svg") or scene_resource(resource))
 	if not is_instance_valid(resource) or not resource is Art or resource.owner!=scene or not scene.is_ancestor_of(resource):return false
 	if host.workspace.layers.protected(resource):return false
+	if resource is ImageLayer:return not link and resource.source!=null and resource.source.texture!=null
 	return not link or (resource.symbol!=null and resource.symbol_master)
 
 func payload_for(index):
 	var scene=EditorInterface.get_edited_scene_root()
 	if index<0 or index>=list.item_count:return null
 	var resource=list.get_item_metadata(index)
-	if not (scene_insert_reason() if resource is String and scene_files.has(resource) else placement_reason()).is_empty():return null
-	var link=source.selected==2
+	if not (scene_insert_reason(resource) if scene_resource(resource) else placement_reason()).is_empty():return null
+	var link=source.selected in [2,ANIMATE]
 	if not valid_resource(resource,link,scene):return null
 	return {"atelier_library":self,"item":resource,"link":link,"scene":scene,"destination":host.destination(),"figure":host.rig.root}
 
@@ -257,10 +344,10 @@ func accepts_drag(data):
 	var scene=EditorInterface.get_edited_scene_root()
 	if not scene is Node2D or data.get("scene")!=scene:return false
 	var resource=data.get("item")
-	if not (scene_insert_reason() if resource is String and scene_files.has(resource) else placement_reason()).is_empty():return false
+	if not (scene_insert_reason(resource) if scene_resource(resource) else placement_reason()).is_empty():return false
 	if data.get("destination")!=host.destination() or data.get("figure")!=host.rig.root:return false
 	if not data.get("link") is bool or not data.has("item"):return false
-	if data.item is String and not files.has(data.item) and not scene_files.has(data.item):return false
+	if data.item is String and not files.has(data.item) and not scene_resource(data.item):return false
 	return valid_resource(data.item,data.link,scene)
 
 func drop_at(data,world:Vector2):
@@ -271,16 +358,18 @@ func update_state():
 	var reason=placement_reason()
 	var scene=EditorInterface.get_edited_scene_root()
 	var selected=list.get_selected_items()
-	var scene_reason=scene_insert_reason() if source.selected==3 else reason
+	var resource=list.get_item_metadata(selected[0]) if not selected.is_empty() else null
+	var scene_reason=scene_insert_reason(resource) if source.selected in [3,ANIMATE] else reason
 	insert.disabled=not scene_reason.is_empty() or selected.is_empty() or not valid_resource(list.get_item_metadata(selected[0]),source.selected==2,scene)
 	if not scene_reason.is_empty():insert.tooltip_text=scene_reason
 	else:insert.tooltip_text=L10n.t("Вставить сохранённую Figure из .tscn в корень сцены. Изменения в открытом исходнике нужно сначала сохранить.") if source.selected==3 else L10n.t("Добавить из общей библиотеки или перетащить в холст Atelier.")
-	reveal_file.visible=source.selected in [0,3]
+	if source.selected==ANIMATE and scene_reason=="":insert.tooltip_text=L10n.pair("Копия с редактируемыми слоями без связи с оригиналом","Editable layers independent of the original")
+	reveal_file.visible=source.selected in [0,3,ANIMATE]
 	reveal_file.disabled=selected.is_empty()
-	open_scene_button.visible=source.selected==3
-	open_scene_button.disabled=selected.is_empty() or not scene_files.has(list.get_item_metadata(selected[0])) or not switch_reason().is_empty()
+	open_scene_button.visible=source.selected in [3,ANIMATE]
+	open_scene_button.disabled=not scene_resource(resource) or not switch_reason().is_empty()
 	var art=host.chosen
-	insert_linked.visible=source.selected==3
+	insert_linked.visible=source.selected in [3,ANIMATE]
 	insert_linked.disabled=selected.is_empty() or not scene_reason.is_empty()
 	var linked=SceneLink.root(art,scene)
 	open_linked_button.visible=linked!=null
@@ -288,7 +377,7 @@ func update_state():
 	open_linked_button.disabled=linked==null or not switch_reason().is_empty()
 	unique_button.disabled=linked==null or not switch_reason().is_empty()
 	save_template.disabled=not save_reason(art,scene).is_empty()
-	var ok=is_instance_valid(art) and art is Art and art.owner==EditorInterface.get_edited_scene_root()
+	var ok=is_instance_valid(art) and art is Art and not art is ImageLayer and art.owner==EditorInterface.get_edited_scene_root()
 	symbol_button.disabled=not ok
 	symbol_button.text=L10n.t("Создать символ")
 	symbol_button.tooltip_text=L10n.t("Выберите рисунок в дереве сцены")
@@ -309,6 +398,9 @@ func update_state():
 		detach.tooltip_text=reason
 
 func sync():
+	if refresh_catalog():
+		rebuild()
+		return
 	update_state()
 	if source.selected in [1,2] and not pending:
 		pending=true
@@ -317,7 +409,7 @@ func sync():
 func symbol_action():
 	if not host.workspace.layers.guard("new") or not placement_reason().is_empty():return
 	var art=host.chosen
-	if not art is Art:return
+	if not art is Art or art is ImageLayer:return
 	host.workspace.stop()
 	var master=art.original()
 	if not master:
@@ -403,7 +495,7 @@ func drag_data(pos):
 	var i=list.get_item_at_position(pos,true)
 	var data=payload_for(i)
 	if data==null:return null
-	if not (data.item is String and scene_files.has(data.item)) and not host.workspace.layers.guard("library_insert"):return null
+	if not scene_resource(data.item) and not host.workspace.layers.guard("library_insert"):return null
 	var preview=Button.new()
 	preview.text=list.get_item_text(i)
 	preview.icon=list.get_item_icon(i)
@@ -412,16 +504,16 @@ func drag_data(pos):
 	return data
 
 func add_item(i):
-	if source.selected==3:
+	if source.selected in [3,ANIMATE]:
 		if i>=0 and i<list.item_count:open_original(list.get_item_metadata(i))
 		return
 	if insert.disabled or i<0 or i>=list.item_count:return
 	place(list.get_item_metadata(i),source.selected==2)
 
 func place(resource,link,world=null):
-	var scene_file=resource is String and scene_files.has(resource)
+	var scene_file=scene_resource(resource)
 	if scene_file:
-		var reason=scene_insert_reason()
+		var reason=scene_insert_reason(resource)
 		if not reason.is_empty():notice(reason);return false
 	elif not host.workspace.layers.guard("library_insert") or not placement_reason().is_empty():return false
 	var scene=EditorInterface.get_edited_scene_root()
@@ -430,7 +522,7 @@ func place(resource,link,world=null):
 	host.workspace.enabled.button_pressed=true
 	host.workspace.stop()
 	if scene_file:return insert_scene(resource,world,link)
-	if not is_instance_valid(host.rig.root):host.new_group()
+	if not resource is String and not is_instance_valid(host.rig.root):host.new_group()
 	if resource is String:
 		host.target=host.rig.root
 		host.folder=host.destination()
@@ -442,11 +534,19 @@ func place(resource,link,world=null):
 			info.text=host.label.text
 			info.tooltip_text=host.label.tooltip_text
 	else:
-		var copy=host.item(resource.name,null,true)
+		var copy
+		if resource is ImageLayer:
+			copy=ImageLayer.new()
+			copy.name=resource.name
+			copy.source=resource.source.duplicate(false)
+		else:copy=host.item(resource.name,null,true)
 		if link:
 			copy.symbol=resource.symbol
 			copy.document={"shapes":resource.document.shapes.duplicate()}
-		else:copy.document={"shapes":resource.document.get("shapes",[]).duplicate_deep(Resource.DEEP_DUPLICATE_ALL)}
+		elif not resource is ImageLayer:
+			copy.document={"shapes":resource.document.get("shapes",[]).duplicate_deep(Resource.DEEP_DUPLICATE_ALL)}
+		copy.modulate=resource.modulate
+		copy.self_modulate=resource.self_modulate
 		copy.transform=host.destination().global_transform.affine_inverse()*resource.global_transform
 		copy.position+=Vector2(16,16)
 		host.add_tree(host.destination(),copy,L10n.t("Создать экземпляр") if link else L10n.t("Копировать рисунок"),world)
@@ -479,7 +579,7 @@ func open_selected():
 	if list.is_anything_selected():open_original(list.get_item_metadata(list.get_selected_items()[0]))
 
 func open_original(path)->bool:
-	if not path is String or not scene_files.has(path) or not FileAccess.file_exists(path):return false
+	if not scene_resource(path) or not FileAccess.file_exists(path):return false
 	var reason=switch_reason()
 	if reason!="":
 		notice(reason)
@@ -544,24 +644,26 @@ func save_selected(path:String)->bool:
 	notice(L10n.t("Шаблон сохранён: ")+path)
 	return true
 
-func scene_insert_reason()->String:
+func scene_insert_reason(path=null)->String:
 	var scene=EditorInterface.get_edited_scene_root()
 	var reason=switch_reason()
 	if reason!="":return reason
-	if not scene is Node2D or scene.scene_file_path=="" or scene.has_meta("atelier_group"):
+	if not scene is Node2D or scene.scene_file_path=="" or (scene.has_meta("atelier_group") and not catalog.entries.has(path)):
 		return L10n.t("Откройте сохранённую сцену Node2D вне Figure для вставки.")
+	if path==scene.scene_file_path:return L10n.t("Нельзя вставить редактируемую сцену в саму себя.")
 	if host.workspace.layers.protected(scene):return L10n.t("Корень сцены защищён или скрыт.")
 	if absf(scene.global_transform.determinant())<0.000001:return L10n.t("Корень имеет нулевой масштаб.")
 	return ""
 
 func insert_scene(path:String,world=null,linked=false)->bool:
 	var scene=EditorInterface.get_edited_scene_root()
-	if not scene is Node2D or scene.scene_file_path=="" or scene.has_meta("atelier_group"):
-		notice(L10n.t("Откройте сохранённую сцену Node2D вне Figure для вставки."))
+	var reason=scene_insert_reason(path)
+	if reason!="":
+		notice(reason)
 		return false
-	if path==scene.scene_file_path:
-		notice(L10n.t("Нельзя вставить редактируемую сцену в саму себя."))
-		return false
+	if world==null and catalog.entries.has(path) and host.edit_screen.active:
+		var canvas=host.edit_screen.canvas
+		world=canvas.camera().affine_inverse()*(canvas.size*0.5)
 	var packed=ResourceLoader.load(path,"PackedScene",ResourceLoader.CACHE_MODE_IGNORE) as PackedScene
 	if not packed:
 		notice(L10n.t("Не удалось открыть PackedScene."))
@@ -598,7 +700,9 @@ func insert_scene(path:String,world=null,linked=false)->bool:
 		add_linked(scene,candidate,world)
 		host.focus(candidate)
 		host.workspace.run("pick")
-		notice(L10n.t("Связанный экземпляр. Для правки откройте оригинал."))
+		if catalog.entries.has(path) and not catalog.entries[path].get("preview",""):
+			notice(str(candidate.name)+" · "+("Marker2D" if candidate is Marker2D else L10n.pair("нет видимой графики в первом кадре","no visible artwork on frame one")))
+		else:notice(L10n.t("Связанный экземпляр. Для правки откройте оригинал."))
 		return true
 	candidate.free()
 	host.add_tree(scene,clone,L10n.t("Вставить независимую Figure"),world)
@@ -687,7 +791,12 @@ func replace_instance(scene,from,to,index,linked):
 	if linked:to.owner=scene
 	else:host.own(to,scene)
 	scene.move_child(to,index)
-	host.focus.call_deferred(to)
+	focus_replacement.call_deferred(scene,to)
+
+func focus_replacement(scene,node):
+	if not is_instance_valid(node) or not node.is_inside_tree() or scene!=EditorInterface.get_edited_scene_root():return
+	var selected=EditorInterface.get_selection().get_selected_nodes()
+	if selected.is_empty() or selected.has(node):host.focus(node)
 
 # A direct Node reference would keep pointing at the removed instance after
 # replacement. Paths remain valid because names and parent are preserved.

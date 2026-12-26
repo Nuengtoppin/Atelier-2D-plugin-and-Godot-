@@ -79,7 +79,7 @@ func drawings():
 		if not is_instance_valid(root) or not root.is_inside_tree():continue
 		var nodes=[root] if root is Art else root.find_children("*","Node2D",true,false)
 		for n in nodes:
-			if n is Art and n.owner==scene and not SceneLink.root(n,scene) and n.document.get("shapes",[]).any(func(s):return s.curve and s.curve.point_count>1):
+			if n is Art and n.owner==scene and not SceneLink.root(n,scene) and (n.has_method("image_outline") or n.document.get("shapes",[]).any(func(s):return s.curve and s.curve.point_count>1)):
 				found.append(n)
 	return found
 
@@ -158,6 +158,10 @@ func attach():
 	for n in members:
 		n.refresh_values()
 		var base=anchor.global_transform.affine_inverse()*n.global_transform
+		if n.has_method("image_outline"):
+			for p in base*n.image_outline():
+				box=Rect2(p,Vector2.ZERO) if box==null else box.expand(p)
+			continue
 		for s in n.document.shapes:
 			if not s.curve:continue
 			for p in (base*s.matrix)*n.contour(s):

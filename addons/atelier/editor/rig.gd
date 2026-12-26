@@ -159,6 +159,8 @@ func refresh():
 	layer.disabled=uses_multi_binding()
 	if mode.selected==BIND and targets.is_empty():hint.text=L10n.t("Сначала импортируйте SVG")
 	if mode.selected==CHAIN and chain!=null and anchor!=null:hint.text=L10n.pair("Щелчок — звено от конца кости • Enter — закончить", "Click to extend from bone tip • Enter to finish")
+	if mode.selected in [CHAIN,JOINT] and not marker_points().is_empty():
+		hint.text+=L10n.pair(" · Marker2D — привязка, Alt — свободно"," · Snap to Marker2D, Alt for free movement")
 	hint.tooltip_text=hint.text
 	refresh_numeric()
 
@@ -258,12 +260,37 @@ func end(b):
 func canvas():
 	return host.canvas_for(root)
 
+func marker_points()->PackedVector2Array:
+	var result:=PackedVector2Array()
+	if not is_instance_valid(root) or not root.is_inside_tree():return result
+	var inv:Transform2D=root.global_transform.affine_inverse()
+	for m in root.find_children("*","Marker2D",true,false):
+		if m.is_visible_in_tree() and m.owner==EditorInterface.get_edited_scene_root():
+			result.append(inv*m.global_position)
+	return result
+
+func snap_marker(point:Vector2)->Vector2:
+	var best:float=9.0*Giz.scale_ui()
+	var result:=point
+	var xf:Transform2D=canvas()
+	for target in marker_points():
+		var distance:=xf.basis_xform(target-point).length()
+		if distance<best:
+			result=target
+			best=distance
+	return result
+
 func draw_tools(overlay,passive=false):
 	# Remember the visibility preference, but only show passive bones in Rig.
 	if passive and host.edit_screen.active and host.edit_screen.category!="rig":return false
 	if not is_instance_valid(root) or (mode.selected==OFF and not passive):return false
 	if not root.is_inside_tree() or not root.is_visible_in_tree() or not is_instance_valid(skeleton()):return false
 	var xf:Transform2D=canvas()
+	if host.edit_screen.active and mode.selected in [CHAIN,JOINT]:
+		for point in marker_points():
+			var p:=xf*point
+			for axis in [Vector2.RIGHT,Vector2.DOWN]:
+				overlay.draw_line(p-axis*5*Giz.scale_ui(),p+axis*5*Giz.scale_ui(),Giz.OK,1.4,true)
 	for b in bones():
 		var a:Vector2=xf*(root.global_transform.affine_inverse()*b.global_transform).origin
 		var z:Vector2=xf*end(b)
@@ -503,6 +530,7 @@ func input(e):
 		return false
 	if not e is InputEventMouse or not is_instance_valid(skeleton()):return false
 	cursor=canvas().affine_inverse()*e.position
+	if mode.selected in [CHAIN,JOINT] and not e.alt_pressed:cursor=snap_marker(cursor)
 	if e is InputEventMouseMotion:
 		if moving!=null:
 			if mode.selected==JOINT:joint(cursor)

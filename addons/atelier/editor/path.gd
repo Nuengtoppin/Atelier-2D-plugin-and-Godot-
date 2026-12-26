@@ -71,6 +71,7 @@ static func parse(shape, data: String) -> String:
 	var curve := Curve2D.new()
 	var p := Vector2.ZERO
 	var previous := ""
+	var closed=false
 	var control := Vector2.ZERO
 	shape.closed=false
 	while i < parts.size():
@@ -82,13 +83,19 @@ static func parse(shape, data: String) -> String:
 			return L10n.t("Неизвестная команда «%s»") % cmd
 		if curve.point_count == 0 and op != "M":
 			return L10n.t("Ожидается M")
-		if op == "M" and curve.point_count > 0:
-			return L10n.t("Составной контур или отверстие")
-		if op == "Z":
-			if i != parts.size():
+		if op=="M" and curve.point_count>0:
+			if curve.point_count<2:return L10n.t("Пустой контур")
+			_store_curve(shape,curve,closed)
+			curve=Curve2D.new()
+			closed=false
+		if op=="Z":
+			if closed or (i<parts.size() and parts[i] not in ["m","M"]):
 				return L10n.t("Составной контур после Z")
-			shape.closed = true
-			break
+			closed=true
+			p=curve.get_point_position(0)
+			previous=op
+			continue
+		if curve.point_count>16384:return L10n.pair("Слишком много узлов SVG","Too many SVG anchors")
 		var n: int = COUNTS[op]
 		var values := PackedFloat64Array()
 		for j in n:
@@ -128,5 +135,13 @@ static func parse(shape, data: String) -> String:
 			cmd = "L" if cmd == "M" else "l"
 	if curve.point_count < 2:
 		return L10n.t("Пустой контур")
-	shape.curve = curve
+	_store_curve(shape,curve,closed)
 	return ""
+
+static func _store_curve(shape,curve:Curve2D,closed:bool):
+	if shape.curve==null:
+		shape.curve=curve
+		shape.closed=closed
+	else:
+		shape.compound_curves.append(curve)
+		shape.compound_closed.append(int(closed))

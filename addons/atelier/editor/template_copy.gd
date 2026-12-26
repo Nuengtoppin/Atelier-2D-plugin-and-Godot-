@@ -23,11 +23,12 @@ func make(source:Node2D,scene:Node,portable=false)->Node2D:
 	var all:Array=[source]
 	all.append_array(source.find_children("*","",true,false))
 	for n in all:
-		if (n!=scene and n.owner!=scene) or (n.scene_file_path!="" and n!=scene) or (n!=source and n.has_meta("atelier_group")):
+		var local_symbol=source.has_meta("animate_name") and n.has_meta("animate_name") and n.has_meta("animate_play")
+		if (n!=scene and n.owner!=scene) or (n.scene_file_path!="" and n!=scene) or (n!=source and n.has_meta("atelier_group") and not local_symbol):
 			error=L10n.t("Вложенные сцены и Figure пока не копируются как шаблон.")
 			return null
 		var script=n.get_script()
-		if (script and not script.resource_path.begins_with("res://addons/atelier/runtime/")) or (not script and n.get_class() not in ["Node","Node2D","Bone2D","Skeleton2D"]):
+		if (script and not script.resource_path.begins_with("res://addons/atelier/runtime/")) or (not script and n.get_class() not in ["Node","Node2D","Bone2D","Skeleton2D","Marker2D"]):
 			error=L10n.t("Шаблон поддерживает узлы Atelier и обычные кости, без чужих сцен и скриптов.")
 			return null
 		for p in n.get_property_list():
@@ -109,7 +110,15 @@ func make(source:Node2D,scene:Node,portable=false)->Node2D:
 	for n in all:
 		if not n is Art:continue
 		var doc=nodes[n].document
+		if n.has_meta("atelier_image"):
+			doc.item_id=new_id(nodes[n])
+			continue
 		var old_id=str(doc.get("source_id",""))
+		# XFL shapes use the local cel slot here. It is not an SVG manifest.
+		if n.has_meta("animate_slot") and old_id==str(n.get_meta("animate_slot")):
+			doc.item_id=new_id(nodes[n])
+			nodes[n].document=doc
+			continue
 		if old_id=="":continue
 		var old_item=str(doc.get("item_id",""))
 		if not manifests.has(old_id) or not manifests[old_id].items.has(old_item):
@@ -140,12 +149,13 @@ func copy_value(value):
 	if value is Script:return value
 	if value is Resource:
 		var script=value.get_script()
-		if (script and not script.resource_path.begins_with("res://addons/atelier/runtime/")) or (not script and not value is Curve2D and value.get_class()!="Resource"):
+		var native=value is Curve2D or value is Gradient or value is PortableCompressedTexture2D or value.get_class()=="Resource"
+		if (script and not script.resource_path.begins_with("res://addons/atelier/runtime/")) or (not script and not native):
 			error=L10n.t("Неподдерживаемый тип ресурса в шаблоне.")
 			return null
 		if resources.has(value):return resources[value]
 		var copy=value.duplicate(false)
-		if copy==null:
+		if copy==null or (value is PortableCompressedTexture2D and (copy.get_size()!=value.get_size() or copy.get_width()==0)):
 			error=L10n.t("Не удалось создать независимый ресурс.")
 			return null
 		resources[value]=copy

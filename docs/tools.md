@@ -18,7 +18,10 @@ Focus the canvas before pressing a shortcut. Hover over the left toolbar for too
 | In pose · Base / Key | Draw → Nodes | Adjust all poses or a single corrective key | A key needs a nonzero source value and a solvable edit. |
 | Layers | Top bar | Filter, hide, lock and reorder art | A change that disturbs other drawing order can be rejected. |
 | Inspector | Top bar or Godot dock | Numeric point edits, fill, stroke and links | Options depend on the selected object and mode. |
-| Import and Update SVG | Top bar | Create curves and compare a revised source | Preserve IDs and review unsupported SVG features. |
+| [Open File and Open as Project](open-artwork.md) | File | Open artwork in a separate tab or create a portable Godot project | SVG and Animate support covers the features listed in the import report. |
+| Export PNG and Flatten to One Layer | File | Render the visible frame on a transparent background | Maximum 8192 px on one side and 16,777,216 pixels overall. |
+| [Add File](add-file.md) and Update SVG | Layers or File | Insert editable SVG, image layers or Animate artwork and compare revised SVGs | Preserve source IDs and review conversion warnings. |
+| Fit Selection | Layers or Shift+F over the canvas | Center the view on selected artwork | F frames the entire scene. |
 | Library | Top bar | Reuse artwork, save a Figure, insert a linked or independent copy | Edit linked content in the original or make it independent. |
 | Document | Top bar | Check links, inspect IDs and move artwork | Test reparenting on a copy. |
 | Create Figure with skeleton | Rig | Add an art group and native Skeleton2D | Start in a 2D scene. |

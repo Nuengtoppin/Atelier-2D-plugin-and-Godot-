@@ -212,15 +212,29 @@ func art_canvas(art)->Transform2D:
 func geometry(art):
 	var paths=[]
 	art.refresh_values()
+	if art.has_method("image_outline"):
+		var boundary=art.image_outline()
+		if boundary.size()>2:paths.append([art_canvas(art)*boundary,true,0.0,-1])
+		return paths
 	for i in art.document.shapes.size():
 		var s=art.document.shapes[i]
+		if s.compound_owner!="" and s.compound_owner!=s.svg_id:continue
 		if not s.curve or (art.preview_layer!="" and (s.layers.is_empty() or s.layers[0]!=art.preview_layer)):continue
 		var xf=art_canvas(art)*s.matrix
 		var varied=not s.closed and not s.width_profile.is_empty()
 		var widths=[] if varied else null
 		var points=art.rendered_contour(s,widths,xf)
 		if points.size()<2:continue
-		if s.fill.a>0 and points.size()>=3:
+		if s.compound_owner!="" or not s.compound_curves.is_empty():
+			var more=art.subpaths(s)
+			if s.fill.a>0:
+				var ink=art.compound_ink(s,points,more)
+				if not ink.is_empty():paths.append([xf*points,true,0.0,i,screen_ink(xf,ink)])
+			if s.stroke.a>0 and s.width>0:
+				for run in more:
+					var item=stroke_geometry(s,run,null,xf,i)
+					if not item.is_empty():paths.append(item)
+		elif s.fill.a>0 and points.size()>=3:
 			var polygon=points.duplicate()
 			if polygon[0]==polygon[-1]:polygon.resize(polygon.size()-1)
 			if polygon.size()>=3 and not Geometry2D.triangulate_polygon(polygon).is_empty():
@@ -235,6 +249,9 @@ func geometry(art):
 						var cut=Art.Seams.clip_band(polygon,fill_mask)
 						if cut.error=="":pieces=cut.pieces
 				for piece in pieces:paths.append([xf*piece,true,0.0,i])
+			elif s.has_meta("svg_fill_rule"):
+				var ink=art.compound_ink(s,points,[])
+				if not ink.is_empty():paths.append([xf*points,true,0.0,i,screen_ink(xf,ink)])
 		if s.stroke.a<=0 or s.width<=0:continue
 		if s.closed and points[0]!=points[-1]:points.append(points[0])
 		var runs=[points]
@@ -261,7 +278,7 @@ func visible_geometry(art):
 	var world=art_canvas(art)
 	for item in art.overlay_paths:
 		var xf=world*item[0]
-		if item.size()>5:result.append([xf*item[1],false,0.0,item[4],screen_ink(xf,item[5])])
+		if item.size()>5:result.append([xf*item[1],item[2],0.0,item[4],screen_ink(xf,item[5])])
 		else:result.append([xf*item[1],item[2],0.0 if item[2] else maxf(6.0,item[3]*0.5*maxf(xf.x.length(),xf.y.length())+2.0),item[4]])
 	return result
 
@@ -330,6 +347,7 @@ func detail(p,kind=0):
 		var paths=geometry(art)
 		paths.reverse()
 		for path in paths:
+			if path[3]<0 and kind in [1,2,3]:continue
 			if kind==2 and not path[1] or kind==3 and path[1]:continue
 			if touches(path,p,[]):return [linked if linked else art,path[3],path[1]]
 	return []
@@ -347,6 +365,7 @@ func overlap_candidates(p,kind=0,alt=false):
 		var paths=geometry(art)
 		paths.reverse()
 		for path in paths:
+			if path[3]<0 and kind in [1,2,3]:continue
 			if kind==2 and not path[1] or kind==3 and path[1]:continue
 			if not touches(path,p,[]):continue
 			var node=linked if linked else art
@@ -357,7 +376,7 @@ func overlap_candidates(p,kind=0,alt=false):
 			var token=str(node.get_instance_id())+":"+str(path[3]) if shape_mode else str(node.get_instance_id())
 			if seen.has(token):continue
 			seen[token]=true
-			result.append({"node":node,"hit":[art,path[3],path[1]],"shape":art.document.shapes[path[3]],"shape_mode":shape_mode,"kind":kind})
+			result.append({"node":node,"hit":[art,path[3],path[1]],"shape":art.document.shapes[path[3]] if path[3]>=0 else null,"shape_mode":shape_mode,"kind":kind})
 			if not shape_mode:break
 	return result
 
@@ -487,7 +506,7 @@ func passive(e,keep_nodes=false):
 		var parents=ancestry(n)
 		if not parents.is_empty():n=parents[0]
 	apply_click([n],e)
-	if keep_nodes and host.chosen is Art and allowed(host.chosen):
+	if keep_nodes and host.chosen is Art and not host.chosen.has_meta("atelier_image") and allowed(host.chosen):
 		host.workspace.show_page(host.pen.panel)
 		host.nodes.toggle.button_pressed=true
 	select_shape(hit)
@@ -500,6 +519,7 @@ func hits(p,poly,folders,kind=0):
 		var linked=SceneLink.root(art,canvas_scene)
 		if not inside(linked if linked else art):continue
 		for path in geometry(art):
+			if path[3]<0 and kind in [1,2,3]:continue
 			if kind==2 and not path[1] or kind==3 and path[1]:continue
 			if touches(path,p,poly):
 				var n=linked if linked else art

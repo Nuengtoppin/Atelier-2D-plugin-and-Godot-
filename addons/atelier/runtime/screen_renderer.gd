@@ -97,6 +97,44 @@ func draw_colored_polygon(points:PackedVector2Array,color:Color):
 	item.draw_colored_polygon(points,c)
 	if aa and can_screen() and c.a>0.0:
 		emit_fringe((to_screen*active)*points,c)
+# Gradient UVs are evaluated in shape coordinates. The same transform and
+# CanvasItem tint therefore apply in Edit, on the stage and at runtime.
+func paint_mesh(ink:Dictionary,color:Color,paint:Resource,bounds:Rect2):
+	var colors:=PackedColorArray([color*tint])
+	if not paint or not paint.stops:
+		RenderingServer.canvas_item_add_triangle_array(item.get_canvas_item(),ink.indices,ink.points,colors)
+		return
+	var field=paint.coordinates(ink.points,bounds)
+	RenderingServer.canvas_item_add_triangle_array(item.get_canvas_item(),ink.indices,ink.points,colors,field.uv,PackedInt32Array(),PackedFloat32Array(),field.texture.get_rid())
+
+func paint_polygon(points:PackedVector2Array,color:Color,paint:Resource,bounds:Rect2):
+	var ink={"points":points,"indices":Geometry2D.triangulate_polygon(points)}
+	if ink.indices.is_empty():return
+	paint_mesh(ink,color,paint,bounds)
+	if aa and can_screen() and color.a>0 and paint.stops:
+		var xf=to_screen*active
+		if absf(xf.determinant())<0.00000001:return
+		var ring=fringe_mesh(xf*points,color*tint)
+		if ring.is_empty():return
+		var local=xf.affine_inverse()*ring.points
+		var field=paint.coordinates(local,bounds)
+		RenderingServer.canvas_item_add_triangle_array(item.get_canvas_item(),ring.indices,local,ring.colors,field.uv,PackedInt32Array(),PackedFloat32Array(),field.texture.get_rid())
+
+func paint_line(path:PackedVector2Array,color:Color,width:float,paint:Resource,bounds:Rect2):
+	var sides=affine_stroke_sides(path,width)
+	if sides.is_empty():return
+	var n:int=sides.left.size()
+	var vertices=PackedVector2Array()
+	var indices=PackedInt32Array()
+	for i in n:
+		vertices.append(sides.left[i])
+		vertices.append(sides.right[i])
+		if i==n-1 and not sides.closed:break
+		var a=2*i
+		var b=2*((i+1)%n)
+		indices.append_array([a,a+1,b,b,b+1,a+1])
+	paint_mesh({"points":vertices,"indices":indices},color,paint,bounds)
+
 func shade_triangles(indices:PackedInt32Array,points:PackedVector2Array,colors:PackedColorArray):
 	var adjusted:=colors.duplicate()
 	for i in adjusted.size():adjusted[i]*=tint

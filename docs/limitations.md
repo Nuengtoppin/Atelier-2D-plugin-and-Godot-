@@ -18,7 +18,7 @@
 - **Animation.** One writer should drive each animated component. Use a parent node for an external game offset. A rename within the scene tree and moving a node to another parent exercise different paths. Recheck tracks after reparenting, replacing nodes or editing scene files outside Godot.
 - **Rig.** The tools use native bones and forward kinematics. Keep `Figure/AtelierMotion` intact in the sample actor. Multiple skeletons with ambiguous ownership need manual review.
 - **Baking.** Use the live runtime for XY, drawing swaps and ordinary property, event or audio tracks. The current time-based baker supports a narrower deformation workflow.
-- **Import.** Editable SVG import supports a subset of SVG. Review unsupported gradients, textures and compositing. Animate FLA/XFL support is experimental. Work on copies and compare the result against the source.
+- **Import.** See the [format table](open-artwork.md). SVG supports editable linear and radial gradients. Filters, masks, embedded images, text and overlapping translucent groups can require a PNG. Animate supports ZIP-based FLA and unpacked XFL, including a subset of symbols and held frames. Check the report for tweening, scripts and effects.
 - **Templates.** External scene dependencies, custom scripts, audio and some custom curve resources can block independent template copying.
 - **Compatibility.** This candidate was checked on Windows 11 with Godot 4.7.2 .NET and the Compatibility renderer. Other operating systems, export targets and engine versions need separate testing.
 

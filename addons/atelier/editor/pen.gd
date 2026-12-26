@@ -155,6 +155,7 @@ func _paint(row: HBoxContainer, title: String, picker: ColorPickerButton, color:
 func _selection() -> void:
 	var selected := EditorInterface.get_selection().get_selected_nodes()
 	var next=selected[0] as Art if selected.size()==1 else null
+	if next and next.has_meta("atelier_image"):next=null
 	if SceneLink.root(next,EditorInterface.get_edited_scene_root()):next=null
 	if next==target and is_instance_valid(next):
 		if not is_same(target.document,last_doc):_refresh()
@@ -306,8 +307,11 @@ func style_target():
 	var shapes=n.document.get("shapes",[])
 	if host.nodes.art==n and host.nodes.toggle.button_pressed and host.nodes.active>=0 and host.nodes.active<shapes.size():
 		var s=shapes[host.nodes.active]
+		if s.compound_owner!="" and s.compound_owner!=s.svg_id:
+			for parent in shapes:
+				if parent.svg_id==s.compound_owner:return parent
 		return s if s.curve else null
-	var curves=shapes.filter(func(s):return s.curve and s.png.is_empty())
+	var curves=shapes.filter(func(s):return s.curve and s.png.is_empty() and (s.compound_owner=="" or s.compound_owner==s.svg_id))
 	return curves[0] if curves.size()==1 else null
 
 func remember(channel, value):

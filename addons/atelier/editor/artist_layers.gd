@@ -4,8 +4,11 @@ const L10n = preload("localization.gd")
 
 const SceneLink=preload("scene_link.gd")
 const Art=preload("../runtime/art.gd")
+const ImageLayer=preload("../runtime/image_layer.gd")
 const Layer=preload("../runtime/layer.gd")
+const VECTOR_TOOLS=["pen","nodes","fill","fx","slide","joins","patch","seam","linewarp","linebone","physics","surface","keys","group_keys"]
 var host
+var files
 var dock=EditorDock.new()
 var box=VBoxContainer.new()
 var list=Tree.new()
@@ -14,6 +17,10 @@ var context=PopupMenu.new()
 var status=Label.new()
 var note=Label.new()
 var header=Label.new()
+var add_menu=MenuButton.new()
+var fit_button:Button
+var opacity=preload("layer_opacity.gd").new()
+var context_parent
 var open_button:Button
 var earlier:Button
 var later:Button
@@ -56,12 +63,65 @@ const BACK=903
 const GROUP_LAYERS=904
 const UNGROUP_LAYERS=905
 const DRAW_ORDER_GROUP=906
+const ADD_FILE=907
+const FIT_SELECTION=908
+const REPLACE_IMAGE=909
+const DUPLICATE_IMAGE=910
+const DELETE_IMAGE=911
+const ADD_REFERENCE=912
+const FIT_REFERENCE=913
 const DrawOrderGroup=preload("draw_order_group.gd")
 var rename_dialog=ConfirmationDialog.new()
 var rename_field=LineEdit.new()
 var rename_error=Label.new()
 var rename_target
 var rename_before
+
+func setup_files():
+	var row=toolbar_row()
+	add_menu.text=L10n.pair("Добавить","Add")
+	add_menu.icon=host.workspace.icon("Add")
+	add_menu.tooltip_text=L10n.pair("Добавить файл или подложку","Add a file or reference")
+	row.add_child(add_menu)
+	var popup=add_menu.get_popup()
+	add_file_commands(popup)
+	popup.add_separator()
+	popup.add_item(L10n.pair("Вписать выделение","Fit Selection"),FIT_SELECTION)
+	popup.add_item(L10n.pair("Вписать подложку","Fit Reference"),FIT_REFERENCE)
+	popup.id_pressed.connect(func(id):
+		context_parent=null
+		on_command(id))
+	header.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	header.text=L10n.pair("Слои","Layers")
+	header.clip_text=true
+	header.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	header.resized.connect(func():
+		if header.size.x>=132*EditorInterface.get_editor_scale():header.text=L10n.pair("Ближние сверху","Front layers first")
+		else:header.text=L10n.pair("Слои","Layers"))
+	header.tooltip_text=L10n.t("Слои Atelier · верхние ближе к зрителю")
+	row.add_child(header)
+	var fit_title=L10n.pair("Вписать выделение","Fit Selection")
+	fit_button=button(row,fit_title,fit_title,on_command.bind(FIT_SELECTION))
+	layer_icon(fit_button,"CenterView")
+
+func add_file_commands(menu):
+	menu.add_item(L10n.pair("Добавить файл…","Add File…"),ADD_FILE)
+	menu.add_item(L10n.pair("Подложка…","Reference…"),ADD_REFERENCE)
+
+func is_image(n):
+	return is_instance_valid(n) and n is ImageLayer
+
+func image_commands(menu,n):
+	if not is_image(n):return
+	menu.add_item(L10n.pair("Заменить изображение…","Replace Image…"),REPLACE_IMAGE)
+	menu.add_item(L10n.pair("Дублировать изображение","Duplicate Image"),DUPLICATE_IMAGE)
+	menu.add_item(L10n.pair("Удалить изображение","Delete Image"),DELETE_IMAGE)
+	var reason=layer_problem(n)
+	if reason!="":
+		for id in [REPLACE_IMAGE,DUPLICATE_IMAGE,DELETE_IMAGE]:
+			var index=menu.get_item_index(id)
+			menu.set_item_disabled(index,true)
+			menu.set_item_tooltip(index,reason)
 
 func add_layer_commands(menu):
 	menu.add_item(L10n.pair("Переименовать…  F2","Rename…  F2"),RENAME)
@@ -99,6 +159,13 @@ func setup_layer_commands():
 	box.add_child(rename_dialog)
 
 func layer_key(e):
+	# Tree.item_mouse_selected is not emitted for every right click on a
+	# previously selected row. Handle the hit and empty space identically.
+	if e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_RIGHT:
+		list.accept_event()
+		if list.get_item_at_position(e.position):on_mouse(e.position,e.button_index)
+		else:on_empty_mouse(e.position,e.button_index)
+		return
 	if e is InputEventKey and group_shortcut(e):
 		list.accept_event()
 		return
@@ -118,6 +185,10 @@ func refresh_order_group_menu():
 	var folder=current[0] if current.size()==1 else null
 	menu.set_item_disabled(index,not (folder is Layer and not folder is Art))
 	menu.set_item_checked(index,is_instance_valid(folder) and folder.has_meta(DrawOrderGroup.KEY))
+	for id in [REPLACE_IMAGE,DUPLICATE_IMAGE,DELETE_IMAGE]:
+		var row=menu.get_item_index(id)
+		if row>=0:menu.remove_item(row)
+	image_commands(menu,folder)
 
 func toggle_draw_order_group():
 	var folder=layer_target()
@@ -278,6 +349,13 @@ func drop_plan(pos,data):
 	return LayerStack.plan(self,picked,target,section>0)
 
 func can_drop_layer(pos,data):
+	if accepts_files(data):
+		list.drop_mode_flags=Tree.DROP_MODE_ON_ITEM
+		var parent=file_target(pos)
+		if is_instance_valid(parent) and protected(parent):
+			status.text=L10n.pair("Выберите открытую незаблокированную группу.","Choose a visible, unlocked group.")
+			return false
+		return true
 	if not data is Dictionary or not data.has("atelier_layers"):return false
 	list.drop_mode_flags=Tree.DROP_MODE_INBETWEEN|Tree.DROP_MODE_ON_ITEM
 	var plan=drop_plan(pos,data)
@@ -287,9 +365,22 @@ func can_drop_layer(pos,data):
 
 func drop_layer(pos,data):
 	if not alive:return
+	if accepts_files(data):
+		if can_drop_layer(pos,data):files.drop(PackedStringArray(data.files),file_target(pos))
+		return
 	var plan=drop_plan(pos,data)
 	if plan.has("changes"):apply_order(plan)
 	elif plan.has("reparent"):host.tree_tools.relocate_layers(plan.reparent,plan.destination)
+
+func accepts_files(data):
+	return alive and is_instance_valid(files) and data is Dictionary and data.get("type")=="files" and (data.get("files") is PackedStringArray or data.get("files") is Array) and not data.files.is_empty()
+
+func file_target(pos):
+	var item=list.get_item_at_position(pos)
+	if not item:return null
+	var n=item.get_metadata(0)
+	if not is_instance_valid(n):return null
+	return n if is_folder(n) else n.get_parent()
 
 func toolbar(plugin):
 	host=plugin
@@ -303,11 +394,7 @@ func setup():
 	dock.dock_icon=host.workspace.icon("CanvasLayer")
 	dock.default_slot=EditorDock.DOCK_SLOT_LEFT_UR
 	host.workspace.wrap_dock(dock,box)
-	header.text=L10n.t("Слои Atelier · верхние ближе к зрителю")
-	header.clip_text=true
-	header.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-	header.tooltip_text=header.text
-	box.add_child(header)
+	setup_files()
 	var bar=toolbar_row()
 	legacy_rows.append(bar.get_parent())
 	var add=button(bar,L10n.t("+ Линия"),L10n.t("Новая открытая линия: без заливки"),run.bind("line"))
@@ -363,10 +450,6 @@ func setup():
 	edit_more.tooltip_text=L10n.pair("Переименовать (F2) · на передний или задний план","Rename (F2) · bring to front or send to back")
 	edit_row.add_child(edit_more)
 	setup_layer_commands()
-	for title in [L10n.t("Дублировать слой · позже"),L10n.t("Создать маску слоя · позже"),L10n.t("Удалить слой · позже")]:
-		var popup=edit_more.get_popup()
-		popup.add_item(title)
-		popup.set_item_disabled(popup.item_count-1,true)
 	edit_row.get_parent().hide()
 	layer_filter.placeholder_text=L10n.t("Поиск слоя…")
 	layer_filter.accessibility_name=L10n.t("Фильтр художественных слоёв")
@@ -375,6 +458,8 @@ func setup():
 	layer_filter.text_changed.connect(func(_value):apply_filter())
 	box.add_child(layer_filter)
 	layer_filter.hide()
+	opacity.setup(self)
+	box.add_child(opacity)
 	list.columns=2
 	list.set_column_expand(0,true)
 	list.set_column_expand(1,false)
@@ -397,7 +482,6 @@ func setup():
 	status.draw.connect(func():status.tooltip_text=status.text)
 	note.draw.connect(func():note.tooltip_text=note.text)
 	list.multi_selected.connect(on_multi)
-	list.item_mouse_selected.connect(on_mouse)
 	list.button_clicked.connect(on_layer_button)
 	context.id_pressed.connect(on_command)
 	for key in ["ArtistCreate","ArtistRig","ArtistBrush","ArtistKeys"]:
@@ -533,6 +617,8 @@ func enabled_changed(on):
 		dock.close()
 
 func close():
+	opacity.cancel()
+	files=null
 	alive=false
 	host.get_undo_redo().history_changed.disconnect(schedule)
 	host.remove_dock(dock)
@@ -623,6 +709,8 @@ func refresh():
 	selected=requested.filter(func(n):return items.has(n))
 	apply_filter()
 	var first=selected[0] if selected.size()==1 else null
+	opacity.sync(first if requested.size()==1 else null)
+	fit_button.disabled=selected.is_empty()
 	var pause_hint=L10n.pair("Перо на паузе. Покажите слой.","Pen paused. Show the layer to resume.")
 	if host.pen.enabled.button_pressed and is_instance_valid(first) and first==host.pen.target and not first.is_visible_in_tree():
 		status.text=pause_hint
@@ -630,7 +718,7 @@ func refresh():
 	var before=stack_plan(first,-1)
 	var after=stack_plan(first,1)
 	var lock=pose_lock_reason()
-	edit_button.disabled=not lock.is_empty() or not (first is Art and host.picking.allowed(first))
+	edit_button.disabled=not lock.is_empty() or is_image(first) or not (first is Art and host.picking.allowed(first))
 	var shape=closed_shape(first)
 	fill_button.disabled=not lock.is_empty() or not is_instance_valid(shape) or protected(first)
 	fill_button.text=(L10n.t("Без заливки") if shape.fill.a>0 else L10n.t("Залить")) if is_instance_valid(shape) else L10n.t("Заливка")
@@ -641,7 +729,7 @@ func refresh():
 	later.tooltip_text=lock if not lock.is_empty() else after.get("why",L10n.t("Опустить на один видимый уровень"))
 	if not lock.is_empty():note.text=lock
 	elif SceneLink.root(first,scene):note.text=L10n.t("Связанный экземпляр: откройте оригинал или сделайте независимым. Положение — в штатном Inspector Godot.")
-	elif rows.is_empty():note.text=L10n.t("Нет рисунков. Создайте рисунок или импортируйте SVG.") if edit_controls else L10n.t("Нет рисунков. Нажмите «+ Линия», «+ Форма» или импортируйте SVG.")
+	elif rows.is_empty():note.text=L10n.pair("Добавьте файл или рисунок.","Add a file or drawing.")
 	elif host.rig.mode.selected==host.rig.JOINT:note.text=L10n.t("Суставы: тяните за круг в начале или конце звена. Последний конец обведён золотым. Меняется rest и длина, не поза.")
 	elif host.rig.mode.selected==host.rig.POSE:note.text=L10n.t("Поза: потяните середину кости, чтобы повернуть её. Длину меняет инструмент «Суставы».")
 	elif host.nodes.toggle.button_pressed:note.text=L10n.t("Узлы: тяните точки и ручки. Щёлкните на другом рисунке, чтобы переключиться; ПКМ точки — точные операции.")
@@ -798,6 +886,15 @@ func on_mouse(_position,mouse_button):
 	pending_selection=false
 	if n not in sel:host.picking.select_nodes([n])
 	show_context([],Vector2.ZERO,false,true)
+	context_parent=file_target(_position)
+
+func on_empty_mouse(_position,mouse_button):
+	if mouse_button!=MOUSE_BUTTON_RIGHT or not alive:return
+	context.clear()
+	commands.clear()
+	context_parent=null
+	add_file_commands(context)
+	context.popup(Rect2i(Vector2i(host.get_tree().root.get_mouse_position()),Vector2i.ZERO))
 
 func canvas_input(e):
 	if primitive_mode!="":return primitive_input(e)
@@ -846,6 +943,7 @@ func pose_lock_reason():
 
 func command(title,id,why="",menu:PopupMenu=null):
 	if host.edit_screen.active and not host.edit_screen.supports(id):why=L10n.t("Пока в обычном 2D.")
+	if id in VECTOR_TOOLS and EditorInterface.get_selection().get_selected_nodes().any(is_image):why=image_warning()
 	var index=commands.size()
 	commands.append(id)
 	var destination=menu if menu!=null else context
@@ -867,6 +965,7 @@ func show_selection_context():
 	return true
 
 func show_context(overlap=[],overlap_pos=Vector2.ZERO,overlap_alt=false,from_layers=false):
+	context_parent=null
 	var selection=EditorInterface.get_selection().get_selected_nodes()
 	var one=selection[0] if selection.size()==1 else null
 	var art=one if one is Art else null
@@ -886,7 +985,12 @@ func show_context(overlap=[],overlap_pos=Vector2.ZERO,overlap_alt=false,from_lay
 		command(L10n.t("Сделать независимым"),"linked_unique")
 		context.popup(Rect2i(Vector2i(host.get_tree().root.get_mouse_position()),Vector2i.ZERO))
 		return
-	if from_layers:add_layer_commands(context)
+	if from_layers:
+		add_file_commands(context)
+		context.add_item(L10n.pair("Вписать выделение","Fit Selection"),FIT_SELECTION)
+		image_commands(context,one)
+		context.add_separator()
+		add_layer_commands(context)
 	var ancestors=host.picking.ancestry(one)
 	if not ancestors.is_empty():
 		command(L10n.t("Родитель: ")+str(ancestors[0].name),"parent")
@@ -921,6 +1025,16 @@ func show_context(overlap=[],overlap_pos=Vector2.ZERO,overlap_alt=false,from_lay
 	context.popup(Rect2i(Vector2i(host.get_tree().root.get_mouse_position()),Vector2i.ZERO))
 
 func on_command(id):
+	if id in [ADD_FILE,ADD_REFERENCE,FIT_SELECTION,FIT_REFERENCE,REPLACE_IMAGE,DUPLICATE_IMAGE,DELETE_IMAGE]:
+		if not alive or not is_instance_valid(files):return
+		apply_selection()
+		match id:
+			ADD_FILE:files.open(context_parent)
+			ADD_REFERENCE:files.open_reference()
+			FIT_SELECTION:files.fit_selection()
+			FIT_REFERENCE:files.fit_reference()
+			_:image_action(id)
+		return
 	if id==DRAW_ORDER_GROUP:toggle_draw_order_group();return
 	if id==GROUP_LAYERS:group_selection();return
 	if id==UNGROUP_LAYERS:group_selection(true);return
@@ -928,8 +1042,59 @@ func on_command(id):
 	if id in [FRONT,BACK]:send_to_edge(-1 if id==FRONT else 1);return
 	if id>=1000 and id-1000<commands.size():run(commands[id-1000])
 
+func image_action(id):
+	var n=layer_target()
+	if not is_image(n):return
+	status.text=layer_problem(n)
+	if status.text!="":return
+	if id==REPLACE_IMAGE:
+		files.replace_image(n)
+		return
+	var refs=preload("layer_tree_transaction.gd").new()
+	if n.get_child_count()!=0 or DrawOrderGroup.within(n) or refs.animation_boundary(n):
+		status.text=L10n.pair("Нужно отдельное изображение вне анимации и режима одного слоя.","Select a standalone image outside an animation or single-layer group.")
+		return
+	var parent=n.get_parent()
+	if id==DUPLICATE_IMAGE:
+		var copy=n.duplicate(Node.DUPLICATE_SCRIPTS|Node.DUPLICATE_GROUPS)
+		copy.document={"shapes":[],"item_id":Resource.generate_scene_unique_id()}
+		if n.source:copy.source=n.source.duplicate(false)
+		for key in [Art.JOIN_ID,preload("../runtime/motion/controller.gd").UID]:
+			if copy.has_meta(key):copy.remove_meta(key)
+		var history=host.get_undo_redo()
+		history.create_action(L10n.pair("Дублировать изображение","Duplicate Image"),UndoRedo.MERGE_DISABLE,scene)
+		history.add_do_method(host,"attach",parent,copy,scene)
+		history.add_do_method(parent,"move_child",copy,n.get_index()+1)
+		history.add_do_reference(copy)
+		history.add_undo_method(parent,"remove_child",copy)
+		history.commit_action()
+		host.focus(copy)
+		return
+	# Reuse the same reference audit as Ungroup before detaching a layer.
+	refs.scene=scene
+	refs.removed=n
+	refs.moved=[n]
+	refs.original_parents[n]=parent
+	if not refs.capture_refs():
+		status.text=L10n.pair("Есть ссылки на изображение. Сначала переназначьте их.","Other nodes reference this image. Reassign them first.")
+		return
+	var h=host.get_undo_redo()
+	h.create_action(L10n.pair("Удалить изображение","Delete Image"),UndoRedo.MERGE_DISABLE,scene)
+	h.add_do_method(parent,"remove_child",n)
+	h.add_undo_method(host,"attach",parent,n,scene)
+	h.add_undo_method(parent,"move_child",n,n.get_index())
+	h.add_undo_reference(n)
+	h.commit_action()
+	host.focus(parent)
+
+func image_warning():
+	return L10n.pair("Для этого инструмента нужен векторный контур. Для изображения доступны рамка, кости и сетка.","This tool needs a vector path. Images support the frame, bones and mesh.")
+
 func guard(id):
 	if not alive:return true
+	if id in VECTOR_TOOLS and EditorInterface.get_selection().get_selected_nodes().any(is_image):
+		status.text=image_warning()
+		return false
 	if SceneLink.selected(EditorInterface.get_edited_scene_root()) and id not in ["pick","select","marquee","lasso","parent","outer"]:
 		status.text=L10n.t("Связанный экземпляр: откройте исходную сцену или сделайте независимым.")
 		return false
@@ -1120,7 +1285,7 @@ func scope_problem():
 		if n.y_sort_enabled or n.show_behind_parent or n.top_level or n.clip_children!=CanvasItem.CLIP_CHILDREN_DISABLED:
 			return L10n.t("Особый порядок, Y Sort или маска Godot: перестановка недоступна.")
 		var script=n.get_script()
-		if script==Art:continue
+		if script==Art or is_image(n):continue
 		if script==Layer:continue
 		if script==null and n.get_class() in ["Node2D","Bone2D","Skeleton2D"]:continue
 		return L10n.t("В сцене есть чужой объект рисования Godot («%s»). Его порядок может измениться; Z не трогаем.")%str(n.name)
