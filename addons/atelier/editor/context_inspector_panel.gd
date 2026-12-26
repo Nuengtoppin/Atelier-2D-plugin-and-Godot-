@@ -1,6 +1,7 @@
 @tool
 extends VBoxContainer
 const L10n = preload("localization.gd")
+const Param=preload("../runtime/parameter.gd")
 const Giz=preload("gizmos.gd")
 
 var controller
@@ -125,6 +126,10 @@ func refresh(c):
 			var x=n.pose.value(art,token)
 			var times=art.parameters.get(token,{}).get("tracks",{}).get(c.shape.svg_id,{}).keys()
 			times.sort()
+			var src=Param.find_source(art.figure,token)
+			if src is Param.Shared:
+				x=src.value
+				times=times.map(src.display_value)
 			note.text=n.pose.source_name(art,token)+" · "+str(x)+L10n.t("\nКлючи · ")+str(times)+"\n"+(L10n.t("Изменится только ключ текущей позы") if n.pose.mode==2 else L10n.t("Изменится основа во всех позах"))
 			if c.point>=0:
 				var pos=n.pose.geometry(n,c.shape).anchors.get(c.point)

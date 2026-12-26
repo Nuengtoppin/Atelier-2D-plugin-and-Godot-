@@ -529,9 +529,14 @@ func inspect_data():
 	for token in FX.ids(art,shape):
 		var r=FX.settings(art,shape,token)
 		var value=art.values.get(token,0.0)
-		var unit="°" if source_node(str(token)) is Bone2D else "%"
+		var driver=source_node(str(token))
+		var unit="°" if driver is Bone2D else "%"
+		var caption=str(roundi(value))+unit
+		if driver is Param.Shared:
+			value=driver.value
+			caption=driver.caption()
 		var status=key_status(token,r,i)
-		add("2 · "+param_name(token),(L10n.t("%s · %s%d%s · приоритет %d · сила %d%% · %s")%[L10n.t("вкл") if r.enabled else L10n.t("выкл"),"+" if value>0 else "",roundi(value),unit,r.priority,roundi(r.strength),L10n.t("смесь") if r.mix else L10n.t("сложение")]),"fx",{"token":token},status[0],status[1])
+		add("2 · "+param_name(token),(L10n.pair("%s · %s%s · приоритет %d · сила %d%% · %s","%s · %s%s · priority %d · strength %d%% · %s")%[L10n.t("вкл") if r.enabled else L10n.t("выкл"),"+" if value>0 else "",caption,r.priority,roundi(r.strength),L10n.t("смесь") if r.mix else L10n.t("сложение")]),"fx",{"token":token},status[0],status[1])
 
 	var slide=art.effects.get("slide",{})
 	var has_slide=slide.get("source")==shape.svg_id

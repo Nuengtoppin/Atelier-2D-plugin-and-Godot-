@@ -84,6 +84,9 @@ func clear_overlay():
 	square=Rect2()
 	drag=""
 
+func can_pin():
+	return clips.host.edit_screen.active and clips.is_visible_in_tree() and clips.track().get("source")=="xy"
+
 func draw(o):
 	if not active():
 		clear_overlay()
@@ -95,9 +98,11 @@ func draw(o):
 	var t={}
 	var title=""
 	var pos=Vector2(clips.x.value,clips.y.value)
+	var bounds=clips.xy_bounds()
 	if live:
 		var preview=clips.host.motors.preview
 		title=preview.current
+		bounds=Field.bounds(preview.clips[title])
 		for item in preview.clips[title].tracks.values():
 			if item.source=="xy":
 				t=item
@@ -107,8 +112,8 @@ func draw(o):
 	else:
 		title=clips.targets.get_item_text(clips.targets.selected)
 		t=clips.track()
-	field=Field.mesh(t if t else {"samples":{}})
-	var key=str([live,title,clips.figure,clips.selected,clips.selected_key,field.points])
+	field=Field.mesh(t if t else {"samples":{}},bounds)
+	var key=str([live,title,clips.figure,clips.selected,clips.selected_key,field.axes,field.points])
 	if key!=tag:
 		selected=-1
 		drag=""
@@ -121,17 +126,22 @@ func draw(o):
 	panel.size=Vector2(268,298)*sc
 	if origin.x<0:origin=Vector2(o.size.x-panel.size.x-32*sc,25*sc)
 	panel.position=origin.clamp(Vector2.ZERO,(o.size-panel.size).max(Vector2.ZERO))
-	square=Rect2(panel.position+Vector2(32,46)*sc,Vector2.ONE*204*sc)
+	square=Rect2(panel.position+Vector2(36,51)*sc,Vector2.ONE*196*sc)
 	o.draw_rect(panel,Color("101a29f7"))
 	o.draw_rect(panel,Color("526781"),false,1)
 	o.draw_rect(Rect2(panel.position,Vector2(panel.size.x,30*sc)),Color("25364a"))
-	label(o,panel.position+Vector2(10,20)*sc,"XY  ·  "+title,GREEN,223)
+	label(o,panel.position+Vector2(10,20)*sc,"XY  ·  "+title,GREEN,192 if can_pin() else 223)
+	if can_pin():
+		var icon=clips.host.workspace.icon("Pin")
+		var pinned=clips.host.workspace.desk.field_pinned(clips.figure,clips.selected)
+		o.draw_texture_rect(icon,Rect2(panel.position+Vector2(211,7)*sc,Vector2(16,16)*sc),false,GREEN if pinned else DIM)
 	label(o,panel.position+Vector2(246,20)*sc,"×")
+	var limits=bounds.map(func(v):return String.num(v,3).trim_suffix(".0"))
+	label(o,panel.position+Vector2(12,42)*sc,"X %s … %s     Y %s … %s"%limits,DIM,244)
 	o.draw_rect(square,Color("182639"))
 	o.draw_rect(square,Color("618097"),false,1)
-	for axis in [Vector2.RIGHT,Vector2.DOWN]:
-		o.draw_line(screen(-axis),screen(axis),Color("415871"),1)
-	field.at=[pos.x/100.0,pos.y/100.0]
+	pos=Field.clamp_point(bounds,pos)
+	Field.position(field,pos)
 	var weights=XY.weights(field)
 	if weights.size()==3:
 		var triangle=PackedVector2Array()
@@ -140,6 +150,11 @@ func draw(o):
 	for e in XY.edges(field):
 		var manual=field.manual.has([e.x,e.y])
 		o.draw_line(center(e.x),center(e.y),GREEN if manual else Color("71869e"),2.5 if manual else 1.4,true)
+	var zero=XY.normalize(field,0.0,0.0)
+	if absf(zero.x)<=1.0:
+		o.draw_line(screen(Vector2(zero.x,-1)),screen(Vector2(zero.x,1)),GREEN,1.5)
+	if absf(zero.y)<=1.0:
+		o.draw_line(screen(Vector2(-1,zero.y)),screen(Vector2(1,zero.y)),GREEN,1.5)
 	for i in field.points.size():
 		var c=center(i)
 		o.draw_circle(c,5.5*sc,GREEN if weights.get(i,0)>0 else DIM,true,-1,true)
@@ -149,14 +164,24 @@ func draw(o):
 	var at=screen(ghost if drag=="node" else XY.cursor(field).clamp(-Vector2.ONE,Vector2.ONE))
 	o.draw_circle(at,10*sc,GOLD,false,3,true)
 	o.draw_circle(at,2.5*sc,Color.WHITE)
-	label(o,panel.position+Vector2(12,271)*sc,L10n.t("X %d     Y %d      ·     %d поз")%[pos.x,pos.y,field.points.size()],GOLD)
+	label(o,panel.position+Vector2(12,271)*sc,L10n.pair("X %s   Y %s  ·  %d поз","X %s   Y %s  ·  %d poses")%[String.num(pos.x,3).trim_suffix(".0"),String.num(pos.y,3).trim_suffix(".0"),field.points.size()],GOLD,244)
 	if live:
 		label(o,panel.position+Vector2(12,290)*sc,L10n.t("Тянуть маркер · пауза X и Y"),GREEN,245)
 		return
 	for i in 3:label(o,panel.position+Vector2(12+84*i,290)*sc,[L10n.t("Точки"),L10n.t("Связи"),L10n.t("Автосетка")][i],GREEN if mode==i else DIM)
 
+func units(q):
+	return point_for(field,q)
+
+static func point_for(f,q):
+	var p=Field.to_units(f,q)
+	var step=1.0 if f.axes==Field.DEFAULT_AXES else 0.001
+	return Vector2(snappedf(p.x,step),snappedf(p.y,step))
+
 func seek(q):
-	var p=(q*100).round()
+	set_point(units(q))
+
+func set_point(p):
 	if motor_view():
 		var ui=clips.host.motors
 		for e in ui.entries:
@@ -224,16 +249,17 @@ func input(e):
 		if drag=="node" and selected>=0 and p.distance_to(press)>3:
 			var t=clips.track().duplicate(true)
 			var points=t.samples.keys()
-			var dest=(from_screen(p)*100).round()
+			var dest=units(from_screen(p))
 			if selected<points.size() and not t.samples.has(dest):
 				var old=points[selected]
 				t.samples[dest]=t.samples[old]
 				t.samples.erase(old)
 				points[selected]=dest
-				field.points[selected]=[dest.x/100.0,dest.y/100.0]
+				var q=XY.normalize(field,dest.x,dest.y)
+				field.points[selected]=[q.x,q.y]
 				XY.rebuild(field)
 				commit_mesh(t,points)
-				seek(dest/100.0)
+				seek(q)
 		drag=""
 		selected=-1 if mode==0 else selected
 		return true
@@ -241,6 +267,7 @@ func input(e):
 	var local=(p-panel.position)/sc
 	if local.y<31:
 		if local.x>233:enabled=false
+		elif local.x>=204 and can_pin():clips.host.workspace.desk.pin_field(clips.selected)
 		else:
 			drag="window"
 			press=p-panel.position

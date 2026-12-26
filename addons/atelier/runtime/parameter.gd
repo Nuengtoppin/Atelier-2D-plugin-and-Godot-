@@ -38,7 +38,7 @@ static func find_source(figure:Node,id:String):
 
 static func source_value(source)->float:
 	if source is Bone2D:return angle(source)
-	if source is Shared:return source.value
+	if source is Shared:return source.key_position()
 	return 0.0
 
 # Like vector keys, signed branches share an implicit neutral at zero.

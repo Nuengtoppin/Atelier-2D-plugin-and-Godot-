@@ -708,7 +708,7 @@ func leave_motion():
 	host.redraw_atelier()
 
 func gesture_active():
-	return (motion_visible() and (host.clips.pad.drag!="" or not host.clips.lane.drag.is_empty())) or not host.group_keys.drag.is_empty() or host.group_keys.scrubbing or host.keys.moving>=0 or host.keys.scrub or not host.workspace.desk.shared_drag.is_empty() or not host.surface.drag.is_empty() or host.influences.scrub or host.influences.dragging or not host.influences.heat.drag.is_empty() or not host.patch_tool.drag.is_empty() or host.joins.pick.button_pressed or host.warp_tool.index>=0 or host.weights.cage_pose.active() or host.weights.points.drag>=0 or not host.weights.before.is_empty() or host.pen.draft!=null or host.workspace.layers.primitive_drag or not host.nodes.links.pending.is_empty() or host.rig.moving!=null or host.rig.anchor!=null or host.nodes.drag!=null or host.picking.dragging_frame or not host.picking.pending_frame.is_empty() or not host.picking.trace.is_empty()
+	return (motion_visible() and (host.clips.pad.drag!="" or not host.clips.lane.drag.is_empty())) or not host.group_keys.drag.is_empty() or host.group_keys.scrubbing or host.keys.moving>=0 or host.keys.scrub or not host.workspace.desk.pairs.drag.is_empty() or not host.workspace.desk.shared_drag.is_empty() or not host.surface.drag.is_empty() or host.influences.scrub or host.influences.dragging or not host.influences.heat.drag.is_empty() or not host.patch_tool.drag.is_empty() or host.joins.pick.button_pressed or host.warp_tool.index>=0 or host.weights.cage_pose.active() or host.weights.points.drag>=0 or not host.weights.before.is_empty() or host.pen.draft!=null or host.workspace.layers.primitive_drag or not host.nodes.links.pending.is_empty() or host.rig.moving!=null or host.rig.anchor!=null or host.nodes.drag!=null or host.picking.dragging_frame or not host.picking.pending_frame.is_empty() or not host.picking.trace.is_empty()
 
 func cancel_gestures(reset_pose=false):
 	reference.cancel_sample()
@@ -730,6 +730,8 @@ func cancel_gestures(reset_pose=false):
 	if host.keys.moving>=0:host.keys.cancel()
 	if reset_pose:
 		host.keys.cancel_scrub()
+		host.workspace.desk.stop_xy()
+		host.workspace.desk.pairs.cancel()
 		host.workspace.desk.cancel_shared_drag()
 	host.warp_tool.cancel()
 	host.weights.cage_pose.stop(host.weights)
@@ -924,11 +926,16 @@ func refresh():
 			pose_driver.add_item(editor.source_name(a,token))
 			pose_driver.set_item_metadata(pose_driver.item_count-1,token)
 		pose_driver.select(drivers.find(editor.token))
-		var bone=editor.token!="@manual" and editor.Param.find_source(a.figure,editor.token) is Bone2D
-		pose_value.max_value=180 if bone else 100
-		pose_value.min_value=-pose_value.max_value
-		pose_value.suffix="°" if bone else "%"
-		pose_value.set_value_no_signal(editor.value(a,editor.token))
+		var src=editor.Param.find_source(a.figure,editor.token) if editor.token!="@manual" else null
+		if src is Art.Param.Shared:
+			preload("parameter_slider.gd").limits(pose_value,src.domain[0],src.domain[2],src.increment())
+			pose_value.suffix=src.unit()
+			pose_value.set_value_no_signal(src.value)
+		else:
+			var limit=180 if src is Bone2D else 100
+			preload("parameter_slider.gd").limits(pose_value,-limit,limit,1)
+			pose_value.suffix="°" if src is Bone2D else "%"
+			pose_value.set_value_no_signal(editor.value(a,editor.token))
 		pose_driver.disabled=pose_mode.disabled
 		pose_value.editable=not pose_mode.disabled
 		paths.disabled=pose_mode.disabled
@@ -1018,6 +1025,14 @@ func preview_blocked_for_magnet():
 
 func route(e):
 	if not active or not is_instance_valid(current_scene):return false
+	if not host.workspace.desk.pairs.drag.is_empty() and e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE:
+		host.workspace.desk.pairs.cancel()
+		return true
+	if not motion_visible() and is_instance_valid(host.workspace.desk.xy_preview):
+		if e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE:
+			host.workspace.desk.stop_xy()
+			return true
+		if e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_LEFT:host.workspace.desk.stop_xy()
 	if reference.sample_input(e):return true
 	var g=host.group_keys
 	var k=host.keys

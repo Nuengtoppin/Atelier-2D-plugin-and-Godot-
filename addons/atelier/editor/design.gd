@@ -5,6 +5,7 @@ const L10n = preload("localization.gd")
 const Art=preload("../runtime/art.gd")
 const Param=preload("../runtime/parameter.gd")
 const FX=preload("../runtime/effects.gd")
+const ParameterSlider=preload("parameter_slider.gd")
 const MINT=Color("69dfc4")
 const DIM=Color("aebfd1")
 var host
@@ -42,7 +43,19 @@ var pin_rows=VBoxContainer.new()
 var pin_widgets={}
 var pin_signature=""
 var pin_state={}
-var pin_hidden=false
+var hidden_pins={}
+
+const Controller=preload("../runtime/motion/controller.gd")
+const Field=Controller.Field
+const XYPin=preload("xy_pin.gd")
+var pairs=preload("figure_xy.gd").new()
+var xy_pins={}
+var xy_owner=""
+var xy_state={}
+var xy_preview
+var field_box=VBoxContainer.new()
+var field_widgets={}
+var field_signature=""
 
 func menu(caption,entries):
 	var b=MenuButton.new()
@@ -148,9 +161,11 @@ func setup():
 	scope.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	snapshot=button(bar,L10n.t("Снимок"),L10n.t("Запомнить видимые значения до закрытия проекта. Стрелка у строки вернёт одно значение."),remember)
 	snapshot.icon=host.workspace.icon("Camera2D")
-	create_control=button(box,L10n.pair("+ Параметр","+ Parameter"),L10n.pair("Создать общий ползунок для выделенных рисунков","Create a shared slider for the selected artwork"),new_shared)
-	create_control.icon=host.workspace.icon("Add")
-	pin_toggle=button(box,L10n.pair("Ползунки на холсте","Canvas sliders"),L10n.pair("Показать или скрыть закреплённые ползунки","Show or hide pinned sliders"),func():pin_hidden=not pin_hidden;refresh_pins())
+	var create_bar=HBoxContainer.new()
+	box.add_child(create_bar)
+	create_control=button(create_bar,L10n.pair("+ Параметр","+ Parameter"),L10n.pair("Создать общий ползунок для выделенных рисунков","Create a shared slider for the selected artwork"),new_shared)
+	create_control.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	pin_toggle=button(box,L10n.pair("Ползунки на холсте","Canvas sliders"),L10n.pair("Показать или скрыть закреплённые ползунки","Show or hide pinned sliders"),toggle_pin_visibility)
 	pin_toggle.hide()
 	var jump=HBoxContainer.new()
 	box.add_child(jump)
@@ -168,7 +183,9 @@ func setup():
 	var sheet=VBoxContainer.new()
 	sheet.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	scroll.add_child(sheet)
+	pairs.setup(host,create_bar,sheet)
 	sheet.add_child(shared_box)
+	sheet.add_child(field_box)
 	advanced.text=L10n.pair("Подробные дорожки","Detailed tracks")
 	advanced.tooltip_text=L10n.pair("Показать отдельные дорожки формы и источники","Show internal shape tracks and sources")
 	advanced.toggled.connect(func(_value):schedule())
@@ -185,6 +202,9 @@ func setup():
 	schedule()
 
 func close():
+	pairs.close()
+	stop_xy()
+	sync_xy_cards("",[])
 	cancel_shared_drag()
 	if is_instance_valid(pin_box):pin_box.queue_free()
 	alive=false
@@ -314,13 +334,12 @@ func add_track(t):
 	title.custom_minimum_size.x=89*scale
 	title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	title.add_theme_font_size_override("font_size",int(13*scale))
-	var slider=HSlider.new()
+	var slider=ParameterSlider.new()
 	slider.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	slider.min_value=-100 if t.manual else -180
 	slider.max_value=-slider.min_value
 	slider.step=1
-	slider.tick_count=3
-	slider.tooltip_text=L10n.t("Поза · в центре основа. Перетащите для изменения.")
+	slider.tooltip_text=L10n.pair("Бирюзовая риска — основа, жёлтые — ключи","Mint marks the rest pose, gold marks the keys")
 	slider.drag_started.connect(start.bind(t))
 	slider.value_changed.connect(adjust.bind(t))
 	slider.drag_ended.connect(finish.bind(t))
@@ -407,7 +426,7 @@ func refresh():
 	shared_box.visible=true
 	refresh_shared()
 	advanced.visible=not fx and not xy
-	rows.visible=fx or xy or advanced.button_pressed or shared_source_list.is_empty()
+	rows.visible=fx or xy or advanced.button_pressed or (shared_source_list.is_empty() and pairs.items.is_empty())
 	if xy:
 		poses(host.clips)
 		return
@@ -436,11 +455,13 @@ func refresh():
 	var k=host.keys
 	var preview=host.motors.is_visible_in_tree() or host.clips.is_visible_in_tree()
 	var held=host.workspace.key_held()
-	scope.text=(L10n.t("Выбор") if scope.button_pressed else L10n.t("Все"))+"  ·  "+str(shared_source_list.size() if not shared_source_list.is_empty() else keys.size())
+	scope.text=(L10n.t("Выбор") if scope.button_pressed else L10n.t("Все"))+"  ·  "+str(shared_source_list.size()+pairs.items.size() if shared_source_list or pairs.items else keys.size())
 	snapshot.disabled=preview or held or not keys
 	info.text=L10n.t("Ключ приостановлен · только чтение") if host.workspace.key_held() else (L10n.t("Просмотр  ·  текущая поза") if preview else L10n.t("Параметры фигуры"))
-	note.text=L10n.pair("Выберите рисунки → + Параметр","Select artwork → + Parameter") if shared_source_list.is_empty() and not keys else L10n.pair("Имя → ключи · меню → на холст, анимация","Name → keys · menu → pin, animate")
+	note.text=L10n.pair("Выберите рисунки → + Параметр","Select artwork → + Parameter") if shared_source_list.is_empty() and not pairs.items and not keys else L10n.pair("Имя → ключи · меню → на холст, анимация","Name → keys · menu → pin, animate")
 	if preview:note.text=L10n.pair("Предпросмотр управляет позой; выйдите для ручной правки","Preview owns the pose; exit to adjust manually")
+	if pairs.items and not preview:note.text=L10n.pair("XY · точка — поза, ⋯ — правка осей","XY · drag to pose, ⋯ to edit axes")
+	if pairs.items and host.clips.is_visible_in_tree():note.text=L10n.pair("Поза → Ключ XY в текущем кадре","Set pose → Key XY at this frame")
 	for t in visible_tracks:
 		if not is_instance_valid(t.node):continue
 		var controls=widgets[t.key]
@@ -454,6 +475,9 @@ func refresh():
 		controls[0].flat=not active
 		var blocked=host.workspace.layers.protected(t.node)
 		controls[0].disabled=held or blocked
+		var marks=t.node.parameters[t.token].tracks[t.shape].keys()
+		marks.append(0)
+		controls[1].set_marks(marks)
 		controls[1].editable=x!=null and not preview and not held and not blocked
 		controls[4].disabled=x==null or held or blocked
 		if x!=null and t.key!=drag and not preview:controls[1].set_value_no_signal(x)
@@ -546,7 +570,7 @@ func poses(c):
 	for i in c.stops.item_count:
 		if c.stops.get_item_metadata(i) is Vector2:points.append(c.stops.get_item_metadata(i))
 	var pos=Vector2(c.x.value,c.y.value)
-	info.text=L10n.t("Поле XY    ·    X %d    Y %d")%[pos.x,pos.y]
+	info.text=L10n.pair("Поле XY","XY field")+"  ·  X "+str(pos.x)+"   Y "+str(pos.y)
 	note.text=L10n.t("Выбор позы не меняет ключи")
 	var sig="xy"+str([c.selected,c.targets.selected,points])
 	if sig!=signature:
@@ -564,7 +588,7 @@ func poses(c):
 		grid.columns=3 if points.size()==9 else 2
 		rows.add_child(grid)
 		for p in order:
-			var b=button(grid,"%d, %d"%[p.x,p.y],L10n.t("Выбрать позу ")+str(p),c.jump.bind(points.find(p)))
+			var b=button(grid,"%s, %s"%[p.x,p.y],L10n.t("Выбрать позу ")+str(p),c.jump.bind(points.find(p)))
 			b.add_theme_font_size_override("font_size",int(12*scale))
 			b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 			b.clip_text=true
@@ -653,6 +677,7 @@ func refresh_shared():
 	if is_instance_valid(root):
 		for n in root.find_children("*","",true,false):
 			if not n is Param.Shared or Param.source_figure(n)!=root or Param.find_source(root,str(n.get_meta(Param.ID,"")))!=n:continue
+			if not pairs.individually_visible(n):continue
 			var users=shared_targets(n)
 			if not scope.button_pressed or users.any(func(a):return selected.any(func(s):return s==a or s==n or s.is_ancestor_of(a))):
 				list.append(n)
@@ -674,16 +699,15 @@ func refresh_shared():
 			shared_box.add_child(group)
 			var row=HBoxContainer.new()
 			group.add_child(row)
-			var name=button(row,n.parameter_title,L10n.t("Открыть все рисунки этого параметра"),shared_edit.bind(n))
+			var name=button(group,n.parameter_title,L10n.t("Открыть все рисунки этого параметра"),shared_edit.bind(n))
+			group.move_child(name,0)
+			name.alignment=HORIZONTAL_ALIGNMENT_LEFT
 			name.flat=true
 			name.clip_text=true
 			name.custom_minimum_size.x=65*scale
 			name.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-			var slider=HSlider.new()
-			slider.min_value=-100
-			slider.max_value=100
-			slider.step=1
-			slider.tick_count=3
+			var slider=ParameterSlider.new()
+			slider.configure(n)
 			slider.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 			slider.drag_started.connect(shared_start.bind(n))
 			slider.value_changed.connect(shared_adjust.bind(n))
@@ -698,9 +722,10 @@ func refresh_shared():
 			menu.tooltip_text=L10n.pair("Действия параметра","Parameter actions")
 			row.add_child(menu)
 			var popup=menu.get_popup()
-			for action in [L10n.pair("Править ключи","Edit keys"),L10n.pair("Назначить выбранным","Assign to selected"),L10n.pair("Выбрать связанные рисунки","Select affected artwork"),L10n.pair("На таймлайн","Animate"),L10n.pair("Закрепить на холсте","Pin on canvas"),L10n.pair("В нейтраль","Reset to neutral"),L10n.pair("Моторчик","Motor")]:
+			for action in [L10n.pair("Править ключи","Edit keys"),L10n.pair("Назначить выбранным","Assign to selected"),L10n.pair("Выбрать связанные рисунки","Select affected artwork"),L10n.pair("На таймлайн","Animate"),L10n.pair("Закрепить на холсте","Pin on canvas"),L10n.pair("В нейтраль","Reset to neutral"),L10n.pair("Моторчик","Motor"),L10n.pair("Объединить в XY…","Pair as XY…")]:
 				popup.add_item(action)
 			popup.set_item_as_checkable(4,true)
+			popup.set_item_checked(4,is_pinned(n))
 			menu.about_to_popup.connect(func():update_shared_menu(popup,n))
 			popup.id_pressed.connect(func(i):shared_command(i,n))
 			var marks=label(group,"")
@@ -713,12 +738,15 @@ func refresh_shared():
 		var controls=shared_widgets[n]
 		var count=shared_targets(n).size()
 		controls[0].text=n.parameter_title+" ("+str(count)+")"
+		controls[0].tooltip_text=controls[0].text+" · "+L10n.t("Открыть все рисунки этого параметра")
 		controls[0].disabled=not shared_ok(n) and not (host.group_keys.active and host.group_keys.bone==n)
 		controls[1].editable=shared_ok(n)
 		controls[1].set_value_no_signal(n.value)
-		controls[2].text=str(roundi(n.value))+"%"
+		controls[2].text=n.caption()
 		var marks=shared_marks(n)
-		controls[4].text=L10n.pair("Ключи: ","Keys: ")+", ".join(marks)
+		controls[1].set_marks(marks,n.domain[1])
+		controls[1].tooltip_text=scale_tip(n)
+		controls[4].text=L10n.pair("Ключи: ","Keys: ")+", ".join(marks.map(func(v):return String.num(v,3).trim_suffix(".0")))
 		controls[4].tooltip_text=controls[4].text
 
 func can_new_shared():
@@ -748,9 +776,10 @@ func shared_marks(n):
 			for k in channel.get("samples",{}):
 				if not values.has(k):values.append(k)
 	values.sort()
-	var result=PackedStringArray()
-	for k in values:result.append(str(k))
-	return result
+	return values.map(n.display_value)
+
+func scale_tip(n):
+	return L10n.pair("От %s до %s · нейтраль %s · жёлтые риски — ключи","%s to %s · neutral %s · gold marks the keys")%[n.domain[0],n.domain[2],n.domain[1]]
 
 func update_shared_menu(popup,n):
 	var ok=shared_ok(n)
@@ -761,6 +790,7 @@ func update_shared_menu(popup,n):
 	popup.set_item_checked(4,is_pinned(n))
 	popup.set_item_disabled(5,not ok or host.group_keys.active)
 	popup.set_item_disabled(6,not ok or host.group_keys.active)
+	popup.set_item_disabled(7,not ok or not pairs.available(Param.source_figure(n)).has(n))
 
 func shared_command(i,n):
 	if not is_instance_valid(n):return
@@ -785,11 +815,278 @@ func shared_command(i,n):
 			activate("clips")
 			host.clips.channels.select_parameter(n)
 		5:
-			if not host.group_keys.active:shared_adjust(0,n)
+			if not host.group_keys.active:shared_adjust(n.domain[1],n)
 		6:
 			if host.group_keys.active:return
 			host.motors.request=[n,"shared"]
 			activate("motors")
+		7:pairs.open(n)
+
+# One XY input pair per clip, even when it drives several drawings.
+func xy_controller(root):
+	var result
+	if is_instance_valid(root):
+		for child in root.get_children():
+			if child is Controller:result=child
+	return result
+
+func xy_layout(root):
+	var key=pin_key(root)
+	if key=="":return {"pins":[],"positions":{}}
+	if not xy_state.has(key):
+		var data=EditorInterface.get_editor_settings().get_project_metadata("atelier_pinned_xy",key,{})
+		# Migrate the original single-card preference in place on the next save.
+		if not data.has("pins"):
+			var id=data.get("clip","")
+			var positions={}
+			if id!="" and data.get("position") is Vector2:positions[id]=data.position
+			data={"pins":[id] if id!="" else [],"positions":positions}
+		xy_state[key]=data
+	return xy_state[key]
+
+func field_pinned(root,id):
+	return xy_layout(root).pins.has(id)
+
+func save_xy(root):
+	var key=pin_key(root)
+	if key!="" and EditorInterface.get_edited_scene_root().scene_file_path!="":
+		EditorInterface.get_editor_settings().set_project_metadata("atelier_pinned_xy",key,xy_state[key])
+
+func obstacles():
+	var result=[]
+	if pin_box.visible:result.append(pin_box.get_rect())
+	var pad=host.clips.pad
+	if pad.active() and pad.panel.has_area():result.append(pad.panel)
+	return result
+
+func move_xy(id):
+	var root=shared_current_figure()
+	if xy_owner!=pin_key(root) or not field_pinned(root,id):return
+	var pin=xy_pins[id]
+	var occupied=obstacles()
+	for other in xy_pins.values():
+		if other!=pin and other.visible:occupied.append(other.get_rect())
+	var wanted=pin.position/scale
+	if pin.arrange(host.edit_screen.canvas.size,scale,wanted,occupied):
+		xy_layout(root).positions[id]=pin.position/scale
+		save_xy(root)
+	refresh_pins()
+
+func stop_xy():
+	for pin in xy_pins.values():
+		if is_instance_valid(pin) and not pin.pair:pin.drag=""
+	if is_instance_valid(xy_preview):
+		xy_preview.clear_fields()
+		host.redraw_atelier()
+	xy_preview=null
+
+func unpin_field(id):
+	var root=shared_current_figure()
+	if not field_pinned(root,id):return
+	xy_layout(root).pins.erase(id)
+	save_xy(root)
+	if is_instance_valid(xy_preview) and xy_preview==xy_controller(root):
+		xy_preview.release_field(id)
+		if xy_preview.field_players.is_empty():xy_preview=null
+		host.redraw_atelier()
+	refresh_pins()
+	schedule()
+
+func restore_fields(motor,points):
+	if not can_seek_xy(motor):return
+	for id in points:
+		if field_pinned(motor.get_parent(),id) and motor.preview_field(id,points[id]):xy_preview=motor
+	host.redraw_atelier()
+
+func pin_field(id):
+	var root=shared_current_figure()
+	var motor=xy_controller(root)
+	if pin_key(root)=="":return
+	if not pairs.items.has(id) and (not is_instance_valid(motor) or not motor.clips.has(id)):return
+	var c=host.clips
+	var collapse=host.edit_screen.active and c.is_visible_in_tree() and c.motor==motor and c.selected==id and c.pad.active()
+	var layout=xy_layout(root)
+	if not layout.pins.has(id):layout.pins.append(id)
+	if collapse:
+		var points=motor.field_points()
+		points[id]=Vector2(c.x.value,c.y.value)
+		host.edit_screen.leave_motion()
+		restore_fields(motor,points)
+	refresh_pins()
+	save_xy(root)
+	schedule()
+
+func toggle_field(id):
+	if field_pinned(shared_current_figure(),id):unpin_field(id)
+	else:pin_field(id)
+
+func open_field(id):
+	if pairs.items.has(id):
+		show_dock()
+		return
+	var root=shared_current_figure()
+	var motor=xy_controller(root)
+	if not is_instance_valid(motor) or not motor.clips.has(id) or host.edit_screen.gesture_active():return
+	var c=host.clips
+	# Switching pages stops the player. Hand the chosen input to the full
+	# field, then reapply the other pinned inputs alongside that clip.
+	var points=motor.field_points()
+	if c.is_visible_in_tree() and c.motor==motor and field_pinned(root,c.selected):
+		points[c.selected]=Vector2(c.x.value,c.y.value)
+	var p=points.get(id,Vector2.ZERO)
+	points.erase(id)
+	if not c.is_visible_in_tree():
+		if not host.workspace.layers.guard("clips"):return
+		host.workspace.run("clips")
+	elif c.protect_clock():return
+	if not c.is_visible_in_tree() or c.motor!=motor:return
+	if c.selected!=id:
+		c.stop()
+		c.selected=id
+		c.sync()
+	for i in c.entries.size():
+		var entry=c.entries[i]
+		var key=str(entry.node.get_meta(Controller.UID,""))+"/"+entry.kind
+		if motor.clips[id].tracks.get(key,{}).get("source")=="xy":
+			c.targets.select(i)
+			c.open_pad(Field.clamp_point(c.xy_bounds(),p))
+			restore_fields(motor,points)
+			schedule()
+			return
+
+func refresh_fields(root,motor):
+	var ids=[]
+	if is_instance_valid(motor):
+		for id in motor.clips:
+			if motor.clips[id].get("tracks",{}).values().any(func(t):return t.source=="xy"):ids.append(id)
+	var sig=str([motor,ids])
+	if sig!=field_signature:
+		field_signature=sig
+		for child in field_box.get_children():
+			field_box.remove_child(child)
+			child.queue_free()
+		field_widgets.clear()
+		if ids:label(field_box,L10n.pair("Поля XY клипов","Clip XY fields")).modulate=MINT
+		for id in ids:
+			var row=HBoxContainer.new()
+			field_box.add_child(row)
+			var link=button(row,id,L10n.t("Поле XY")+" · "+id,open_field.bind(id))
+			link.flat=true
+			link.clip_text=true
+			link.alignment=HORIZONTAL_ALIGNMENT_LEFT
+			link.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+			var pin=button(row,"","",toggle_field.bind(id))
+			pin.icon=host.workspace.icon("Pin")
+			pin.toggle_mode=true
+			field_widgets[id]=pin
+	field_box.visible=not ids.is_empty()
+	for id in ids:
+		var b=field_widgets[id]
+		var pinned=field_pinned(root,id)
+		b.set_pressed_no_signal(pinned)
+		b.modulate=MINT if pinned else Color.WHITE
+		b.tooltip_text=L10n.pair("Открепить XY","Unpin XY") if pinned else L10n.pair("Закрепить XY на холсте","Pin XY on canvas")
+
+func can_seek_xy(motor):
+	if not is_instance_valid(motor) or not host.edit_screen.active or motor.get_parent()!=shared_current_figure():return false
+	var c=host.clips
+	if host.motors.is_visible_in_tree() or host.edit_screen.gesture_active() or host.rig.has_preview():return false
+	if c.is_visible_in_tree():return c.motor==motor and c.source.selected==1 and not c.protect_clock()
+	return not motor.player and motor.active_motors.is_empty() and host.workspace.layers.pose_lock_reason()=="" and not host.workspace.layers.protected(motor.get_parent(),true)
+
+func seek_xy(p,id):
+	var root=shared_current_figure()
+	var motor=xy_controller(root)
+	if xy_owner!=pin_key(root) or not field_pinned(root,id) or not can_seek_xy(motor) or not motor.clips.has(id):return
+	var pin=xy_pins.get(id)
+	if not is_instance_valid(pin) or not pin.visible:return
+	p=Field.clamp_point(Field.bounds(motor.clips[id]),p)
+	if host.clips.is_visible_in_tree() and host.clips.selected==id:
+		host.clips.pad.set_point(p)
+	else:
+		if not motor.preview_field(id,p):return
+		xy_preview=motor
+		host.redraw_atelier()
+	pin.point=p
+	pin.queue_redraw()
+
+func sync_xy_cards(key,ids):
+	for id in xy_pins.keys():
+		if key==xy_owner and ids.has(id):continue
+		var pin=xy_pins[id]
+		if is_instance_valid(pin):
+			pin.hide()
+			pin.queue_free()
+		xy_pins.erase(id)
+	xy_owner=key
+	for id in ids:
+		if xy_pins.has(id):continue
+		var pin=XYPin.new()
+		pin.hide()
+		host.edit_screen.canvas.add_child(pin)
+		pin.unpin.connect(unpin_field.bind(id))
+		if pairs.items.has(id):pairs.connect_pad(pin,id)
+		else:pin.changed.connect(seek_xy.bind(id))
+		pin.moved.connect(move_xy.bind(id))
+		pin.expand.connect(open_field.bind(id))
+		xy_pins[id]=pin
+
+func refresh_xy(root):
+	var motor=xy_controller(root)
+	var key=pin_key(root)
+	var c=host.clips
+	pairs.resolve(root)
+	if dock.is_visible_in_tree():
+		pairs.refresh()
+		refresh_fields(root,motor)
+	if xy_owner!=key or (is_instance_valid(xy_preview) and xy_preview!=motor):stop_xy()
+	var layout=xy_layout(root)
+	var ids=layout.pins.filter(func(id):return pairs.items.has(id) or (is_instance_valid(motor) and motor.clips.has(id)))
+	sync_xy_cards(key,ids)
+	var timeline=c.is_visible_in_tree()
+	var blocked=timeline and (c.source.selected!=1 or c.motor!=motor)
+	var show_clips=is_instance_valid(motor) and not host.motors.is_visible_in_tree() and not blocked
+	if not host.edit_screen.active or xy_pins.is_empty():
+		stop_xy()
+		for pin in xy_pins.values():pin.hide()
+		return
+	var enabled=show_clips and can_seek_xy(motor)
+	if is_instance_valid(xy_preview):
+		if not show_clips:stop_xy()
+		elif motor.field_players.is_empty():xy_preview=null
+		elif not enabled and shared_drag.is_empty() and not pairs.drag and not timeline:stop_xy()
+	var occupied=obstacles()
+	var points=motor.field_points() if show_clips else {}
+	for id in ids:
+		var pin=xy_pins[id]
+		var full=timeline and c.selected==id
+		var linked=pairs.items.has(id)
+		var clip=motor.clips.get(id,{}) if show_clips else {}
+		var marks={}
+		if not linked:
+			if not clip or (full and c.pad.active()):
+				pin.hide()
+				continue
+			for t in clip.tracks.values():
+				if t.source=="xy":
+					for p in t.samples:marks[p]=true
+			if marks.is_empty():
+				pin.hide()
+				continue
+		var saved=layout.positions.get(id)
+		if not pin.arrange(host.edit_screen.canvas.size,scale,saved,occupied):
+			pin.hide()
+			continue
+		if saved==null:
+			layout.positions[id]=pin.position/scale
+			saved=layout.positions[id]
+		# Reserve the original slot while dragging so neighbours never jump.
+		occupied.append(Rect2(saved*scale,pin.size) if pin.drag=="window" else pin.get_rect())
+		if linked:
+			pairs.update_pad(pin,id,pairs.editable(id))
+			continue
+		var point=Vector2(c.x.value,c.y.value) if full else points.get(id,Vector2.ZERO)
+		pin.show_field(id,Field.bounds(clip),marks.keys(),point,enabled)
 
 func pin_key(root):
 	var scene=EditorInterface.get_edited_scene_root()
@@ -811,14 +1108,55 @@ func toggle_pin(n):
 	var root=Param.source_figure(n)
 	var key=pin_key(root)
 	if key=="" or Param.find_source(root,str(n.get_meta(Param.ID,"")))!=n:return
-	var ids=pins_for(root)
+	var ids=pins_for(root).duplicate()
 	var id=str(n.get_meta(Param.ID,""))
 	if ids.has(id):ids.erase(id)
 	else:ids.append(id)
+	set_pins(root,ids)
+
+func set_pins(root,ids):
+	var key=pin_key(root)
+	if key=="":return
 	pin_state[key]=ids
 	if EditorInterface.get_edited_scene_root().scene_file_path!="":EditorInterface.get_editor_settings().set_project_metadata("atelier_pinned_parameters",key,ids)
-	pin_hidden=false
+	hidden_pins.erase(key)
+	for n in shared_widgets:
+		if is_instance_valid(n) and Param.source_figure(n)==root:
+			shared_widgets[n][3].get_popup().set_item_checked(4,is_pinned(n))
 	refresh_pins()
+
+func toggle_pin_visibility():
+	var key=pin_key(shared_current_figure())
+	if key=="":return
+	if hidden_pins.has(key):hidden_pins.erase(key)
+	else:hidden_pins[key]=true
+	refresh_pins()
+
+func compact_pin_button(b):
+	b.flat=true
+	b.add_theme_color_override("font_color",DIM)
+	b.focus_mode=Control.FOCUS_NONE
+	b.add_theme_font_size_override("font_size",roundi(14*scale))
+	for state in ["normal","hover","pressed","hover_pressed","disabled"]:
+		var style=b.get_theme_stylebox(state).duplicate()
+		style.set_content_margin_all(0)
+		b.add_theme_stylebox_override(state,style)
+	b.custom_minimum_size=Vector2(22,24)*scale
+
+func pin_menu(row,root):
+	var menu=MenuButton.new()
+	menu.text="⋯"
+	menu.tooltip_text=L10n.pair("Закреплённые ползунки","Pinned sliders")
+	compact_pin_button(menu)
+	row.add_child(menu)
+	var popup=menu.get_popup()
+	popup.add_item(L10n.pair("Скрыть панель","Hide panel"))
+	popup.add_item(L10n.pair("Закрыть панель и открепить все ползунки","Close panel and unpin all sliders"))
+	popup.index_pressed.connect(func(i):
+		if not is_instance_valid(root) or shared_current_figure()!=root:return
+		if i==0:toggle_pin_visibility()
+		elif i==1:set_pins(root,[]))
+	return menu
 
 func setup_pins():
 	var canvas=host.edit_screen.canvas
@@ -826,16 +1164,24 @@ func setup_pins():
 	canvas.add_child(pin_box)
 	pin_box.name="PinnedParameters"
 	pin_box.mouse_filter=Control.MOUSE_FILTER_STOP
+	pin_box.mouse_force_pass_scroll_events=false
+	pin_rows.add_theme_constant_override("separation",0)
+	var style=XYPin.panel_style(scale)
+	style.set_content_margin_all(3*scale)
+	pin_box.add_theme_stylebox_override("panel",style)
 	pin_box.add_child(pin_rows)
 	pin_box.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
 	pin_box.position=Vector2(12,12)*scale
-	pin_box.custom_minimum_size.x=238*scale
 	pin_box.hide()
 
 func refresh_pins():
 	if not alive or not is_instance_valid(host.edit_screen.canvas) or not host.edit_screen.canvas.is_inside_tree():return
 	if pin_box.get_parent()==null:setup_pins()
 	var root=shared_current_figure()
+	refresh_sliders(root)
+	refresh_xy(root)
+
+func refresh_sliders(root):
 	var list=[]
 	if host.edit_screen.active and is_instance_valid(root):
 		for id in pins_for(root):
@@ -848,42 +1194,70 @@ func refresh_pins():
 			pin_rows.remove_child(c)
 			c.queue_free()
 		pin_widgets.clear()
-		if not list.is_empty():
-			var header=HBoxContainer.new()
-			pin_rows.add_child(header)
-			label(header,L10n.pair("Параметры","Parameters")).modulate=MINT
-			button(header,"×",L10n.pair("Скрыть закреплённые ползунки","Hide pinned sliders"),func():pin_hidden=true;pin_box.hide())
+		var menu
 		for n in list:
 			var row=HBoxContainer.new()
+			row.add_theme_constant_override("separation",roundi(3*scale))
 			pin_rows.add_child(row)
+			# One menu for the stack, inline with the first slider.
+			if not menu:menu=pin_menu(row,root)
+			else:
+				var spacer=Control.new()
+				spacer.custom_minimum_size.x=menu.get_combined_minimum_size().x
+				row.add_child(spacer)
 			var t=label(row,n.parameter_title)
-			t.custom_minimum_size.x=76*scale
+			t.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
+			t.add_theme_color_override("font_color",Color("e5eef7"))
+			t.add_theme_font_size_override("font_size",roundi(13*scale))
+			t.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 			t.tooltip_text=n.parameter_title
-			var slider=HSlider.new()
+			var slider=ParameterSlider.new()
 			slider.focus_mode=Control.FOCUS_NONE
+			slider.scrollable=false
+			slider.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 			slider.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-			slider.custom_minimum_size.x=96*scale
-			slider.min_value=-100
-			slider.max_value=100
-			slider.step=1
-			slider.tick_count=3
+			slider.custom_minimum_size.x=76*scale
+			slider.configure(n)
 			slider.drag_started.connect(shared_start.bind(n))
 			slider.value_changed.connect(shared_adjust.bind(n))
 			slider.drag_ended.connect(shared_finish.bind(n))
 			row.add_child(slider)
 			var v=Label.new()
-			v.custom_minimum_size.x=45*scale
+			v.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
+			v.add_theme_color_override("font_color",MINT)
+			v.add_theme_font_size_override("font_size",roundi(12*scale))
+			v.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+			v.custom_minimum_size.x=42*scale
 			row.add_child(v)
-			button(row,"×",L10n.pair("Открепить","Unpin"),toggle_pin.bind(n))
-			pin_widgets[n]=[slider,v]
-	pin_box.visible=not list.is_empty() and not pin_hidden and host.edit_screen.canvas.size.x>=290*scale
+			var unpin=button(row,"×",L10n.pair("Открепить","Unpin"),toggle_pin.bind(n))
+			compact_pin_button(unpin)
+			pin_widgets[n]=[slider,v,t]
+		pin_box.reset_size.call_deferred()
 	pin_toggle.visible=not list.is_empty()
+	if list.is_empty():
+		pin_box.hide()
+		return
+	var pin_hidden=hidden_pins.has(pin_key(root))
+	var width=minf(284*scale,host.edit_screen.canvas.size.x-2*pin_box.position.x)
+	if not is_equal_approx(pin_box.custom_minimum_size.x,width):
+		pin_box.custom_minimum_size.x=maxf(0,width)
+		pin_box.reset_size()
+	# A disabled slider must never intercept input meant for the XY pad.
+	var pad=host.clips.pad
+	var overlap=host.edit_screen.motion_visible() and pad.active() and pad.panel.intersects(pin_box.get_rect())
+	pin_box.visible=not pin_hidden and not overlap and width>=216*scale
+	pin_toggle.visible=not overlap
 	pin_toggle.text=L10n.pair("Показать ползунки на холсте","Show canvas sliders") if pin_hidden else L10n.pair("Скрыть ползунки на холсте","Hide canvas sliders")
 	for n in list:
 		var w=pin_widgets[n]
+		w[2].text=n.parameter_title
+		w[2].tooltip_text=n.parameter_title
 		w[0].editable=shared_ok(n)
 		w[0].set_value_no_signal(n.value)
-		w[1].text=str(roundi(n.value))+"%"
+		w[1].text=n.caption()
+		w[1].tooltip_text=w[1].text
+		w[0].set_marks(shared_marks(n),n.domain[1])
+		w[0].tooltip_text=scale_tip(n)
 
 func refresh_effect_preview(control):
 	if not is_instance_valid(host):return

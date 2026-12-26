@@ -100,6 +100,8 @@ func options():
 	if target.selected<0:return
 	var n=ui.figure.get_node_or_null(paths[target.selected])
 	if not n:return
+	if id=="parameter":preload("parameter_slider.gd").limits(numeric,n.domain[0],n.domain[2],minf(0.1,n.increment()))
+	else:preload("parameter_slider.gd").limits(numeric,-100000,100000,0.1)
 	match id:
 		"drawing":
 			choices.add_item(L10n.t("Пустой кадр"))
@@ -125,7 +127,6 @@ func input_value():
 		"event":return marker.text.strip_edges()
 		"audio":return stream
 		"alpha":return clampf(numeric.value,0,100)
-		"parameter":return clampf(numeric.value,-100,100)
 		_:return numeric.value
 
 func time():
@@ -135,6 +136,47 @@ func time():
 
 func remove_key():
 	write_key(true)
+
+func write_parameters(sources,remove=false):
+	if sources.is_empty() or ui.protect_clock() or not clip():return
+	var data=ui.motor.clips.duplicate(true)
+	var c=data[ui.selected]
+	if not c.has("channels"):c.channels=[]
+	var at=time()
+	var written=-1
+	var scene=EditorInterface.get_edited_scene_root()
+	for n in sources:
+		if not is_instance_valid(n) or not n is Types.Shared or n.owner!=scene or not ui.figure.is_ancestor_of(n) or ui.host.workspace.layers.protected(n):return
+		var path=str(ui.figure.get_path_to(n))
+		var i=c.channels.find_custom(func(t):return t.kind=="parameter" and str(t.path)==path)
+		if i<0:
+			if remove:continue
+			i=c.channels.size()
+			c.channels.append({"kind":"parameter","path":path,"label":ui.host.workspace.desk.pairs.axis_name(n),"keys":{}})
+		var keys=c.channels[i]["keys"]
+		var time_key=at
+		for old in keys:
+			if absf(at-old)<0.000001:
+				time_key=old
+				break
+		if remove:
+			if not keys.erase(time_key):continue
+			if keys.is_empty():c.channels.remove_at(i)
+		else:keys[time_key]=n.value
+		written=i
+	if written<0:return
+	# Keying just the gaze must not throw away a pending head pose.
+	var pending={}
+	for other in ui.parameter_preview:
+		if is_instance_valid(other) and not sources.has(other):pending[other]=other.value
+	ui.commit(data,L10n.pair("Снять ключ XY","Remove XY key") if remove else L10n.pair("Ключ XY","Key XY"))
+	if not remove:pick(written,null)
+	ui.seek(at)
+	for n in pending:
+		ui.preview_parameter(n)
+		n.value=pending[n]
+	ui.host.redraw_atelier()
+	ui.host.workspace.desk.schedule()
 
 func write_key(remove=false):
 	if ui.protect_clock() or not clip():return
@@ -235,7 +277,7 @@ func append_rows(rows):
 		marks.sort()
 		var v=Types.sample(t,ui.seconds.value)
 		var txt="—" if v==null else str(v)
-		if v is float:txt=str(snappedf(v,0.01))
+		if v is float:txt=String.num(v,3 if t.kind=="parameter" else 2)
 		if v is AudioStream:txt=sound_name(v)
 		if v is Color:txt="#"+v.to_html(false)
 		var row={"label":t.label,"value":txt,"marks":marks,"now":ui.seconds.value,"limit":1,"motor":false,"channel":true,"kind":t.kind}

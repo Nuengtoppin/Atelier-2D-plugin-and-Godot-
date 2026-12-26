@@ -16,6 +16,11 @@ var bottom_view=ScrollContainer.new()
 var enabled=Button.new()
 var buttons={}
 var scale=1.0
+# Store the active tab per dock group. Godot owns placement, splitters,
+# floating windows and closed docks, including in named editor layouts.
+var edit_tabs={}
+var native_tabs={}
+var initial_tabs={}
 # A suspended key bookmark, not a document or a runtime override.
 var key_context={}
 var returning=false
@@ -154,6 +159,35 @@ func setup(plugin):
 		if is_instance_valid(host.rig) and host.rig.mode.item_count:refresh.call_deferred())
 	library.setup(host,self)
 
+func current_tabs():
+	var result={}
+	for dock in [layers.dock,library.dock,desk.dock]:
+		var tabs=dock.get_parent()
+		if not tabs is TabContainer:continue
+		var active=tabs.get_current_tab_control()
+		if active is EditorDock:result[str(dock.name)]=str(active.name)
+	return result
+
+func switch_tabs(entering,restoring):
+	if not enabled.button_pressed:return
+	if not restoring:
+		if entering:native_tabs=current_tabs()
+		else:edit_tabs=current_tabs()
+	var selected=edit_tabs if entering else native_tabs
+	var restored=[]
+	for dock in [layers.dock,library.dock,desk.dock]:
+		var tabs=dock.get_parent()
+		if not tabs is TabContainer or tabs in restored:continue
+		var target=selected.get(str(dock.name),str(dock.name) if entering else "")
+		# A moved or closed tab no longer belongs to this group. Never
+		# reopen it, steal a floating window's focus or change dock slots.
+		for i in tabs.get_tab_count():
+			var tab=tabs.get_tab_control(i)
+			if tab is EditorDock and str(tab.name)==target and not tabs.is_tab_hidden(i):
+				restored.append(tabs)
+				if tab!=tabs.get_current_tab_control():tab.make_visible()
+				break
+
 func selection_icon(path):
 	var image=Image.new()
 	var svg='<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24"><path d="%s" stroke="#52c2aa" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>'%path
@@ -163,6 +197,9 @@ func selection_icon(path):
 func ready():
 	desk.setup()
 	layers.setup()
+	# Also provide a way back for projects last saved in Edit by an
+	# older Atelier version, before it stored separate tab selections.
+	initial_tabs=current_tabs()
 	for toggle_button in [host.nodes.toggle,host.pen.enabled,host.keys.edit,host.weights.paint,host.patch_tool.brush,host.influences.edit]:
 		toggle_button.toggled.connect(func(_on):refresh.call_deferred())
 	host.rig.mode.item_selected.connect(func(_i):refresh.call_deferred())
@@ -295,6 +332,8 @@ func key_description():
 	return L10n.t("Ключ приостановлен · %s / %s · %s · %s%s\nПоложение не является отдельным несохраняемым предпросмотром.") % [k.art.name,k.shape,k.art.parameters.get(k.token,{}).get("title",k.token),str(k.coordinate),"%" if k.token==Art.Param.MANUAL else "°"]
 
 func stop():
+	desk.pairs.cancel()
+	desk.stop_xy()
 	if host.group_keys.active:host.group_keys.stop(L10n.t("Групповая правка прервана; незаписанный черновик отменён."))
 	host.snap.clear()
 	layers.cancel_primitive()

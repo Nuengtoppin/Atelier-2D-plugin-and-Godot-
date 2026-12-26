@@ -42,6 +42,7 @@ var context_inspector=preload("editor/context_inspector.gd").new()
 var edit_screen_ready=false
 var edit_screen_requested=false
 var edit_visibility_pending=false
+var restoring_layout=false
 
 # Optional development entry point. Production only handles known, explicitly
 # provided command-line forms; the project-local harness is not a dependency.
@@ -198,7 +199,24 @@ func _on_main_screen_changed(screen_name:String):
 func _request_edit_screen(visible:bool):
 	edit_screen_requested=visible
 	if edit_screen_ready and is_instance_valid(edit_screen) and is_instance_valid(edit_screen.host):
+		if edit_screen.active!=visible:workspace.switch_tabs(visible,restoring_layout)
 		edit_screen.set_active(visible)
+
+func _get_window_layout(config:ConfigFile):
+	if not edit_screen_ready:return
+	var current=workspace.current_tabs()
+	config.set_value("Atelier2D","edit_tabs",current if edit_screen.active else workspace.edit_tabs)
+	config.set_value("Atelier2D","native_tabs",workspace.native_tabs if edit_screen.active else current)
+
+func _set_window_layout(config:ConfigFile):
+	workspace.edit_tabs=config.get_value("Atelier2D","edit_tabs",{})
+	workspace.native_tabs=config.get_value("Atelier2D","native_tabs",workspace.initial_tabs)
+	# Godot can announce the main screen before or after this callback.
+	# During restoration the selected tabs already belong to the incoming
+	# screen, so never capture them as the outgoing screen's preferences.
+	restoring_layout=true
+	if edit_screen_ready and edit_screen.active:workspace.switch_tabs(true,true)
+	set_deferred("restoring_layout",false)
 
 # When Godot 4.8 restores a persisted main-screen dock, it may show the
 # mounted Control before reopening any scene, without emitting a screen
@@ -245,6 +263,10 @@ func redraw_atelier():
 func _handles(object):return edit_screen.active and object is Node2D
 
 func _apply_changes():
+	if is_instance_valid(workspace):
+		workspace.desk.pairs.cancel()
+		workspace.desk.stop_xy()
+	if is_instance_valid(clips):clips.clear_parameter_preview()
 	if is_instance_valid(clips) and clips.is_visible_in_tree() and is_instance_valid(clips.motor) and clips.motor.player:
 		clips.stop()
 	# Godot calls this before editor save / scene change. Temporary Edit FK

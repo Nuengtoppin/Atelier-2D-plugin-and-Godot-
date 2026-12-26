@@ -87,6 +87,7 @@ func arrange(panel,management,playback,keys):
 	var xy=ui.row()
 	for control in management.get_children():
 		if control is Button and control.text in [L10n.t("Поле XY"),L10n.t("Сетка 3×3"),L10n.t("Записать позу")]:control.reparent(xy)
+	ui.button(xy,L10n.pair("Диапазоны XY…","XY ranges…"),ui.edit_axes)
 	row_for_channels=ui.row()
 	ui.channels.reparent(row_for_channels)
 	tab("channel",L10n.t("Дорожка"),L10n.t("Кадры рисунка, кость, цвет, звук и события"),row_for_channels)

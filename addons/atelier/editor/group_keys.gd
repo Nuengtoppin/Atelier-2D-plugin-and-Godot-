@@ -15,7 +15,10 @@ var source=OptionButton.new()
 var title=LineEdit.new()
 var begin_button=Button.new()
 var pose=SpinBox.new()
-var pose_slider=HSlider.new()
+const ParameterSlider=preload("parameter_slider.gd")
+var pose_slider=ParameterSlider.new()
+var range_row=HBoxContainer.new()
+var range_fields=[]
 var key_list=OptionButton.new()
 var key_remove=Button.new()
 var channel_remove=Button.new()
@@ -70,6 +73,16 @@ func setup(plugin):
 	begin_button.text=L10n.t("Назначить / начать")
 	begin_button.pressed.connect(begin)
 	row.add_child(begin_button)
+	panel.add_child(range_row)
+	var labels=[L10n.pair("От","Min"),L10n.pair("Нейтраль","Neutral"),L10n.pair("До","Max")]
+	for i in 3:
+		var field=SpinBox.new()
+		field.prefix=labels[i]
+		field.custom_minimum_size.x=150*EditorInterface.get_editor_scale()
+		ParameterSlider.limits(field,-100000,100000,0.001)
+		field.value=Param.Shared.DEFAULT[i]
+		range_fields.append(field)
+		range_row.add_child(field)
 	var actions=HBoxContainer.new()
 	panel.add_child(actions)
 	pose.min_value=-179
@@ -80,7 +93,7 @@ func setup(plugin):
 	pose.value_changed.connect(set_pose)
 	actions.add_child(pose)
 	key_list.custom_minimum_size.x=125
-	key_list.tooltip_text=L10n.t("Ключи общего источника. Ноль — нейтраль.")
+	key_list.tooltip_text=L10n.pair("Ключи и нейтраль общего источника","Keys and rest position of the shared source")
 	key_list.item_selected.connect(func(i):set_pose(key_list.get_item_metadata(i)))
 	actions.add_child(key_list)
 	key_remove.text=L10n.t("Удалить ключ")
@@ -90,7 +103,7 @@ func setup(plugin):
 	for x in [0,45,90]:
 		var button=Button.new()
 		button.text=str(x)+"°"
-		button.pressed.connect(set_pose.bind(x))
+		button.pressed.connect(func():set_pose(button.get_meta("pose_value")))
 		actions.add_child(button)
 		pose_buttons.append(button)
 	commit_button.text=L10n.t("Записать ключ")
@@ -105,7 +118,6 @@ func setup(plugin):
 	pose_slider.min_value=-179
 	pose_slider.max_value=180
 	pose_slider.step=1
-	pose_slider.tick_count=3
 	pose_slider.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	pose_slider.tooltip_text=L10n.t("Общий источник. Один жест ползунка — одно Undo.")
 	pose_slider.drag_started.connect(start_scrub)
@@ -157,10 +169,13 @@ func curve_signature(s):
 	return [s.svg_id,s.point_ids.duplicate(),s.closed,s.matrix,points]
 
 func geometry(a):
+	return geometry_in(a,scene,figure)
+
+func geometry_in(a,owner_scene,owner_figure):
 	# Edit anchors after the existing skin / rigid pose, before later effects.
 	# Nonlinear post stages are deliberately not inverted. The dashed overlay
 	# shows this exact authoring plane while final artwork remains visible.
-	if not is_instance_valid(a) or not a is Art or not a.is_inside_tree() or a.owner!=scene or a.figure!=figure:
+	if not is_instance_valid(a) or not a is Art or not a.is_inside_tree() or a.owner!=owner_scene or a.figure!=owner_figure:
 		return null
 	if host.workspace.layers.protected(a) or a.symbol or not a.soft_settings.is_empty() or not a.driven.is_empty():
 		return null
@@ -257,7 +272,12 @@ func begin():
 		for n in figure.find_children("*","",true,false):
 			if n is Param.Shared and Param.source_figure(n)==figure and n.parameter_title.nocasecmp_to(name)==0:
 				return fail(L10n.t("Такое имя уже есть. Выберите существующий параметр или другое имя."))
+		var bounds=range_fields.map(func(field):return field.value)
+		if not Param.Shared.valid_domain(bounds):
+			return fail(L10n.pair("Начало должно быть меньше конца, а нейтраль внутри диапазона.","Min must be below max and neutral must lie in the range."))
 		bone=Param.Shared.new()
+		bone.domain=bounds
+		bone.value=bounds[1]
 		bone.name=name.validate_node_name()
 		bone.parameter_title=name
 		token=Resource.generate_scene_unique_id()+"_"+str(bone.get_instance_id())
@@ -358,12 +378,11 @@ func on_history():
 func set_pose(v):
 	if not active or not valid():return false
 	if pending() or not drag.is_empty():
-		pose.set_value_no_signal(coordinate)
-		pose_slider.set_value_no_signal(coordinate)
+		pose.set_value_no_signal(display(coordinate))
+		pose_slider.set_value_no_signal(display(coordinate))
 		return fail(L10n.t("Сначала запишите или отмените черновик."))
-	var lo=-100 if bone is Param.Shared else -179
-	var hi=100 if bone is Param.Shared else 180
-	var x=clampf(roundf(float(v)),lo,hi)
+	var x=clampf(roundf(float(v)),-179,180)
+	if bone is Param.Shared:x=clampf(snappedf(v,bone.increment()),bone.domain[0],bone.domain[2])
 	var prop="value" if bone is Param.Shared else "rotation"
 	var value=x if bone is Param.Shared else bone.rest.get_rotation()+deg_to_rad(x)
 	mutating=true
@@ -469,7 +488,7 @@ func stop(reason=""):
 func commit():
 	if not valid() or not drag.is_empty() or scrubbing or not pending():return false
 	var x=roundi(coordinate)
-	if x==0 or absf(coordinate-x)>0.001:return fail(L10n.t("Ноль - основа. Выберите ненулевое целое значение."))
+	if x==0 or absf(coordinate-x)>0.001:return fail(L10n.pair("Выберите позицию ключа вне нейтрали.","Choose a key position away from neutral."))
 	var changes={}
 	for a in drafts:
 		var m=member(a)
@@ -494,16 +513,19 @@ func commit():
 	discard()
 	var h=host.get_undo_redo()
 	mutating=true
-	h.create_action(L10n.t("Групповой ключ ")+str(x),UndoRedo.MERGE_DISABLE,scene)
+	h.create_action(L10n.t("Групповой ключ ")+str(display(x)),UndoRedo.MERGE_DISABLE,scene)
 	for a in changes:
 		h.add_do_property(a,"parameters",changes[a])
 		h.add_undo_property(a,"parameters",a.parameters)
 	h.commit_action()
 	mutating=false
 	for m in members:m.params=m.art.parameters.duplicate(true)
-	notice=L10n.t("Записано: %d рисунка(ов) на %d. Одно действие Ctrl+Z.")%[changes.size(),x]
+	notice=L10n.pair("Записано рисунков: %d · ключ %s","Saved drawings: %d · key %s")%[changes.size(),display(x)]
 	refresh()
 	return true
+
+func display(key):
+	return bone.display_value(key) if bone is Param.Shared else key
 
 func refresh():
 	if not is_instance_valid(panel):return
@@ -514,17 +536,23 @@ func refresh():
 	source.disabled=active or bones.is_empty()
 	title.editable=not active and (source.selected<0 or source.selected>=bones.size() or not is_instance_valid(bones[source.selected]) or bones[source.selected] is Bone2D)
 	begin_button.disabled=active or members.is_empty() or bones.is_empty()
-	var shared=(bone is Param.Shared) if active else (source.selected>=0 and source.selected<bones.size() and (bones[source.selected]==null or bones[source.selected] is Param.Shared))
-	var unit="%" if shared else "°"
+	range_row.visible=not active and source.selected>=0 and source.selected<bones.size() and bones[source.selected]==null
+	var driver=bone if active else (bones[source.selected] if source.selected>=0 and source.selected<bones.size() else null)
+	var unit=driver.unit() if driver is Param.Shared else ("°" if driver is Bone2D else "%")
+	var shortcuts=[0,45,90]
+	if driver is Param.Shared and driver.domain!=Param.Shared.DEFAULT:shortcuts=driver.domain.duplicate()
 	for c in [pose,pose_slider]:
-		c.min_value=-100 if shared else -179
-		c.max_value=100 if shared else 180
-		c.set_value_no_signal(coordinate)
+		if driver is Param.Shared:ParameterSlider.limits(c,driver.domain[0],driver.domain[2],driver.increment())
+		elif driver is Bone2D:ParameterSlider.limits(c,-179,180,1)
+		else:ParameterSlider.limits(c,-100,100,1)
+		c.set_value_no_signal(display(coordinate))
 		c.editable=active and not pending() and drag.is_empty()
 	pose.suffix=unit
 	for i in pose_buttons.size():
 		var b=pose_buttons[i]
-		b.text=str(i*45)+unit
+		b.visible=shortcuts.find(shortcuts[i])==i
+		b.text=String.num(shortcuts[i],3).trim_suffix(".0")+unit
+		b.set_meta("pose_value",shortcuts[i])
 		b.disabled=not pose.editable
 	commit_button.disabled=not active or not pending() or not drag.is_empty() or scrubbing
 	discard_button.disabled=not active or (not pending() and drag.is_empty())
@@ -534,7 +562,7 @@ func refresh():
 	refresh_channel_value()
 	refresh_marks()
 	hint.text=notice if notice!="" else (L10n.t("Тяните цветные узлы. Пунктир — до Warp, поверхности и шва; конечный рисунок отображается одновременно. Ключ в сцене и F5 появится только после записи.") if active else L10n.t("Назначьте один существующий источник или новый именованный ползунок."))
-	if active and coordinate==0:hint.text+=L10n.t(" Ноль — исходная форма.")
+	if active and coordinate==0:hint.text+=L10n.pair(" Нейтраль — исходная форма."," Neutral is the original shape.")
 	if pending():hint.text+=L10n.t(" Черновик: %d кривых, %d свойств.")%[drafts.size(),channel_drafts.size()]
 	if is_instance_valid(host):
 		host.redraw_atelier()
@@ -628,7 +656,7 @@ func input(e):
 	var h=hit(e.position)
 	if h.is_empty():return true
 	if coordinate==0 or absf(roundf(coordinate)-coordinate)>0.001:
-		fail(L10n.t("Для правки выберите ненулевой целый угол."))
+		fail(L10n.pair("Для правки выберите позицию вне нейтрали.","Choose a position away from neutral to edit."))
 		return true
 	drag={"art":h.art,"point":h.point,"start":e.position,"inverse":xf(h.art,h.shape).affine_inverse(),"prior":drafts.get(h.art,{}).duplicate()}
 	refresh()
@@ -716,7 +744,7 @@ func refresh_channel_value():
 	channel_value.editable=enabled
 	channel_apply.disabled=not enabled
 	channel_remove.disabled=true
-	channel_info.text=L10n.t("Нет подходящих свойств: назначьте Warp или скользящий шов вне режима ключа.") if channel_target.item_count==0 else L10n.t("Значение свойства следует тому же источнику. Ноль — нейтральное значение; мотор/клип имеет приоритет.")
+	channel_info.text=L10n.t("Нет подходящих свойств: назначьте Warp или скользящий шов вне режима ключа.") if channel_target.item_count==0 else L10n.pair("Свойство следует параметру. В нейтрали действует исходное значение.","The property follows the parameter. Neutral uses the original value.")
 	if channel_target.selected<0 or channel_kind.selected<0:return
 	var a=channel_target.get_item_metadata(channel_target.selected)
 	if not is_instance_valid(a):return
@@ -770,10 +798,11 @@ func marks():
 
 func refresh_marks():
 	var list=marks()
+	pose_slider.set_marks(list.map(display),display(0))
 	key_list.clear()
 	for k in list:
-		key_list.add_item(L10n.t("Ключ: ")+str(k))
-		key_list.set_item_metadata(key_list.item_count-1,k)
+		key_list.add_item(L10n.t("Ключ: ")+String.num(display(k),3).trim_suffix(".0"))
+		key_list.set_item_metadata(key_list.item_count-1,display(k))
 		if is_equal_approx(float(k),coordinate):key_list.select(key_list.item_count-1)
 	if not list.has(roundi(coordinate)):key_list.select(-1)
 	key_list.disabled=not active or pending() or scrubbing or not drag.is_empty()

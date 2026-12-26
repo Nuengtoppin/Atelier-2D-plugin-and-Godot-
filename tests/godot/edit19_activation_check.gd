@@ -22,10 +22,19 @@ static func check(h):
 	EditorInterface.set_main_screen_editor("2D")
 	await frames(tree)
 	assert(not w.active and not c.is_processing())
+	var ui=h.workspace
+	var native_tabs=ui.current_tabs()
+	var first_edit=ui.edit_tabs.is_empty()
 	EditorInterface.set_main_screen_editor("Edit")
 	await frames(tree,40)
 	assert(w.active and c.is_processing() and c.scene==root and c.rendered_ids.has(art.get_instance_id()))
 	assert(h.edit_screen_requested and h.edit_screen_ready)
+	if first_edit:
+		for dock in [ui.layers.dock,ui.library.dock,ui.desk.dock]:assert(dock.is_visible_in_tree())
+	EditorInterface.get_file_system_dock().make_visible()
+	await frames(tree)
+	var edit_tabs=ui.current_tabs()
+	assert(EditorInterface.get_file_system_dock().is_visible_in_tree())
 	print("PASS Edit19.2: real native main-screen transition reaches an active canvas, source scene and artwork")
 	# Reproduce the reported legacy-dock state without patching Godot: its
 	# child may already be visible but Atelier's active flag/canvas are false.
@@ -33,11 +42,14 @@ static func check(h):
 	h._make_visible(false)
 	w.show()
 	assert(not w.active and w.visible and not c.is_processing())
+	assert(ui.current_tabs()==native_tabs)
 	var preceding=c.draw_pass
 	h.main_screen_changed.emit("Edit")
 	await frames(tree,40)
 	assert(w.active and c.is_processing() and c.scene==root and c.draw_pass>preceding and c.rendered_ids.has(art.get_instance_id()))
 	assert(undo.get_version()==v and w.is_visible_in_tree())
+	assert(ui.current_tabs()==edit_tabs)
+	print("PASS Edit: restore native tabs on exit and retain custom FileSystem selection on re-entry")
 	print("PASS Edit19.2: simulated missing legacy visibility callback recovers through the public screen signal only")
 	c.fit()
 	I.select_and_compare(h,c,art)
