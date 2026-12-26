@@ -1,5 +1,6 @@
 @tool
 extends RefCounted
+const NativeHistory=preload("res://tests/godot/native_history_check_helper.gd")
 const LocaleText = preload("res://addons/atelier/editor/localization.gd")
 const S=preload("sleeve07_check.gd")
 const C=preload("edit17_library_check.gd")
@@ -130,9 +131,9 @@ static func check(h):
 	S.assert_snap(modified,S.snapshot(a))
 	S.assert_snap(modified,S.snapshot(b))
 	print("PASS Edit22: two independent insertions preserve internal Warp aliases and remap provenance and guide references; placement exact")
-	h.edit_screen.undo_button.pressed.emit()
+	NativeHistory.run(h.edit_screen)
 	assert(host.get_child_count()==1)
-	h.edit_screen.redo_button.pressed.emit()
+	NativeHistory.run(h.edit_screen,true)
 	assert(host.get_child_count()==2 and b.get_parent()==host)
 	assert(b.to_global(h.frame.bounds(b).get_center()).distance_to(Vector2(700,300))<0.01)
 	assert(not lib.place(HOST,false))

@@ -1,0 +1,152 @@
+@tool
+extends RefCounted
+## One renderer for the native CanvasItem and the Edit canvas. Geometry remains
+## in shape coordinates. Only display coverage is converted to viewport pixels.
+const QUALITY_SETTING = "atelier/rendering/edge_smoothing"
+const FRINGE = 1.0
+var item:CanvasItem
+var base:Transform2D
+var active:Transform2D
+var to_screen:Transform2D
+var tint:Color
+var aa:bool
+func _init(canvas:CanvasItem,xf:Transform2D,color:Color,smoothing:=true):
+	item=canvas
+	base=xf
+	active=base
+	to_screen=item.get_global_transform_with_canvas()
+	tint=color
+	aa=smoothing
+func draw_set_transform_matrix(xf:Transform2D):
+	active=base*xf
+	item.draw_set_transform_matrix(active)
+func screen_transform(shape_xf:Transform2D)->Transform2D:
+	return to_screen*base*shape_xf
+func can_screen()->bool:
+	return absf(to_screen.determinant())>0.00000001
+func draw_polyline(points:PackedVector2Array,color:Color,width:float,antialias:bool):
+	var xf:=to_screen*active
+	var sx:=xf.x.length()
+	var sy:=xf.y.length()
+	var uniform:=sx>0.00001 and absf(sx-sy)<=maxf(sx,sy)*0.0001 and absf(xf.x.dot(xf.y))<=sx*sy*0.0001
+	if aa and antialias and width>0.0 and uniform and can_screen():
+		item.draw_set_transform_matrix(to_screen.affine_inverse())
+		item.draw_polyline(xf*points,color*tint,width*sx,true)
+		item.draw_set_transform_matrix(active)
+	elif aa and antialias and width>0.0 and can_screen() and absf(xf.determinant())>0.00000001:
+		draw_affine_polyline(points,color*tint,width,xf)
+	else:
+		item.draw_polyline(points,color*tint,width,aa and antialias)
+# Match the nominal local stroke before transforming its boundary. The
+# CanvasItem draws the actual solid stroke; this helper only locates its edges.
+# Use the same capped miter convention as the engine, but build the coverage
+# strip in viewport coordinates so X/Y scale or shear cannot broaden it.
+static func affine_stroke_sides(points:PackedVector2Array,width:float)->Dictionary:
+	var p:=PackedVector2Array()
+	for v in points:
+		if p.is_empty() or not p[-1].is_equal_approx(v):p.append(v)
+	if p.size()<2:return {}
+	var loop:=p.size()>2 and p[0].is_equal_approx(p[-1])
+	if loop:p.resize(p.size()-1)
+	if p.size()<2:return {}
+	var left:=PackedVector2Array()
+	var right:=PackedVector2Array()
+	for i in p.size():
+		var before:=posmod(i-1,p.size()) if loop else maxi(0,i-1)
+		var after:=(i+1)%p.size() if loop else mini(p.size()-1,i+1)
+		var incoming:Vector2=(p[i]-p[before]).normalized()
+		var outgoing:Vector2=(p[after]-p[i]).normalized()
+		if incoming.is_zero_approx():incoming=outgoing
+		if outgoing.is_zero_approx():outgoing=incoming
+		var n0:=Vector2(incoming.y,-incoming.x)
+		var n1:=Vector2(outgoing.y,-outgoing.x)
+		var join:Vector2=(n0+n1).normalized()
+		if join.is_zero_approx():join=n1
+		var offset:=join*(width*0.5/maxf(1.0/3.0,join.dot(n1)))
+		left.append(p[i]+offset)
+		right.append(p[i]-offset)
+	return {"left":left,"right":right,"closed":loop}
+
+func draw_affine_polyline(points:PackedVector2Array,c:Color,width:float,xf:Transform2D):
+	# Keep the engine's exact no-AA stroke as the opaque body, including
+	# stroke width in document space. Only the fringe is generated here.
+	item.draw_polyline(points,c,width,false)
+	if c.a<=0.0:return
+	var sides:=affine_stroke_sides(points,width)
+	if sides.is_empty():return
+	var left:PackedVector2Array=xf*sides.left
+	var right:PackedVector2Array=xf*sides.right
+	# The side outside the original strip is determined by the boundary
+	# traversal and transform determinant, not by whether the path winds CW.
+	# This also handles reflected figures and the inner edge of a closed ring.
+	var winding:=1.0 if xf.determinant()>0.0 else -1.0
+	# Under extreme compression, do not add more coverage than the width.
+	var min_scale:=absf(xf.determinant())/maxf(xf.x.length()+xf.y.length(),0.000001)
+	var feather:=minf(FRINGE,maxf(0.01,width*min_scale))
+	if sides.closed:
+		emit_fringe(left,c,winding,feather)
+		emit_fringe(right,c,-winding,feather)
+	else:
+		right.reverse()
+		left.append_array(right)
+		emit_fringe(left,c,winding,feather)
+func draw_texture(texture:Texture2D,position:Vector2):
+	item.draw_texture(texture,position,tint)
+func draw_colored_polygon(points:PackedVector2Array,color:Color):
+	var c:=color*tint
+	item.draw_colored_polygon(points,c)
+	if aa and can_screen() and c.a>0.0:
+		emit_fringe((to_screen*active)*points,c)
+func shade_triangles(indices:PackedInt32Array,points:PackedVector2Array,colors:PackedColorArray):
+	var adjusted:=colors.duplicate()
+	for i in adjusted.size():adjusted[i]*=tint
+	RenderingServer.canvas_item_add_triangle_array(item.get_canvas_item(),indices,points,adjusted)
+# A variable-width strip already has its precise topology. Apply coverage
+# only along its exterior edges, never along triangle joins.
+func shade_ink(ink:Dictionary,outlines:Array):
+	shade_triangles(ink.indices,ink.points,ink.colors)
+	if not aa or not can_screen() or ink.colors.is_empty():return
+	var c:Color=ink.colors[0]*tint
+	var xf:=to_screen*active
+	for outline in outlines:
+		if outline.size()<4 or outline[0]!=outline[-1]:continue
+		var poly:=PackedVector2Array()
+		for i in outline:poly.append(xf*ink.points[i])
+		emit_fringe(poly,c)
+func emit_fringe(points:PackedVector2Array,c:Color,winding:=0.0,feather:=FRINGE):
+	var ring:=fringe_mesh(points,c,winding,feather)
+	if ring.is_empty():return
+	item.draw_set_transform_matrix(to_screen.affine_inverse())
+	RenderingServer.canvas_item_add_triangle_array(item.get_canvas_item(),ring.indices,ring.points,ring.colors)
+	item.draw_set_transform_matrix(active)
+static func fringe_mesh(points:PackedVector2Array,c:Color,winding:=0.0,feather:=FRINGE)->Dictionary:
+	# Strip lies outside the original fill; translucent fills don't get a
+	# second blend over their interior. Degenerate edges are skipped.
+	var p:=PackedVector2Array()
+	for v in points:
+		if p.is_empty() or p[-1].distance_squared_to(v)>0.000001:p.append(v)
+	if p.size()>2 and p[0].distance_squared_to(p[-1])<=0.000001:p.resize(p.size()-1)
+	if p.size()<3:return {}
+	var area:=0.0
+	for i in p.size():area+=(p[i]-p[0]).cross(p[(i+1)%p.size()]-p[0])
+	if absf(area)<0.00001 and winding==0.0:return {}
+	var sign_w:=winding if winding!=0.0 else (1.0 if area>0.0 else -1.0)
+	var verts:=PackedVector2Array()
+	var colors:=PackedColorArray()
+	var ids:=PackedInt32Array()
+	var transparent:=Color(c.r,c.g,c.b,0.0)
+	for i in p.size():
+		var a:Vector2=(p[i]-p[posmod(i-1,p.size())]).normalized()
+		var b:Vector2=(p[(i+1)%p.size()]-p[i]).normalized()
+		var n0:=Vector2(a.y,-a.x)*sign_w
+		var n1:=Vector2(b.y,-b.x)*sign_w
+		var m:Vector2=(n0+n1).normalized()
+		if m.is_zero_approx():m=n1
+		var out:=m*feather/maxf(0.5,m.dot(n1))
+		verts.append(p[i]);verts.append(p[i]+out)
+		colors.append(c);colors.append(transparent)
+	for i in p.size():
+		var j:=2*i
+		var k:=2*((i+1)%p.size())
+		ids.append_array([j,j+1,k,k,j+1,k+1])
+	return {"points":verts,"colors":colors,"indices":ids}

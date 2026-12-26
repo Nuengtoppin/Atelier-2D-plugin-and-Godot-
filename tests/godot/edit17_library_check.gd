@@ -1,5 +1,6 @@
 @tool
 extends RefCounted
+const NativeHistory=preload("res://tests/godot/native_history_check_helper.gd")
 const LocaleText = preload("res://addons/atelier/editor/localization.gd")
 const I=preload("edit09_check.gd")
 const UI=preload("effect_context_check.gd")
@@ -84,9 +85,9 @@ static func check(h):
 	var silk_id=silk.document.item_id
 	var silk_ids=silk.document.shapes[0].point_ids.duplicate()
 	print("PASS Edit17: Godot SVG loads Texture2D natively; explicit Atelier drop builds editable named tree in transformed selected folder at view-correct position")
-	w.undo_button.pressed.emit()
+	NativeHistory.run(w)
 	assert(folder.get_child_count()==0)
-	w.redo_button.pressed.emit()
+	NativeHistory.run(w,true)
 	assert(unit.get_parent()==folder and center(h,unit).distance_to(world)<0.001 and unit.svg_source.id==source_id)
 	assert(silk.document.item_id==silk_id and silk.document.shapes[0].point_ids==silk_ids)
 	print("PASS Edit17: insertion and placement are one Undo/Redo action; restored same source and IDs")
@@ -155,9 +156,9 @@ static func check(h):
 	assert(silk.parameters==key_data and light.document==light_doc and silk.document.shapes[0].fill.is_equal_approx(Color("#1b8896")))
 	assert(undo.get_version()==version+1 and FileAccess.get_sha256(file)==sha and FileAccess.get_sha256(rev)==rev_sha)
 	print("PASS Edit17: local node edit + real key preserved; descendant-source reimport preview/lock guard; compatible geometry/color one action; source files untouched")
-	w.undo_button.pressed.emit()
+	NativeHistory.run(w)
 	assert(unit.svg_source.file==file and silk.parameters==key_data and light.document==light_doc)
-	w.redo_button.pressed.emit()
+	NativeHistory.run(w,true)
 	assert(unit.svg_source.file==rev and silk.document.shapes[0].point_ids==silk_ids and silk.parameters==key_data)
 	print("PASS Edit17: reimport Undo/Redo retains local authored geometry and keys")
 	# Add one explicit point in a new revision. Existing matcher supplies

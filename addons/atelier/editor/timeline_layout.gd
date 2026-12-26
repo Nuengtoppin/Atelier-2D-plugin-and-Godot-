@@ -10,6 +10,7 @@ var tabs={}
 var current=""
 var fold=Button.new()
 var stamp=Label.new()
+var active_track=Label.new()
 var transport=[]
 var nav
 var row_for_channels
@@ -74,9 +75,11 @@ func arrange(panel,management,playback,keys):
 	ui.frame_box.custom_minimum_size.x=113*scale
 	stamp.add_theme_color_override("font_color",Color("a7bdd3"))
 	header.add_child(stamp)
-	var spacer=Control.new()
-	spacer.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	header.add_child(spacer)
+	active_track.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	active_track.clip_text=true
+	active_track.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	active_track.add_theme_color_override("font_color",Color("a7bdd3"))
+	header.add_child(active_track)
 	# Keep numeric time and speed available with the clip settings.
 	for control in [ui.rate,ui.fps,ui.seconds,ui.export_button]:control.reparent(management)
 	ui.timeline.hide()
@@ -130,6 +133,13 @@ func update_readout():
 		var clip=ui.cel_clip()
 		stamp.text=("/ %d    ·    %.0f fps"%[clip.frames,clip.fps]) if clip else L10n.t("%.2f с")%ui.seconds.value
 	stamp.tooltip_text=ui.status.text
+	var idx=ui.lane.selected
+	var caption=""
+	if idx>=0 and idx<ui.lane.rows.size():
+		var track=ui.lane.rows[idx]
+		caption=str(track.label)+"  ·  "+str(track.get("value","—"))
+	active_track.text=caption
+	active_track.tooltip_text=L10n.pair("Выбранная дорожка", "Selected track")+": "+caption
 	for b in transport:b.disabled=ui.selected==""
 
 func sync():
@@ -157,6 +167,14 @@ func apply_layout():
 	ui.status.visible=current!=""
 	update_readout()
 	if not ui.is_visible_in_tree():return
-	var h=60 if fold.button_pressed else 250
-	if current!="":h+=66
-	ui.host.workspace.bottom_view.custom_minimum_size.y=minf(h*scale,ui.get_viewport_rect().size.y*0.41)
+	ui.host.workspace.bottom_view.custom_minimum_size.y=minf(reserved_height(),ui.get_viewport_rect().size.y*0.30)
+
+# Reserve only the controls actually visible, not a 250/316 px slab.
+# The native split keeps its own drag height; this is just a minimum.
+func reserved_height():
+	var h=header.get_combined_minimum_size().y+8*scale
+	if not fold.button_pressed:h+=ui.lane.get_combined_minimum_size().y+3*scale
+	if current!="":
+		h+=panels[current].get_combined_minimum_size().y+3*scale
+		h+=ui.status.get_combined_minimum_size().y+3*scale
+	return h

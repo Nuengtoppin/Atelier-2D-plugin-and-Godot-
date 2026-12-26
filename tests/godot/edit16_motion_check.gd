@@ -1,5 +1,6 @@
 @tool
 extends RefCounted
+const NativeHistory=preload("res://tests/godot/native_history_check_helper.gd")
 const LocaleText = preload("res://addons/atelier/editor/localization.gd")
 const I=preload("edit09_check.gd")
 const R=preload("edit10_rig_check.gd")
@@ -109,12 +110,12 @@ static func check(h):
 
 	EditorInterface.set_main_screen_editor("2D")
 	await tree.process_frame
-	undo.undo()
+	NativeHistory.native(w)
 	h.history_changed()
 	assert(owner.motors[key].curve=="linear")
 	EditorInterface.set_main_screen_editor("Edit")
 	await tree.process_frame
-	w.redo_button.pressed.emit()
+	NativeHistory.run(w,true)
 	assert(owner.motors[key].curve=="custom" and owner.motors[key].path.point_count==3)
 	print("PASS Edit16: native Undo / Edit Redo shares persistent custom motor data")
 

@@ -6,6 +6,7 @@ const Shape = preload("../runtime/shape.gd")
 const PathData = preload("path.gd")
 const DRAWABLES=["path","rect","circle","ellipse","line","polyline","polygon"]
 const SUPPORTED_STYLE=["fill","stroke","stroke-width","fill-opacity","stroke-opacity","color","fill-rule","stroke-linecap","stroke-linejoin","stroke-miterlimit"]
+const MAX_SPLIT_POINTS = 512
 var error := ""
 var ids := {}
 var shapes: Array[Shape] = []
@@ -14,6 +15,8 @@ var group_labels:Dictionary={}
 var shape_labels:Dictionary={}
 var hidden_groups:Dictionary={}
 var hidden_shapes:Dictionary={}
+const STROKE_NOTICE=": Atelier использует собственную геометрию штриха."
+var split_notices:={}
 var warnings:=PackedStringArray()
 
 func read(source: String, previous: Dictionary = {}) -> Dictionary:
@@ -25,6 +28,7 @@ func read(source: String, previous: Dictionary = {}) -> Dictionary:
 	shape_labels={}
 	hidden_groups={}
 	hidden_shapes={}
+	split_notices.clear()
 	warnings=PackedStringArray()
 	var xml := XMLParser.new()
 	var file=FileAccess.open(source,FileAccess.READ)
@@ -65,11 +69,35 @@ func read(source: String, previous: Dictionary = {}) -> Dictionary:
 		return {}
 	_visit(root.children[0], {}, Transform2D.IDENTITY, PackedStringArray(), "", 0)
 	if error != "":
+		error+=L10n.pair(" Для просмотра попробуйте Импорт → Подложка.", " For preview try Import → Reference.")
 		return {}
 	if shapes.is_empty():
 		error = L10n.t("Нет поддержанных контуров SVG.")
 		return {}
 	return _document(source,previous)
+
+# Compare the two translated stroke messages by exact code and wording.
+# Split notices emitted by this read must still match verbatim, in order.
+# [] is an invalid signature, distinct from two empty lists.
+func _relink_signature(messages)->Array:
+	if not (messages is PackedStringArray or messages is Array):return []
+	var codes:=PackedStringArray()
+	var parts:=PackedStringArray()
+	for message in messages:
+		if split_notices.has(message):
+			parts.append(message)
+			continue
+		if not message is String:return []
+		var key=message.get_slice(":",0)
+		if key not in ["SVG stroke-linecap","SVG stroke-linejoin"]:return []
+		if message!=key+STROKE_NOTICE and message!=key+L10n.EN[STROKE_NOTICE]:return []
+		codes.append(key)
+	codes.sort()
+	return [codes,parts]
+
+func same_relink_warnings(previous)->bool:
+	var current=_relink_signature(warnings)
+	return not current.is_empty() and current==_relink_signature(previous)
 
 func warn(message:String):
 	if not warnings.has(message):warnings.append(message)
@@ -135,6 +163,7 @@ func _visit(node: Dictionary, inherited: Dictionary, matrix: Transform2D, layers
 	if attrs.has("transform"):
 		matrix = matrix * _transform(attrs.transform)
 		if error != "":
+			if id!="":error=id+" · "+error
 			return
 	if node.tag=="svg":
 		if depth!=0:
@@ -198,7 +227,9 @@ func _visit(node: Dictionary, inherited: Dictionary, matrix: Transform2D, layers
 			fill.a*=_fraction(style.get("fill-opacity","1"),"fill-opacity",id)
 			stroke.a*=_fraction(style.get("stroke-opacity","1"),"stroke-opacity",id)
 			var width=_length(style.get("stroke-width","1"),"stroke-width")
-			if error!="":return
+			if error!="":
+				if id!="":error=id+" · "+error
+				return
 			if width<0.0:
 				error=L10n.t("Толщина линии меньше нуля: ")+id
 				return
@@ -211,20 +242,23 @@ func _visit(node: Dictionary, inherited: Dictionary, matrix: Transform2D, layers
 			if stroke.a>0 and width>0:
 				for k in ["stroke-linecap","stroke-linejoin","stroke-miterlimit"]:
 					if style.has(k):
-						warn("SVG "+k+L10n.t(": Atelier использует собственную геометрию штриха."))
+						warn("SVG "+k+L10n.t(STROKE_NOTICE))
 			if style.get("fill-rule","nonzero") not in ["nonzero","evenodd"]:
 				error=L10n.t("Неизвестный fill-rule: ")+id
 				return
-			# Multiple absolute M strokes are independent contours, not a single
-			# fill. Their synthesized IDs are not semantic IDs for reimport.
+			# Only absolute moves reset the current point independently.
 			var moves=RegEx.create_from_string("[Mm]").search_all(data)
-			if moves.size()>1 and fill.a==0.0 and id!="" and node.tag=="path":
-				warn(L10n.t("Составной штрих ")+id+L10n.t(" разделён на контуры. Для изменения геометрии при повторном импорте дайте каждому отдельный id."))
+			if moves.size()>1 and node.tag=="path":
+				if id=="" or not data.strip_edges().begins_with("M") or RegEx.create_from_string("[maA]").search(data):
+					error=(id if id!="" else "<path>")+L10n.pair(" · нужны явный ID и независимые пути с M без дуг.", " · use an explicit ID and independent M paths without arcs.")
+					return
+				if moves.size()*2>MAX_SPLIT_POINTS or not matrix.is_finite() or not is_finite(matrix.determinant()) or is_zero_approx(matrix.determinant()):
+					error=id+L10n.pair(" · слишком много частей или вырожденное преобразование.", " · too many parts or singular transform.")
+					return
+				var first=shapes.size()
 				for i in moves.size():
-					if moves[i].get_string()!="M":
-						error=L10n.t("Относительный M внутри составного штриха ")+id+L10n.t("; разъедините контуры в SVG.")
-						return
 					var piece={"tag":"path","attrs":attrs.duplicate(),"children":[],"split_id":true}
+					if node.get("unstable_animate_id",false):piece["unstable_animate_id"]=true
 					piece.attrs.erase("transform")
 					piece.attrs.erase("style")
 					piece.attrs.id=id+"__"+str(i+1)
@@ -232,6 +266,12 @@ func _visit(node: Dictionary, inherited: Dictionary, matrix: Transform2D, layers
 					# Each piece inherits the already merged style; no double transforms.
 					_visit(piece,style,matrix,layers,instance,depth+1)
 					if error!="":return
+				if not _independent(first,style):
+					error=id+L10n.pair(" · возможны отверстие, наложение или сложный контур. Разделите независимые пути в копии SVG.", " · possible hole, overlap or complex contour. Separate independent paths in a copy of the SVG.")
+					return
+				var notice=id+L10n.pair(" · производные ID по порядку. Для изменения геометрии задайте отдельные id.", " · IDs derived by order. Use separate IDs for geometry edits.")
+				split_notices[notice]=true
+				warn(notice)
 				return
 			var shape := Shape.new()
 			if node.get("unstable_animate_id",false):shape.set_meta("generated_svg_id",true)
@@ -264,6 +304,83 @@ func _visit(node: Dictionary, inherited: Dictionary, matrix: Transform2D, layers
 			hidden_shapes[shape.svg_id]=bool(style.get("_hidden",false))
 			shapes.append(shape)
 
+# A Bezier segment lies inside its control hull. Accept only simple paths
+# whose controls follow the convex boundary in order, or a single line.
+# This deliberately rejects uncertain cases instead of sampling a curve.
+func _boundary(s) -> PackedVector2Array:
+	var c=s.curve
+	var p=PackedVector2Array()
+	if c.point_count>MAX_SPLIT_POINTS:return p
+	for i in c.point_count:
+		var a=c.get_point_position(i)
+		if c.get_point_in(i)!=Vector2.ZERO:p.append(a+c.get_point_in(i))
+		p.append(a)
+		if c.get_point_out(i)!=Vector2.ZERO:p.append(a+c.get_point_out(i))
+	if s.closed and p[-1]==p[0]:p.resize(p.size()-1)
+	if p.size()==2 and not s.closed and p[0]!=p[1]:return p
+	if p.size()<3 or p.size()>MAX_SPLIT_POINTS:return PackedVector2Array()
+	for v in p:
+		if not v.is_finite():return PackedVector2Array()
+	var hull=Geometry2D.convex_hull(p)
+	if hull.size()!=p.size()+1:return PackedVector2Array()
+	var start=hull.find(p[0])
+	if start<0:return PackedVector2Array()
+	var step=1 if hull[(start+1)%p.size()]==p[1] else -1
+	for i in p.size():
+		if hull[posmod(start+step*i,p.size())]!=p[i]:return PackedVector2Array()
+	return p
+
+# A strict separating axis excludes holes, contact and overlap, including
+# the stroke on both sides. Projection is in the common local SVG space.
+func _separated(a,b,padding):
+	for p in [a,b]:
+		for i in p.size():
+			var side=(p[i]-p[i-1]).normalized()
+			for axis in [side,side.orthogonal()]:
+				var lo=INF
+				var hi=-INF
+				for v in a:
+					var x=axis.dot(v)
+					lo=minf(lo,x)
+					hi=maxf(hi,x)
+				var left=true
+				var right=true
+				for v in b:
+					var x=axis.dot(v)
+					left=left and x<lo-padding and not is_equal_approx(x,lo-padding)
+					right=right and x>hi+padding and not is_equal_approx(x,hi+padding)
+				if left or right:return true
+	return false
+
+func _independent(first,style):
+	var ink=shapes[first]
+	var padding=0.0
+	if ink.stroke.a>0 and ink.width>0:
+		var cap=style.get("stroke-linecap","butt")
+		var join=style.get("stroke-linejoin","miter")
+		var limit=str(style.get("stroke-miterlimit","4"))
+		if cap not in ["butt","square","round"] or join not in ["miter","round","bevel"]:return false
+		if not limit.is_valid_float() or float(limit)<1 or not is_finite(float(limit)):return false
+		var scale=sqrt(2.0) if cap=="square" else 1.0
+		if join=="miter" and shapes.slice(first).any(func(s):return s.closed or s.curve.point_count>2):
+			scale=maxf(scale,float(limit))
+		padding=ink.width*scale
+	var margin=0.00001
+	var prior=[]
+	var count=0
+	for i in range(first,shapes.size()):
+		var s=shapes[i]
+		if not s.closed and s.fill.a>0:return false
+		var boundary=_boundary(s)
+		count+=boundary.size()
+		if boundary.is_empty() or count>MAX_SPLIT_POINTS:return false
+		# Leave room for rounding in projected coordinates near contact.
+		for v in boundary:margin=maxf(margin,0.000001*v.length())
+		for other in prior:
+			if not _separated(boundary,other,padding+margin):return false
+		prior.append(boundary)
+	return true
+
 func _fraction(value:String,field:String,id:String)->float:
 	var text=value.strip_edges()
 	var percent=text.ends_with("%")
@@ -278,7 +395,7 @@ func _paint(value: String, current:String="black") -> Color:
 	if value=="none":return Color.TRANSPARENT
 	if value.to_lower()=="currentcolor":value=current
 	if value.begins_with("url("):
-		error=L10n.t("Градиент, узор или внешний paint server ")+value+L10n.t(" не поддерживается. Используйте сплошной цвет.")
+		error=L10n.t("Градиент, узор или внешний paint server ")+value+L10n.pair(" не поддерживается. Используйте сплошной цвет или откройте SVG как подложку в Edit → Импорт → Подложка PNG/JPEG/SVG…", " is unsupported. Use a solid color or open the SVG in Edit → Import → Reference PNG/JPEG/SVG…")
 		return Color.TRANSPARENT
 	if value.begins_with("rgb(") or value.begins_with("rgba("):
 		if not value.ends_with(")"):

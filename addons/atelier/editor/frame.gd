@@ -81,11 +81,24 @@ func hit(data,p):
 			best=d
 	return result
 
-func paint(overlay,n,active):
+func paint(overlay,n,active,tint=null):
 	var data=layout(n)
 	if data.is_empty():return
 	var pts:PackedVector2Array=data.pts
 	var edge:=PackedVector2Array([pts[0],pts[2],pts[4],pts[6],pts[0]])
+	if tint!=null:
+		overlay.draw_polyline(edge,tint,1.25,true)
+		if not active:return
+		var focus=hover if drag.is_empty() else drag.kind
+		overlay.draw_line(pts[1],pts[8],tint,1.25,true)
+		for i in 8:Giz.knob(overlay,pts[i],Color.WHITE if focus==i else tint,true,false,focus==i)
+		overlay.draw_arc(pts[ROTATE],6*Giz.scale_ui(),0,TAU,32,Color.WHITE if focus==ROTATE else tint,1.25,true)
+		var pivot_pos=pts[PIVOT]
+		if not drag.is_empty() and drag.kind==ROTATE:overlay.draw_dashed_line(pivot_pos,drag.mouse,tint,1.25,5)
+		overlay.draw_arc(pivot_pos,7,0,TAU,32,Color.WHITE if focus==PIVOT else tint,1.25,true)
+		for axis in [Vector2.RIGHT,Vector2.DOWN]:
+			overlay.draw_line(pivot_pos-axis*4,pivot_pos+axis*4,tint,1.25,true)
+		return
 	Giz.path(overlay,edge,LINE,1.3)
 	if not active:return
 	var hot:int=hover if drag.is_empty() else drag.kind
@@ -96,8 +109,7 @@ func paint(overlay,n,active):
 	var origin:=pts[PIVOT]
 	if not drag.is_empty() and drag.kind==ROTATE:
 		overlay.draw_dashed_line(origin,drag.mouse,ORANGE,1.5,5)
-	overlay.draw_circle(origin,9,INK,true,-1,true)
-	overlay.draw_arc(origin,7,0,TAU,32,Color.WHITE if hot==PIVOT else ORANGE,2,true)
+	overlay.draw_arc(origin,7,0,TAU,32,Color.WHITE if hot==PIVOT else ORANGE,1.25,true)
 	for d in [Vector2.RIGHT,Vector2.DOWN]:
 		overlay.draw_line(origin-d*4,origin+d*4,ORANGE,1.5,true)
 

@@ -1,5 +1,6 @@
 @tool
 extends RefCounted
+const NativeHistory=preload("res://tests/godot/native_history_check_helper.gd")
 const I=preload("edit09_check.gd")
 const C=preload("res://addons/atelier/editor/contour.gd")
 static func check(h):
@@ -65,11 +66,11 @@ static func check(h):
 	EditorInterface.set_main_screen_editor("2D")
 	for i in 6:await tree.process_frame
 	assert(not w.active and h.pen.style_row.get_parent()!=w.style_slot)
-	undo.undo()
+	NativeHistory.native(w)
 	assert(form.document.shapes[0].curve.get_point_position(1).is_equal_approx(initial))
 	EditorInterface.set_main_screen_editor("Edit")
 	for i in 6:await tree.process_frame
-	w.redo_button.pressed.emit()
+	NativeHistory.run(w,true)
 	assert(form.document.shapes[0].curve.get_point_position(1).is_equal_approx(initial+Vector2(12,-5)))
 	print("PASS Edit11: filled closure and direct node drag retain IDs; Undo/Redo cross screen and same style control")
 	w.draw_buttons.rectangle.pressed.emit()
@@ -118,9 +119,9 @@ static func check(h):
 	I.motion(c,goal,MOUSE_BUTTON_MASK_LEFT)
 	I.mouse(c,goal,MOUSE_BUTTON_LEFT,false)
 	assert(line.slide_guide==form and line.effects.has("slide"))
-	w.undo_button.pressed.emit()
+	NativeHistory.run(w)
 	assert(not line.effects.has("slide"))
-	w.redo_button.pressed.emit()
+	NativeHistory.run(w,true)
 	assert(line.slide_guide==form)
 	print("PASS Edit11: RMB point link, actual press/drag/release on other Art knot and shared Undo/Redo")
 	line.set_meta("_edit_lock_",true)

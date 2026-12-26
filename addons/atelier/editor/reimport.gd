@@ -285,6 +285,18 @@ func plan(unit,file):
 		nodes[token]=n
 	var fresh={}
 	for s in incoming.shapes:fresh[s.svg_id]=s
+	var blocked_parts={}
+	# A derived ordinal is only meaningful while the complete path matches.
+	# A reordered, resized or explicitly renamed set must not transfer rig IDs.
+	for id in meta.items:
+		var prior=meta.items[id]
+		if not prior.get("split",false):continue
+		var part=fresh.get(id)
+		if not part or not part.has_meta("generated_split_id") or not Diff.equal(Diff.signature(part).geometry,prior.base.geometry):
+			blocked_parts[id.rsplit("__",true,1)[0]]=true
+	for id in fresh:
+		if fresh[id].has_meta("generated_split_id") and not meta.items.get(id,{}).get("split",false):
+			blocked_parts[id.rsplit("__",true,1)[0]]=true
 	var order=incoming.shapes.map(func(a):return a.svg_id)
 	# Keep local artist stacking order. Source order is a diagnostic only,
 	# not permission to move nodes or change z-index.
@@ -314,8 +326,8 @@ func plan(unit,file):
 		if s.layers!=record.base.layers:
 			notes.append(L10n.t("Контур ")+id+L10n.t(" перемещён в другую SVG-папку. Пропущен, чтобы сохранить привязки и локальную иерархию."))
 			continue
-		if (record.get("split",false) or s.has_meta("generated_split_id")) and not Diff.equal(Diff.signature(s).geometry,record.base.geometry):
-			notes.append(L10n.t("Пропуск ")+id+L10n.t(" · изменился составной штрих с производным ID. Разделите его в источнике на явные id."))
+		if (record.get("split",false) or s.has_meta("generated_split_id")) and blocked_parts.has(id.rsplit("__",true,1)[0]):
+			notes.append(L10n.t("Пропуск ")+id+L10n.pair(" · изменился составной путь. Задайте отдельные ID в SVG.", " · compound path changed. Use separate IDs in the SVG."))
 			continue
 		for field in ["shape_labels","hidden_shapes"]:
 			if meta.get(field,{}).has(id) and meta[field][id]!=incoming[field].get(id):
@@ -407,6 +419,9 @@ func plan(unit,file):
 		notes.append(L10n.t("Добавление в SVG-папку · ")+s.svg_id)
 
 	if weighted:notes.append(L10n.t("Веса сохранены. Проверьте покрытие изменённой формы сеткой."))
+	# Only the importer warnings may precede a path-only change. Never
+	# discount a planner note, even when its text resembles a warning.
+	var path_only=file!=meta.file and notes.size()==incoming.warnings.size() and reader.same_relink_warnings(meta.get("warnings",PackedStringArray()))
 	if file!=meta.file:notes.append(L10n.t("Сменить источник на ")+file)
 	meta.file=file
 	meta.version=2
@@ -416,8 +431,7 @@ func plan(unit,file):
 	meta.hidden_shapes=incoming.hidden_shapes.duplicate(true)
 	meta.order=order
 	meta.warnings=incoming.warnings.duplicate()
-	if not updates and not additions and Diff.equal(meta.items,unit.svg_source.items) and (file==unit.svg_source.file or notes.size()>1):
+	if not updates and not additions and Diff.equal(meta.items,unit.svg_source.items) and not path_only:
 		notes.append(L10n.t("Нет безопасных изменений для применения."))
 		return {"message":"\n".join(notes)}
 	return {"ok":true,"stamp":str(hash(snapshot)),"meta":meta,"updates":updates,"additions":additions,"folders":folders,"new_folders":new_folders,"message":file+"\n"+"\n".join(notes)}
-

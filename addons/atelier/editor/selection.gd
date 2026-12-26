@@ -36,6 +36,22 @@ var overlap_kind=0
 var overlap_alt=false
 var overlap_hover=-1
 const DRAG_THRESHOLD=5.0
+const GROUP_COLOR=Color("ffda54")
+
+func is_combined():
+	return roots.size()>1 or (roots.size()==1 and not roots[0] is Art)
+
+func selection_color():
+	return GROUP_COLOR if is_combined() else Giz.SELECTED
+
+# Coordinates already include the view transform. Keep the highlight in pixels.
+func outline(overlay,path,color):
+	if path.size()>4:
+		draw_ink_outline(overlay,path[4],color)
+		return
+	var points=path[0]
+	if path[1]:points=points+PackedVector2Array([points[0]])
+	overlay.draw_polyline(points,color,1.25,true)
 
 func setup(plugin):
 	host=plugin
@@ -202,7 +218,7 @@ func geometry(art):
 		var xf=art_canvas(art)*s.matrix
 		var varied=not s.closed and not s.width_profile.is_empty()
 		var widths=[] if varied else null
-		var points=art.contour(s,widths)
+		var points=art.rendered_contour(s,widths,xf)
 		if points.size()<2:continue
 		if s.fill.a>0 and points.size()>=3:
 			var polygon=points.duplicate()
@@ -288,7 +304,7 @@ func draw_ink_outline(overlay,ink,color):
 	for ids in ink.outlines:
 		var line=PackedVector2Array()
 		for i in ids:line.append(ink.points[i])
-		if line.size()>1:overlay.draw_polyline(line,color,1.5,true)
+		if line.size()>1:overlay.draw_polyline(line,color,1.25,true)
 
 func touches(path,p,poly):
 	if path.size()>4:return touches_ink(path[4],p,poly)
@@ -414,18 +430,14 @@ func paint_overlap(overlay,watched):
 	var row=overlap_rows[overlap_hover]
 	var node=row.node
 	if not allowed(node) or not inside(node):return
-	var drawings=[node] if node is Art else node.find_children("*","Node2D",true,false)
-	for art in drawings:
-		if not art is Art or not (allowed(art) or (SceneLink.root(art,canvas_scene)==node and art.is_visible_in_tree())) or not inside(art):continue
-		if not watched.has(art):watched.append(art)
-		for path in visible_geometry(art):
-			if row.shape_mode and (path[3]!=row.hit[1] or path[3]>=art.document.shapes.size() or art.document.shapes[path[3]]!=row.shape):continue
-			if row.kind==2 and not path[1] or row.kind==3 and path[1]:continue
-			if path.size()>4:draw_ink_outline(overlay,path[4],Color("ffcb74"))
-			else:
-				var line=path[0].duplicate()
-				if path[1]:line.append(line[0])
-				overlay.draw_polyline(line,Color("ffcb74"),2.5,true)
+	if not node is Art:
+		host.frame.paint(overlay,node,false,GROUP_COLOR)
+		return
+	if not watched.has(node):watched.append(node)
+	for path in visible_geometry(node):
+		if row.shape_mode and (path[3]!=row.hit[1] or path[3]>=node.document.shapes.size() or node.document.shapes[path[3]]!=row.shape):continue
+		if row.kind==2 and not path[1] or row.kind==3 and path[1]:continue
+		outline(overlay,path,Giz.SELECTED)
 
 func select_shape(hit):
 	if hit.is_empty() or host.chosen!=hit[0] or host.nodes.art!=hit[0]:return
@@ -522,43 +534,38 @@ func paint(overlay):
 	if mode=="":
 		watch_drawings(watched)
 		return
-	if host.edit_screen.active and mode=="pick" and not dragging_frame and not trace:
+	var combined=is_combined()
+	if host.edit_screen.active and mode=="pick" and not combined and not dragging_frame and not trace:
 		var mouse=overlay.get_local_mouse_position()
 		if Rect2(Vector2.ZERO,overlay.size).has_point(mouse):
 			var hover=detail(mouse,target_kind)
-			if hover and hover[0] is Art:
+			if hover and hover[0] is Art and not roots.has(hover[0]):
 				for run in visible_geometry(hover[0]):
-					if run[3]!=hover[1] or run[1]!=hover[2]:continue
-					if run.size()>4:draw_ink_outline(overlay,run[4],Giz.HOT)
-					elif run[1]:
-						overlay.draw_colored_polygon(run[0],Color(Giz.HOT,0.1))
-						Giz.path(overlay,run[0]+PackedVector2Array([run[0][0]]),Giz.HOT,2.5)
-					else:Giz.path(overlay,run[0],Giz.HOT,2.5)
+					if run[3]==hover[1] and run[1]==hover[2]:outline(overlay,run,Giz.HOT)
 	if not roots.is_empty() and roots.all(func(n):return valid(n)):
 		for root in roots:
 			var drawings=[root] if root is Art else root.find_children("*","Node2D",true,false)
 			for drawing in drawings:
 				if not drawing is Art or not drawing.is_visible_in_tree():continue
 				if not watched.has(drawing):watched.append(drawing)
+				# Watch children for bounds changes, never reveal occluded paths.
+				if combined:continue
+				var previous=null
 				for path in visible_geometry(drawing):
-					if not area_selection and target_kind in [1,2,3] and root is Art and host.nodes.art==root and host.nodes.active>=0 and path[3]!=host.nodes.active:continue
+					if not area_selection and target_kind in [1,2,3] and host.nodes.art==root and host.nodes.active>=0 and path[3]!=host.nodes.active:continue
 					if target_kind==2 and not path[1] or target_kind==3 and path[1]:continue
-					var color=Giz.ACTIVE if root==roots.back() else Giz.SELECTED
-					if path.size()>4:draw_ink_outline(overlay,path[4],color)
-					else:
-						if path[1]:
-							overlay.draw_colored_polygon(path[0],Color(color,0.13 if target_kind==2 else 0.075))
-							Giz.path(overlay,path[0]+PackedVector2Array([path[0][0]]),color)
-						else:Giz.path(overlay,path[0],color)
-		# In area modes the outlines show selection, not transform handles.
-		if not area_mode() and not host.workspace.key_held() and not roots.any(func(n):return host.workspace.layers.protected(n,true)):active_frame().paint(overlay,subject(),true)
+					# A closed fill and its uncut stroke often share a boundary.
+					if path.size()==4 and path[0]==previous:continue
+					outline(overlay,path,Color(Giz.SELECTED,0.5) if drawing.overlay_failed_fills.has(path[3]) else Giz.SELECTED)
+					previous=path[0]+PackedVector2Array([path[0][0]]) if path[1] else null
+		var handles=not area_mode() and frame_allowed()
+		if handles or combined:active_frame().paint(overlay,subject(),handles,selection_color())
 	paint_overlap(overlay,watched)
 	watch_drawings(watched)
 	if trace.size()>1:
 		var poly=region().duplicate()
 		poly.append(poly[0])
-		overlay.draw_polyline(poly,Color("162b40"),3.0)
-		overlay.draw_polyline(poly,Color("78f5df"),1.4)
+		Giz.path(overlay,poly,Color("78f5df"),1.25)
 
 func frame_allowed():
 	return host.workspace.layers.pose_lock_reason().is_empty() and not roots.is_empty() and roots.all(func(n):return allowed(n) and not host.workspace.layers.protected(n,true))
@@ -569,9 +576,10 @@ func apply_click(items,e,area=false):
 	for n in items:
 		if e.ctrl_pressed or (chosen.has(n) and not area):chosen.erase(n)
 		elif not chosen.has(n):chosen.append(n)
-	# A neutral miss is a Figure-level selection in Atelier, not a fully
-	# unselected native editor. Multi-Figure selections never pick an arbitrary
-	# context; keep the prior valid rows. Held key context stays untouched.
+	# Edit receives input directly. Only native 2D needs a forwarding anchor.
+	if chosen.is_empty() and host.edit_screen.active and mode=="pick" and not host.workspace.key_held():
+		select_nodes([])
+		return
 	if chosen.is_empty() and not host.workspace.native_selection:
 		var anchor=host.pick_anchor(canvas_scene) if not host.workspace.key_held() else null
 		if anchor:chosen=[anchor]

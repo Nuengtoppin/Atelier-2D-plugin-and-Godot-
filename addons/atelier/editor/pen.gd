@@ -20,6 +20,11 @@ const ORANGE := Color("#ffb85a")
 var panel := VBoxContainer.new()
 var enabled := CheckButton.new()
 var list := OptionButton.new()
+const HexField = preload("hex_field.gd")
+var fill_hex = HexField.new()
+var stroke_hex = HexField.new()
+# A selection describes an existing path, never the defaults for the next one.
+var brush = [Color("#f09353"), Color("#512f46"), 4.0]
 var fill := ColorPickerButton.new()
 var style_row:=HFlowContainer.new()
 var style_title:=Label.new()
@@ -43,6 +48,7 @@ var start := Vector2.ZERO
 var extending := true
 var creation_kind=""
 var creation_fill=Color.WHITE
+var temporary_ink=[]
 var last_doc: Dictionary
 var canvas: Control
 
@@ -79,11 +85,16 @@ func setup(plugin):
 	stroke_switch.tooltip_text=L10n.t("Независимо показать / убрать обводку")
 	style_row.add_child(fill_switch)
 	style_row.add_child(fill)
-	fill.color=Color("#f09353")
+	brush = EditorInterface.get_editor_settings().get_project_metadata("atelier_pen", "brush", brush)
+	fill.color=brush[0]
+	style_row.add_child(fill_hex)
+	fill_hex.setup(fill, fill_switch.text, _style)
 	fill.custom_minimum_size.x=45
 	style_row.add_child(stroke_switch)
 	style_row.add_child(stroke)
-	stroke.color=Color("#512f46")
+	stroke.color=brush[1]
+	style_row.add_child(stroke_hex)
+	stroke_hex.setup(stroke, stroke_switch.text, _style)
 	stroke.custom_minimum_size.x=45
 	fill.color_changed.connect(func(c):style_changed(true,c))
 	stroke.color_changed.connect(func(c):style_changed(false,c))
@@ -92,7 +103,9 @@ func setup(plugin):
 	width.min_value = 0
 	width.max_value = 256
 	width.step = 0.1
-	width.value = 4
+	width.value = brush[2]
+	width.value_changed.connect(func(value):
+		if not style_busy and style_target() == null: remember(2, value))
 	width.suffix = "px"
 	width.custom_minimum_size.x=75
 	width.tooltip_text=L10n.t("Толщина штриха. Применить записывает оформление одним Undo.")
@@ -104,6 +117,7 @@ func setup(plugin):
 	var sep=VSeparator.new()
 	style_row.add_child(sep)
 	host.snap.setup(host,style_row)
+	use_brush()
 	panel.add_child(hint)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.custom_minimum_size.y = 44
@@ -161,6 +175,7 @@ func _history() -> void:
 func _toggle(on: bool) -> void:
 	_cancel()
 	if on:
+		if active=="":use_brush(true)
 		host.workspace.show_page(panel)
 	else:creation_kind=""
 	_message()
@@ -213,6 +228,7 @@ func _message() -> void:
 
 func _choose(i: int) -> void:
 	active = list.get_item_text(i) if i > 0 else ""
+	if i == 0: use_brush(true)
 	extending = true
 	_refresh()
 	enabled.button_pressed = true
@@ -223,9 +239,11 @@ func _new() -> void:
 
 func begin_creation(which):
 	creation_kind=which
+	use_brush(true)
 	creation_fill=fill.color
 	creation_fill.a=0.0 if which!="form" else (creation_fill.a if creation_fill.a>0 else prior_fill_alpha)
 	fill.color=creation_fill
+	fill_hex.sync_color()
 	style_signature=[]
 	style_sync()
 	_message()
@@ -254,6 +272,14 @@ func _close() -> void:
 		return
 	Contour.connect_ends(next)
 	if creation_kind in ["outline","form"]:next.fill=fill.color
+	elif next.has_meta("_atelier_pen_close"):
+		var style=next.get_meta("_atelier_pen_close")
+		next.fill=style.fill
+		# Restore a fill-only brush on close unless the temporary ink was edited.
+		if style.get("preview")==[next.stroke,next.width]:
+			next.stroke=style.stroke
+			next.width=style.width
+		next.remove_meta("_atelier_pen_close")
 	_commit(next,L10n.t("Замкнуть контур"))
 	if creation_kind!="" and _shape() and _shape().closed:
 		creation_kind=""
@@ -276,6 +302,7 @@ func style_target():
 	var n=style_owner()
 	if creation_kind!="" or host.workspace.layers.primitive_mode!="" or not is_instance_valid(n):return null
 	if enabled.button_pressed and n==target and _shape():return _shape()
+	if enabled.button_pressed and n==target and active=="":return null
 	var shapes=n.document.get("shapes",[])
 	if host.nodes.art==n and host.nodes.toggle.button_pressed and host.nodes.active>=0 and host.nodes.active<shapes.size():
 		var s=shapes[host.nodes.active]
@@ -283,11 +310,56 @@ func style_target():
 	var curves=shapes.filter(func(s):return s.curve and s.png.is_empty())
 	return curves[0] if curves.size()==1 else null
 
+func remember(channel, value):
+	if brush[channel] == value: return
+	var settings=EditorInterface.get_editor_settings()
+	if channel==2 and value==0 and brush[2]>0:
+		settings.set_project_metadata("atelier_pen","last_width",brush[2])
+	if channel==1 and value.a==0 and brush[1].a>0:
+		settings.set_project_metadata("atelier_pen","last_stroke_alpha",brush[1].a)
+	brush[channel] = value
+	settings.set_project_metadata("atelier_pen", "brush", brush)
+
+# Remember only deliberate changes. Applying a fill to a stroke-less SVG
+# must not reset the width or switch off the next line.
+func remember_edits(before, after):
+	for i in 3:
+		if before[i] == after[i]: continue
+		var value = after[i]
+		# A color edit on an already disabled channel is not a toggle.
+		if i < 2 and before[i].a == 0 and value.a == 0:
+			value.a = brush[i].a
+		remember(i, value)
+
+func use_brush(new_path=false):
+	fill.color = brush[0]
+	stroke.color = brush[1]
+	width.set_value_no_signal(brush[2])
+	# Start open paths with visible ink, without changing the shared fill-only
+	# brush or overriding a later explicit zero on this path.
+	temporary_ink=[]
+	if new_path and creation_kind in ["","line"]:
+		var settings=EditorInterface.get_editor_settings()
+		if width.value<=0:
+			width.set_value_no_signal(settings.get_project_metadata("atelier_pen","last_width",4.0))
+		if stroke.color.a<=0:
+			stroke.color.a=settings.get_project_metadata("atelier_pen","last_stroke_alpha",1.0)
+		if creation_kind=="line":fill.color.a=0
+		elif brush[1].a==0 or brush[2]==0:temporary_ink=[stroke.color,width.value]
+	prior_fill_alpha = fill.color.a if fill.color.a > 0 else 1.0
+	prior_stroke_alpha = stroke.color.a if stroke.color.a > 0 else 1.0
+	fill_switch.set_pressed_no_signal(fill.color.a > 0)
+	stroke_switch.set_pressed_no_signal(stroke.color.a > 0)
+	fill_hex.sync_color()
+	stroke_hex.sync_color()
+
 func load_style(s):
 	style_busy=true
 	fill.color=s.fill
 	stroke.color=s.stroke
-	width.value=s.width
+	width.set_value_no_signal(s.width)
+	fill_hex.sync_color()
+	stroke_hex.sync_color()
 	prior_fill_alpha=clampf(float(s.get_meta("_atelier_fill_alpha",s.fill.a if s.fill.a>0 else 1.0)),0.01,1.0)
 	prior_stroke_alpha=clampf(float(s.get_meta("_atelier_stroke_alpha",s.stroke.a if s.stroke.a>0 else 1.0)),0.01,1.0)
 	fill_switch.set_pressed_no_signal(fill.color.a>0)
@@ -307,6 +379,7 @@ func style_sync():
 	if signature!=style_signature:
 		style_signature=signature
 		if s:load_style(s)
+		elif w.layers.primitive_mode!="":use_brush()
 		else:
 			fill_switch.set_pressed_no_signal(fill.color.a>0)
 			stroke_switch.set_pressed_no_signal(stroke.color.a>0)
@@ -317,12 +390,15 @@ func style_sync():
 	fill.disabled=fill_switch.disabled
 	stroke_switch.disabled=protected
 	stroke.disabled=protected
+	fill_hex.editable=not fill.disabled
+	stroke_hex.editable=not stroke.disabled
 	width.editable=not protected
 	apply_style.disabled=protected or (s==null and creation_kind=="")
 	apply_style.text=L10n.t("Применить") if s or creation_kind!="" else L10n.t("Цвета")
 
 func style_changed(is_fill,c):
 	if style_busy or host.group_keys.active:return
+	if style_target() == null: remember(0 if is_fill else 1, c)
 	if is_fill:
 		fill_switch.set_pressed_no_signal(c.a>0)
 		if c.a>0:prior_fill_alpha=c.a
@@ -341,6 +417,9 @@ func style_toggle(is_fill,on):
 			else:prior_stroke_alpha=c.a
 		c.a=0
 	picker.color=c
+	if is_fill: fill_hex.sync_color()
+	else: stroke_hex.sync_color()
+	if style_target() == null: remember(0 if is_fill else 1, c)
 	if not is_fill and on and width.value<=0:width.value=4
 	if style_target()!=null:_style()
 	elif creation_kind!="" and _shape():_style()
@@ -354,14 +433,47 @@ func _style() -> void:
 		_set_style(next)
 		if creation_kind=="" and not s.closed:next.fill=s.fill
 		if next.fill==s.fill and next.stroke==s.stroke and is_equal_approx(next.width,s.width):return
-		var owner=style_owner()
-		if not is_instance_valid(owner):return
-		var error=preload("topology.gd").new().commit(host,owner,next,L10n.t("Оформление контура"))
-		if error!="":hint.text=error
-		style_signature=[]
-		style_sync()
+		_save_style(s,next)
 	else:
 		hint.text=L10n.t("Эти цвета и ширина будут использованы при создании контура.")
+
+# The eyedropper commits just one channel. Do not implicitly apply or
+# discard a staged edit in another field.
+func apply_sample(is_fill:bool,color:Color)->String:
+	var layers=host.workspace.layers
+	if not layers.guard("fill"):return layers.status.text
+	var s=style_target()
+	var brush_only=s==null
+	if brush_only and creation_kind!="" and not is_fill:s=_shape()
+	if s:
+		if not brush_only:
+			var other_changed=stroke.color!=s.stroke if is_fill else fill.color!=s.fill
+			var shown_width=clampf(snappedf(s.width,width.step),width.min_value,width.max_value)
+			if other_changed or not is_equal_approx(width.value,shown_width):
+				return L10n.pair("Сначала примените другие изменения стиля.", "Apply the other pending style edits first.")
+		var next=Contour.copy_shape(s)
+		if is_fill:next.fill=color
+		else:next.stroke=color
+		if s.fill!=next.fill or s.stroke!=next.stroke:
+			var message=_save_style(s,next)
+			if message!="":return message
+		elif not brush_only:load_style(s)
+	if brush_only:
+		var field=fill if is_fill else stroke
+		field.color=color
+		field.color_changed.emit(color)
+	if not is_fill and width.value<=0:return L10n.pair("Цвет задан. Ширина штриха 0.", "Color set. Stroke width is 0.")
+	return ""
+
+func _save_style(s,next)->String:
+	var owner=style_owner()
+	if not is_instance_valid(owner):return L10n.t("Рисунок защищён или скрыт.")
+	var error=preload("topology.gd").new().commit(host,owner,next,L10n.t("Оформление контура"))
+	if error!="":hint.text=error
+	elif creation_kind=="":remember_edits([s.fill,s.stroke,s.width], [next.fill,next.stroke,next.width])
+	style_signature=[]
+	style_sync()
+	return error
 
 func _commit(s: Shape, title: String) -> void:
 	active = s.svg_id
@@ -399,6 +511,15 @@ func _press(event: InputEventMouseButton) -> void:
 		draft = Contour.copy_shape(s) if s else Contour.fresh(target.document)
 		if not s or creation_kind!="":
 			_set_style(draft)
+			# Only a fresh ordinary Pen path defers its fill until explicit close.
+			if not s and draft.fill.a>0:
+				var style={"fill":draft.fill}
+				if temporary_ink==[draft.stroke,draft.width]:
+					style.preview=temporary_ink
+					style.stroke=brush[1]
+					style.width=brush[2]
+				draft.set_meta("_atelier_pen_close",style)
+				draft.fill.a=0
 		index = draft.curve.point_count
 		var placement=host.snap.point(start,target,s.svg_id if s else "")
 		draft.curve.add_point(m.affine_inverse() * placement)
@@ -459,7 +580,7 @@ func _forward_canvas_gui_input(event: InputEvent) -> bool:
 
 func _forward_canvas_draw_over_viewport(overlay: Control) -> void:
 	canvas = overlay
-	if not enabled.button_pressed or not is_instance_valid(target) or not target.is_inside_tree():
+	if not enabled.button_pressed or not is_instance_valid(target) or not target.is_visible_in_tree():
 		return
 	var s := draft if draft else _shape()
 	if not s:

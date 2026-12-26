@@ -1,5 +1,6 @@
 @tool
 extends RefCounted
+const NativeHistory=preload("res://tests/godot/native_history_check_helper.gd")
 const LocaleText = preload("res://addons/atelier/editor/localization.gd")
 const I=preload("edit09_check.gd")
 const R=preload("edit10_rig_check.gd")
@@ -120,9 +121,9 @@ static func check(h):
 	assert(silk.document==docs[0] and cap.document==docs[1] and bone.rest==rest)
 	print("PASS Edit15: actual two-folder selection, protected zero, two curve drafts and Warp property one commit, original source unchanged")
 	var committed=[silk.parameters.duplicate(true),cap.parameters.duplicate(true)]
-	w.undo_button.pressed.emit()
+	NativeHistory.run(w)
 	assert(silk.parameters==a_before and cap.parameters==b_before and g.active)
-	w.redo_button.pressed.emit()
+	NativeHistory.run(w,true)
 	assert(silk.parameters==committed[0] and cap.parameters==committed[1] and g.active and snapshot(silk)==expected[0] and snapshot(cap)==expected[1])
 	print("PASS Edit15: group commit one Undo/Redo within group editing")
 	p=point(g,silk)
@@ -202,9 +203,9 @@ static func check(h):
 	drag(c,p,p+Vector2(6,2))
 	assert(k.keys().has(25) and undo.get_version()==version_key+1 and light.document==docs[2])
 	var key_data=light.parameters.duplicate(true)
-	w.undo_button.pressed.emit()
+	NativeHistory.run(w)
 	assert(not k.keys().has(25) and k.editing())
-	w.redo_button.pressed.emit()
+	NativeHistory.run(w,true)
 	assert(light.parameters==key_data and k.editing() and bone.rest==rest)
 	print("PASS Edit15: actual individual bone-angle autokey, Undo/Redo, rest and authored vector unchanged")
 	k.slider.drag_started.emit()

@@ -245,8 +245,7 @@ func paint(overlay):
 				var steps=int(warp.field.cells.x/(n-1))
 				for k in range(1,steps):line.append(matrix()*warp.map(a.lerp(b,float(k)/steps)))
 			line.append(pts[j])
-			overlay.draw_polyline(line,Color("162b40",0.55),2.1,true)
-			overlay.draw_polyline(line,Color(Giz.HOT,0.72),Giz.scale_ui(),true)
+			Giz.path(overlay,line,Color(Giz.HOT,0.72),1.0)
 	for i in pts.size():
 		var color=Color("8793a7") if lock.button_pressed and edge(i) else (Color.WHITE if i==index else Giz.IDLE)
 		var pinned=i in warp.grid.get("pins",[])

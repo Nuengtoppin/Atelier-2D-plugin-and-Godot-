@@ -65,6 +65,10 @@ func button(text,callback):
 	return btn
 
 func _enter_tree():
+	var quality_key=Art.ScreenRenderer.QUALITY_SETTING
+	if not ProjectSettings.has_setting(quality_key):ProjectSettings.set_setting(quality_key,true)
+	ProjectSettings.set_initial_value(quality_key,true)
+	ProjectSettings.add_property_info({"name":quality_key,"type":TYPE_BOOL,"hint":PROPERTY_HINT_NONE})
 	# Subscribe before mounting: the editor may restore its tabs during startup.
 	# Do not operate the workspace until all its dependent tools are ready.
 	main_screen_changed.connect(_on_main_screen_changed)
@@ -318,6 +322,7 @@ func pick_anchor(scene):
 func bootstrap_scene_selection(scene,expected_mode=""):
 	for i in 2:await get_tree().process_frame
 	if not is_instance_valid(scene) or scene!=EditorInterface.get_edited_scene_root() or workspace.native_selection or not workspace.enabled.button_pressed or group_keys.active:return
+	if edit_screen.active and picking.mode=="pick":return
 	if expected_mode!="" and picking.mode!=expected_mode:return
 	if not EditorInterface.get_selection().get_selected_nodes().is_empty():return
 	var anchor=pick_anchor(scene)
@@ -362,7 +367,8 @@ func sync():
 		if not keep_drawing:stop_drawing()
 		nodes._edit(chosen if chosen is Art else null)
 		nodes._make_visible(chosen is Art)
-	if (linked or (is_instance_valid(chosen) and workspace.layers.protected(chosen))) and not workspace.key_held():
+	var paused_pen=edit_screen.active and pen.enabled.button_pressed and is_instance_valid(chosen) and chosen==pen.target and not chosen.is_visible_in_tree() and not workspace.layers.effective_locked(chosen)
+	if (linked or (is_instance_valid(chosen) and workspace.layers.protected(chosen) and not paused_pen)) and not workspace.key_held():
 		var area=picking.mode if picking.area_mode() else "pick"
 		workspace.stop()
 		if workspace.pages.is_visible_in_tree():hide_bottom_panel()
@@ -371,8 +377,22 @@ func sync():
 	if subject!=chosen:stop_move()
 	var g=chosen if not linked else null
 	while g and not g.has_meta("atelier_group"):g=g.get_parent()
-	if not g and scene and scene.has_meta("atelier_group"):g=scene
-	if not g and selected.is_empty() and not workspace.native_selection:g=sole_figure(scene)
+	# A multi-selection inside one figure retains its rig; mixed figures must not
+	# bind through an unrelated skeleton. No changes to the selected nodes.
+	if not g and selected.size()>1:
+		var common=null
+		var same=true
+		for n in selected:
+			var owner=n
+			while owner and not owner.has_meta("atelier_group"):owner=owner.get_parent()
+			if owner==null or (common!=null and common!=owner):
+				same=false
+				break
+			common=owner
+		if same:g=common
+	if not g and selected.size()<=1 and scene and scene.has_meta("atelier_group"):g=scene
+	if not g and selected.is_empty() and not workspace.native_selection:
+		g=rig.root if edit_screen.active and picking.mode=="pick" and picking.allowed(rig.root) else sole_figure(scene)
 	if g!=rig.root:
 		if edit_screen.active and edit_screen.motion_visible():edit_screen.leave_motion()
 		rig.open(g)
@@ -492,6 +512,9 @@ func choose():
 		new_group()
 	target=rig.root
 	folder=destination()
+	# Workspace stops the previous tool before opening the file chooser.
+	# A cancel or a parse failure must still leave Edit able to select.
+	if edit_screen.active and picking.mode=="":picking.mode="pick"
 	dialog.popup_centered_ratio(0.7)
 
 func item(name_in,parent,art=false):
@@ -503,12 +526,16 @@ func item(name_in,parent,art=false):
 
 func import_svg(path,world=null):
 	if not workspace.layers.guard("svg"):return false
-	if not is_instance_valid(target) or not target.is_inside_tree() or target!=rig.root:return
+	if edit_screen.active:edit_screen.svg_issue.hide()
+	if not is_instance_valid(target) or not target.is_inside_tree() or target!=rig.root:
+		if edit_screen.active:edit_screen.show_svg_error(path,L10n.pair("Снова выберите Figure.","Select the Figure again."))
+		return false
 	var reader=Reader.new()
 	var doc=reader.read(path)
 	if doc.is_empty():
 		label.text=reader.error
 		label.tooltip_text=reader.error
+		if edit_screen.active:edit_screen.show_svg_error(path,reader.error)
 		return false
 	var unit=item(path.get_file().get_basename(),null)
 	unit.svg_source=reimporter.manifest(path,doc)
@@ -532,6 +559,7 @@ func import_svg(path,world=null):
 	if workspace.layers.protected(parent_folder):
 		unit.free()
 		label.text=L10n.t(" Папка защищена / скрыта.")
+		if edit_screen.active:edit_screen.show_svg_error(path,label.text)
 		return false
 	add_tree(parent_folder,unit,L10n.t("Импорт SVG"),world)
 	rig.select(rig.OFF)

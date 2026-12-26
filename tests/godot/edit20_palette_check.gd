@@ -1,5 +1,6 @@
 @tool
 extends RefCounted
+const NativeHistory=preload("res://tests/godot/native_history_check_helper.gd")
 const LocaleText = preload("res://addons/atelier/editor/localization.gd")
 const I=preload("edit09_check.gd")
 const Art=preload("res://addons/atelier/runtime/art.gd")
@@ -67,9 +68,10 @@ static func check(h):
 	await click_button(tree,w.category_buttons.deform)
 	assert(w.category=="deform" and w.mode=="nodes" and h.chosen==art and w.node_tools.visible)
 	var key=InputEventKey.new()
-	key.alt_pressed=true
+	key.alt_pressed=false
 	key.pressed=true
 	key.keycode=KEY_N
+	c.grab_focus()
 	c._gui_input(key)
 	await frames(tree)
 	assert(w.category=="draw" and w.mode=="nodes" and h.chosen==art and undo.get_version()==version)
@@ -93,7 +95,7 @@ static func check(h):
 	var initial_fill=art.document.shapes[0].fill
 	await click_button(tree,w.fill_button,w.palette_scroll)
 	assert(art.document.shapes[0].fill.a==0 and initial_fill.a>0 and art.document.shapes[0].point_ids==ids)
-	w.undo_button.pressed.emit()
+	NativeHistory.run(w)
 	assert(art.document.shapes[0].fill==initial_fill and undo.get_version()==version)
 	print("PASS Edit20: three real editor sizes; last drawing tool reached through actual narrow rail scrolling and native click, Undo restores")
 	tree.root.size=Vector2i(1920,1080)
@@ -104,7 +106,13 @@ static func check(h):
 	assert(l.edit_controls and l.edit_row.is_visible_in_tree() and l.layer_filter.is_visible_in_tree())
 	for row in l.legacy_rows:assert(not row.visible)
 	assert(l.earlier.get_parent()==l.edit_row and l.later.get_parent()==l.edit_row)
-	for i in l.edit_more.get_popup().item_count:assert(l.edit_more.get_popup().is_item_disabled(i))
+	var layer_menu=l.edit_more.get_popup()
+	for id in [l.RENAME,l.FRONT,l.BACK]:
+		var index=layer_menu.get_item_index(id)
+		assert(index>=0 and not layer_menu.is_item_disabled(index))
+	for i in layer_menu.item_count:
+		if not layer_menu.is_item_separator(i) and layer_menu.get_item_id(i) not in [l.RENAME,l.FRONT,l.BACK]:
+			assert(layer_menu.is_item_disabled(i))
 	var band=root.get_node("Figure_Copy/sleeve/Sleeve/Cuff/Band")
 	var shade=root.get_node("Figure_Copy/sleeve/Sleeve/Cloth/Shade")
 	l.items[parent].collapsed=true
@@ -129,9 +137,9 @@ static func check(h):
 	await click_button(tree,l.edit_new,outer)
 	var created=h.chosen
 	assert(created is Art and created.get_parent()==folder and w.mode=="pen")
-	w.undo_button.pressed.emit()
+	NativeHistory.run(w)
 	assert(not created.is_inside_tree())
-	w.undo_button.pressed.emit()
+	NativeHistory.run(w)
 	assert(not folder.is_inside_tree())
 	assert(art.get_parent()==parent and art.document.shapes[0].point_ids==ids)
 	h.picking.select_nodes([art])

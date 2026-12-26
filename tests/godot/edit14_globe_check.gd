@@ -1,5 +1,6 @@
 @tool
 extends RefCounted
+const NativeHistory=preload("res://tests/godot/native_history_check_helper.gd")
 const LocaleText = preload("res://addons/atelier/editor/localization.gd")
 const I=preload("edit09_check.gd")
 const UI=preload("effect_context_check.gd")
@@ -43,7 +44,7 @@ static func check(h):
 	var flat=Hit.Sink.new()
 	leader.render_to(flat,true)
 	assert(flat.ink.size()<lit.ink.size() and not flat.fills.is_empty())
-	w.undo_button.pressed.emit()
+	NativeHistory.run(w)
 	assert(leader.relief==data and decal.document==base_decal)
 	print("PASS Edit14 Globe: existing layered fixture opens bound decal, canonical renderer emits shaded triangles, light toggle and Undo")
 	w.choose("pick")
@@ -60,8 +61,8 @@ static func check(h):
 	assert(surf.leader==leader)
 	UI.press(surf,LocaleText.t("Перепривязать контур"))
 	assert(leader.relief.loop!=before_rebind.loop and leader.relief.stamps==data.stamps and leader.relief.ids==ids and decal.surface_target==leader)
-	w.undo_button.pressed.emit()
+	NativeHistory.run(w)
 	assert(leader.relief==before_rebind)
-	w.undo_button.pressed.emit()
+	NativeHistory.run(w)
 	assert(leader.relief==data and leader.document.shapes[0].point_ids==ids and decal.document==base_decal)
 	print("PASS Edit14 Globe: rebind existing relief after ordinary node edit; stamps, linked decals, identities and exact undo retained")

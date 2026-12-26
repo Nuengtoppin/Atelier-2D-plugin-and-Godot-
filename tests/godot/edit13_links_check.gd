@@ -1,5 +1,6 @@
 @tool
 extends RefCounted
+const NativeHistory=preload("res://tests/godot/native_history_check_helper.gd")
 const LocaleText = preload("res://addons/atelier/editor/localization.gd")
 const I=preload("edit09_check.gd")
 const R=preload("edit10_rig_check.gd")
@@ -94,11 +95,11 @@ static func check(h):
 	var rule=thread.effects.duplicate(true)
 	EditorInterface.set_main_screen_editor("2D")
 	for i in 6:await tree.process_frame
-	undo.undo()
+	NativeHistory.native(w)
 	assert(not thread.effects.has("slide"))
 	EditorInterface.set_main_screen_editor("Edit")
 	for i in 6:await tree.process_frame
-	w.redo_button.pressed.emit()
+	NativeHistory.run(w,true)
 	assert(thread.effects==rule)
 	print("PASS Edit13: actual context slide, target preview/arc travel, shared native Undo and Edit Redo")
 	h.focus(thread)
@@ -110,7 +111,7 @@ static func check(h):
 	var old_travel=thread.slide_position
 	f.travel.value=clampf(old_travel+20,0,100)
 	assert(thread.slide_position!=old_travel)
-	w.undo_button.pressed.emit()
+	NativeHistory.run(w)
 	assert(is_equal_approx(thread.slide_position,old_travel))
 	h.effect_context.show()
 	h.effect_context.refresh()
@@ -125,9 +126,9 @@ static func check(h):
 	drag(c,p,p+Vector2(0,3))
 	assert(not Heat.get_map(thread,s).is_empty() and thread.effects!=before)
 	var painted=thread.effects.duplicate(true)
-	w.undo_button.pressed.emit()
+	NativeHistory.run(w)
 	assert(thread.effects==before)
-	w.redo_button.pressed.emit()
+	NativeHistory.run(w,true)
 	assert(thread.effects==painted)
 	print("PASS Edit13: shared link properties, travel edit and seam temperature brush; one Undo/Redo per operation")
 	f.heat.button.button_pressed=true
@@ -158,7 +159,7 @@ static func check(h):
 	drag(c,start,start+n.matrix().basis_xform(Vector2(-150,0)))
 	s=thread.document.shapes[0]
 	assert(FX.solve(thread,s,1).contact and FX.solve(thread,s,1).delta[1].length()>1)
-	w.undo_button.pressed.emit()
+	NativeHistory.run(w)
 	assert(FX.solve(thread,thread.document.shapes[0],1).delta[1].is_zero_approx())
 	print("PASS Edit13: free convex zone stays quiet inside, projects outside, Undo restores original source")
 	# Existing opt-in paired mode uses the same restricted convex rule.
@@ -176,7 +177,7 @@ static func check(h):
 	var pair=FX.contact_plan(thread)
 	assert(pair.warning=="" and pair.contact and pair.source_shift.length()>0.001)
 	assert(Array(pair.target_delta).any(func(v):return v.length()>0.001))
-	w.undo_button.pressed.emit()
+	NativeHistory.run(w)
 	assert(not FX.contact_plan(thread).contact)
 	print("PASS Edit13: explicit paired convex projection yields both sides; no new solver")
 	# Separate triangle attachment on existing canonical weighted mesh.
@@ -224,7 +225,7 @@ static func check(h):
 		drag(c,k,k+Vector2(2,1))
 		if not FX.guide_data(thread).point.is_equal_approx(point_before):moved=true;break
 	assert(moved)
-	w.undo_button.pressed.emit()
+	NativeHistory.run(w)
 	assert(FX.guide_data(thread).point.is_equal_approx(point_before))
 	print("PASS Edit13: existing silhouette triangular material anchor assigned and follows real cage pose, Undo")
 	w.choose("pick")
@@ -283,9 +284,9 @@ static func check(h):
 	assert(silk.seam_rules.size()==1)
 	assert(silk.contour(silk.document.shapes[0]).size()>0)
 	var seam=silk.seam_rules.duplicate(true)
-	w.undo_button.pressed.emit()
+	NativeHistory.run(w)
 	assert(silk.seam_rules.is_empty())
-	w.redo_button.pressed.emit()
+	NativeHistory.run(w,true)
 	assert(silk.seam_rules==seam)
 	print("PASS Edit13: explicit four-point contour join and shared Undo/Redo")
 	# Patch existing line against designated closed mask.
@@ -301,9 +302,9 @@ static func check(h):
 	drag(c,p,p+Vector2(0,3))
 	assert(thread.patch_mask==silk and not thread.patch_rule.spans.is_empty())
 	var mask_rule=thread.patch_rule.duplicate(true)
-	w.undo_button.pressed.emit()
+	NativeHistory.run(w)
 	assert(thread.patch_rule.is_empty())
-	w.redo_button.pressed.emit()
+	NativeHistory.run(w,true)
 	assert(thread.patch_rule==mask_rule)
 	w.choose("pick")
 	var saved=PackedScene.new()

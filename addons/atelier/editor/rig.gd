@@ -23,6 +23,8 @@ var old_angle:=0.0
 var targets:Array=[]
 var unlink:=Button.new()
 var bone_choice:=OptionButton.new()
+var branch_choice:=OptionButton.new()
+var branch_bones=[]
 var numeric:=HBoxContainer.new()
 var coordinate_x:=SpinBox.new()
 var coordinate_y:=SpinBox.new()
@@ -39,6 +41,12 @@ func setup(plugin):
 	plugin.add_control_to_container(EditorPlugin.CONTAINER_CANVAS_EDITOR_BOTTOM,bar)
 	for s in [L10n.t("Выбор"),L10n.t("Новая цепь"),L10n.t("Суставы / концы"),L10n.t("Привязка"),L10n.t("Поза / вращение")]:mode.add_item(s)
 	bar.add_child(mode)
+	bar.add_child(branch_choice)
+	branch_choice.fit_to_longest_item=false
+	branch_choice.custom_minimum_size.x=125
+	branch_choice.tooltip_text=L10n.pair("Начать новую цепь от конца выбранной кости", "Start a branch at the tip of an existing bone")
+	branch_choice.item_selected.connect(choose_branch)
+	branch_choice.hide()
 	bar.add_child(layer)
 	unlink.text=L10n.t("Отвязать")
 	unlink.pressed.connect(func():bind_layer(null))
@@ -108,7 +116,35 @@ func select(index):
 	refresh()
 	host.update_overlays()
 
+func choose_branch(index):
+	if mode.selected!=CHAIN or not is_instance_valid(root):return
+	if host.workspace.layers.protected(root,true):return
+	chain=null
+	anchor=null
+	if index>0 and index<=branch_bones.size():
+		var b=branch_bones[index-1]
+		if is_instance_valid(b) and b.is_inside_tree() and bones().has(b):
+			chain=b
+			anchor=end(b)
+			cursor=anchor
+	refresh()
+	host.update_overlays()
+
+func refresh_branch():
+	branch_choice.visible=mode.selected==CHAIN
+	if not branch_choice.visible:return
+	var found=bones()
+	if found!=branch_bones or branch_choice.item_count==0:
+		branch_bones=found
+		branch_choice.clear()
+		branch_choice.add_item(L10n.pair("Новая цепь", "New root chain"))
+		for b in found:
+			branch_choice.add_item(L10n.pair("Ветвь: ", "Branch: ")+str(b.name))
+			branch_choice.set_item_tooltip(branch_choice.item_count-1,str(root.get_path_to(b)))
+	branch_choice.select(found.find(chain)+1 if is_instance_valid(chain) else 0)
+
 func refresh():
+	refresh_branch()
 	hint.text=[L10n.t("Риг · выберите режим слева"),L10n.t("Потяните первую кость, затем кликайте • Enter завершить"),L10n.t("Суставы: тяните круглую ручку, в т.ч. конец последней кости • длина и rest · рисунок на месте"),L10n.t("Выберите слой и нажмите на кость"),L10n.t("Поза: тяните середину, чтобы повернуть звено • Esc отмена")][mode.selected]
 	if mode.selected==BIND and layer.selected>=0 and layer.selected<targets.size():
 		var node=targets[layer.selected]
@@ -116,7 +152,13 @@ func refresh():
 		unlink.disabled=not is_instance_valid(node.driver)
 		var label=str(node.driver.name) if not unlink.disabled else L10n.t("без кости")
 		hint.text="→ "+label+L10n.t("  · нажмите кость")
+	if mode.selected==BIND and uses_multi_binding():
+		var members=binding_nodes()
+		unlink.disabled=members.is_empty() or not members.any(func(n):return is_instance_valid(n.driver))
+		hint.text=L10n.pair("Выбрано слоёв: %d • нажмите кость", "%d selected layers • click a bone")%members.size()
+	layer.disabled=uses_multi_binding()
 	if mode.selected==BIND and targets.is_empty():hint.text=L10n.t("Сначала импортируйте SVG")
+	if mode.selected==CHAIN and chain!=null and anchor!=null:hint.text=L10n.pair("Щелчок — звено от конца кости • Enter — закончить", "Click to extend from bone tip • Enter to finish")
 	hint.tooltip_text=hint.text
 	refresh_numeric()
 
@@ -217,6 +259,8 @@ func canvas():
 	return host.canvas_for(root)
 
 func draw_tools(overlay,passive=false):
+	# Remember the visibility preference, but only show passive bones in Rig.
+	if passive and host.edit_screen.active and host.edit_screen.category!="rig":return false
 	if not is_instance_valid(root) or (mode.selected==OFF and not passive):return false
 	if not root.is_inside_tree() or not root.is_visible_in_tree() or not is_instance_valid(skeleton()):return false
 	var xf:Transform2D=canvas()
@@ -230,9 +274,9 @@ func draw_tools(overlay,passive=false):
 		var center=a.lerp(z,0.22)
 		if a.distance_to(z)>12:
 			var body=PackedVector2Array([a,center+wing,z,center-wing])
-			overlay.draw_colored_polygon(body,Color(color,0.3))
+			if selected:overlay.draw_colored_polygon(body,Color(color,0.12))
 			Giz.path(overlay,body+PackedVector2Array([a]),color,1.25)
-		for p in [a,z]:Giz.knob(overlay,p,color,false,false,selected)
+		for p in [a,z]:Giz.knob(overlay,p,color,false,not selected,selected)
 		if mode.selected==JOINT and not b.get_children().any(func(n):return n is Bone2D):
 			Giz.ring(overlay,z,Giz.ACTIVE)
 	if anchor!=null:
@@ -279,6 +323,7 @@ func add_link(start:Vector2,finish:Vector2):
 	h.commit_action()
 	chain=b
 	anchor=finish
+	refresh_branch()
 	hint.text=L10n.t("Щелчок — следующее звено • Enter — конец цепи")
 
 func solve():
@@ -289,19 +334,37 @@ func solve_figure(figure):
 	for node in figure.find_children("*","Node2D",true,false):
 		if node.has_method("solve") and node.has_meta("artwork") and is_instance_valid(node.driver):node.solve()
 
+func uses_multi_binding():
+	return EditorInterface.get_selection().get_selected_nodes().size()>1
+
+func binding_nodes():
+	if not is_instance_valid(root):return []
+	var selected=EditorInterface.get_selection().get_selected_nodes()
+	if selected.size()<=1:
+		return [targets[layer.selected]] if layer.selected>=0 and layer.selected<targets.size() else []
+	# Do not partially bind a mixed or non-art selection. Parent+child selection
+	# binds the parent only, allowing unmodified local and explicit child drivers.
+	for n in selected:
+		if not is_instance_valid(n) or not root.is_ancestor_of(n) or not n.has_meta("artwork") or not n.has_method("rebase") or not targets.has(n):return []
+	return selected.filter(func(n):return not selected.any(func(other):return other!=n and other.is_ancestor_of(n)))
+
 func bind_layer(b):
-	if host.group_keys.active or layer.selected<0:return
-	var node=targets[layer.selected]
-	if not is_instance_valid(node) or not root.is_ancestor_of(node) or host.workspace.layers.protected(node,true):return
-	if b and (node.skin_owner()!=null or node.find_children("*","Node2D",true,false).any(func(c):return c.has_method("update_skin") and c.field!=null)):
-		hint.text=L10n.t("Сначала снимите сетку в панели «Веса»")
-		return
-	if b==node.driver:return
+	if host.group_keys.active or (b!=null and not bones().has(b)):return
+	var members=binding_nodes()
+	if members.is_empty():return
+	for node in members:
+		if not is_instance_valid(node) or not root.is_ancestor_of(node) or host.workspace.layers.protected(node,true):return
+		if b and (node.skin_owner()!=null or node.find_children("*","Node2D",true,false).any(func(c):return c.has_method("update_skin") and c.field!=null)):
+			hint.text=L10n.t("Сначала снимите сетку в панели «Веса»")
+			return
+	var changed=members.filter(func(n):return n.driver!=b)
+	if changed.is_empty():return
 	solve()
 	var history=host.get_undo_redo()
 	history.create_action(L10n.t("Привязать рисунок") if b else L10n.t("Отвязать рисунок"),UndoRedo.MERGE_DISABLE,root)
-	history.add_do_property(node,"driver",b)
-	history.add_undo_property(node,"driver",node.driver)
+	for node in changed:
+		history.add_do_property(node,"driver",b)
+		history.add_undo_property(node,"driver",node.driver)
 	history.commit_action()
 	refresh()
 

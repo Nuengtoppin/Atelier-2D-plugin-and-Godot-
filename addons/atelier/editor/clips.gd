@@ -362,7 +362,9 @@ func extra_start():
 	return entries.size()+cel_clip().get("cels",[]).size()
 
 func pick_row(i,t):
-	if strip.current in ["channel","key"]:
+	# A click on a row's name exposes its controls. Scrubbing or dragging
+	# keys must never resize the panel unexpectedly.
+	if t==null:
 		if i>=extra_start() and strip.current!="channel":strip.toggle("channel")
 		elif i<entries.size() and strip.current!="key":strip.toggle("key")
 	channels.active=-1

@@ -1,5 +1,6 @@
 @tool
 extends RefCounted
+const NativeHistory=preload("res://tests/godot/native_history_check_helper.gd")
 const I=preload("edit09_check.gd")
 static func drag(h,a,b):
 	var c=h.edit_screen.canvas
@@ -79,11 +80,11 @@ static func check(h):
 	assert(silk.driver==b2 and silk.transform.is_equal_approx(bind_base))
 	w.rig_unlink.pressed.emit()
 	assert(silk.driver==null)
-	w.undo_button.pressed.emit()
+	NativeHistory.run(w)
 	assert(silk.driver==b2)
-	w.redo_button.pressed.emit()
+	NativeHistory.run(w,true)
 	assert(silk.driver==null)
-	w.undo_button.pressed.emit()
+	NativeHistory.run(w)
 	assert(silk.driver==b2)
 	print("PASS Edit10: select Art, direct bone bind and unlink, same history Undo/Redo")
 	var old_tip=r.end(b2)
@@ -100,12 +101,12 @@ static func check(h):
 	var new_tip=r.end(b2)
 	EditorInterface.set_main_screen_editor("2D")
 	for i in 8:await tree.process_frame
-	assert(not w.active and undo.undo())
+	assert(not w.active and NativeHistory.native(w))
 	h.history_changed()
 	assert(b2.rest.is_equal_approx(old_rest) and is_equal_approx(b2.get_length(),old_length) and r.end(b2).distance_to(old_tip)<0.001)
 	EditorInterface.set_main_screen_editor("Edit")
 	for i in 8:await tree.process_frame
-	w.redo_button.pressed.emit()
+	NativeHistory.run(w,true)
 	assert(b2.rest.is_equal_approx(new_rest) and is_equal_approx(b2.get_length(),new_length) and r.end(b2).distance_to(new_tip)<0.001 and silk.transform.is_equal_approx(old_art))
 	print("PASS Edit10: last bone tip rest/length edit preserves drawing; native Undo then Edit Redo")
 	w.modes.joint.pressed.emit()
@@ -115,7 +116,7 @@ static func check(h):
 	w.rig_y.value=numeric_tip.y+4
 	w.rig_numeric.pressed.emit()
 	assert(r.end(b2).distance_to(numeric_tip+Vector2(6,4))<0.2)
-	w.undo_button.pressed.emit()
+	NativeHistory.run(w)
 	assert(b2.rest.is_equal_approx(new_rest))
 	print("PASS Edit10: numeric dropdown and final tip coordinates use same rest command")
 	w.modes.pose.pressed.emit()
@@ -152,12 +153,12 @@ static func check(h):
 	assert(not r.has_preview() and undo.get_version()!=v and b2.rest.is_equal_approx(rest) and silk.parameters==params)
 	EditorInterface.set_main_screen_editor("2D")
 	for i in 8:await tree.process_frame
-	assert(not w.active and undo.undo())
+	assert(not w.active and NativeHistory.native(w))
 	h.history_changed()
 	assert(is_equal_approx(b2.rotation,old_angle) and silk.transform.is_equal_approx(art_base))
 	EditorInterface.set_main_screen_editor("Edit")
 	for i in 8:await tree.process_frame
-	w.redo_button.pressed.emit()
+	NativeHistory.run(w,true)
 	assert(is_equal_approx(b2.rotation,committed_angle) and silk.transform.is_equal_approx(committed_art) and silk.document==doc and silk.parameters==params and b2.rest.is_equal_approx(rest))
 	print("PASS Edit10: numeric FK preview and Apply one action; Native Undo, Edit Redo preserve rest and keys")
 	w.modes.pose.pressed.emit()

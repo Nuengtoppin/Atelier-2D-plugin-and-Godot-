@@ -146,6 +146,7 @@ func commit(art,expected,values,kind):
 		next.stroke=stroke
 		next.width=width
 	var error=Topology.new().commit(host,art,next,L10n.t("Узел · Инспектор") if kind=="point" else L10n.t("Оформление · Инспектор"))
+	if kind=="style" and error=="":host.pen.remember_edits(c.values, [next.fill,next.stroke,next.width])
 	host.pen.style_signature=[]
 	host.pen.style_sync()
 	host.redraw_atelier()

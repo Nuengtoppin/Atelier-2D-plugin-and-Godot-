@@ -1,5 +1,6 @@
 @tool
 extends RefCounted
+const NativeHistory=preload("res://tests/godot/native_history_check_helper.gd")
 const I=preload("edit09_check.gd")
 const R=preload("edit10_rig_check.gd")
 const M=preload("mesh_cage_check.gd")
@@ -68,11 +69,11 @@ static func check(h):
 	var posed=M.art_state(owner)
 	EditorInterface.set_main_screen_editor("2D")
 	for i in 6:await tree.process_frame
-	undo.undo()
+	NativeHistory.native(w)
 	assert(silk.warp.grid==grid)
 	EditorInterface.set_main_screen_editor("Edit")
 	for i in 6:await tree.process_frame
-	w.redo_button.pressed.emit()
+	NativeHistory.run(w,true)
 	assert(silk.warp.grid==changed and M.art_state(owner)==posed)
 	print("PASS Edit12: actual Actions + shared Warp on two groups, transformed zoom drag and cross-screen Undo/Redo")
 	h.picking.select_nodes([blade,knot])
@@ -99,7 +100,7 @@ static func check(h):
 	assert(warp.active and warp.valid())
 	warp.reset()
 	assert(silk.warp.grid==grid and M.art_state(owner)==initial)
-	w.undo_button.pressed.emit()
+	NativeHistory.run(w)
 	assert(silk.warp.grid==changed)
 	w.choose("pick")
 	h.focus(silk)
@@ -137,7 +138,7 @@ static func check(h):
 		mouse(c,p+Vector2(1.0,0.5),false)
 		if owner.skin_data!=base:topology_changed=true;break
 	assert(topology_changed and owner.field.rest!=rest and M.source_state(owner)==doc)
-	w.undo_button.pressed.emit()
+	NativeHistory.run(w)
 	assert(owner.skin_data==base and owner.field.rest==rest)
 	print("PASS Edit12: topology handles modify rest mesh, not original curves; Undo restores exact basis")
 	wt.cage_pose.button.button_pressed=true
@@ -153,9 +154,9 @@ static func check(h):
 		if owner.skin_data.has("pose_offsets"):found=true;break
 	assert(found and owner.field.rest==rest and M.source_state(owner)==doc)
 	var posed_mesh=owner.skin_data.duplicate(true)
-	w.undo_button.pressed.emit()
+	NativeHistory.run(w)
 	assert(owner.skin_data==base)
-	w.redo_button.pressed.emit()
+	NativeHistory.run(w,true)
 	assert(owner.skin_data==posed_mesh)
 	print("PASS Edit12: shared silhouette build + actual cage handle drag retained topology and source; Undo/Redo")
 	w.modes.pick.pressed.emit()
@@ -176,9 +177,9 @@ static func check(h):
 	drag(c,p,p+Vector2(2,1))
 	assert(owner.skin_data!=weights)
 	var painted=owner.skin_data.duplicate(true)
-	w.undo_button.pressed.emit()
+	NativeHistory.run(w)
 	assert(owner.skin_data==weights)
-	w.redo_button.pressed.emit()
+	NativeHistory.run(w,true)
 	assert(owner.skin_data==painted)
 	wt.paint.button_pressed=true
 	p=wt.xf()*owner.field.posed[owner.field.posed.size()/2]

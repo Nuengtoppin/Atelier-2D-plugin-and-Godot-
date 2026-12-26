@@ -9,6 +9,7 @@ const Layer=preload("../runtime/layer.gd")
 const Canvas=preload("edit_canvas.gd")
 var host
 var canvas=Canvas.new()
+var reference=preload("reference.gd").new()
 var active=false
 var mode="pick"
 var modes={}
@@ -24,6 +25,7 @@ var sharpen:Button
 var fill_button:Button
 var undo_button:Button
 var redo_button:Button
+var history_hint:Label
 var current_scene:Node
 var updating=false
 var locked=false
@@ -46,6 +48,7 @@ var pen_new:Button
 var pen_hint=Label.new()
 var rig_tools=HBoxContainer.new()
 var rig_bones=OptionButton.new()
+var rig_branch=OptionButton.new()
 var rig_layers=OptionButton.new()
 var rig_x=SpinBox.new()
 var rig_y=SpinBox.new()
@@ -59,6 +62,8 @@ var create_figure:Button
 var actions_button:Button
 var animate_dialog=preload("animate/dialog.gd").new()
 var svg_button:Button
+var svg_issue=HBoxContainer.new()
+var svg_reason=Label.new()
 var folder_button:Button
 var source_button:Button
 var end_key_button:Button
@@ -86,7 +91,7 @@ var style_scroll:ScrollContainer
 var brush_scroll:ScrollContainer
 var initial_fit_pending=false
 var initial_fit_queued=false
-var last_canvas_size=Vector2.ZERO
+var last_view_anchor=null
 static var CATEGORIES={"draw":L10n.pair("Рисунок", "Draw"),"rig":L10n.t("Риг"),"deform":L10n.t("Деформация"),"motion":L10n.t("Движение")}
 const MODE_CATEGORY={"nodes":"draw","pen":"draw","line":"draw","outline":"draw","form":"draw","rectangle":"draw","ellipse":"draw","chain":"rig","joint":"rig","bind":"rig","pose":"rig","warp":"deform","weights":"deform","fx":"deform","joins":"deform","patch":"deform","surface":"deform","keys":"motion","group_keys":"motion","motors":"motion","clips":"motion","xy":"motion"}
 const ICONS={"pick":"ToolSelect","marquee":"ToolRectSelect","lasso":"ToolSelect","frame":"ToolScale","nodes":"Curve2D","pen":"CurvePoint","chain":"Bone2D","joint":"Bone2D","bind":"Skeleton2D","pose":"ToolRotate","warp":"Grid","weights":"Polygon2D","fx":"Curve2D","joins":"LinkButton","patch":"TextureRect","surface":"MeshInstance2D","keys":"Key","group_keys":"AnimationTrackGroup","motors":"AnimationPlayer","clips":"Animation","xy":"CurveTexture","line":"Curve2D","outline":"Curve2D","form":"Polygon2D","rectangle":"RectangleShape2D","ellipse":"CircleShape2D"}
@@ -162,15 +167,28 @@ func setup(plugin):
 	folder_button=host.workspace.layers.edit_folder
 	# Ordinary folders are layer operations; the canonical button lives in Layers.
 	animate_dialog.setup(self)
+	reference.setup(self)
 	var files=MenuButton.new()
 	files.text=L10n.t("Импорт")
-	files.tooltip_text=L10n.t("Новый документ Animate, SVG и обновление источника")
+	files.tooltip_text=L10n.pair("Animate, SVG и подложка PNG/JPEG/SVG", "Animate, SVG and PNG/JPEG/SVG reference")
 	add_icon(files,"Load")
 	row.add_child(files)
+	layout.add_child(svg_issue)
+	svg_issue.add_child(svg_reason)
+	svg_reason.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	svg_reason.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	svg_reason.add_theme_color_override("font_color",Color("ffb58c"))
+	var dismiss=button(svg_issue,"×",svg_issue.hide)
+	dismiss.tooltip_text=L10n.pair("Закрыть сообщение","Dismiss message")
+	dismiss.accessibility_name=dismiss.tooltip_text
+	svg_issue.hide()
 	var menu=files.get_popup()
 	menu.add_item(L10n.t("Открыть FLA / XFL…"),0)
 	menu.add_item(L10n.t("Добавить SVG…"),1)
 	menu.add_item(L10n.t("Обновить SVG…"),2)
+	menu.add_item(L10n.pair("Подложка PNG/JPEG/SVG…", "Reference PNG/JPEG/SVG…"),3)
+	menu.set_item_tooltip(3,L10n.pair("SVG как растровая подложка без редактируемых кривых. Серия кадров — PNG/JPEG.", "Rasterized SVG with no editable paths. Use PNG/JPEG for frame sequences."))
+	menu.add_item(L10n.pair("Папка кадров подложки…", "Reference Folder…"),4)
 	svg_button=button(row,"SVG +",choose.bind("svg"))
 	add_icon(svg_button,"Load",true)
 	svg_button.tooltip_text=L10n.t("Импортировать редактируемый SVG в выбранную папку Figure. Обычная текстура — через штатный FileSystem Godot / 2D.")
@@ -182,11 +200,15 @@ func setup(plugin):
 	menu.about_to_popup.connect(func():
 		menu.set_item_disabled(0,locked or gesture_active() or motion_visible())
 		menu.set_item_disabled(1,svg_button.disabled)
-		menu.set_item_disabled(2,source_button.disabled))
+		menu.set_item_disabled(2,source_button.disabled)
+		menu.set_item_disabled(3,not reference.can_choose())
+		menu.set_item_disabled(4,not reference.can_choose()))
 	menu.id_pressed.connect(func(i):
 		if i==0:animate_dialog.choose()
 		elif i==1 and not svg_button.disabled:choose("svg")
-		elif i==2 and not source_button.disabled:choose("import"))
+		elif i==2 and not source_button.disabled:choose("import")
+		elif i==3:reference.choose()
+		elif i==4:reference.choose_folder())
 	row.add_child(VSeparator.new())
 	add_icon(button(row,L10n.t("Инспектор"),func():
 		if is_instance_valid(host.chosen):EditorInterface.inspect_object(host.chosen)),"Inspector",true)
@@ -202,6 +224,11 @@ func setup(plugin):
 	redo_button=button(row,L10n.pair("↷ Повторить", "↷ Redo"),history.bind(true))
 	add_icon(undo_button,"Undo",true)
 	add_icon(redo_button,"Redo",true)
+	history_hint=Label.new()
+	history_hint.text="Ctrl+Z / Ctrl+Shift+Z"
+	history_hint.tooltip_text=L10n.pair("История Godot: отменить / повторить через клавиатуру или меню Сцена.", "Godot history: undo / redo via keyboard or Scene menu.")
+	history_hint.mouse_filter=Control.MOUSE_FILTER_PASS
+	row.add_child(history_hint)
 
 	# Palette navigation is view-only: opening a category never commits or
 	# cancels a protected draft/preview and never changes the selected Art.
@@ -229,6 +256,7 @@ func setup(plugin):
 	tabs.add_spacer(false)
 	undo_button.reparent(tabs)
 	redo_button.reparent(tabs)
+	history_hint.reparent(tabs)
 	tabs.add_child(VSeparator.new())
 	button(tabs,L10n.t("В 2D"),func():EditorInterface.set_main_screen_editor("2D"))
 	exit_scroll.hide()
@@ -248,7 +276,7 @@ func setup(plugin):
 	palette_stack.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	palette_scroll.add_child(palette_stack)
 	var draw_bar=palette("draw")
-	for spec in [["nodes",L10n.t("Узлы (Alt+N)")],["pen",L10n.t("Перо")]]:mode_button(draw_bar,spec[0],spec[1])
+	for spec in [["nodes",L10n.pair("Узлы (N)","Nodes (N)")],["pen",L10n.t("Перо")]]:mode_button(draw_bar,spec[0],spec[1])
 	for spec in [["line",L10n.t("Линия +")],["outline",L10n.t("Контур +")],["form",L10n.t("Форма +")],["rectangle",L10n.t("Прямоугольник")],["ellipse",L10n.t("Эллипс")]]:
 		draw_buttons[spec[0]]=button(draw_bar,spec[1],choose.bind(spec[0]))
 		compact_button(draw_buttons[spec[0]],spec[0])
@@ -281,7 +309,8 @@ func setup(plugin):
 	# Godot enables _process on tree entry; the canvas must remain dormant
 	# until either supported main-screen notification activates it.
 	canvas.set_process(false)
-	canvas.resized.connect(canvas_resized)
+	body.item_rect_changed.connect(canvas_resized)
+	canvas.item_rect_changed.connect(canvas_resized)
 	var tools=HBoxContainer.new()
 	node_tools=tools
 	context_row(tools)
@@ -367,6 +396,12 @@ func setup(plugin):
 	style_scroll=scroll_wrap(style_slot,layout)
 	brush_scroll=scroll_wrap(brush_slot,layout)
 	context_row(rig_tools)
+	rig_branch.fit_to_longest_item=false
+	rig_branch.custom_minimum_size.x=170
+	rig_branch.tooltip_text=L10n.pair("Начать ветвь от выбранной кости", "Start a branch from a selected bone")
+	rig_tools.add_child(rig_branch)
+	rig_branch.item_selected.connect(func(i):
+		if not locked and not updating:host.rig.choose_branch(i);refresh())
 	rig_bones.fit_to_longest_item=false
 	rig_bones.custom_minimum_size.x=125
 	rig_tools.add_child(rig_bones)
@@ -543,14 +578,18 @@ func sync_context_rows():
 func canvas_resized():
 	if not active:return
 	var current=canvas.size
+	# Anchor to the center of Edit, not the area left between context rows.
+	# A banner can move the body even when the canvas keeps its size.
+	var anchor=size*0.5-body.position-canvas.position
 	if initial_fit_pending:
 		if not initial_fit_queued and is_instance_valid(current_scene) and current_scene is Node2D and current_scene.is_inside_tree() and current.x>=120 and current.y>=120:
 			initial_fit_queued=true
-			fit_initial.call_deferred()
-	elif last_canvas_size.x>0 and last_canvas_size.y>0 and current.x>0 and current.y>0 and not gesture_active():
-		# Preserve the world point beneath the center while side panels resize.
-		canvas.offset+=(current-last_canvas_size)*0.5
-	last_canvas_size=current
+			# Nested containers can still reflow during this deferred pass.
+			get_tree().process_frame.connect(fit_initial,CONNECT_ONE_SHOT)
+	elif last_view_anchor!=null and anchor!=last_view_anchor and not gesture_active():
+		canvas.offset+=anchor-last_view_anchor
+		canvas.queue_redraw()
+	last_view_anchor=anchor
 
 # The first fit is valid only when both the reopened scene and the bounded
 # canvas are ready. Keep the pending flag through earlier zero-size layouts.
@@ -600,7 +639,7 @@ func set_active(on):
 			host.add_control_to_container(EditorPlugin.CONTAINER_CANVAS_EDITOR_BOTTOM,host.brush_quick.bar)
 		canvas.set_active(false)
 		initial_fit_pending=false
-		last_canvas_size=Vector2.ZERO
+		last_view_anchor=null
 		active=false
 		host.context_inspector.schedule()
 		host.workspace.layers.set_edit_controls(false)
@@ -612,7 +651,7 @@ func set_active(on):
 	active=true
 	host.workspace.layers.set_edit_controls(true)
 	initial_fit_pending=true
-	last_canvas_size=Vector2.ZERO
+	last_view_anchor=null
 	if host.pen.style_row.get_parent()!=style_slot:
 		host.remove_control_from_container(EditorPlugin.CONTAINER_CANVAS_EDITOR_BOTTOM,host.pen.style_row)
 		style_slot.add_child(host.pen.style_row)
@@ -626,13 +665,21 @@ func set_active(on):
 	if not locked:choose("pick")
 	canvas_resized()
 
+func show_svg_error(path,reason):
+	svg_reason.text=L10n.pair("SVG не импортирован · ","SVG import failed · ")+path.get_file()+" · "+reason
+	if reason.ends_with(L10n.t("Составной контур после Z")) or reason.ends_with(L10n.t("Составной контур или отверстие")):
+		svg_reason.text+=L10n.pair(". Разделите подконтуры в копии SVG или откройте как подложку.",". Split the subpaths in a copy or use Import → Reference.")
+	svg_issue.show()
+
 func sync_scene(scene):
 	if not active:return
 	if current_scene!=scene:
+		svg_issue.hide()
 		current_scene=scene
 		initial_fit_pending=true
 		mode="pick"
 		canvas.sync_scene(scene)
+		reference.sync_scene(scene)
 		canvas_resized()
 		if not host.group_keys.active and not host.workspace.key_held() and scene is Node2D and not host.keys.editing():host.picking.mode="pick"
 	refresh()
@@ -664,6 +711,7 @@ func gesture_active():
 	return (motion_visible() and (host.clips.pad.drag!="" or not host.clips.lane.drag.is_empty())) or not host.group_keys.drag.is_empty() or host.group_keys.scrubbing or host.keys.moving>=0 or host.keys.scrub or not host.workspace.desk.shared_drag.is_empty() or not host.surface.drag.is_empty() or host.influences.scrub or host.influences.dragging or not host.influences.heat.drag.is_empty() or not host.patch_tool.drag.is_empty() or host.joins.pick.button_pressed or host.warp_tool.index>=0 or host.weights.cage_pose.active() or host.weights.points.drag>=0 or not host.weights.before.is_empty() or host.pen.draft!=null or host.workspace.layers.primitive_drag or not host.nodes.links.pending.is_empty() or host.rig.moving!=null or host.rig.anchor!=null or host.nodes.drag!=null or host.picking.dragging_frame or not host.picking.pending_frame.is_empty() or not host.picking.trace.is_empty()
 
 func cancel_gestures(reset_pose=false):
+	reference.cancel_sample()
 	if not is_instance_valid(host):return
 	if motion_visible():
 		host.clips.pad.drag=""
@@ -730,42 +778,42 @@ func choose(id):
 	refresh()
 	canvas.grab_focus()
 
-func history(redo):
-	if not active or not is_instance_valid(current_scene) or current_scene!=EditorInterface.get_edited_scene_root():return
+# Only temporary gestures belong to Atelier. Committed operations must be
+# dispatched by Godot's editor shortcut, not the underlying UndoRedo object:
+# the latter bypasses the EditorUndoRedoManager's saved-version state.
+func transient_history():
+	var g=host.group_keys
+	return motion_visible() or (g.active and (g.pending() or not g.drag.is_empty() or g.scrubbing)) or (host.keys.editing() and (host.keys.moving>=0 or host.keys.scrub)) or host.rig.has_preview() or gesture_active()
+
+func history(redo)->bool:
+	if not active or not is_instance_valid(current_scene) or current_scene!=EditorInterface.get_edited_scene_root():return true
 	if motion_visible():
 		leave_motion()
 		refresh()
-		return
+		return true
 	var g=host.group_keys
 	var in_key=host.keys.editing()
-	if locked and not g.active and not in_key:return
+	if locked and not g.active and not in_key:return true
 	if g.active and (g.pending() or not g.drag.is_empty() or g.scrubbing):
 		if redo:
 			g.fail(L10n.t("Сначала запишите или отмените черновик."))
-			return
+			return true
 		if not g.drag.is_empty():g.cancel_drag()
 		elif g.scrubbing:g.cancel_scrub()
 		else:g.discard()
 		g.refresh()
-		return
+		return true
 	if in_key and (host.keys.moving>=0 or host.keys.scrub):
 		host.keys.cancel()
 		host.keys.cancel_scrub()
 		refresh()
-		return
-	if host.rig.has_preview():
+		return true
+	if host.rig.has_preview() or gesture_active():
 		cancel_gestures(true)
 		refresh()
-		return
-	if not g.active and not in_key:cancel_gestures(true)
-	var h=host.get_undo_redo()
-	var undo=h.get_history_undo_redo(h.get_object_history_id(current_scene))
-	if undo==null:return
-	if redo and undo.has_redo():undo.redo()
-	elif not redo and undo.has_undo():undo.undo()
-	host.history_changed()
-	host.sync()
-	refresh()
+		return true
+	# Not consumed: focused keyboard input reaches native editor shortcuts.
+	return false
 
 func refresh():
 	if not active or updating:return
@@ -848,9 +896,16 @@ func refresh():
 	snap_button.disabled=paths.disabled
 	sharpen.disabled=paths.disabled or node.selection.is_empty()
 	fill_button.disabled=not can_edit or not is_instance_valid(host.workspace.layers.closed_shape(host.chosen))
-	var key_history=host.keys.editing() or (host.group_keys.active and not host.group_keys.pending() and host.group_keys.drag.is_empty() and not host.group_keys.scrubbing)
-	undo_button.disabled=(locked and not key_history) or preview
-	redo_button.disabled=undo_button.disabled
+	# Native editor menu/shortcut owns committed history. These controls
+	# only cancel temporary gestures: never call the underlying history.
+	var draft_history=transient_history()
+	undo_button.disabled=not draft_history
+	undo_button.visible=draft_history
+	redo_button.disabled=true
+	redo_button.hide()
+	history_hint.show()
+	undo_button.tooltip_text=L10n.pair("Отмена Godot: Ctrl+Z (или меню Сцена). Кнопка отменяет только черновик.", "Godot Undo: Ctrl+Z (or Scene menu). This button only cancels a draft.")
+	redo_button.tooltip_text=L10n.pair("Повтор Godot: Ctrl+Shift+Z или Ctrl+Y", "Godot Redo: Ctrl+Shift+Z or Ctrl+Y")
 	refresh_rig(rig,rigged)
 	pen_tools.visible=mode=="pen"
 	node_tools.visible=mode=="nodes"
@@ -913,6 +968,13 @@ func refresh_rig(rig,rigged):
 	if not enabled:return
 	var numeric_mode=mode in ["joint","pose"]
 	var binding=mode=="bind"
+	rig_branch.visible=mode=="chain"
+	rig_branch.clear()
+	for i in rig.branch_choice.item_count:
+		rig_branch.add_item(rig.branch_choice.get_item_text(i))
+		rig_branch.set_item_tooltip(i,rig.branch_choice.get_item_tooltip(i))
+	if rig.branch_choice.selected>=0 and rig.branch_choice.selected<rig_branch.item_count:rig_branch.select(rig.branch_choice.selected)
+	rig_branch.disabled=locked or host.workspace.layers.protected(rig.root,true)
 	rig_bones.visible=numeric_mode
 	rig_layers.visible=binding
 	rig_x.visible=mode=="joint"
@@ -940,8 +1002,12 @@ func refresh_rig(rig,rigged):
 	rig_y.editable=numeric_allowed
 	rig_angle.editable=numeric_allowed
 	rig_numeric.disabled=not numeric_allowed
-	rig_layers.disabled=locked or rig_layers.item_count==0
-	var target_valid=rig.layer.selected>=0 and rig.layer.selected<rig.targets.size() and not host.workspace.layers.protected(rig.targets[rig.layer.selected],true)
+	rig_layers.disabled=locked or rig_layers.item_count==0 or rig.uses_multi_binding()
+	if binding and rig.uses_multi_binding():
+		rig_layers.clear()
+		rig_layers.add_item(L10n.pair("Выбрано слоёв: %d", "%d selected layers")%rig.binding_nodes().size())
+	var members=rig.binding_nodes() if binding else []
+	var target_valid=not members.is_empty() and members.all(func(n):return is_instance_valid(n) and not host.workspace.layers.protected(n,true))
 	rig_unlink.disabled=locked or rig.unlink.disabled or not target_valid
 	rig_apply.disabled=locked or not rig.has_preview() or rig.moving!=null or host.workspace.layers.protected(rig.root,true)
 	rig_reset.disabled=not rig.has_preview()
@@ -952,12 +1018,12 @@ func preview_blocked_for_magnet():
 
 func route(e):
 	if not active or not is_instance_valid(current_scene):return false
+	if reference.sample_input(e):return true
 	var g=host.group_keys
 	var k=host.keys
 	if g.active or k.editing():
 		if e is InputEventKey and e.pressed and not e.echo and e.is_command_or_control_pressed() and e.keycode in [KEY_Z,KEY_Y]:
-			history(e.keycode==KEY_Y or e.shift_pressed)
-			return true
+			return history(e.keycode==KEY_Y or e.shift_pressed)
 		if g.active:g.input(e)
 		else:k.input(e)
 		refresh()
@@ -977,12 +1043,15 @@ func route(e):
 		return false
 	if locked:return false
 	if e is InputEventKey and e.pressed and not e.echo:
+		# Alt+N belongs to Godot's Animation dock. Use the focused canvas only.
+		if (e.keycode==KEY_N or e.physical_keycode==KEY_N) and e.get_modifiers_mask()==0 and canvas.has_focus() and not gesture_active():
+			choose("nodes")
+			return true
 		if e.alt_pressed and not e.is_command_or_control_pressed() and not e.shift_pressed:
 			match e.keycode:
 				KEY_V:choose("pick");return true
 				KEY_R:choose("marquee");return true
 				KEY_L:choose("lasso");return true
-				KEY_N:choose("nodes");return true
 				KEY_G:choose("frame");return true
 				KEY_M:
 					if mode in ["nodes","pen"] and not preview_blocked_for_magnet():
@@ -990,7 +1059,7 @@ func route(e):
 						refresh();return true
 				KEY_UP:host.picking.parent_choice();refresh();return true
 		if e.is_command_or_control_pressed() and e.keycode in [KEY_Z,KEY_Y]:
-			history(e.keycode==KEY_Y or e.shift_pressed);return true
+			return history(e.keycode==KEY_Y or e.shift_pressed)
 	if mode=="warp" and host.warp_tool.active:
 		if host.warp_tool.input(e):refresh();return true
 		return false

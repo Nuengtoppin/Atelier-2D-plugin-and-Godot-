@@ -23,25 +23,23 @@ static func scale_ui():
 static func path(o,p,color,width=1.5):
 	if p.size()<2:return
 	var u=scale_ui()
-	o.draw_polyline(p,Color(INK,0.82),(width+2.0)*u,true)
-	o.draw_polyline(p,color,width*u,true)
+	# Coordinates are already in screen space; one crisp stroke, not two coats.
+	o.draw_polyline(p,color,clampf(width,0.85,1.8)*u,true)
 
 static func knob(o,p,color,square=true,hollow=false,large=false):
 	var u=scale_ui()
-	var r=(4.5 if large else 3.5)*u
+	# Visual diameter is independent of the generous existing hit radius.
+	var r=(4.0 if large else 2.75)*u
 	if square:
 		var box=Rect2(p-Vector2.ONE*r,Vector2.ONE*r*2)
-		o.draw_rect(box.grow(1.5*u),INK)
-		o.draw_rect(box,color)
-		if hollow:o.draw_rect(box.grow(-1.5*u),INK)
+		if hollow:o.draw_rect(box,color,false,1.1*u,true)
+		else:o.draw_rect(box,color)
 	else:
-		o.draw_circle(p,r+1.4*u,INK,true,-1,true)
-		o.draw_circle(p,r,color,true,-1,true)
+		o.draw_circle(p,r,color,not hollow,1.1*u if hollow else -1.0,true)
 
 static func ring(o,p,color,r=10.0):
 	var u=scale_ui()
-	o.draw_arc(p,r*u,0,TAU,32,INK,3.8*u,true)
-	o.draw_arc(p,r*u,0,TAU,32,color,1.8*u,true)
+	o.draw_arc(p,r*u,0,TAU,32,color,1.15*u,true)
 
 static func nearest(items,pos):
 	var best=10.0*scale_ui()
@@ -83,7 +81,7 @@ static func draw_curve(o,s,xf,items,active,others,hot,dragging,edges,hover_edge)
 		var color=IDLE
 		if i in edges:color=ACTIVE if i==edges.back() else SELECTED
 		elif i==hover_edge:color=HOT
-		path(o,segment(s,xf,i),color,2.6 if i in edges or i==hover_edge else 1.25)
+		path(o,segment(s,xf,i),color,1.65 if i in edges or i==hover_edge else 1.0)
 	draw_controls(o,items,active,others,hot,dragging)
 
 static func draw_controls(o,items,active,others,hot,dragging):
@@ -175,7 +173,7 @@ static func paint_links(o,host,rows,focus,filter):
 			if chosen or focus.is_empty():
 				for i in range(side[2],side[3]):
 					var pts=segment(s,xf,i)
-					o.draw_polyline(pts,Color(color,0.4 if chosen else 0.22),(9 if chosen else 6)*scale_ui(),true)
+					o.draw_polyline(pts,Color(color,0.9 if chosen else 0.48),(1.8 if chosen else 1.15)*scale_ui(),true)
 		if chosen and ends.size()==2:
 			if row[6]:ends[1].reverse()
 			for i in mini(ends[0].size(),ends[1].size()):

@@ -1,5 +1,6 @@
 @tool
 extends RefCounted
+const NativeHistory=preload("res://tests/godot/native_history_check_helper.gd")
 const Art=preload("res://addons/atelier/runtime/art.gd")
 
 static func mouse(canvas,p,button,pressed,shift=false,ctrl=false,alt=false):
@@ -155,7 +156,7 @@ static func check(host):
 	motion(c,move_from+delta,MOUSE_BUTTON_MASK_LEFT)
 	mouse(c,move_from+delta,MOUSE_BUTTON_LEFT,false)
 	assert(copy.transform.origin.is_equal_approx(expected_origin))
-	w.undo_button.pressed.emit()
+	NativeHistory.run(w)
 	assert(copy.transform.is_equal_approx(old_transform) and copy.document.shapes[0].point_ids==expected)
 	version=undo.get_version()
 	print("PASS Edit09: Pick frame drag uses the same canonical transform action and rotated parent-local inverse, Undo restores")
@@ -176,16 +177,16 @@ static func check(host):
 	assert(copy.document.shapes[0].point_ids==expected and original.document.shapes[0].curve.get_point_position(0)==original_pos)
 	assert(undo.get_version()!=version)
 	var new_doc=copy.document
-	w.undo_button.pressed.emit()
+	NativeHistory.run(w)
 	assert(copy.document.shapes[0].curve.get_point_position(0).is_equal_approx(old))
-	w.redo_button.pressed.emit()
+	NativeHistory.run(w,true)
 	assert(copy.document.shapes[0].curve.get_point_position(0).is_equal_approx(desired))
 	print("PASS Edit09: existing node gesture changes only copy, preserves IDs, uses real scene Undo/Redo")
 	var before_fill=copy.document.shapes[0].fill
 	assert(before_fill.a>0 and not w.fill_button.disabled)
 	w.fill_button.pressed.emit()
 	assert(copy.document.shapes[0].fill.a==0)
-	w.undo_button.pressed.emit()
+	NativeHistory.run(w)
 	assert(copy.document.shapes[0].fill==before_fill and copy.document.shapes[0].point_ids==expected)
 	new_doc=copy.document
 	print("PASS Edit09: fill toggle routes to existing topology commit and native history, without changing node IDs")
@@ -204,14 +205,14 @@ static func check(host):
 	print("PASS Edit09: switch to native 2D sees same committed document and cancels uncommitted drag")
 	# The native screen observes exactly the same scene history, not a
 	# second undo stack associated with the Edit Control.
-	assert(undo.undo())
+	assert(NativeHistory.native(w))
 	host.history_changed()
 	host.sync()
 	assert(not w.active and copy.document.shapes[0].curve.get_point_position(0).is_equal_approx(old))
 	EditorInterface.set_main_screen_editor("Edit")
 	for i in 8:await tree.process_frame
 	assert(w.active and w.canvas.scene==root and host.chosen==copy)
-	w.redo_button.pressed.emit()
+	NativeHistory.run(w,true)
 	assert(copy.document.shapes[0].curve.get_point_position(0).is_equal_approx(desired) and figure.transform.is_equal_approx(transformed))
 	print("PASS Edit09: native scene Undo and Edit Redo share the same history under rotated nonuniform parent")
 	EditorInterface.set_main_screen_editor("2D")

@@ -9,6 +9,7 @@ var host
 var dock=EditorDock.new()
 var box=VBoxContainer.new()
 var list=Tree.new()
+var layer_icons=preload("layer_icons.gd").new()
 var context=PopupMenu.new()
 var status=Label.new()
 var note=Label.new()
@@ -46,6 +47,179 @@ var primitive_drag=false
 var primitive_start=Vector2.ZERO
 var primitive_end=Vector2.ZERO
 var primitive_scene
+var primitive_parent
+
+const RenamePlan=preload("layer_rename.gd")
+const RENAME=901
+const FRONT=902
+const BACK=903
+var rename_dialog=ConfirmationDialog.new()
+var rename_field=LineEdit.new()
+var rename_error=Label.new()
+var rename_target
+var rename_before
+
+func add_layer_commands(menu):
+	menu.add_item(L10n.pair("Переименовать…  F2","Rename…  F2"),RENAME)
+	menu.add_item(L10n.pair("На передний план","Bring to front"),FRONT)
+	menu.add_item(L10n.pair("На задний план","Send to back"),BACK)
+	menu.add_separator()
+
+func setup_layer_commands():
+	add_layer_commands(edit_more.get_popup())
+	edit_more.get_popup().id_pressed.connect(on_command)
+	list.gui_input.connect(layer_key)
+	list.item_activated.connect(activate_name)
+	list.set_drag_forwarding(drag_layer,can_drop_layer,drop_layer)
+	rename_dialog.title=L10n.pair("Переименовать слой","Rename layer")
+	rename_dialog.ok_button_text=L10n.pair("Переименовать","Rename")
+	rename_dialog.dialog_hide_on_ok=false
+	var body=VBoxContainer.new()
+	rename_dialog.add_child(body)
+	body.add_child(rename_field)
+	body.add_child(rename_error)
+	rename_field.custom_minimum_size.x=320*EditorInterface.get_editor_scale()
+	rename_error.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	rename_error.custom_minimum_size.y=48*EditorInterface.get_editor_scale()
+	rename_dialog.confirmed.connect(confirm_name)
+	rename_field.text_submitted.connect(func(_text):confirm_name())
+	rename_dialog.visibility_changed.connect(func():
+		if not rename_dialog.visible:rename_target=null)
+	box.add_child(rename_dialog)
+
+func layer_key(e):
+	if e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_F2 and not e.get_modifiers_mask():
+		list.accept_event()
+		activate_name()
+
+func activate_name():
+	if list.get_selected_column()==0:begin_rename.call_deferred()
+
+func layer_target():
+	apply_selection()
+	if not alive:return null
+	refresh()
+	var sel=EditorInterface.get_selection().get_selected_nodes()
+	return sel[0] if sel.size()==1 and items.has(sel[0]) else null
+
+func layer_problem(n):
+	var why=pose_lock_reason()
+	if why!="":return why
+	if host.rig.has_preview() or host.edit_screen.gesture_active():
+		return L10n.pair("Завершите жест или предпросмотр.","Finish the gesture or preview first.")
+	if not is_instance_valid(n) or not n is Layer or n.owner!=scene or n.scene_file_path!="" or protected(n,true):
+		return L10n.pair("Выберите один видимый незаблокированный слой этой сцены.","Select one visible, unlocked local layer.")
+	return ""
+
+func begin_rename():
+	if not alive or rename_dialog.visible:return
+	var n=layer_target()
+	status.text=layer_problem(n)
+	if status.text!="":return
+	rename_target=n
+	rename_before=n.name
+	rename_error.text=""
+	rename_field.text=String(n.name)
+	rename_dialog.popup_centered()
+	focus_name.call_deferred()
+
+func focus_name():
+	if alive and rename_dialog.visible:
+		rename_field.grab_focus()
+		rename_field.select_all()
+
+func confirm_name():
+	if not alive or not rename_dialog.visible:return
+	var n=layer_target()
+	if not is_instance_valid(rename_target) or n!=rename_target or n.name!=rename_before:
+		rename_error.text=L10n.pair("Выбор изменился. Отмените и откройте заново.","Selection changed. Cancel and reopen.")
+		return
+	rename_error.text=layer_problem(n)
+	var plan=RenamePlan.new()
+	if rename_error.text=="":rename_error.text=plan.plan(scene,n,rename_field.text)
+	if rename_error.text!="":
+		focus_name.call_deferred()
+		return
+	rename_dialog.hide()
+	plan.commit(host.get_undo_redo(),scene)
+	host.sync()
+	schedule()
+	list.grab_focus.call_deferred()
+
+# The end commands change exactly one local Z. Never redistribute a tie
+# band or move a child in the scene tree to make room.
+func send_to_edge(direction):
+	var n=layer_target()
+	status.text=layer_problem(n)
+	if status.text!="":return
+	status.text=scope_problem()
+	if status.text!="":return
+	if not ordinary(n) or not n.z_as_relative or not order.has(n):
+		status.text=L10n.pair("Нужен одиночный рисунок с относительным Z.","Choose a leaf drawing with relative Z.")
+		return
+	var visible=order.filter(func(a):return a.is_visible_in_tree())
+	if visible.any(func(a):return depth(a,{})!=host.picking.depth(a)):
+		status.text=L10n.pair("Проверьте пределы Z в родительских группах.","Check Z limits in parent groups.")
+		return
+	var edge=visible[0] if direction<0 else visible[-1]
+	if n==edge:
+		status.text=L10n.pair("Рисунок уже на границе.","Drawing is already at this end.")
+		return
+	var wanted=visible.duplicate()
+	wanted.erase(n)
+	wanted.insert(0 if direction<0 else wanted.size(),n)
+	for extra in [0,-direction]:
+		var z=n.z_index+depth(edge,{})-depth(n,{})+extra
+		if z<RenderingServer.CANVAS_ITEM_Z_MIN or z>RenderingServer.CANVAS_ITEM_Z_MAX:continue
+		var change={n:z}
+		if depth(n,change)!=depth(edge,{})+extra:continue
+		var result=visible.duplicate()
+		result.sort_custom(func(a,b):return above(a,b,change))
+		if result==wanted:
+			apply_order({"changes":change})
+			return
+	status.text=L10n.pair("Достигнут предел Z. Измените Z группы вручную.","Z limit reached. Review the parent Z in Inspector.")
+
+# Drag only across a single visible sibling. Reuse the checked swap and
+# refuse if it would require editing any third layer.
+func drag_layer(pos):
+	var item=list.get_item_at_position(pos)
+	if not item or list.get_column_at_position(pos)!=0 or layer_filter.text!="":return null
+	var n=item.get_metadata(0)
+	if not n is Art or not item.is_selected(0) or layer_problem(n)!="":return null
+	var label=Label.new()
+	label.text=str(n.name)
+	list.set_drag_preview(label)
+	return {"atelier_neighbor":n}
+
+func drop_plan(pos,data):
+	if not data is Dictionary or not data.has("atelier_neighbor") or layer_filter.text!="":return {}
+	var n=data.atelier_neighbor
+	if not n is Art or not is_instance_valid(n) or n!=host.chosen or layer_problem(n)!="" or scene!=EditorInterface.get_edited_scene_root():return {}
+	var item=list.get_item_at_position(pos)
+	if not item or not items.has(n) or not items[n].is_visible_in_tree():return {}
+	var other=item.get_metadata(0)
+	if not is_instance_valid(other) or not other is Art or other.get_parent()!=n.get_parent() or not item.is_visible_in_tree():return {}
+	var direction=order.find(other)-order.find(n)
+	if absi(direction)!=1 or list.get_drop_section_at_position(pos)!=direction:return {}
+	var neighbor=items[n].get_next_visible() if direction==1 else items[n].get_prev_visible()
+	if item!=neighbor:return {}
+	var plan=stack_plan(n,direction)
+	if not plan.has("changes") or plan.changes.keys().any(func(a):return a!=n and a!=other):return {}
+	return plan
+
+func can_drop_layer(pos,data):
+	if not data is Dictionary or not data.has("atelier_neighbor"):return false
+	list.drop_mode_flags=Tree.DROP_MODE_INBETWEEN
+	var valid=not drop_plan(pos,data).is_empty()
+	if not valid:
+		status.text=L10n.pair("Только сосед в той же папке со свободным Z. Для края используйте «…».","Drop across one sibling with free Z. Use … for front/back.")
+	return valid
+
+func drop_layer(pos,data):
+	if not alive:return
+	var plan=drop_plan(pos,data)
+	if not plan.is_empty():apply_order(plan)
 
 func toolbar(plugin):
 	host=plugin
@@ -116,8 +290,9 @@ func setup():
 	edit_more=MenuButton.new()
 	edit_more.text="…"
 	edit_more.accessibility_name=L10n.t("Дополнительные операции слоя")
-	edit_more.tooltip_text=L10n.t("Дублирование, универсальная маска и удаление пока не имеют безопасной команды Atelier.")
+	edit_more.tooltip_text=L10n.pair("Переименовать (F2) · на передний или задний план","Rename (F2) · bring to front or send to back")
 	edit_row.add_child(edit_more)
+	setup_layer_commands()
 	for title in [L10n.t("Дублировать слой · позже"),L10n.t("Создать маску слоя · позже"),L10n.t("Удалить слой · позже")]:
 		var popup=edit_more.get_popup()
 		popup.add_item(title)
@@ -164,6 +339,7 @@ func setup():
 	host.menu.add_child(context)
 	host.add_dock(dock)
 	dock.visibility_changed.connect(schedule)
+	host.get_undo_redo().history_changed.connect(schedule)
 	alive=true
 	schedule()
 	if "--workshop" in OS.get_cmdline_user_args():open_workshop.call_deferred()
@@ -288,6 +464,7 @@ func enabled_changed(on):
 
 func close():
 	alive=false
+	host.get_undo_redo().history_changed.disconnect(schedule)
 	host.remove_dock(dock)
 	dock.queue_free()
 	context.queue_free()
@@ -363,12 +540,22 @@ func refresh():
 		rebuild(rank,old)
 	for n in items:
 		var item=items[n]
+		var highlighted=edit_controls and host.picking.mode=="pick" and n in requested and n in host.picking.roots
+		var tint=Color.WHITE
+		if n is Art and item.get_metadata(1)!=null:
+			layer_icons.update(item,n)
+			tint=list.get_theme_color("font_color")
+		item.set_icon_modulate(0,host.picking.selection_color() if highlighted else tint)
 		if n in requested:
 			if not item.is_selected(0):item.select(0)
 		elif item.is_selected(0):item.deselect(0)
 	selected=requested.filter(func(n):return items.has(n))
 	apply_filter()
 	var first=selected[0] if selected.size()==1 else null
+	var pause_hint=L10n.pair("Перо на паузе. Покажите слой.","Pen paused. Show the layer to resume.")
+	if host.pen.enabled.button_pressed and is_instance_valid(first) and first==host.pen.target and not first.is_visible_in_tree():
+		status.text=pause_hint
+	elif status.text==pause_hint:status.text=""
 	var before=stack_plan(first,-1)
 	var after=stack_plan(first,1)
 	var lock=pose_lock_reason()
@@ -420,7 +607,9 @@ func build_group(parent,tree_parent,children,rank,old):
 		if linked:tip=L10n.t("Связанный экземпляр · ")+n.scene_file_path+L10n.t(" · правка внутри исходной сцены")
 		if not n.is_visible_in_tree():tip+=L10n.t(" · скрыт")
 		if effective_locked(n):tip+=L10n.t(" · защищён")
-		item.set_tooltip_text(0,tip)
+		tip+=L10n.pair(" · F2 или двойной щелчок — переименовать"," · F2 or double-click to rename")
+		if n is Art and not linked:item.set_metadata(1,tip)
+		else:item.set_tooltip_text(0,tip)
 		item.set_selectable(1,false)
 		item.add_button(1,host.workspace.icon("GuiVisibilityVisible" if n.visible else "GuiVisibilityHidden"),0,linked,L10n.t("Скрыть ветку") if n.visible else L10n.t("Показать ветку"))
 		item.add_button(1,host.workspace.icon("Lock" if effective_locked(n) else "Unlock"),1,linked,L10n.t("Снять собственный замок") if n.get_meta("_edit_lock_",false) else L10n.t("Защитить ветку от правки"))
@@ -482,7 +671,12 @@ func on_layer_button(item,_column,id,mouse_button):
 	if protected(n.get_parent()):
 		status.text=L10n.t("Сначала снимите замок или откройте видимость родительской папки.")
 		return
-	host.workspace.stop()
+	var keep_pen=id==0 and host.edit_screen.active and host.pen.enabled.button_pressed and is_instance_valid(host.pen.target) and host.pen.target==host.chosen
+	if keep_pen:
+		if host.pen.draft:
+			status.text=L10n.pair("Сначала завершите штрих.","Finish the stroke first.")
+			return
+	else:host.workspace.stop()
 	var h=host.get_undo_redo()
 	h.create_action(L10n.t("Видимость слоя") if id==0 else L10n.t("Защита слоя"),UndoRedo.MERGE_DISABLE,scene)
 	if id==0:
@@ -494,7 +688,10 @@ func on_layer_button(item,_column,id,mouse_button):
 		h.add_undo_method(n,"set_meta","_edit_lock_",old)
 	h.commit_action()
 	host.sync()
-	host.workspace.run("pick")
+	if keep_pen:
+		host.pen.style_sync()
+		status.text=""
+	else:host.workspace.run("pick")
 	schedule()
 
 func on_multi(_item,_column,_on):
@@ -529,7 +726,7 @@ func on_mouse(_position,mouse_button):
 	# Right-click a member of the current selection without collapsing it.
 	pending_selection=false
 	if n not in sel:host.picking.select_nodes([n])
-	show_context()
+	show_context([],Vector2.ZERO,false,true)
 
 func canvas_input(e):
 	if primitive_mode!="":return primitive_input(e)
@@ -598,7 +795,7 @@ func show_selection_context():
 	show_context()
 	return true
 
-func show_context(overlap=[],overlap_pos=Vector2.ZERO,overlap_alt=false):
+func show_context(overlap=[],overlap_pos=Vector2.ZERO,overlap_alt=false,from_layers=false):
 	var selection=EditorInterface.get_selection().get_selected_nodes()
 	var one=selection[0] if selection.size()==1 else null
 	var art=one if one is Art else null
@@ -618,6 +815,7 @@ func show_context(overlap=[],overlap_pos=Vector2.ZERO,overlap_alt=false):
 		command(L10n.t("Сделать независимым"),"linked_unique")
 		context.popup(Rect2i(Vector2i(host.get_tree().root.get_mouse_position()),Vector2i.ZERO))
 		return
+	if from_layers:add_layer_commands(context)
 	var ancestors=host.picking.ancestry(one)
 	if not ancestors.is_empty():
 		command(L10n.t("Родитель: ")+str(ancestors[0].name),"parent")
@@ -652,6 +850,8 @@ func show_context(overlap=[],overlap_pos=Vector2.ZERO,overlap_alt=false):
 	context.popup(Rect2i(Vector2i(host.get_tree().root.get_mouse_position()),Vector2i.ZERO))
 
 func on_command(id):
+	if id==RENAME:begin_rename.call_deferred();return
+	if id in [FRONT,BACK]:send_to_edge(-1 if id==FRONT else 1);return
 	if id>=1000 and id-1000<commands.size():run(commands[id-1000])
 
 func guard(id):
@@ -722,6 +922,7 @@ func begin_primitive(id):
 	host.workspace.run("pick")
 	primitive_mode=id
 	primitive_scene=EditorInterface.get_edited_scene_root()
+	primitive_parent=host.destination()
 	host.pen.style_sync()
 	status.text=(L10n.t("Прямоугольник") if id=="rectangle" else L10n.t("Эллипс"))+L10n.t(" · протяните рамку ЛКМ на холсте; Esc — отменить.")
 	host.update_overlays()
@@ -731,10 +932,11 @@ func cancel_primitive():
 	primitive_mode=""
 	primitive_drag=false
 	primitive_scene=null
+	primitive_parent=null
 	if alive:host.update_overlays()
 
 func primitive_input(e):
-	if EditorInterface.get_edited_scene_root()!=primitive_scene or not guard(primitive_mode):
+	if EditorInterface.get_edited_scene_root()!=primitive_scene or not guard(primitive_mode) or (is_instance_valid(primitive_parent) and protected(primitive_parent)):
 		cancel_primitive()
 		return false
 	if e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE:
@@ -755,10 +957,11 @@ func primitive_input(e):
 			primitive_end=host.snap.point(e.position)
 			var rect=Rect2(primitive_start,primitive_end-primitive_start).abs()
 			var mode=primitive_mode
-			cancel_primitive()
+			primitive_drag=false
+			host.snap.clear()
 			if rect.size.x>=4 and rect.size.y>=4:
 				create_primitive(mode,rect)
-			else:status.text=L10n.t("Слишком маленькая рамка. Выберите фигуру и протяните её.")
+			else:status.text=L10n.pair("Слишком маленькая рамка. Протяните снова.", "Too small. Drag again.")
 		host.update_overlays()
 		return true
 	if e is InputEventMouseMotion and primitive_drag:
@@ -783,8 +986,9 @@ func draw_primitive(overlay):
 func create_primitive(mode,rect):
 	if not guard(mode):return
 	if not is_instance_valid(host.rig.root):host.new_group()
-	var parent=host.destination()
-	if not is_instance_valid(parent):return
+	var parent=primitive_parent if is_instance_valid(primitive_parent) else host.destination()
+	if not is_instance_valid(parent) or protected(parent):return
+	primitive_parent=parent
 	var xf=host.canvas_for(parent)
 	if absf(xf.determinant())<0.000001:
 		status.text=L10n.t("Нулевой масштаб группы.")
@@ -815,7 +1019,7 @@ func create_primitive(mode,rect):
 	art.document=contour.replace({},shape)
 	host.add_tree(parent,art,L10n.t("Создать векторную фигуру"))
 	host.focus(art)
-	status.text=L10n.t("Фигура создана. Нажмите «Узлы»; все точки и ручки редактируемы.")
+	status.text=L10n.pair("Фигура создана. Протяните следующую, Esc — завершить.", "Shape created. Drag another, Esc to finish.")
 
 func ordinary(n):
 	if not is_instance_valid(n) or not n is Art or n.get_child_count()>0:return false
@@ -959,7 +1163,7 @@ func stack_plan(n,direction):
 			if z<RenderingServer.CANVAS_ITEM_Z_MIN or z>RenderingServer.CANVAS_ITEM_Z_MAX:break
 			change[wanted[j]]=z
 		if change.size()==hi-lo+1 and plan_matches(wanted,change):return {"changes":change}
-	return {"why":L10n.t("Нет свободного диапазона Z для точного обмена этих соседей.")}
+	return {"why":L10n.pair("Нет свободного Z между соседями. ПКМ → На передний или задний план.","No free Z between neighbors. Right-click → Bring to front or Send to back.")}
 
 func shift_layer(direction):
 	var sel=EditorInterface.get_selection().get_selected_nodes()
@@ -971,6 +1175,9 @@ func shift_layer(direction):
 	if not plan.has("changes"):
 		status.text=plan.get("why",L10n.t("Нельзя изменить порядок."))
 		return
+	apply_order(plan)
+
+func apply_order(plan):
 	var h=host.get_undo_redo()
 	h.create_action(L10n.t("Художественный порядок Atelier"),UndoRedo.MERGE_DISABLE,scene)
 	for n in plan.changes:

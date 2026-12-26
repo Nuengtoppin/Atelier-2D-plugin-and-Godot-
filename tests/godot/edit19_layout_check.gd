@@ -93,21 +93,25 @@ static func check(h):
 		assert(undo.get_version()==v)
 	print("PASS Edit19: palette tabs change visibility only, preserve selected Art and do not write history")
 	w.category_buttons.draw.pressed.emit()
-	assert(w.modes.nodes.is_visible_in_tree() and w.modes.nodes.tooltip_text.contains("Alt+N"))
+	assert(w.modes.nodes.is_visible_in_tree() and w.modes.nodes.tooltip_text.contains("(N)"))
 	w.modes.nodes.pressed.emit()
 	assert(w.mode=="nodes" and w.node_tools.visible and w.category=="draw" and h.chosen==art)
 	w.category_buttons.rig.pressed.emit()
 	assert(w.mode=="nodes" and w.category=="rig" and h.chosen==art and w.node_tools.visible)
 	var key=InputEventKey.new()
-	key.alt_pressed=true
 	key.pressed=true
+	key.alt_pressed=false
 	key.keycode=KEY_N
+	c.grab_focus()
 	c._gui_input(key)
 	assert(w.mode=="nodes" and w.category=="draw" and h.chosen==art)
+	key.alt_pressed=true
 	key.keycode=KEY_V
 	c._gui_input(key)
 	assert(w.mode=="pick" and h.chosen==art)
+	key.alt_pressed=false
 	key.keycode=KEY_N
+	c.grab_focus()
 	c._gui_input(key)
 	assert(w.mode=="nodes" and w.category=="draw" and w.modes.nodes.is_visible_in_tree())
 	print("PASS Edit19: existing Nodes and shortcut routes show relevant palette/context without changing authoring state")

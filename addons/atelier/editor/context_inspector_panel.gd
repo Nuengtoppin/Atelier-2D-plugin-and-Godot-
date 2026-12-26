@@ -14,6 +14,9 @@ var style_box:=VBoxContainer.new()
 var coords:Array[SpinBox]=[]
 var point_apply:=Button.new()
 var sharp:=Button.new()
+const HexField = preload("hex_field.gd")
+var fill_hex = HexField.new()
+var stroke_hex = HexField.new()
 var fill:=ColorPickerButton.new()
 var stroke:=ColorPickerButton.new()
 var width:SpinBox
@@ -59,6 +62,10 @@ func setup(owner,object):
 	add_child(style_box)
 	labelled(style_box,L10n.t("Заливка"),fill)
 	labelled(style_box,L10n.t("Штрих"),stroke)
+	fill.get_parent().add_child(fill_hex)
+	stroke.get_parent().add_child(stroke_hex)
+	fill_hex.setup(fill, L10n.t("Заливка"), apply_style)
+	stroke_hex.setup(stroke, L10n.t("Штрих"), apply_style)
 	width=number_field(style_box,L10n.t("Толщина"),0,256,0.1)
 	width.allow_greater=false
 	style_apply.text=L10n.t("Применить оформление")
@@ -133,6 +140,8 @@ func refresh(c):
 	var shape=c.shape
 	fill.disabled=not editable or shape==null or not shape.closed
 	stroke.disabled=not editable
+	fill_hex.editable=not fill.disabled
+	stroke_hex.editable=not stroke.disabled
 	width.editable=editable
 	for spin in coords:spin.editable=editable
 	if identity_changed:
@@ -140,6 +149,8 @@ func refresh(c):
 		if shape:
 			fill.color=shape.fill
 			stroke.color=shape.stroke
+			fill_hex.sync_color()
+			stroke_hex.sync_color()
 			width.set_value_no_signal(shape.width)
 			if c.point>=0:
 				for i in 3:

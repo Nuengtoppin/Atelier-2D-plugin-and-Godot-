@@ -2,6 +2,7 @@
 extends Control
 const L10n = preload("localization.gd")
 
+const Giz=preload("gizmos.gd")
 const SceneLink=preload("scene_link.gd")
 ## Editor-only viewport. It draws the actual scene's Art through render_to();
 ## no copy of an editable document, bone, shape, or solver lives here.
@@ -9,22 +10,7 @@ const Art=preload("../runtime/art.gd")
 
 # CanvasItem draw commands accept shape-local coordinates. This adapter adds
 # the independent view and actual Art world transform to the existing renderer.
-class Sink extends RefCounted:
-	var item:Control
-	var base:Transform2D
-	var tint=Color.WHITE
-	func _init(canvas:Control,xf:Transform2D,color:Color):
-		item=canvas
-		base=xf
-		tint=color
-	func draw_set_transform_matrix(xf:Transform2D):item.draw_set_transform_matrix(base*xf)
-	func draw_polyline(points:PackedVector2Array,color:Color,width:float,antialias:bool):item.draw_polyline(points,color*tint,width,antialias)
-	func draw_colored_polygon(points:PackedVector2Array,color:Color):item.draw_colored_polygon(points,color*tint)
-	func draw_texture(texture:Texture2D,position:Vector2):item.draw_texture(texture,position,tint)
-	func shade_triangles(indices:PackedInt32Array,points:PackedVector2Array,colors:PackedColorArray):
-		var adjusted=colors.duplicate()
-		for i in adjusted.size():adjusted[i]*=tint
-		RenderingServer.canvas_item_add_triangle_array(item.get_canvas_item(),indices,points,adjusted)
+const Sink=preload("../runtime/screen_renderer.gd")
 
 var host
 var screen
@@ -121,7 +107,7 @@ func _process(delta):
 	poll=0.0
 	var items=visible_art()
 	var stamp=[]
-	for a in items:stamp.append([a.get_instance_id(),a.motion_version,a.global_transform,tint_for(a),a.preview_layer])
+	for a in items:stamp.append([a.get_instance_id(),a.motion_version,a.global_transform,tint_for(a),a.preview_layer,a.smoothing_enabled()])
 	if stamp!=last_stamp:
 		last_stamp=stamp
 		if screen.mode=="nodes" and not host.nodes.drag:host.context_inspector.schedule()
@@ -159,14 +145,17 @@ func _draw():
 	for y in range(int(fposmod(offset.y,step)),int(size.y),maxi(1,int(step))):draw_line(Vector2(0,y),Vector2(size.x,y),grid_color,1)
 	if not screen.active:return
 	rendered_ids=[]
+	var has_reference=screen.reference.paint(self)
 	for a in visible_art():
-		var sink=Sink.new(self,camera()*a.global_transform,tint_for(a))
+		var sink=Sink.new(self,camera()*a.global_transform,tint_for(a),a.smoothing_enabled())
 		a.render_to(sink,true)
 		rendered_ids.append(a.get_instance_id())
 	draw_set_transform_matrix(Transform2D.IDENTITY)
 	draw_pass+=1
-	if rendered_ids.is_empty():draw_string(get_theme_default_font(),Vector2(22,38),L10n.t("Нет видимых рисунков Atelier · импортируйте SVG через Библиотеку"),HORIZONTAL_ALIGNMENT_LEFT,-1,15,Color("b8c5d3"))
+	if rendered_ids.is_empty() and not has_reference:draw_string(get_theme_default_font(),Vector2(22,38),L10n.t("Нет видимых рисунков Atelier · импортируйте SVG через Библиотеку"),HORIZONTAL_ALIGNMENT_LEFT,-1,15,Color("b8c5d3"))
 	if host.picking.canvas_scene==scene and is_instance_valid(scene):
+		var issue=selected_fill_issue()
+		if issue and issue.preview.size()>1:Giz.path(self,issue.preview,Giz.BAD)
 		if host.group_keys.active:host.group_keys.draw(self)
 		elif host.keys.editing():host.keys.draw(self)
 		elif screen.motion_visible():pass
@@ -186,6 +175,56 @@ func _draw():
 		host.snap.paint(self)
 		host.effect_context.draw(self)
 		if screen.motion_visible():host.clips.pad.draw(self)
+		draw_fill_issue(issue)
+
+# Inspect only the selected, rejected fill, using the renderer's posed samples.
+# Edge i ends at vertex i (including the closing edge at zero).
+static func first_crossing(p:PackedVector2Array):
+	var edges=Art.Patch.EdgeBins.new(p)
+	for i in p.size():
+		var lo=edges.lows[i]
+		var hi=edges.highs[i]
+		for j in edges.candidates(lo,hi):
+			if j<=i+1 or (i==0 and j==p.size()-1) or not edges.overlaps(j,lo,hi):continue
+			var hit=Geometry2D.segment_intersects_segment(p[i-1],p[i],p[j-1],p[j])
+			if hit!=null:return hit
+	return null
+
+func selected_fill_issue():
+	var art=host.chosen
+	if not is_instance_valid(art) or not art is Art or not rendered_ids.has(art.get_instance_id()):return {}
+	if art.overlay_failed_fills.is_empty() or host.nodes.art!=art:return {}
+	var index=host.nodes.active
+	if screen.mode=="pen" and host.pen.target==art:
+		index=art.document.shapes.find(host.pen._shape())
+	if not art.overlay_failed_fills.has(index):return {}
+	var s=art.document.shapes[index]
+	var polygon=art.overlay_failed_fills[index]
+	var xf=camera()*art.global_transform*s.matrix
+	var hit=first_crossing(polygon)
+	var message=L10n.pair("Нет заливки · не удалось выполнить триангуляцию. В «Узлах» проверьте точки и ручки.",
+		"No fill · triangulation failed. Check points and handles in Nodes.")
+	if hit!=null:
+		message=L10n.pair("Нет заливки · самопересечение. В «Узлах» укоротите ручки или сдвиньте узел у отметки.",
+			"No fill · self-intersection. In Nodes, shorten handles or move a node near the marker.")
+	var preview=PackedVector2Array()
+	if polygon.size()>1 and (s.stroke.a<=0 or s.width<=0):
+		preview=xf*polygon
+		preview.append(preview[0])
+	return {"message":message,"marker":xf*hit if hit!=null else null,"preview":preview}
+
+func draw_fill_issue(issue):
+	if issue.is_empty():return
+	if issue.marker!=null:Giz.ring(self,issue.marker,Giz.BAD,12)
+	var u=Giz.scale_ui()
+	var font=get_theme_default_font()
+	var px=int(13*u)
+	var width=clampf(size.x-32*u,1,420*u)
+	var extent=font.get_multiline_string_size(issue.message,HORIZONTAL_ALIGNMENT_LEFT,width,px)
+	var pos=Vector2(16*u,size.y-16*u-extent.y)
+	if issue.marker!=null and Rect2(pos,extent).grow(20*u).has_point(issue.marker):pos.y=52*u
+	draw_rect(Rect2(pos,extent).grow(6*u),Color(Giz.INK,0.94))
+	draw_multiline_string(font,pos+Vector2(0,font.get_ascent(px)),issue.message,HORIZONTAL_ALIGNMENT_LEFT,width,px,-1,Giz.ACTIVE)
 
 func cancel_interaction():
 	panning=false

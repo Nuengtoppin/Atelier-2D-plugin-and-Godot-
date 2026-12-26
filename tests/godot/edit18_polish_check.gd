@@ -1,5 +1,6 @@
 @tool
 extends RefCounted
+const NativeHistory=preload("res://tests/godot/native_history_check_helper.gd")
 const LocaleText = preload("res://addons/atelier/editor/localization.gd")
 const I=preload("edit09_check.gd")
 const R=preload("edit10_rig_check.gd")
@@ -54,11 +55,11 @@ static func check(h):
 	drag(c,p,p+delta,f.MOVE)
 	assert(art.transform.origin.is_equal_approx(base.origin+f.parent_canvas(art).affine_inverse().basis_xform(delta)))
 	assert(h.chosen==art and art.document==doc and art.get_parent()==parent and original.transform==before_original)
-	w.undo_button.pressed.emit()
+	NativeHistory.run(w)
 	assert(art.transform.is_equal_approx(base) and undo.get_version()==v)
-	w.redo_button.pressed.emit()
+	NativeHistory.run(w,true)
 	assert(not art.transform.is_equal_approx(base))
-	w.undo_button.pressed.emit()
+	NativeHistory.run(w)
 	print("PASS Edit18: Alt+G explicit frame and actual translation under transformed parent; Undo/Redo")
 	# Deliberate rotation/scale handles, same existing math.
 	w.modes.frame.pressed.emit()
@@ -70,14 +71,14 @@ static func check(h):
 	var q=f.parent_canvas(art)*(fixed+(p_inv*p-fixed).rotated(0.35))
 	drag(c,p,q,f.ROTATE)
 	assert(is_equal_approx(art.rotation,base.get_rotation()+0.35) and (art.transform*center).is_equal_approx(fixed))
-	w.undo_button.pressed.emit()
+	NativeHistory.run(w)
 	assert(art.transform.is_equal_approx(base))
 	data=f.layout(art)
 	p=data.pts[4]
 	q=data.xf*(center+(data.local[4]-center)*Vector2(1.2,0.85))
 	drag(c,p,q,4)
 	assert(art.scale.is_equal_approx(base.get_scale()*Vector2(1.2,0.85)))
-	w.undo_button.pressed.emit()
+	NativeHistory.run(w)
 	assert(art.transform.is_equal_approx(base) and art.document.shapes[0].point_ids==ids)
 	print("PASS Edit18: actual rotate and corner scale handles, fixed pivot and exact restoration")
 	data=f.layout(art)

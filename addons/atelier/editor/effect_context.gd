@@ -190,6 +190,8 @@ func setup(plugin):
 func comparison_block_reason():
 	if not read_ready():return L10n.t("Выберите контур.")
 	if not art.is_visible_in_tree() or (art.preview_layer!="" and (shape.layers.is_empty() or shape.layers[0]!=art.preview_layer)):return L10n.t("Контур скрыт.")
+	if host.edit_screen.active and (host.edit_screen.category=="rig" or host.edit_screen.motion_visible() or host.edit_screen.mode=="joins"):
+		return L10n.t("Сравнение вернётся в режим «Выбор».")
 	if host.group_keys.active or host.keys.editing() or host.workspace.key_held() or host.influences.editing() or host.patch_tool.editing() or host.weights.editing() or host.surface.active() or host.pen.enabled.button_pressed or host.warp_tool.active:return L10n.t("Сравнение вернётся в режим «Выбор».")
 	return ""
 

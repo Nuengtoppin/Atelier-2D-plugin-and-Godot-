@@ -1,5 +1,6 @@
 @tool
 extends RefCounted
+const NativeHistory=preload("res://tests/godot/native_history_check_helper.gd")
 const LocaleText = preload("res://addons/atelier/editor/localization.gd")
 const I=preload("edit09_check.gd")
 const R=preload("edit10_rig_check.gd")
@@ -108,11 +109,11 @@ static func check(h):
 	assert(raised_path!=decal_before)
 	EditorInterface.set_main_screen_editor("2D")
 	for i in 6:await tree.process_frame
-	undo.undo()
+	NativeHistory.native(w)
 	assert(art.relief==surface_before and decal.contour(ds)==decal_before)
 	EditorInterface.set_main_screen_editor("Edit")
 	for i in 6:await tree.process_frame
-	w.redo_button.pressed.emit()
+	NativeHistory.run(w,true)
 	assert(art.relief==raised and decal.contour(ds)==raised_path)
 	print("PASS Edit14: height brush actual transformed Edit input commits one action; native Undo/Edit Redo exact")
 	h.focus(art)
@@ -151,11 +152,11 @@ static func check(h):
 	assert(surf.decal==decal)
 	UI.press(surf,LocaleText.t("Отвязать"))
 	assert(not decal.has_surface())
-	w.undo_button.pressed.emit()
+	NativeHistory.run(w)
 	assert(decal.surface_target==art and decal.contour(ds)==raised_path)
 	UI.press(surf,LocaleText.t("Сброс высоты"))
 	assert(art.relief.stamps.is_empty())
-	w.undo_button.pressed.emit()
+	NativeHistory.run(w)
 	assert(art.relief==raised)
 	print("PASS Edit14: detach and reset preserve source; Undo restores the same surface and decal")
 	# Saving during a draft must cancel it rather than serialize an unsaved stroke.

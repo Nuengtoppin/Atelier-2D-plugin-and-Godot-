@@ -2,7 +2,18 @@
 extends "layer.gd"
 const L10n = preload("localization.gd")
 
+const ScreenRenderer=preload("screen_renderer.gd")
+const RenderCurve=preload("render_curve.gd")
 const Shape = preload("shape.gd")
+@export_enum("Auto","Off") var edge_smoothing:int=0:
+	set(value):
+		edge_smoothing=value
+		motion_version+=1
+		queue_redraw()
+func smoothing_enabled()->bool:
+	return edge_smoothing==0 and bool(ProjectSettings.get_setting(ScreenRenderer.QUALITY_SETTING,true))
+var render_metric:=Vector3(-1,-1,-1)
+var render_aa:=false
 const Param=preload("parameter.gd")
 const FX=preload("effects.gd")
 const SoftBodySolver=preload("soft_body.gd")
@@ -229,10 +240,16 @@ func rebase():
 	super.rebase()
 	FX.contact_sync(self)
 	set_process_unhandled_input(not Engine.is_editor_hint() and not soft_settings.is_empty())
-	if surface_target or warp or not seam_rules.is_empty() or not soft_settings.is_empty() or effects.has("slide") or not parameters.is_empty() or patch_rule.get("enabled",false):set_process(true)
+	set_process(true) # Also track camera scale and the shared render quality setting.
 
 func _process(delta):
 	super._process(delta)
+	var metric:=RenderCurve.metric(get_global_transform_with_canvas())
+	var smoothing:=smoothing_enabled()
+	if not metric.is_equal_approx(render_metric) or smoothing!=render_aa:
+		render_metric=metric
+		render_aa=smoothing
+		queue_redraw()
 	if has_warp():
 		var relative=warp_space.global_transform.affine_inverse()*global_transform
 		if not relative.is_equal_approx(warp_relative):
@@ -582,10 +599,11 @@ func original():
 # the editor render instead of tessellating and cutting it again. The cache
 # is local to this CanvasItem and is never serialized or used by the solver.
 var overlay_paths=[]
+var overlay_failed_fills={}
 var overlay_ready=false
 
 func _draw() -> void:
-	render_to(self,Engine.is_editor_hint())
+	render_to(ScreenRenderer.new(self,Transform2D.IDENTITY,Color.WHITE,smoothing_enabled()),Engine.is_editor_hint())
 
 func shade_triangles(indices,points,colors):
 	RenderingServer.canvas_item_add_triangle_array(get_canvas_item(),indices,points,colors)
@@ -596,15 +614,56 @@ func emit_stroke(sink,shape,path,marks,shape_index,record_overlay):
 	var r=VariableStroke.representation(shape,path,marks)
 	if r.kind=="none":return
 	if r.kind=="mesh":
-		sink.shade_triangles(r.ink.indices,r.ink.points,r.ink.colors)
-		if record_overlay:overlay_paths.append([shape.matrix,path,false,0.0,shape_index,VariableStroke.editor_ink(r.ink)])
+		var ink_outline=VariableStroke.editor_ink(r.ink)
+		if sink.has_method("shade_ink"):sink.shade_ink(r.ink,ink_outline.outlines)
+		else:sink.shade_triangles(r.ink.indices,r.ink.points,r.ink.colors)
+		if record_overlay:overlay_paths.append([shape.matrix,path,false,0.0,shape_index,ink_outline])
 		return
 	sink.draw_polyline(path,shape.stroke,shape.width,true)
 	if record_overlay and path.size()>1:overlay_paths.append([shape.matrix,path,false,shape.width,shape_index])
 
+# Rendering tolerance is separate from the solver's material topology. Plain
+# rigid or point-keyed curves can be resampled safely. Constraints/skin/warp
+# continue to use their existing material path and anchor IDs.
+func can_refine(shape)->bool:
+	if not shape.curve or shape.curve.point_count<2:return false
+	if skin_owner()!=null or has_surface() or has_warp() or dynamic(shape) or not seam_rules.is_empty() or patch_rule.get("enabled",false) or not effects.is_empty() or FX.has_contact(self) or not shape.curve_smoothing.is_empty() or not relief.is_empty():return false
+	if is_instance_valid(figure):
+		for n in figure.find_children("*","Node2D",true,false):
+			if n==self or not n.has_method("contour"):continue
+			if n.slide_guide==self or n.patch_mask==self or n.surface_target==self or self in n.seam_guides:return false
+	return true
+
+func rendered_contour(shape,marks,screen_xf:Transform2D)->PackedVector2Array:
+	if not can_refine(shape):return contour(shape,marks)
+	var c=pose_curve(shape)
+	var delta=offsets(shape)
+	if pose_draft.get("shape")==shape and not pose_draft.delta.is_empty():
+		delta=delta.duplicate()
+		for i in delta.size():delta[i]+=pose_draft.delta[i]
+	var out:=PackedVector2Array()
+	var n:int=c.point_count
+	if n<2 or delta.size()!=n:return contour(shape,marks)
+	var close:bool=shape.closed and c.get_point_position(0)!=c.get_point_position(n-1)
+	for j in range(1,n+int(close)):
+		var k:=j%n
+		var a:Vector2=c.get_point_position(j-1)
+		var d:Vector2=c.get_point_position(k)
+		var part:=RenderCurve.segment(a,a+c.get_point_out(j-1),d+c.get_point_in(k),d,screen_xf)
+		if marks!=null:
+			var lengths:=[0.0]
+			for i in range(1,part.size()):lengths.append(lengths[-1]+part[i-1].distance_to(part[i]))
+			for i in range(0 if out.is_empty() else 1,part.size()):marks.append(j-1+float(lengths[i])/maxf(float(lengths[-1]),0.000001))
+		if not delta[j-1].is_zero_approx() or not delta[k].is_zero_approx():part=Param.displace(part,delta[j-1],delta[k])
+		if not out.is_empty():part.remove_at(0)
+		out.append_array(part)
+	if shape.closed and out.size()>1:out[-1]=out[0]
+	return out
+
 func render_to(sink,record_overlay=false):
 	if record_overlay:
 		overlay_paths=[]
+		overlay_failed_fills={}
 		overlay_ready=false
 	refresh_values()
 	for shape_index in document.get("shapes",[]).size():
@@ -622,7 +681,7 @@ func render_to(sink,record_overlay=false):
 			continue
 		var varied=not shape.closed and not shape.width_profile.is_empty()
 		var widths=[] if varied else null
-		var points:PackedVector2Array=contour(shape,widths)
+		var points:PackedVector2Array=rendered_contour(shape,widths,sink.screen_transform(shape.matrix)) if sink.has_method("screen_transform") else contour(shape,widths)
 		if points.size()<2:continue
 		sink.draw_set_transform_matrix(shape.matrix)
 		if shape.fill.a > 0 and points.size() >= 3:
@@ -646,9 +705,12 @@ func render_to(sink,record_overlay=false):
 					if relief.is_empty() or not surface_field().shade(self,shape,polygon,sink):sink.draw_colored_polygon(polygon, shape.fill)
 					if record_overlay:overlay_paths.append([shape.matrix,polygon.duplicate(),true,0.0,shape_index])
 				# Opaque uninked fills only. Never restore a masked ink segment.
-				if not clipped and has_warp() and warp.grid.get("smooth",false) and shape.fill.a==1.0 and (shape.stroke.a==0 or shape.width<=0):
+				if not sink.has_method("screen_transform") and not clipped and has_warp() and warp.grid.get("smooth",false) and shape.fill.a==1.0 and (shape.stroke.a==0 or shape.width<=0):
 					polygon.append(polygon[0])
 					sink.draw_polyline(polygon,shape.fill,0.25,true)
+			elif record_overlay:
+				overlay_failed_fills[shape_index]=polygon
+		# Ink remains independent of fill triangulation.
 		if shape.stroke.a > 0 and shape.width > 0:
 			if shape.closed and points[0] != points[-1]:
 				points.append(points[0])
