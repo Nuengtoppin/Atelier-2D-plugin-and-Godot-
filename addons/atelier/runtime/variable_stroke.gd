@@ -26,11 +26,8 @@ static func mesh(s,path,marks):
 		var b=(clean[mini(i+1,clean.size()-1)]-clean[i]).normalized().orthogonal()
 		if i==0:a=b
 		if i==clean.size()-1:b=a
-		var m=(a+b).normalized()
-		if m.is_zero_approx():m=b
-		var v=m*width(s,coords[i])*0.5/maxf(0.5,m.dot(b))
-		left.append(clean[i]+v)
-		right.append(clean[i]-v)
+		var room=minf(clean[i].distance_to(clean[maxi(i-1,0)]),clean[i].distance_to(clean[mini(i+1,clean.size()-1)]))
+		preload("screen_renderer.gd").append_join(left,right,clean[i],a,b,width(s,coords[i])*0.5,room)
 	var verts=PackedVector2Array()
 	var indices=PackedInt32Array()
 	var colors=PackedColorArray()
@@ -42,6 +39,10 @@ static func mesh(s,path,marks):
 	for i in left.size()-1:
 		var k=i*2
 		for tri in [[k,k+1,k+2],[k+1,k+3,k+2]]:
+			# A bevel shares the inner vertex, including its boundary index.
+			for j in 3:
+				var idx=tri[j]
+				if idx>=2 and verts[idx]==verts[idx-2]:tri[j]=idx-2
 			if absf((verts[tri[1]]-verts[tri[0]]).cross(verts[tri[2]]-verts[tri[0]]))>0.0000001:indices.append_array(tri)
 	return {"points":verts,"colors":colors,"indices":indices}
 

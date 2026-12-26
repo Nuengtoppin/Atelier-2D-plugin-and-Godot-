@@ -112,8 +112,10 @@ func setup(plugin):
 		selection.clear()
 		update_overlays())
 	bar.add_child(picker)
-	for text in [L10n.t("Раздельно"),L10n.t("По прямой"),L10n.t("Зеркально")]:
+	for text in [L10n.pair("Угол","Cusp"),L10n.pair("Гладкий","Smooth"),L10n.pair("Симметричный","Symmetric"),L10n.pair("Автосглаживание","Auto-smooth")]:
 		tangents.add_item(text)
+	tangents.allow_reselect=true
+	tangents.item_selected.connect(set_node_mode)
 	bar.add_child(tangents)
 	var remove=Button.new()
 	remove.text=L10n.t("− Узел")
@@ -289,6 +291,16 @@ func usable() -> bool:
 func matrix() -> Transform2D:
 	return host.canvas_for(art)*art.document.shapes[active].matrix
 
+func set_node_mode(mode):
+	tangents.select(mode)
+	if drag or in_pose() or not usable() or points_selected().is_empty():return
+	var s=Topology.Contour.copy_shape(art.document.shapes[active])
+	s.ensure_ids()
+	for i in points_selected():Topology.Contour.set_mode(s,i,mode)
+	var error=Topology.new().commit(host,art,s,tangents.get_item_text(mode))
+	if error!="":info.text=error
+	update_overlays()
+
 func sharpen():
 	if not usable() or selection.is_empty() or selection[1]!=Part.ANCHOR:
 		info.text=L10n.t("Сначала выберите опорный узел.")
@@ -297,6 +309,8 @@ func sharpen():
 	var c=preload("contour.gd")
 	var s=c.copy_shape(current)
 	var i=selection[0]
+	s.ensure_ids()
+	c.set_mode(s,i,0)
 	s.curve.set_point_in(c.incoming_index(s,i),Vector2.ZERO)
 	s.curve.set_point_out(i,Vector2.ZERO)
 	var error=Topology.new().commit(host,art,s,L10n.t("Острый узел"))
@@ -498,6 +512,8 @@ func smooth_node():
 	if tangent.is_zero_approx():return
 	c.set_point_in(Topology.Contour.incoming_index(s,i),-tangent*prev.distance_to(here)/3)
 	c.set_point_out(i,tangent*here.distance_to(next)/3)
+	s.ensure_ids()
+	Topology.Contour.set_mode(s,i,1)
 	var err=Topology.new().commit(host,art,s,L10n.t("Гладкий узел"))
 	info.text=err if err!="" else L10n.t("Общие касательные. Ручки можно двигать отдельно.")
 	update_overlays()
@@ -606,7 +622,13 @@ func _forward_canvas_gui_input(event: InputEvent) -> bool:
 			return true
 	selection = [hit[0],hit[1]]
 	drag = Gesture.new()
-	drag.begin(art.document,active,transform,hit,event.position,tangents.selected)
+	var id=hit[0]%Topology.Contour.count(shape)
+	var mode=Topology.Contour.node_mode(shape,id)
+	if mode<0:mode=0 if tangents.selected==3 else tangents.selected
+	tangents.select(mode)
+	drag.begin(art.document,active,transform,hit,event.position,1 if mode==3 else mode)
+	if mode==3 and hit[1]!=Part.ANCHOR:
+		Topology.Contour.set_mode(drag.preview.shapes[active],id,1)
 	host.workspace.draw_quick.refresh()
 	update_overlays()
 	return true
@@ -622,6 +644,7 @@ func preview(pos: Vector2):
 			var p=drag.source.get_point_position(i)+delta
 			drag.curve.set_point_position(i,p)
 			if drag.seam and i==0:drag.curve.set_point_position(drag.source.point_count-1,p)
+		Topology.Contour.update_auto(drag.preview.shapes[active])
 	else:drag.move(pos)
 	art.document = drag.preview
 	var p: Vector2 = drag.inverse*(pos+drag.offset)

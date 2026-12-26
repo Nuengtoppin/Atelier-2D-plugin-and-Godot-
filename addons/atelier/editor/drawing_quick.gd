@@ -45,7 +45,8 @@ func setup(plugin):
 	close_path.pressed.connect(func():host.pen._close())
 	for i in host.nodes.tangents.item_count:tangents.add_item(host.nodes.tangents.get_item_text(i))
 	tangents.tooltip_text=L10n.t("Правило движения ручек Безье")
-	tangents.item_selected.connect(func(i):host.nodes.tangents.select(i))
+	tangents.allow_reselect=true
+	tangents.item_selected.connect(func(i):host.nodes.set_node_mode(i))
 	remove.text=L10n.t("− Узел")
 	remove.tooltip_text=L10n.t("Удалить выбранный опорный узел. Ctrl+Z отменяет.")
 	remove.pressed.connect(func():host.nodes.erase_node())

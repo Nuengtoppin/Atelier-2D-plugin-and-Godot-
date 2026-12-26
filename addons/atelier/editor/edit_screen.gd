@@ -369,8 +369,9 @@ func setup(plugin):
 		host.nodes.picker.item_selected.emit(i)
 		refresh())
 	tools.add_child(paths)
-	for t in [L10n.t("Раздельно"),L10n.t("По прямой"),L10n.t("Зеркально")]:tangent.add_item(t)
-	tangent.item_selected.connect(func(i):host.nodes.tangents.select(i))
+	for i in host.nodes.tangents.item_count:tangent.add_item(host.nodes.tangents.get_item_text(i))
+	tangent.allow_reselect=true
+	tangent.item_selected.connect(func(i):host.nodes.set_node_mode(i))
 	tools.add_child(tangent)
 	var markers=OptionButton.new()
 	for label in [L10n.t("Без меток"),L10n.t("Метки"),L10n.t("Проблемы")]:markers.add_item(label)

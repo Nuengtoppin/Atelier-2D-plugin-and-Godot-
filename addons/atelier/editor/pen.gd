@@ -161,6 +161,7 @@ func _selection() -> void:
 		if not is_same(target.document,last_doc):_refresh()
 		return
 	creation_kind=""
+	if draft:_cancel()
 	target=next
 	active = ""
 	extending = true
@@ -184,6 +185,10 @@ func _toggle(on: bool) -> void:
 
 func _cancel() -> void:
 	host.snap.clear()
+	if draft and is_instance_valid(target):
+		target.pen_preview=null
+		target.queue_redraw()
+		host.redraw_atelier()
 	draft = null
 	kind = ""
 	index = -1
@@ -528,6 +533,11 @@ func _press(event: InputEventMouseButton) -> void:
 		var placement=host.snap.point(start,target,s.svg_id if s else "")
 		draft.curve.add_point(m.affine_inverse() * placement)
 		kind = "append"
+	if draft:
+		draft.ensure_ids()
+		target.pen_preview=draft
+		target.queue_redraw()
+		host.redraw_atelier()
 	update_overlays()
 
 func _move(cursor: Vector2, paired: bool) -> void:
@@ -540,7 +550,22 @@ func _move(cursor: Vector2, paired: bool) -> void:
 	var local := m.affine_inverse() * cursor
 	if kind == "append" and cursor.distance_to(start) < 3.0:
 		local = draft.curve.get_point_position(index)
-	Contour.change(draft,index,kind,local,paired or kind in ["pair","append"])
+	var mode=Contour.node_mode(draft,index)
+	var mirror=paired or kind in ["pair","append"] or mode==2
+	Contour.change(draft,index,kind,local,mirror)
+	if kind in ["anchor","append"]:
+		Contour.update_auto(draft)
+	elif mode in [1,3]:
+		if not mirror:
+			var v=local-draft.curve.get_point_position(index)
+			var j=Contour.incoming_index(draft,index)
+			if kind=="in":
+				draft.curve.set_point_out(index,-v.normalized()*_shape().curve.get_point_out(index).length())
+			else:
+				draft.curve.set_point_in(j,-v.normalized()*_shape().curve.get_point_in(Contour.incoming_index(_shape(),index)).length())
+		if mode==3:Contour.set_mode(draft,index,1)
+	target.queue_redraw()
+	host.redraw_atelier()
 	update_overlays()
 
 func _forward_canvas_gui_input(event: InputEvent) -> bool:

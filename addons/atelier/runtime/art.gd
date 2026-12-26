@@ -757,7 +757,8 @@ func emit_stroke(sink,shape,path,marks,shape_index,record_overlay):
 	if r.kind=="none":return
 	if r.kind=="mesh":
 		var ink_outline=VariableStroke.editor_ink(r.ink)
-		if shape.stroke_gradient and sink.has_method("paint_mesh"):sink.paint_mesh(r.ink,shape.stroke,shape.stroke_gradient,paint_bounds(path))
+		if shape.stroke_gradient and sink.has_method("paint_gradient_ink"):sink.paint_gradient_ink(r.ink,ink_outline.outlines,shape.stroke,shape.stroke_gradient,paint_bounds(path))
+		elif shape.stroke_gradient and sink.has_method("paint_mesh"):sink.paint_mesh(r.ink,shape.stroke,shape.stroke_gradient,paint_bounds(path))
 		elif sink.has_method("shade_ink"):sink.shade_ink(r.ink,ink_outline.outlines)
 		else:sink.shade_triangles(r.ink.indices,r.ink.points,r.ink.colors)
 		if record_overlay:overlay_paths.append([shape.matrix,path,false,0.0,shape_index,ink_outline])
@@ -806,14 +807,23 @@ func rendered_contour(shape,marks,screen_xf:Transform2D)->PackedVector2Array:
 	if shape.closed and out.size()>1:out[-1]=out[0]
 	return out
 
+# Transient Pen geometry uses the same renderer without replacing the document.
+var pen_preview:Shape
+
 func render_to(sink,record_overlay=false):
 	if record_overlay:
 		overlay_paths=[]
 		overlay_failed_fills={}
 		overlay_ready=false
 	refresh_values()
-	for shape_index in document.get("shapes",[]).size():
-		var shape:Shape=document.shapes[shape_index]
+	var shapes=document.get("shapes",[])
+	if pen_preview and Engine.is_editor_hint():
+		shapes=shapes.duplicate()
+		var index=shapes.find_custom(func(s):return s.svg_id==pen_preview.svg_id)
+		if index<0:shapes.append(pen_preview)
+		else:shapes[index]=pen_preview
+	for shape_index in shapes.size():
+		var shape:Shape=shapes[shape_index]
 		if shape.compound_owner!="" and shape.compound_owner!=shape.svg_id:continue
 		if preview_layer != "" and (shape.layers.is_empty() or shape.layers[0] != preview_layer):
 			continue

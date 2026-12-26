@@ -26,6 +26,9 @@ func can_screen()->bool:
 	return absf(to_screen.determinant())>0.00000001
 func draw_polyline(points:PackedVector2Array,color:Color,width:float,antialias:bool):
 	var xf:=to_screen*active
+	if width>0 and needs_bevel(points):
+		paint_line(points,color,width,null,Rect2())
+		return
 	var sx:=xf.x.length()
 	var sy:=xf.y.length()
 	var uniform:=sx>0.00001 and absf(sx-sy)<=maxf(sx,sy)*0.0001 and absf(xf.x.dot(xf.y))<=sx*sy*0.0001
@@ -37,10 +40,36 @@ func draw_polyline(points:PackedVector2Array,color:Color,width:float,antialias:b
 		draw_affine_polyline(points,color*tint,width,xf)
 	else:
 		item.draw_polyline(points,color*tint,width,aa and antialias)
-# Match the nominal local stroke before transforming its boundary. The
-# CanvasItem draws the actual solid stroke; this helper only locates its edges.
-# Use the same capped miter convention as the engine, but build the coverage
-# strip in viewport coordinates so X/Y scale or shear cannot broaden it.
+# Beyond three half-widths a capped bisector shrinks BOTH edges of the
+# strip. Keep full-width outer endpoints and share the inner intersection.
+const MITER_LIMIT=3.0
+static func needs_bevel(path:PackedVector2Array)->bool:
+	var prev=Vector2.ZERO
+	var first=Vector2.ZERO
+	for i in range(1,path.size()):
+		var d=(path[i]-path[i-1]).normalized()
+		if d.is_zero_approx():continue
+		if first.is_zero_approx():first=d
+		if prev.dot(d)<2.0/(MITER_LIMIT*MITER_LIMIT)-1:return true
+		prev=d
+	return path.size()>2 and path[0].is_equal_approx(path[-1]) and first.dot(prev)<2.0/(MITER_LIMIT*MITER_LIMIT)-1
+
+static func append_join(left:PackedVector2Array,right:PackedVector2Array,p:Vector2,a:Vector2,b:Vector2,radius:float,room:float):
+	var m=(a+b).normalized()
+	var cosine=m.dot(b)
+	if cosine>=1.0/MITER_LIMIT:
+		var v=m*(radius/cosine)
+		left.append(p+v)
+		right.append(p-v)
+		return
+	var sign_side=1.0 if a.cross(b)>0 else -1.0
+	var outer=left if sign_side>0 else right
+	var inner=right if sign_side>0 else left
+	var corner=p-m*sign_side*minf(radius/maxf(cosine,0.00001),room)
+	for normal in [a,b]:
+		outer.append(p+normal*radius*sign_side)
+		inner.append(corner)
+
 static func affine_stroke_sides(points:PackedVector2Array,width:float)->Dictionary:
 	var p:=PackedVector2Array()
 	for v in points:
@@ -60,11 +89,8 @@ static func affine_stroke_sides(points:PackedVector2Array,width:float)->Dictiona
 		if outgoing.is_zero_approx():outgoing=incoming
 		var n0:=Vector2(incoming.y,-incoming.x)
 		var n1:=Vector2(outgoing.y,-outgoing.x)
-		var join:Vector2=(n0+n1).normalized()
-		if join.is_zero_approx():join=n1
-		var offset:=join*(width*0.5/maxf(1.0/3.0,join.dot(n1)))
-		left.append(p[i]+offset)
-		right.append(p[i]-offset)
+		var room=minf(p[i].distance_to(p[before]),p[i].distance_to(p[after]))
+		append_join(left,right,p[i],n0,n1,width*0.5,room)
 	return {"left":left,"right":right,"closed":loop}
 
 func draw_affine_polyline(points:PackedVector2Array,c:Color,width:float,xf:Transform2D):
@@ -134,6 +160,36 @@ func paint_line(path:PackedVector2Array,color:Color,width:float,paint:Resource,b
 		var b=2*((i+1)%n)
 		indices.append_array([a,a+1,b,b,b+1,a+1])
 	paint_mesh({"points":vertices,"indices":indices},color,paint,bounds)
+	if not aa or not can_screen():return
+	var xf=to_screen*active
+	if absf(xf.determinant())<0.00000001:return
+	var winding=signf(xf.determinant())
+	if sides.closed:
+		line_fringe(sides.left,xf,color,paint,bounds,winding)
+		line_fringe(sides.right,xf,color,paint,bounds,-winding)
+	else:
+		sides.right.reverse()
+		line_fringe(sides.left+sides.right,xf,color,paint,bounds,winding)
+
+func line_fringe(points,xf,color,paint,bounds,winding):
+	if not paint or not paint.stops:
+		emit_fringe(xf*points,color*tint,winding)
+		return
+	var ring=fringe_mesh(xf*points,color*tint,winding)
+	if ring.is_empty():return
+	var local=xf.affine_inverse()*ring.points
+	var field=paint.coordinates(local,bounds)
+	RenderingServer.canvas_item_add_triangle_array(item.get_canvas_item(),ring.indices,local,ring.colors,field.uv,PackedInt32Array(),PackedFloat32Array(),field.texture.get_rid())
+
+func paint_gradient_ink(ink,outlines,color,paint,bounds):
+	paint_mesh(ink,color,paint,bounds)
+	var xf=to_screen*active
+	if not aa or not can_screen() or absf(xf.determinant())<0.00000001:return
+	for outline in outlines:
+		if outline.size()<4 or outline[0]!=outline[-1]:continue
+		var poly=PackedVector2Array()
+		for i in outline:poly.append(ink.points[i])
+		line_fringe(poly,xf,color,paint,bounds,0.0)
 
 func shade_triangles(indices:PackedInt32Array,points:PackedVector2Array,colors:PackedColorArray):
 	var adjusted:=colors.duplicate()

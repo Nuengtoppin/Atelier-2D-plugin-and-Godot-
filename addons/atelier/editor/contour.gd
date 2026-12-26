@@ -82,3 +82,44 @@ static func change(s: Shape, i: int, kind: String, p: Vector2, paired: bool) -> 
 		c.set_point_out(i,v)
 		if paired:
 			c.set_point_in(incoming_index(s,i),-v)
+
+# Explicit node types follow persistent point IDs. Untagged paths keep their
+# authored handles and the original tool preference.
+const MODES=&"_atelier_node_modes"
+static func node_mode(s,i):
+	if i>=s.point_ids.size():return -1
+	return s.get_meta(MODES,{}).get(s.point_ids[i],-1)
+
+static func set_mode(s,i,mode):
+	var modes=s.get_meta(MODES,{}).duplicate()
+	modes[s.point_ids[i]]=mode
+	s.set_meta(MODES,modes)
+	apply_handles(s,i,mode)
+
+static func apply_handles(s,i,mode):
+	if mode==0:return
+	var n=count(s)
+	if n<2:return
+	var c=s.curve
+	var at=c.get_point_position(i)
+	var before=at-c.get_point_position(posmod(i-1,n)) if i>0 or s.closed else Vector2.ZERO
+	var after=c.get_point_position((i+1)%n)-at if i<n-1 or s.closed else Vector2.ZERO
+	var j=incoming_index(s,i)
+	var a=c.get_point_in(j)
+	var b=c.get_point_out(i)
+	var direction=(before.normalized()+after.normalized()).normalized()
+	if mode!=3:
+		if not b.is_zero_approx():direction=b.normalized()
+		elif not a.is_zero_approx():direction=-a.normalized()
+	var left=before.length()/3 if mode==3 or a.is_zero_approx() else a.length()
+	var right=after.length()/3 if mode==3 or b.is_zero_approx() else b.length()
+	if mode==2:
+		if not b.is_zero_approx() or (a.is_zero_approx() and i==0):left=right
+		right=left
+	if i>0 or s.closed:c.set_point_in(j,-direction*left)
+	if i<n-1 or s.closed:c.set_point_out(i,direction*right)
+
+static func update_auto(s):
+	if not s.has_meta(MODES):return
+	for i in count(s):
+		if node_mode(s,i)==3:apply_handles(s,i,3)
