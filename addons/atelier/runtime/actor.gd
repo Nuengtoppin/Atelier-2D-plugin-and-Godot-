@@ -11,6 +11,8 @@ signal marker_reached(label)
 @export var play_base:bool=false
 @export var repeat_base:bool=true
 @export_storage var initial:Dictionary={}
+const Param=preload("parameter.gd")
+@export_storage var native_parameters=false
 var motion
 var last_error=""
 
@@ -20,7 +22,7 @@ func _enter_tree():
 
 func _ready():
 	notify_property_list_changed()
-	if Engine.is_editor_hint():return
+	if Engine.is_editor_hint() or native_parameters:return
 	if not motion or not motion.clips.has(clip_name):
 		last_error=L10n.t("Проверьте Figure/AtelierMotion и имя клипа")
 		push_warning(last_error)
@@ -58,6 +60,14 @@ func play_action(id:String,rate:float=1.0,loop:bool=false)->bool:
 func _get_property_list() -> Array[Dictionary]:
 	var props:Array[Dictionary]=[]
 	if not is_inside_tree():return props
+	if native_parameters:
+		var sources=Param.source_map(get_node_or_null("Figure"))
+		for id in sources:
+			var node=sources[id]
+			if node is Param.Shared:
+				props.append({"name":"parameters/"+id,"type":TYPE_FLOAT,"hint":PROPERTY_HINT_RANGE,
+					"hint_string":"%s,%s,%s"%[node.domain[0],node.domain[2],node.increment()],"usage":PROPERTY_USAGE_EDITOR})
+		return props
 	var defs=controls()
 	for id in defs:
 		var p=defs[id]
@@ -77,6 +87,9 @@ func _definition(id):
 
 func _get(property):
 	var key=str(property)
+	if native_parameters and key.begins_with("parameters/"):
+		var node=Param.find_source(get_node_or_null("Figure"),key.trim_prefix("parameters/"))
+		return node.value if node is Param.Shared else null
 	if not key.begins_with("game/") or key.get_slice_count("/")!=3:return null
 	var id=key.get_slice("/",1)
 	var p=_definition(id)
@@ -93,6 +106,11 @@ func _get(property):
 
 func _set(property,v):
 	var key=str(property)
+	if native_parameters and key.begins_with("parameters/"):
+		var node=Param.find_source(get_node_or_null("Figure"),key.trim_prefix("parameters/"))
+		if not node is Param.Shared or not (v is float or v is int) or not is_finite(v):return false
+		node.value=v
+		return true
 	if not key.begins_with("game/") or key.get_slice_count("/")!=3:return false
 	var id=key.get_slice("/",1)
 	var p=_definition(id)

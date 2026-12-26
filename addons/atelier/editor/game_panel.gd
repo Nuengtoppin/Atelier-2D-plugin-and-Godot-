@@ -15,6 +15,8 @@ var feedback=Label.new()
 var cursor=HSlider.new()
 var meter=Label.new()
 var destination=EditorFileDialog.new()
+var publish_button=Button.new()
+var publish_result=AcceptDialog.new()
 var current_id=""
 var rate=24.0
 
@@ -71,6 +73,12 @@ func setup(panel):
 	ui.button(row,L10n.t("Пуск"),start.bind(false))
 	ui.button(row,L10n.t("Цикл"),start.bind(true))
 	ui.button(row,L10n.t("Отпустить"),release)
+	publish_button.text=L10n.pair("Опубликовать / обновить анимации","Publish / Update animations")
+	publish_button.tooltip_text=L10n.pair("Сохранить Figure и опубликовать общие параметры текущего клипа в единицах художника.","Save Figure and publish this clip’s shared parameters in artist units.")
+	publish_button.pressed.connect(publish)
+	v.add_child(publish_button)
+	publish_result.title=L10n.pair("Анимации Godot","Godot animations")
+	panel.add_child(publish_result)
 	feedback.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	feedback.custom_minimum_size=Vector2(470,50)
 	v.add_child(feedback)
@@ -212,6 +220,26 @@ func _process(_dt):
 		cursor.set_value_no_signal(v)
 		meter.text=str(snappedf(v,0.01))
 		ui.host.redraw_atelier()
+
+func publish():
+	if not valid():return
+	var root=EditorInterface.get_edited_scene_root()
+	if root!=ui.figure or root.scene_file_path=="":
+		feedback.text=L10n.t("Откройте сохранённую сцену, где Figure — корень.")
+		return
+	bound.stop()
+	var id=bank
+	if DisplayServer.get_name()=="headless":
+		EditorInterface.save_scene_as(root.scene_file_path,false)
+	elif EditorInterface.save_scene()!=OK:
+		feedback.text=L10n.t("Сохраните изменения Ctrl+S и повторите.")
+		return
+	feedback.text=preload("publish_animations.gd").publish(root,id,bound.clips[id])
+	ui.status.text=feedback.text
+	# Saving the scene can exit Motion and close this window.
+	hide()
+	publish_result.dialog_text=feedback.text
+	publish_result.popup_centered()
 
 func request_build():
 	if not valid():return

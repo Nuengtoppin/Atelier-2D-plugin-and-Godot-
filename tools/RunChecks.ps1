@@ -109,6 +109,8 @@ Check 'FigureXYReopen' @('--editor','res://tests/proof/FigureXY.tscn','--quit-af
 Runtime 'FigureXYRuntime' 'figure_xy_runtime.gd' 2
 Editor 'Look' '--figure-xy-check' 2 820 0 'res://examples/Look/Studio.tscn' $false
 Runtime 'LookRuntime' 'look_runtime.gd' 2
+Editor 'Publish' '--publish-check' 3 1100 0 'res://examples/Look/Studio.tscn' $false
+Runtime 'PublishRuntime' 'publish_runtime.gd' 3
 Editor 'MotionExit' '--motion-exit-check' 7 1100 0 'res://examples/Look/Studio.tscn' $false
 Editor 'CanvasDock' '--canvas-dock-check' 6 1100 0 'res://examples/Look/Studio.tscn' $false
 Check 'CanvasDockReopen' @('--editor','res://examples/Look/Studio.tscn','--quit-after','820','--','--canvas-dock-check','--reopen') 1
