@@ -16,7 +16,7 @@
 
 Use **Layers** to select a drawing by name or reveal a hidden parent. Use the Godot **Scene** tree for nodes and their hierarchy. Choose the selection target next to the top-left tools if a click selects a whole drawing when you need a single curve. A parent lock also protects its children.
 
-Use **Library** for scenes, drawings and editable SVGs. **Import → Add SVG…** reads supported paths into Atelier. Regular Godot texture import is useful for a reference image. Keep SVG IDs stable across revisions, then review the differences under **Update SVG…** before applying them.
+Choose **Atelier Layers → + Add → [Add File…](add-file.md)** for SVG, PNG/JPEG or Animate artwork. Use **Reference…** for a drawing guide that stays out of the game. The **Library** also places scenes, saved drawings and SVGs. Keep SVG IDs stable across revisions and review **Update SVG…** before applying changes.
 
 Select **Rig → Bone chain**, place the joints and press **Enter**. Use **Joints · rest** for the resting chain and **FK · pose** to preview a bend. Preview is temporary. **Apply FK** writes a change to the scene and **Reset pose** discards the preview. For a first weighted bend use the prepared [Tie test](beta-tests.md#tie--rig-and-deformation).
 

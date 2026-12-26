@@ -1,0 +1,142 @@
+@tool
+extends RefCounted
+## Editor integration in a disposable Workshop. All artwork is synthetic.
+const History=preload("native_history_check_helper.gd")
+const Adapter=preload("res://addons/atelier/editor/file_adapter.gd")
+const ImageLayer=Adapter.ImageLayer
+
+static func frames(tree,count=8):
+	for _i in count:await tree.process_frame
+
+static func check(h):
+	var tree=h.get_tree()
+	for _i in 300:
+		await tree.process_frame
+		if EditorInterface.get_edited_scene_root()!=null:break
+	await frames(tree,45)
+	var scene=EditorInterface.get_edited_scene_root()
+	EditorInterface.set_main_screen_editor("Edit")
+	await frames(tree,30)
+	var w=h.edit_screen
+	var previous_reference=w.reference.snapshot()
+	w.reference.locked.button_pressed=false
+	w.reference.clear()
+	var layers=h.workspace.layers
+	var files=w.add_file
+	layers.show()
+	h.workspace.run("pick")
+	var id=str(Time.get_ticks_usec())
+	var png="user://paper"+id+".png"
+	var jpg="user://tile"+id+".jpg"
+	var source="user://target"+id+".svg"
+	var bad="user://invalid"+id+".jpg"
+	var image=Image.create_empty(80,48,false,Image.FORMAT_RGBA8)
+	image.fill(Color.CORNFLOWER_BLUE)
+	assert(image.save_png(png)==OK)
+	image.resize(32,32)
+	assert(image.save_jpg(jpg)==OK)
+	var file=FileAccess.open(bad,FileAccess.WRITE)
+	file.store_string("incorrect bitmap")
+	file.close()
+	file=FileAccess.open(source,FileAccess.WRITE)
+	file.store_string('<svg width="200" height="80" xmlns="http://www.w3.org/2000/svg"><circle id="circle" cx="30" cy="30" r="20" fill="#33cc66"><animate attributeName="opacity" from="1" to="0" dur="1s"/></circle></svg>')
+	file.close()
+	var manager=h.get_undo_redo()
+	var undo=manager.get_history_undo_redo(manager.get_object_history_id(scene))
+	var before=undo.get_version()
+	layers.add_menu.get_popup().id_pressed.emit(layers.ADD_FILE)
+	assert(h.dialog.visible and h.dialog.file_mode==EditorFileDialog.FILE_MODE_OPEN_FILES)
+	h.dialog.hide()
+	h.dialog.canceled.emit()
+	assert(not files.drop([png,bad]))
+	assert(scene.get_child_count()==0 and before==undo.get_version())
+	assert(files.drop([source]) and files.question.visible and files.mode.item_count>=2)
+	files.question.canceled.emit()
+	assert(scene.get_child_count()==0 and before==undo.get_version())
+	print("PASS cancel, late batch failure and complex SVG choice are transactional")
+	files.open()
+	h.dialog.hide()
+	h.dialog.files_selected.emit(PackedStringArray([png,jpg,"res://samples/kite.svg"]))
+	await frames(tree)
+	assert(scene.get_child_count()==1,files.last_report)
+	var fig=scene.get_child(0)
+	assert(fig.has_meta("atelier_group") and fig.get_child_count()==4)
+	var art=fig.get_child(1)
+	var folder=fig.get_child(3)
+	assert(art is ImageLayer and art.source.rect==Rect2(0,0,80,48))
+	assert(fig.get_child(2).source.rect.size==Vector2(32,32) and not folder.svg_source.items.is_empty())
+	assert(EditorInterface.get_selection().get_selected_nodes().size()==3)
+	assert(History.native(w) and scene.get_child_count()==0)
+	assert(History.native(w,true) and scene.get_child(0)==fig and fig.get_child_count()==4)
+	await frames(tree)
+	print("PASS SVG, PNG and JPEG under one new Figure with one native Undo and Redo")
+	h.focus(folder)
+	folder.set_meta("_edit_lock_",true)
+	assert(not files.drop([jpg],folder))
+	folder.remove_meta("_edit_lock_")
+	folder.transform=Transform2D(0.35,Vector2(0.7,1.3),0.0,Vector2(350,40))
+	var pos=w.canvas.size*0.42
+	var point=w.canvas.camera().affine_inverse()*pos
+	w.canvas._drop_data(pos,{"type":"files","files":PackedStringArray([png])})
+	await frames(tree)
+	var placed=h.chosen
+	assert(placed is ImageLayer and placed.get_parent()==folder,files.last_report)
+	assert(placed.to_global(Vector2(40,24)).distance_to(point)<0.01)
+	assert(h.picking.geometry(placed).size()==1)
+	assert(w.modes.nodes.disabled and w.modes.pen.disabled and not w.modes.warp.disabled)
+	var xf=placed.transform
+	assert(History.native(w) and not placed.is_inside_tree())
+	assert(History.native(w,true) and placed.transform.is_equal_approx(xf))
+	files.replace_image(placed)
+	h.dialog.hide()
+	h.dialog.file_selected.emit(jpg)
+	assert(placed.source.rect.size==Vector2(32,32) and placed.transform.is_equal_approx(xf))
+	assert(History.native(w) and placed.source.rect.size==Vector2(80,48))
+	print("PASS locked group refused, canvas drop centered in transformed folder, replacement and Undo")
+	h.focus(placed)
+	await frames(tree)
+	layers.opacity.number.value=37
+	assert(is_equal_approx(placed.modulate.a,0.37))
+	files.open_reference()
+	h.dialog.hide()
+	h.dialog.files_selected.emit(PackedStringArray([png]))
+	await frames(tree)
+	assert(w.reference.texture and w.reference.opacity.value==100)
+	assert(w.reference.dock_row.is_visible_in_tree())
+	w.reference.dock_lock.pressed.emit()
+	w.reference.opacity.value=63
+	assert(not w.reference.percent.editable and w.reference.opacity.editable)
+	assert(History.native(w) and w.reference.paths.is_empty())
+	assert(History.native(w,true) and w.reference.texture)
+	w.reference.restore_snapshot(previous_reference)
+	var path="user://embedded"+id+".tscn"
+	var packed=PackedScene.new()
+	assert(packed.pack(scene)==OK and ResourceSaver.save(packed,path)==OK)
+	var text=FileAccess.get_file_as_string(path)
+	assert(not text.contains(png) and not text.contains("atelier_reference"))
+	var loaded=ResourceLoader.load(path,"",ResourceLoader.CACHE_MODE_IGNORE).instantiate()
+	var copy=loaded.get_node(scene.get_path_to(placed))
+	assert(copy.source.texture.get_size()==Vector2(80,48) and is_equal_approx(copy.modulate.a,0.37))
+	assert(copy.transform.is_equal_approx(xf))
+	loaded.free()
+	print("PASS reference defaults, independent lock, history, embedded Image and opacity after reopening")
+	assert(files.drop([source],folder))
+	assert(files.question.visible and files.mode.get_selected_metadata()=="vector")
+	files.mode.select(1)
+	files.mode.item_selected.emit(1)
+	files.resolution.select(1)
+	files.question.confirmed.emit()
+	await frames(tree)
+	assert(h.chosen is ImageLayer and h.chosen.source.rect.size==Vector2(200,80))
+	assert(h.chosen.source.texture.get_size()==Vector2(400,160))
+	assert(History.native(w) and h.chosen==placed)
+	print("PASS confirmed full SVG image at 2x keeps the original canvas units")
+	var job=Adapter.prepare("res://tests/animate/neutral_fixture.fla","auto")
+	assert(job.has("scenes"),str(job))
+	var elements=Adapter.build(job)
+	assert(elements[0].get_node("BadgeDetail").get_child_count()>0)
+	assert(elements[0].get_node("AtelierMotion").clips.has("Timeline"))
+	for n in elements:n.free()
+	assert(not Adapter.prepare("res://tests/animate/actual-neutral-xfl/DOMDocument.xml","auto").has("error"))
+	print("PASS Animate archive and unpacked document preflight with timeline and no file writes")
+	tree.quit(0)

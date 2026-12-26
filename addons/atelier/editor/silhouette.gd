@@ -31,6 +31,9 @@ func collect(target):
 	nodes.append(target)
 	for n in nodes:
 		if not n is Art or not n.is_visible_in_tree():continue
+		if n.has_method("image_outline"):
+			merge((target.global_transform.affine_inverse()*n.global_transform)*n.image_outline(true))
+			continue
 		for s in n.document.get("shapes",[]):
 			if not s.curve:continue
 			var xf=target.global_transform.affine_inverse()*n.global_transform*s.matrix

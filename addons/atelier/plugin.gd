@@ -5,7 +5,6 @@ const L10n = preload("editor/localization.gd")
 const SceneLink=preload("editor/scene_link.gd")
 const Art=preload("runtime/art.gd")
 const Layer=preload("runtime/layer.gd")
-const Reader=preload("editor/importer.gd")
 var rig=preload("editor/rig.gd").new()
 var tree_tools=preload("editor/tree_tools.gd").new()
 var influences=preload('editor/influences.gd').new()
@@ -78,10 +77,6 @@ func _enter_tree():
 	add_control_to_container(CONTAINER_CANVAS_EDITOR_MENU,menu)
 	workspace.setup(self)
 	picking.setup(self)
-	dialog.file_mode=EditorFileDialog.FILE_MODE_OPEN_FILE
-	dialog.access=EditorFileDialog.ACCESS_FILESYSTEM
-	dialog.filters=PackedStringArray(["*.svg ; SVG"])
-	dialog.file_selected.connect(import_svg)
 	menu.add_child(dialog)
 	rig.setup(self)
 	pen.setup(self)
@@ -363,10 +358,11 @@ func sync():
 		# Node editing survives an artist's deliberate change of visible Art.
 		# Always cancel the old gesture/link; no write into the newly selected
 		# document. Never carry the mode across a scene, lock or key transaction.
-		var keep_drawing=not first_canvas and chosen is Art and picking.allowed(chosen) and not workspace.native_selection and workspace.layers.pose_lock_reason().is_empty()
+		var vector=chosen is Art and not chosen.has_meta("atelier_image")
+		var keep_drawing=not first_canvas and vector and picking.allowed(chosen) and not workspace.native_selection and workspace.layers.pose_lock_reason().is_empty()
 		if not keep_drawing:stop_drawing()
-		nodes._edit(chosen if chosen is Art else null)
-		nodes._make_visible(chosen is Art)
+		nodes._edit(chosen if vector else null)
+		nodes._make_visible(vector)
 	var paused_pen=edit_screen.active and pen.enabled.button_pressed and is_instance_valid(chosen) and chosen==pen.target and not chosen.is_visible_in_tree() and not workspace.layers.effective_locked(chosen)
 	if (linked or (is_instance_valid(chosen) and workspace.layers.protected(chosen) and not paused_pen)) and not workspace.key_held():
 		var area=picking.mode if picking.area_mode() else "pick"
@@ -508,14 +504,7 @@ func draw_new():
 
 func choose():
 	if not workspace.layers.guard("svg"):return
-	if not is_instance_valid(rig.root):
-		new_group()
-	target=rig.root
-	folder=destination()
-	# Workspace stops the previous tool before opening the file chooser.
-	# A cancel or a parse failure must still leave Edit able to select.
-	if edit_screen.active and picking.mode=="":picking.mode="pick"
-	dialog.popup_centered_ratio(0.7)
+	edit_screen.add_file.open()
 
 func item(name_in,parent,art=false):
 	var n=Art.new() if art else Layer.new()
@@ -526,48 +515,8 @@ func item(name_in,parent,art=false):
 
 func import_svg(path,world=null):
 	if not workspace.layers.guard("svg"):return false
-	if edit_screen.active:edit_screen.svg_issue.hide()
-	if not is_instance_valid(target) or not target.is_inside_tree() or target!=rig.root:
-		if edit_screen.active:edit_screen.show_svg_error(path,L10n.pair("Снова выберите Figure.","Select the Figure again."))
-		return false
-	var reader=Reader.new()
-	var doc=reader.read(path)
-	if doc.is_empty():
-		label.text=reader.error
-		label.tooltip_text=reader.error
-		if edit_screen.active:edit_screen.show_svg_error(path,reader.error)
-		return false
-	var unit=item(path.get_file().get_basename(),null)
-	unit.svg_source=reimporter.manifest(path,doc)
-	var groups:Dictionary={}
-	var z:=0
-	for shape in doc.shapes:
-		var parent=unit
-		var key:=""
-		for id in shape.layers:
-			key+="/"+id
-			if not groups.has(key):
-				groups[key]=item(doc.group_labels.get(key,id),parent)
-				groups[key].set_meta("atelier_svg_folder",key)
-				groups[key].visible=not doc.hidden_groups.get(key,false)
-			parent=groups[key]
-		var art=item(doc.shape_labels.get(shape.svg_id,shape.svg_id),parent,true)
-		art.visible=not doc.hidden_shapes.get(shape.svg_id,false)
-		reimporter.register_shape(unit.svg_source,art,shape)
-		z+=1
-	var parent_folder=folder if is_instance_valid(folder) and target.is_ancestor_of(folder) else target
-	if workspace.layers.protected(parent_folder):
-		unit.free()
-		label.text=L10n.t(" Папка защищена / скрыта.")
-		if edit_screen.active:edit_screen.show_svg_error(path,label.text)
-		return false
-	add_tree(parent_folder,unit,L10n.t("Импорт SVG"),world)
-	rig.select(rig.OFF)
-	focus(unit)
-	workspace.run("pick")
-	label.text="  "+str(z)+L10n.t(" контуров")+(" · "+str(doc.warnings.size())+L10n.t(" предупрежд.") if not doc.warnings.is_empty() else "")
-	label.tooltip_text="\n".join(doc.warnings)
-	return true
+	var dest=folder if is_instance_valid(folder) and is_instance_valid(target) and (target==folder or target.is_ancestor_of(folder)) else target
+	return edit_screen.add_file.drop(PackedStringArray([path]),dest,world)
 
 func stop_move():
 	frame.cancel(self)

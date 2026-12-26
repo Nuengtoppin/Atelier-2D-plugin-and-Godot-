@@ -1,0 +1,389 @@
+@tool
+extends Node
+## One picker, one batch plan and one scene history action for every entry
+## point. No provisional Figure or resources are created while a dialog is open.
+const L10n=preload("localization.gd")
+const Adapter=preload("file_adapter.gd")
+const Art=Adapter.Art
+const Layer=Adapter.Layer
+const BITMAP_FILTER="*.png,*.jpg,*.jpeg,*.svg ; PNG / JPEG / SVG"
+const FORMATS="*.png,*.jpg,*.jpeg,*.svg,*.fla,*.xfl,DOMDocument.xml ; Atelier 2D"
+const LIMIT=32
+var host
+var screen
+var layers
+var picker:EditorFileDialog
+var question:=ConfirmationDialog.new()
+var detail:=TextEdit.new()
+var mode:=OptionButton.new()
+var resolution:=OptionButton.new()
+var report:=AcceptDialog.new()
+var report_text:=TextEdit.new()
+var plans:=[]
+var index:=0
+var scene
+var parent
+var replacement
+var create_figure:=false
+var intent:="auto"
+var world
+var last_report:=""
+
+func setup(edit):
+	screen=edit
+	host=edit.host
+	layers=host.workspace.layers
+	layers.files=self
+	edit.reference.mount_footer(layers)
+	edit.add_child(self)
+	picker=host.dialog
+	picker.access=EditorFileDialog.ACCESS_FILESYSTEM
+	picker.files_selected.connect(submit)
+	picker.file_selected.connect(func(path):submit(PackedStringArray([path])))
+	picker.canceled.connect(cancel)
+	edit.add_child(question)
+	question.dialog_hide_on_ok=false
+	question.confirmed.connect(confirm)
+	question.canceled.connect(cancel)
+	var box:=VBoxContainer.new()
+	question.add_child(box)
+	for control in [detail,mode,resolution]:box.add_child(control)
+	question.ok_button_text=L10n.pair("Добавить","Add")
+	detail.editable=false
+	detail.wrap_mode=TextEdit.LINE_WRAPPING_BOUNDARY
+	detail.custom_minimum_size=Vector2(470,164)*EditorInterface.get_editor_scale()
+	detail.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	mode.item_selected.connect(func(_i):update_resolution())
+	for scale in [1,2,3,4,8]:
+		resolution.add_item(L10n.pair("Разрешение SVG · %d×","SVG resolution · %d×")%scale,scale)
+	report.title=L10n.pair("Отчёт об импорте","Import report")
+	edit.add_child(report)
+	report.add_child(report_text)
+	report_text.editable=false
+	report_text.wrap_mode=TextEdit.LINE_WRAPPING_BOUNDARY
+	report_text.custom_minimum_size=Vector2(510,230)*EditorInterface.get_editor_scale()
+	edit.button(edit.svg_issue,L10n.pair("Отчёт","Report"),func():
+		report_text.text=last_report
+		report.popup_centered_clamped())
+	edit.get_window().files_dropped.connect(external_drop)
+	host.get_undo_redo().version_changed.connect(clear_report)
+
+func clear_report():
+	if last_report=="":return
+	if layers.status.text==last_report.get_slice("\n",0):layers.status.text=""
+	screen.svg_issue.hide()
+	last_report=""
+
+func cancel():
+	plans.clear()
+	index=0
+	replacement=null
+	parent=null
+	scene=null
+	world=null
+	intent="auto"
+	create_figure=false
+	question.hide()
+
+func message(summary:String,details:String="",failed:=false):
+	last_report=summary+("\n"+details if details!="" else "")
+	host.label.text=summary
+	host.label.tooltip_text=details
+	layers.status.text=summary
+	layers.status.tooltip_text=details
+	if screen.active:
+		screen.svg_reason.text=summary.get_slice("\n",0).left(156)
+		screen.svg_reason.tooltip_text=last_report
+		screen.svg_reason.add_theme_color_override("font_color",Color("ffb58c" if failed else "a0d8c6"))
+		screen.svg_issue.show()
+
+func fail(reason:String,path:String="")->bool:
+	var short=L10n.pair("Файл не добавлен","File not added")
+	if path!="":short+=" · "+path.get_file()
+	message(short+" · "+reason.get_slice("\n",0),reason,true)
+	cancel()
+	return false
+
+func _ready_for_import()->bool:
+	return is_instance_valid(scene) and EditorInterface.get_edited_scene_root()==scene and scene is Node2D and not screen.gesture_active() and not screen.motion_visible() and not host.rig.has_preview() and not host.group_keys.active and layers.pose_lock_reason().is_empty()
+
+func _can_insert()->bool:
+	if not is_instance_valid(parent) or not parent.is_inside_tree() or layers.protected(parent):return false
+	if parent!=scene and parent.owner!=scene:return false
+	if create_figure:return parent==scene
+	if parent is Art:return false
+	if replacement!=null:
+		return is_instance_valid(replacement) and replacement.get_parent()==parent and not layers.protected(replacement)
+	return parent.has_meta("atelier_group") or (parent is Layer and is_instance_valid(parent.figure))
+
+func begin(target=null,kind:="auto",replace=null,at=null)->bool:
+	cancel()
+	clear_report()
+	scene=EditorInterface.get_edited_scene_root()
+	screen.svg_issue.hide()
+	if not _ready_for_import():return fail(L10n.pair("Откройте сцену Node2D и завершите правку позы или жест.","Open a Node2D scene and finish the current edit or pose."))
+	intent=kind
+	replacement=replace
+	world=at
+	if kind=="reference":
+		if screen.reference.can_choose():return true
+		return fail(L10n.pair("Откройте Edit и снимите замок подложки.","Open Edit and unlock the reference."))
+	parent=target
+	if parent==null:
+		var selected=EditorInterface.get_selection().get_selected_nodes()
+		for n in selected:
+			if n is Layer or n.has_meta("atelier_group"):
+				var dest=n.get_parent() if n is Art else n
+				if parent!=null and parent!=dest:return fail(L10n.pair("Выберите одну группу назначения.","Choose one destination group."))
+				parent=dest
+		if parent==null:parent=host.rig.root if is_instance_valid(host.rig.root) else host.sole_figure(scene)
+		if parent==null:
+			if scene.has_meta("atelier_group"):parent=scene
+			else:
+				for n in scene.find_children("*","Node2D",true,false):
+					if n.has_meta("atelier_group") and n.owner==scene:
+						return fail(L10n.pair("Выберите открытую группу Figure.","Select an unlocked Figure."))
+				create_figure=true
+				parent=scene
+	if not _can_insert():return fail(L10n.pair("Нужна видимая незаблокированная группа этой сцены.","Choose a visible, unlocked local group."))
+	return true
+
+func open(target=null):
+	if begin(target):show_picker()
+
+func open_reference():
+	if begin(null,"reference"):show_picker()
+
+func open_image():
+	if begin(null,"image"):show_picker()
+
+func replace_image(node):
+	if node is Adapter.ImageLayer and begin(node.get_parent(),"image",node):show_picker()
+
+func show_picker():
+	picker.file_mode=EditorFileDialog.FILE_MODE_OPEN_FILE if replacement else EditorFileDialog.FILE_MODE_OPEN_FILES
+	picker.title=L10n.pair("Добавить файл…","Add File…")
+	picker.filters=PackedStringArray([FORMATS,BITMAP_FILTER,"*.fla,*.xfl,DOMDocument.xml ; Animate / XFL"]) if intent=="auto" else PackedStringArray([BITMAP_FILTER])
+	if intent=="reference":picker.title=L10n.pair("Подложка · файл или серия кадров","Reference · file or frame sequence")
+	elif intent=="image":picker.title=L10n.pair("Заменить изображение" if replacement else "Слой изображения","Replace Image" if replacement else "Image Layer")
+	if screen.active and host.picking.mode=="":host.picking.mode="pick"
+	picker.popup_centered_ratio(0.7)
+
+func drop(paths,target=null,at=null)->bool:
+	if not begin(target,"auto",null,at):return false
+	return submit(paths)
+
+func external_drop(paths):
+	if not screen.active or question.visible or picker.visible:return
+	var pos=layers.list.get_local_mouse_position()
+	if layers.list.is_visible_in_tree() and Rect2(Vector2.ZERO,layers.list.size).has_point(pos):
+		drop(paths,layers.file_target(pos))
+		return
+	pos=screen.canvas.get_local_mouse_position()
+	if Rect2(Vector2.ZERO,screen.canvas.size).has_point(pos):drop(paths,null,screen.canvas.camera().affine_inverse()*pos)
+
+func submit(paths)->bool:
+	if not _ready_for_import():return fail(L10n.pair("Сцена изменилась.","Scene has changed."))
+	if paths.is_empty():cancel();return false
+	if intent=="reference" and paths.size()>1:
+		var before=screen.reference.snapshot()
+		screen.reference.picking_for=screen.reference.scene_id
+		var success=screen.reference.load_files(PackedStringArray(paths))
+		if success:remember_reference(before)
+		cancel()
+		return success
+	if paths.size()>LIMIT or (replacement!=null and paths.size()!=1):
+		return fail(L10n.pair("До 32 файлов за раз. Для замены выберите один.","Up to 32 files per batch. Choose one to replace."))
+	var decoded:=0
+	var bytes:=0
+	for path in paths:
+		var file=FileAccess.open(path,FileAccess.READ)
+		if not file:return fail(L10n.pair("Нет доступа к файлу.","Cannot access file."),path)
+		bytes+=file.get_length()
+		if bytes>128*1024*1024:return fail(L10n.pair("Пакет больше 128 МБ.","Batch exceeds 128 MB."),path)
+		var plan=Adapter.prepare(path,intent)
+		if plan.has("error"):return fail(plan.error,path)
+		if plan.get("pixels",{}).has("image"):decoded+=plan.pixels.image.get_data_size()
+		if decoded>192*1024*1024:return fail(L10n.pair("Слишком много пикселей. Разделите пакет.","Too many decoded pixels. Split this batch."))
+		plans.append(plan)
+	return advance()
+
+func option(label:String,id:String):
+	mode.add_item(label)
+	mode.set_item_metadata(mode.item_count-1,id)
+
+func advance()->bool:
+	while index<plans.size() and not plans[index].choice:index+=1
+	if index==plans.size():return commit()
+	var plan=plans[index]
+	question.title=plan.path.get_file()
+	var lines=plan.warnings.duplicate()
+	mode.clear()
+	if plan.mode=="animate":
+		lines.insert(0,plan.summary)
+		option(L10n.pair("Поддержанные слои и кадры Animate","Supported Animate layers and frames"),"animate")
+	if not plan.get("doc",{}).is_empty():
+		option(L10n.pair("Редактируемые контуры с указанными потерями","Editable artwork with listed omissions"),"vector")
+	if plan.get("pixels",{}).has("image"):
+		var data=plan.pixels
+		lines.append_array(data.warnings)
+		lines.append(L10n.pair("Размер рисунка %s · начало %s","Drawing size %s · origin %s")%[data.size,data.get("origin",Vector2.ZERO)])
+		if intent!="reference":option(L10n.pair("Весь рисунок · слой изображения","Full drawing · Image layer"),"image")
+		if intent!="image" and plans.size()==1 and screen.reference.can_choose():
+			option(L10n.pair("Подложка · только в редакторе","Reference · editor only"),"reference")
+	if mode.item_count==0:return fail("\n".join(lines),plan.path)
+	detail.text="\n".join(lines)
+	mode.select(0)
+	resolution.select(0)
+	update_resolution()
+	question.popup_centered_clamped()
+	return true
+
+func update_resolution():
+	if mode.selected<0:return
+	resolution.visible=mode.get_selected_metadata() in ["image","reference"]
+	if not resolution.visible:return
+	var size:Vector2=plans[index].pixels.size
+	for i in resolution.item_count:
+		var pixels=(size*resolution.get_item_id(i)).ceil()
+		resolution.set_item_disabled(i,pixels.x>Adapter.SvgRaster.MAX_SIDE or pixels.y>Adapter.SvgRaster.MAX_SIDE or pixels.x*pixels.y>Adapter.SvgRaster.MAX_PIXELS)
+		resolution.set_item_text(i,L10n.pair("Разрешение","Resolution")+" · %d×   %d × %d px"%[resolution.get_item_id(i),pixels.x,pixels.y])
+
+func confirm():
+	if index>=plans.size() or mode.selected<0:return
+	var plan=plans[index]
+	plan.mode=mode.get_selected_metadata()
+	if plan.mode in ["image","reference"]:
+		var scale=float(resolution.get_selected_id())
+		if scale!=1:
+			var data=Adapter.SvgRaster.rasterize(plan.path,scale)
+			if data.has("error"):detail.text=data.error;return
+			var total=data.image.get_data_size()
+			for other in plans:
+				if not is_same(other,plan) and other.get("pixels",{}).has("image"):total+=other.pixels.image.get_data_size()
+			if total>192*1024*1024:
+				detail.text=L10n.pair("Слишком много пикселей. Уменьшите разрешение или разделите пакет.","Reduce resolution or split the batch.")
+				return
+			plan.pixels=data
+			plan.scale=scale
+		plan.warnings=plan.pixels.warnings
+	else:plan.erase("pixels")
+	question.hide()
+	index+=1
+	advance()
+
+func remember_reference(old):
+	var history=host.get_undo_redo()
+	var ref=screen.reference
+	history.create_action(L10n.pair("Подложка","Reference"),UndoRedo.MERGE_DISABLE,scene)
+	history.add_do_method(ref,"restore_snapshot",ref.snapshot())
+	history.add_undo_method(ref,"restore_snapshot",old)
+	history.commit_action(false)
+
+func commit()->bool:
+	if not _ready_for_import():return fail(L10n.pair("Сцена изменилась.","Scene has changed."))
+	if plans.size()==1 and plans[0].mode=="reference":
+		var plan=plans[0]
+		var data=plan.pixels
+		var ref=screen.reference
+		var old=ref.snapshot()
+		if not ref.install(plan.path,data.image,data.size,plan.get("scale",1.0),data.warnings,data.get("origin",Vector2.ZERO)):
+			return fail(L10n.pair("Подложка заблокирована.","Reference locked."))
+		remember_reference(old)
+		message(L10n.pair("Подложка · ","Reference · ")+plan.path.get_file(),"\n".join(data.warnings))
+		cancel()
+		return true
+	if not _can_insert():return fail(L10n.pair("Цель больше недоступна.","Destination no longer available."))
+	var nodes:=[]
+	var lines:=PackedStringArray()
+	for plan in plans:
+		var built=Adapter.build(plan)
+		if built.is_empty():
+			for n in nodes:n.free()
+			return fail(L10n.pair("Не удалось собрать слой.","Could not build layer."),plan.path)
+		nodes.append_array(built)
+		lines.append(plan.path.get_file()+" · "+describe(plan))
+		lines.append_array(plan.warnings)
+	var counts:=[0,0,0]
+	for root in nodes:
+		for n in [root]+root.find_children("*","Node2D",true,false):
+			if n is Art:
+				counts[0]+=1
+				counts[1]+=n.document.get("shapes",[]).size()
+			elif n is Layer or n.has_meta("atelier_group"):counts[2]+=1
+	if replacement!=null:
+		var temp=nodes[0]
+		host.change(replacement,"source",replacement.source,temp.source,L10n.pair("Заменить изображение","Replace Image"))
+		temp.free()
+		host.focus(replacement)
+	else:
+		insert(nodes)
+	var dest=scene.scene_file_path if scene.scene_file_path!="" else L10n.pair("несохранённая сцена","unsaved scene")
+	lines.append(L10n.pair("Ресурсы встроены в сцену · ","Embedded in scene · ")+dest)
+	message(L10n.pair("Слоёв %d · контуров %d · групп %d","%d layers · %d shapes · %d groups")%counts,"\n".join(lines))
+	cancel()
+	return true
+
+func describe(plan:Dictionary)->String:
+	if plan.mode=="animate":return plan.summary
+	if plan.mode=="image":
+		var data=plan.pixels
+		return L10n.pair("Изображение · %d × %d px · размер на холсте %s","Image · %d × %d px · canvas size %s")%[data.image.get_width(),data.image.get_height(),data.size]
+	var gradients=0
+	for shape in plan.doc.shapes:
+		if shape.fill_gradient or shape.stroke_gradient:gradients+=1
+	return L10n.pair("Редактируемый SVG · фигур %d · с градиентом %d","Editable SVG · %d shapes · %d with gradients")%[plan.doc.shapes.size(),gradients]
+
+func insert(nodes:Array):
+	var previous=EditorInterface.get_selection().get_selected_nodes()
+	var history=host.get_undo_redo()
+	var target=parent
+	var wrap=create_figure and nodes.any(func(n):return not n.has_meta("atelier_group"))
+	history.create_action(L10n.pair("Добавить файл","Add File"),UndoRedo.MERGE_DISABLE,scene)
+	if wrap:
+		target=Node2D.new()
+		target.name="Figure"
+		target.set_meta("atelier_group",true)
+		var skeleton:=Skeleton2D.new()
+		skeleton.name="Skeleton2D"
+		target.add_child(skeleton)
+		history.add_do_method(host,"attach",scene,target,scene)
+		history.add_do_reference(target)
+	for n in nodes:
+		if world is Vector2:history.add_do_method(host,"attach_at_world",target,n,scene,world)
+		else:history.add_do_method(host,"attach",target,n,scene)
+		history.add_do_reference(n)
+		history.add_undo_method(target,"remove_child",n)
+	if wrap:history.add_undo_method(scene,"remove_child",target)
+	history.add_do_method(self,"select_import",scene,nodes)
+	history.add_undo_method(self,"select_import",scene,previous)
+	history.commit_action()
+	if screen.active and world==null:fit_inserted(scene,nodes)
+
+func fit_inserted(root,nodes:Array):
+	# The report, Inspector and Reference footer all change the available
+	# canvas. Wait for the containers to settle before centering the drawing.
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if root!=EditorInterface.get_edited_scene_root() or not screen.active:return
+	var current=EditorInterface.get_selection().get_selected_nodes()
+	if current.size()==nodes.size() and nodes.all(func(n):return current.has(n)):fit_selection()
+
+func select_import(root,nodes):
+	if root!=EditorInterface.get_edited_scene_root():return
+	host.rig.select(host.rig.OFF)
+	host.picking.select_nodes(nodes.filter(func(n):return is_instance_valid(n) and n.is_inside_tree()))
+	host.workspace.run("pick")
+	host.redraw_atelier()
+
+func fit_reference():
+	if screen.active:screen.reference.fit_reference()
+
+func fit_selection():
+	if not screen.active or screen.gesture_active():return
+	var bounds=null
+	for n in EditorInterface.get_selection().get_selected_nodes():
+		if not n is Node2D:continue
+		var box=host.frame.bounds(n,true)
+		if box!=null:bounds=box if bounds==null else bounds.merge(box)
+	if bounds!=null:screen.canvas.fit_rect(bounds)

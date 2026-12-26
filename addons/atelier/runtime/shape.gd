@@ -25,3 +25,12 @@ func ensure_ids():
 @export_storage var curve_smoothing:Dictionary={}
 
 @export_storage var width_profile:Dictionary={}
+
+const SvgPaint=preload("svg_paint.gd")
+@export_storage var fill_gradient:SvgPaint
+@export_storage var stroke_gradient:SvgPaint
+# Import-time curves become ordinary node-editable Shapes on registration.
+@export_storage var compound_owner:=""
+@export_storage var compound_curves:Array[Curve2D]=[]
+@export_storage var compound_closed:PackedByteArray
+@export_storage var even_odd:=false

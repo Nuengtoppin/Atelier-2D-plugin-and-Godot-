@@ -4,6 +4,7 @@ const L10n = preload("localization.gd")
 
 const SceneLink=preload("scene_link.gd")
 const Art=preload("../runtime/art.gd")
+const ImageLayer=preload("../runtime/image_layer.gd")
 const Layer=preload("../runtime/layer.gd")
 var host
 var dock=EditorDock.new()
@@ -179,7 +180,9 @@ func rebuild():
 		if not search.text.is_empty() and path.findn(search.text)<0:continue
 		var image=fallback if source.selected!=3 else dock.get_theme_icon("PackedScene","EditorIcons")
 		var i=list.add_item(path.get_file().get_basename() if file else str(entry.name),image)
-		if not file:
+		if entry is ImageLayer:
+			if entry.source and entry.source.texture:list.set_item_icon(i,entry.source.texture)
+		elif not file:
 			var key=[]
 			for shape in entry.document.shapes:key.append(shape.get_instance_id())
 			if not thumbnails.has(key):thumbnails[key]=thumbnail(entry)
@@ -241,6 +244,7 @@ func valid_resource(resource,link,scene):
 	if resource is String:return FileAccess.file_exists(resource) and ((not link and resource.get_extension().to_lower()=="svg") or scene_files.has(resource))
 	if not is_instance_valid(resource) or not resource is Art or resource.owner!=scene or not scene.is_ancestor_of(resource):return false
 	if host.workspace.layers.protected(resource):return false
+	if resource is ImageLayer:return not link and resource.source!=null and resource.source.texture!=null
 	return not link or (resource.symbol!=null and resource.symbol_master)
 
 func payload_for(index):
@@ -288,7 +292,7 @@ func update_state():
 	open_linked_button.disabled=linked==null or not switch_reason().is_empty()
 	unique_button.disabled=linked==null or not switch_reason().is_empty()
 	save_template.disabled=not save_reason(art,scene).is_empty()
-	var ok=is_instance_valid(art) and art is Art and art.owner==EditorInterface.get_edited_scene_root()
+	var ok=is_instance_valid(art) and art is Art and not art is ImageLayer and art.owner==EditorInterface.get_edited_scene_root()
 	symbol_button.disabled=not ok
 	symbol_button.text=L10n.t("Создать символ")
 	symbol_button.tooltip_text=L10n.t("Выберите рисунок в дереве сцены")
@@ -317,7 +321,7 @@ func sync():
 func symbol_action():
 	if not host.workspace.layers.guard("new") or not placement_reason().is_empty():return
 	var art=host.chosen
-	if not art is Art:return
+	if not art is Art or art is ImageLayer:return
 	host.workspace.stop()
 	var master=art.original()
 	if not master:
@@ -430,7 +434,7 @@ func place(resource,link,world=null):
 	host.workspace.enabled.button_pressed=true
 	host.workspace.stop()
 	if scene_file:return insert_scene(resource,world,link)
-	if not is_instance_valid(host.rig.root):host.new_group()
+	if not resource is String and not is_instance_valid(host.rig.root):host.new_group()
 	if resource is String:
 		host.target=host.rig.root
 		host.folder=host.destination()
@@ -442,11 +446,19 @@ func place(resource,link,world=null):
 			info.text=host.label.text
 			info.tooltip_text=host.label.tooltip_text
 	else:
-		var copy=host.item(resource.name,null,true)
+		var copy
+		if resource is ImageLayer:
+			copy=ImageLayer.new()
+			copy.name=resource.name
+			copy.source=resource.source.duplicate(false)
+		else:copy=host.item(resource.name,null,true)
 		if link:
 			copy.symbol=resource.symbol
 			copy.document={"shapes":resource.document.shapes.duplicate()}
-		else:copy.document={"shapes":resource.document.get("shapes",[]).duplicate_deep(Resource.DEEP_DUPLICATE_ALL)}
+		elif not resource is ImageLayer:
+			copy.document={"shapes":resource.document.get("shapes",[]).duplicate_deep(Resource.DEEP_DUPLICATE_ALL)}
+		copy.modulate=resource.modulate
+		copy.self_modulate=resource.self_modulate
 		copy.transform=host.destination().global_transform.affine_inverse()*resource.global_transform
 		copy.position+=Vector2(16,16)
 		host.add_tree(host.destination(),copy,L10n.t("Создать экземпляр") if link else L10n.t("Копировать рисунок"),world)

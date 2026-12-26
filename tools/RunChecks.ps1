@@ -81,7 +81,7 @@ function Runtime([string]$Name,[string]$Script,[int]$Minimum,[int]$Frames=1000){
   Check $Name @('--script',('res://tests/godot/'+$Script),'--quit-after',"$Frames") $Minimum
 }
 # Complete initial import before an editor callback tries to access the scene.
-Check 'WarmImport' @('--editor','res://Workshop.tscn','--quit-after','300') 0
+Check 'WarmImport' @('--import') 0
 if(!$results[0].OK){throw 'Initial editor import failed; see WarmImport.log'}
 Editor 'Localization' '--localization-check' 3 600 0 'res://examples/Mole/Studio.tscn' $false
 Editor 'Core' '--workshop-check' 16
@@ -103,6 +103,10 @@ Runtime 'MeshRuntime' 'mesh_cage_runtime_check.gd' 1
 Editor 'MeshAnchor' '--mesh-anchor-check' 7
 Runtime 'MeshAnchorRuntime' 'mesh_anchor_runtime_check.gd' 1
 Editor 'Import' '--import06-check' 4
+Runtime 'EditableSVG' 'svg_compound_check.gd' 24
+Runtime 'RasterSVG' 'svg_raster_check.gd' 4
+Editor 'AddFile' '--add-file-check' 6 1200 0 'res://Workshop.tscn' $false
+Editor 'LayerOpacity' '--layer-opacity-check' 5 1200 0 'res://Workshop.tscn' $false
 Editor 'Animate' '--animate-bridge-check' 3
 Runtime 'AnimateRuntime' 'animate_bridge_check.gd' 2
 Editor 'Tie' '--tie-workflow-integrated' 34 2500

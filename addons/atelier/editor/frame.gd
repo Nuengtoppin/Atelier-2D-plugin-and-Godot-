@@ -29,6 +29,10 @@ func geometry_bounds(n:Node2D,world,rest):
 	if world:inv=Transform2D.IDENTITY
 	for art in nodes:
 		if not art is Art or not art.is_visible_in_tree():continue
+		if art.has_method("image_outline"):
+			for point in (inv*art.global_transform)*art.image_outline(rest):
+				result=Rect2(point,Vector2.ZERO) if result==null else result.expand(point)
+			continue
 		for shape in art.document.get("shapes",[]):
 			if shape.curve==null:continue
 			var xf:Transform2D=inv*art.global_transform*shape.matrix

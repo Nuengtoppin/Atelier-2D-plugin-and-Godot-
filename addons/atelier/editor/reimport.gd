@@ -8,7 +8,9 @@ const SceneLink=preload("scene_link.gd")
 const Art=preload("../runtime/art.gd")
 const Layer=preload("../runtime/layer.gd")
 const Contour=preload("contour.gd")
-static var Names={"fill":L10n.t("заливка"),"stroke":L10n.t("штрих"),"width":L10n.t("толщина"),"geometry":L10n.t("форма"),"matrix":L10n.t("трансформация")}
+static var Names={"fill":L10n.t("заливка"),"stroke":L10n.t("штрих"),"width":L10n.t("толщина"),"geometry":L10n.t("форма"),"matrix":L10n.t("трансформация"),
+	"fill_gradient":L10n.pair("градиент заливки","fill gradient"),"stroke_gradient":L10n.pair("градиент штриха","stroke gradient"),
+	"even_odd":L10n.pair("правило заливки","fill rule")}
 var host
 var panel=VBoxContainer.new()
 var bar=HBoxContainer.new()
@@ -105,20 +107,13 @@ func close():
 	host.workspace.pages.remove_child(panel)
 	panel.queue_free()
 
+const Manifest=preload("svg_manifest.gd")
+
 func manifest(path,doc={}):
-	return {"version":2,"id":Resource.generate_scene_unique_id(),"file":ProjectSettings.localize_path(path),"items":{},
-		"group_labels":doc.get("group_labels",{}).duplicate(true),
-		"shape_labels":doc.get("shape_labels",{}).duplicate(true),
-		"hidden_groups":doc.get("hidden_groups",{}).duplicate(true),
-		"hidden_shapes":doc.get("hidden_shapes",{}).duplicate(true),
-		"order":doc.get("shapes",[]).map(func(a):return a.svg_id),
-		"warnings":doc.get("warnings",PackedStringArray()).duplicate()}
+	return Manifest.create(path,doc)
 
 func register_shape(meta,art,s):
-	s.ensure_ids()
-	var uid=Resource.generate_scene_unique_id()
-	meta.items[s.svg_id]={"id":uid,"base":Diff.signature(s),"points":s.point_ids.duplicate(),"auto":s.has_meta("generated_svg_id"),"split":s.has_meta("generated_split_id")}
-	art.document={"shapes":[s],"source_id":meta.id,"item_id":uid}
+	Manifest.register_shape(meta,art,s)
 
 func invalidate():
 	window.hide()
@@ -166,7 +161,7 @@ func refresh():
 			var i=sources.item_count
 			sources.add_item(str(scene.get_path_to(n))+" · "+n.svg_source.file.get_file())
 			sources.set_item_metadata(i,n)
-			sources.set_item_tooltip(i,n.svg_source.file)
+			sources.set_item_tooltip(i,Manifest.resolve(n.svg_source))
 			if n==preferred:sources.select(i)
 	if sources.item_count==0:report.text=L10n.t("Нет источника. Импортируйте SVG через «Создать» или библиотеку. Старые сцены без снимка исходника не перезаписываются.")
 
@@ -176,8 +171,15 @@ func refresh():
 
 func read_current():
 	var unit=current()
-	if unit:preview(unit.svg_source.file)
-	else:refresh()
+	if not unit:
+		refresh()
+		return
+	var file=Manifest.resolve(unit.svg_source)
+	if file=="" or not FileAccess.file_exists(file):
+		invalidate()
+		report.text=L10n.pair("Источник недоступен. Выберите «Другой SVG…» для привязки файла · ","Source unavailable. Use Other SVG… to relink the file · ")+str(unit.svg_source.file)
+		return
+	preview(file)
 
 func preview(file,keep=false):
 	var saved=links.duplicate(true) if keep and current_hash==FileAccess.get_sha256(file) else {}
@@ -218,6 +220,7 @@ func apply():
 	for row in p.new_folders:
 		var group=host.item(p.meta.group_labels.get(row[0],row[0].get_file()),null)
 		group.set_meta("atelier_svg_folder",row[0])
+		group.modulate.a=p.meta.group_opacity.get(row[0],1.0)
 		group.visible=not p.meta.hidden_groups.get(row[0],false)
 		var parent=folder_nodes[row[1]]
 		folder_nodes[row[0]]=group
@@ -233,6 +236,7 @@ func apply():
 		h.add_do_method(host,"attach",parent,art,EditorInterface.get_edited_scene_root())
 		h.add_do_reference(art)
 		h.add_undo_method(parent,"remove_child",art)
+	Manifest.set_source(p.meta,candidate)
 	h.add_do_property(unit,"svg_source",p.meta)
 	h.add_undo_property(unit,"svg_source",unit.svg_source)
 	h.commit_action()
@@ -258,6 +262,7 @@ func compatible(base,s,points):
 func plan(unit,file):
 	var reader=Reader.new()
 	var incoming=reader.read(file)
+	if incoming.is_empty() and unit.svg_source.get("partial",false):incoming=reader.read_partial(file)
 	if incoming.is_empty():return {"message":reader.error}
 	var scene=EditorInterface.get_edited_scene_root()
 	if SceneLink.root(unit,scene) or unit.owner!=scene:return {"message":L10n.t("Связанный экземпляр: откройте исходную сцену.")}
@@ -308,6 +313,19 @@ func plan(unit,file):
 		for item in incoming[key]:
 			if meta.get(key,{}).has(item) and meta[key][item]!=incoming[key][item]:
 				notes.append(L10n.t("Изменились имя или видимость SVG-папки ")+item+L10n.t(". Локальная настройка сохранена."))
+	for key in folders:
+		var old_opacity=float(meta.get("opacity",1.0) if key=="" else meta.get("group_opacity",{}).get(key,1.0))
+		var next_opacity=float(incoming.opacity if key=="" else incoming.group_opacity.get(key,old_opacity))
+		if is_equal_approx(old_opacity,next_opacity):continue
+		var folder=folders[key]
+		snapshot.append(folder.modulate)
+		if not is_equal_approx(folder.modulate.a,old_opacity):
+			notes.append(L10n.pair("Локальная непрозрачность сохранена · ","Kept local opacity · ")+str(folder.name))
+		else:
+			var tint=folder.modulate
+			tint.a=next_opacity
+			updates.append([folder,{"modulate":tint}])
+			notes.append(L10n.pair("Обновить непрозрачность · ","Update opacity · ")+str(folder.name))
 	for id in meta.items:
 		var record=meta.items[id]
 		var art=nodes.get(record.id)
@@ -346,12 +364,29 @@ func plan(unit,file):
 		merged.curve=old.curve
 		merged.point_ids=old.point_ids.duplicate()
 		var changed=PackedStringArray()
+		# Subpaths may now have their own pose and anchors. Their SVG ordinals
+		# cannot be used to overwrite that rig after an external path edit.
+		if not Diff.equal(src.compound_curves,record.base.get("compound_curves",[])) or not Diff.equal(src.compound_closed,record.base.get("compound_closed",[])):
+			notes.append(L10n.pair("Подконтуры изменились · сохранены локальные кривые · ","Subpaths changed · local curves preserved · ")+id)
+			continue
+		var old_opacity=float(meta.get("shape_opacity",{}).get(id,1.0))
+		var next_opacity=float(incoming.shape_opacity.get(id,1.0))
+		if not is_equal_approx(old_opacity,next_opacity):
+			snapshot.append(art.modulate)
+			if not is_equal_approx(art.modulate.a,old_opacity):
+				notes.append(L10n.pair("Локальная непрозрачность сохранена · ","Kept local opacity · ")+id)
+			else:
+				var tint=art.modulate
+				tint.a=next_opacity
+				updates.append([art,{"modulate":tint}])
+				notes.append(L10n.pair("Обновить непрозрачность · ","Update opacity · ")+id)
 		for field in Names:
-			if Diff.equal(src[field],record.base[field]):continue
+			var prior=record.base.get(field,false if field=="even_odd" else [])
+			if Diff.equal(src[field],prior):continue
 			if Diff.equal(local[field],src[field]):
 				record.base[field]=src[field]
 				continue
-			if not Diff.equal(local[field],record.base[field]):
+			if not Diff.equal(local[field],prior):
 				notes.append(L10n.t("Конфликт · ")+id+L10n.t(" · сохранена местная правка: ")+Names[field])
 				continue
 			if field=="geometry":
@@ -381,6 +416,14 @@ func plan(unit,file):
 			snapshot.append(target.get_instance_id())
 			var changes=topo.prepare(target,merged) if topo else {"document":Contour.replace(target.document,merged)}
 			if changes is String:return {"message":str(target.name)+" · "+changes+L10n.t(" Измените пары или исходный SVG.")}
+			if old.compound_owner!="" and merged.matrix!=old.matrix and changes.has("document"):
+				var siblings=changes.document.shapes.duplicate()
+				for index in siblings.size():
+					var part=siblings[index]
+					if part.svg_id==id or part.compound_owner!=id:continue
+					siblings[index]=part.duplicate()
+					siblings[index].matrix=merged.matrix
+				changes.document.shapes=siblings
 			updates.append([target,changes])
 			if target.skin_owner():weighted=true
 		notes.append(L10n.t("Обновить · ")+id+" · "+", ".join(changed))
@@ -421,14 +464,18 @@ func plan(unit,file):
 	if weighted:notes.append(L10n.t("Веса сохранены. Проверьте покрытие изменённой формы сеткой."))
 	# Only the importer warnings may precede a path-only change. Never
 	# discount a planner note, even when its text resembles a warning.
-	var path_only=file!=meta.file and notes.size()==incoming.warnings.size() and reader.same_relink_warnings(meta.get("warnings",PackedStringArray()))
-	if file!=meta.file:notes.append(L10n.t("Сменить источник на ")+file)
-	meta.file=file
+	var previous_file=Manifest.resolve(meta)
+	var path_only=file!=previous_file and notes.size()==incoming.warnings.size() and reader.same_relink_warnings(meta.get("warnings",PackedStringArray()))
+	if file!=previous_file:notes.append(L10n.t("Сменить источник на ")+file)
 	meta.version=2
 	meta.group_labels=incoming.group_labels.duplicate(true)
 	meta.shape_labels=incoming.shape_labels.duplicate(true)
 	meta.hidden_groups=incoming.hidden_groups.duplicate(true)
 	meta.hidden_shapes=incoming.hidden_shapes.duplicate(true)
+	meta.opacity=incoming.opacity
+	meta.partial=incoming.partial
+	meta.group_opacity=incoming.group_opacity.duplicate()
+	meta.shape_opacity=incoming.shape_opacity.duplicate()
 	meta.order=order
 	meta.warnings=incoming.warnings.duplicate()
 	if not updates and not additions and Diff.equal(meta.items,unit.svg_source.items) and not path_only:

@@ -22,6 +22,9 @@ static func local_point(art,p):
 
 static func check(host):
 	var tree=host.get_tree()
+	for _i in 300:
+		if EditorInterface.get_edited_scene_root()!=null:break
+		await tree.process_frame
 	for i in 45:await tree.process_frame
 	EditorInterface.set_main_screen_editor("2D")
 	var w=host.workspace

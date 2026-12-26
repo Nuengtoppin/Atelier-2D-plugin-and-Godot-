@@ -116,13 +116,15 @@ func _process(delta):
 
 func fit():
 	if not screen.active or not is_instance_valid(scene) or not scene is Node2D:return
-	var box=host.frame.bounds(scene,true)
+	fit_rect(host.frame.bounds(scene,true))
+
+func fit_rect(box):
 	if box==null:
 		zoom=1.0
 		offset=size*0.5
 	else:
 		var available=(size-Vector2(90,90)).max(Vector2(80,80))
-		zoom=clampf(minf(available.x/maxf(1,box.size.x),available.y/maxf(1,box.size.y)),0.08,8.0)
+		zoom=clampf(minf(available.x/maxf(1,box.size.x),available.y/maxf(1,box.size.y)),0.001,8.0)
 		offset=size*0.5-box.get_center()*zoom
 	screen.update_view_label()
 	queue_redraw()
@@ -130,7 +132,7 @@ func fit():
 func zoom_at(pos:Vector2,factor:float):
 	if screen.gesture_active():return
 	var world=camera().affine_inverse()*pos
-	zoom=clampf(zoom*factor,0.08,8.0)
+	zoom=clampf(zoom*factor,0.001,8.0)
 	offset=pos-world*zoom
 	screen.update_view_label()
 	queue_redraw()
@@ -152,7 +154,7 @@ func _draw():
 		rendered_ids.append(a.get_instance_id())
 	draw_set_transform_matrix(Transform2D.IDENTITY)
 	draw_pass+=1
-	if rendered_ids.is_empty() and not has_reference:draw_string(get_theme_default_font(),Vector2(22,38),L10n.t("Нет видимых рисунков Atelier · импортируйте SVG через Библиотеку"),HORIZONTAL_ALIGNMENT_LEFT,-1,15,Color("b8c5d3"))
+	if rendered_ids.is_empty() and not has_reference:draw_string(get_theme_default_font(),Vector2(22,38),L10n.pair("Слои → Добавить файл… или перетащите файл сюда","Layers → Add File… or drop a file here"),HORIZONTAL_ALIGNMENT_LEFT,-1,15,Color("b8c5d3"))
 	if host.picking.canvas_scene==scene and is_instance_valid(scene):
 		var issue=selected_fill_issue()
 		if issue and issue.preview.size()>1:Giz.path(self,issue.preview,Giz.BAD)
@@ -230,13 +232,17 @@ func cancel_interaction():
 	panning=false
 	if is_instance_valid(host) and is_instance_valid(screen) and screen.active:screen.cancel_gestures()
 
-# Only the explicit Atelier library payload is an editable-vector drop.
-# Godot's generic FileSystem drag remains a native 2D texture workflow.
+# FileSystem and OS drops share the same transaction. Keep existing library
+# payloads for linked scenes and saved templates.
 func _can_drop_data(pos,data):
-	return screen.active and Rect2(Vector2.ZERO,size).has_point(pos) and host.workspace.library.accepts_drag(data)
+	if not screen.active or not Rect2(Vector2.ZERO,size).has_point(pos):return false
+	return host.workspace.layers.accepts_files(data) or host.workspace.library.accepts_drag(data)
 
 func _drop_data(pos,data):
 	if not _can_drop_data(pos,data):return
+	if host.workspace.layers.accepts_files(data):
+		screen.add_file.drop(PackedStringArray(data.files),null,camera().affine_inverse()*pos)
+		return
 	if host.workspace.library.drop_at(data,camera().affine_inverse()*pos):
 		screen.refresh()
 		queue_redraw()
@@ -267,7 +273,9 @@ func _gui_input(event):
 		accept_event()
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_F and not event.is_command_or_control_pressed():
-		if not screen.gesture_active():fit()
+		if not screen.gesture_active():
+			if event.shift_pressed:screen.add_file.fit_selection()
+			else:fit()
 		accept_event()
 		return
 	if screen.route(event):accept_event()

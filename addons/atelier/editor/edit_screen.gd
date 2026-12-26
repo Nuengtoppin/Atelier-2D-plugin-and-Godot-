@@ -9,6 +9,7 @@ const Layer=preload("../runtime/layer.gd")
 const Canvas=preload("edit_canvas.gd")
 var host
 var canvas=Canvas.new()
+var add_file=preload("add_file.gd").new()
 var reference=preload("reference.gd").new()
 var active=false
 var mode="pick"
@@ -170,21 +171,23 @@ func setup(plugin):
 	reference.setup(self)
 	var files=MenuButton.new()
 	files.text=L10n.t("Импорт")
-	files.tooltip_text=L10n.pair("Animate, SVG и подложка PNG/JPEG/SVG", "Animate, SVG and PNG/JPEG/SVG reference")
+	files.tooltip_text=L10n.pair("Добавить файл · SVG, PNG, JPEG, FLA, XFL", "Add File · SVG, PNG, JPEG, FLA, XFL")
 	add_icon(files,"Load")
 	row.add_child(files)
 	layout.add_child(svg_issue)
 	svg_issue.add_child(svg_reason)
 	svg_reason.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	svg_reason.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	svg_reason.clip_text=true
+	svg_reason.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	svg_reason.add_theme_color_override("font_color",Color("ffb58c"))
+	add_file.setup(self)
 	var dismiss=button(svg_issue,"×",svg_issue.hide)
 	dismiss.tooltip_text=L10n.pair("Закрыть сообщение","Dismiss message")
 	dismiss.accessibility_name=dismiss.tooltip_text
 	svg_issue.hide()
 	var menu=files.get_popup()
-	menu.add_item(L10n.t("Открыть FLA / XFL…"),0)
-	menu.add_item(L10n.t("Добавить SVG…"),1)
+	menu.add_item(L10n.pair("Добавить файл…","Add File…"),0)
+	menu.add_item(L10n.pair("Слой изображения…","Image Layer…"),1)
 	menu.add_item(L10n.t("Обновить SVG…"),2)
 	menu.add_item(L10n.pair("Подложка PNG/JPEG/SVG…", "Reference PNG/JPEG/SVG…"),3)
 	menu.set_item_tooltip(3,L10n.pair("SVG как растровая подложка без редактируемых кривых. Серия кадров — PNG/JPEG.", "Rasterized SVG with no editable paths. Use PNG/JPEG for frame sequences."))
@@ -199,15 +202,15 @@ func setup(plugin):
 	source_button.hide()
 	menu.about_to_popup.connect(func():
 		menu.set_item_disabled(0,locked or gesture_active() or motion_visible())
-		menu.set_item_disabled(1,svg_button.disabled)
+		menu.set_item_disabled(1,locked or gesture_active() or motion_visible())
 		menu.set_item_disabled(2,source_button.disabled)
 		menu.set_item_disabled(3,not reference.can_choose())
 		menu.set_item_disabled(4,not reference.can_choose()))
 	menu.id_pressed.connect(func(i):
-		if i==0:animate_dialog.choose()
-		elif i==1 and not svg_button.disabled:choose("svg")
+		if i==0:add_file.open()
+		elif i==1:add_file.open_image()
 		elif i==2 and not source_button.disabled:choose("import")
-		elif i==3:reference.choose()
+		elif i==3:add_file.open_reference()
 		elif i==4:reference.choose_folder())
 	row.add_child(VSeparator.new())
 	add_icon(button(row,L10n.t("Инспектор"),func():
@@ -708,11 +711,13 @@ func leave_motion():
 	host.redraw_atelier()
 
 func gesture_active():
+	if not host.workspace.layers.opacity.drag.is_empty():return true
 	return (motion_visible() and (host.clips.pad.drag!="" or not host.clips.lane.drag.is_empty())) or not host.group_keys.drag.is_empty() or host.group_keys.scrubbing or host.keys.moving>=0 or host.keys.scrub or not host.workspace.desk.shared_drag.is_empty() or not host.surface.drag.is_empty() or host.influences.scrub or host.influences.dragging or not host.influences.heat.drag.is_empty() or not host.patch_tool.drag.is_empty() or host.joins.pick.button_pressed or host.warp_tool.index>=0 or host.weights.cage_pose.active() or host.weights.points.drag>=0 or not host.weights.before.is_empty() or host.pen.draft!=null or host.workspace.layers.primitive_drag or not host.nodes.links.pending.is_empty() or host.rig.moving!=null or host.rig.anchor!=null or host.nodes.drag!=null or host.picking.dragging_frame or not host.picking.pending_frame.is_empty() or not host.picking.trace.is_empty()
 
 func cancel_gestures(reset_pose=false):
 	reference.cancel_sample()
 	if not is_instance_valid(host):return
+	host.workspace.layers.opacity.cancel()
 	if motion_visible():
 		host.clips.pad.drag=""
 		host.clips.pad.selected=-1
@@ -762,6 +767,9 @@ func choose(id):
 	if locked:return
 	if id in ["svg","import"] and (gesture_active() or host.rig.has_preview()):return
 	if id=="frame" and not host.picking.frame_allowed():return
+	if is_instance_valid(host.chosen) and host.chosen.has_meta("atelier_image") and id in ["nodes","pen","keys","fill"]+FX_MODES:
+		host.workspace.layers.status.text=host.workspace.layers.image_warning()
+		return
 	if id in ["nodes","pen"] and (not host.chosen is Art or not host.picking.allowed(host.chosen)):
 		refresh()
 		return
@@ -862,6 +870,8 @@ func refresh():
 	for id in FX_MODES:modes[id].disabled=locked or preview or not host.chosen is Art or host.workspace.layers.protected(host.chosen)
 	modes.keys.disabled=locked or preview or not host.chosen is Art or host.workspace.layers.protected(host.chosen)
 	modes.group_keys.disabled=locked or preview or host.picking.roots.is_empty()
+	if is_instance_valid(host.chosen) and host.chosen.has_meta("atelier_image"):
+		for id in ["pen","nodes","keys"]+FX_MODES:modes[id].disabled=true
 	for id in MOTION_MODES:
 		modes[id].disabled=(locked and not motion_visible()) or preview or motion_protected(id)
 	if SceneLink.selected(EditorInterface.get_edited_scene_root()):
@@ -885,7 +895,7 @@ func refresh():
 	targets.select(host.picking.target_kind)
 	targets.disabled=locked or mode=="frame" or mode in RIG_MODES or mode in ["warp","weights"]+FX_MODES+KEY_MODES+MOTION_MODES
 	var node=host.nodes
-	var can_edit=not locked and host.chosen is Art and host.picking.allowed(host.chosen)
+	var can_edit=not locked and host.chosen is Art and not host.chosen.has_meta("atelier_image") and host.picking.allowed(host.chosen)
 	paths.clear()
 	for i in node.picker.item_count:paths.add_item(node.picker.get_item_text(i))
 	if node.picker.selected>=0 and node.picker.selected<paths.item_count:paths.select(node.picker.selected)

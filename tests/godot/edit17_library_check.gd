@@ -48,7 +48,8 @@ static func check(h):
 	var sha=FileAccess.get_sha256(file)
 	var rev_sha=FileAccess.get_sha256(rev)
 	assert(w.active and ResourceLoader.load(file) is Texture2D)
-	assert(not c._can_drop_data(c.size*0.5,{"type":"files","files":PackedStringArray([file])}))
+	# FileSystem SVG drops now share Add File with the library. Hovering is inert.
+	assert(c._can_drop_data(c.size*0.5,{"type":"files","files":PackedStringArray([file])}))
 	assert(scene.get_child_count()==0)
 	w.create_figure.pressed.emit()
 	var fig=h.chosen

@@ -4,6 +4,12 @@ const L10n = preload("localization.gd")
 
 const Shape = preload("../runtime/shape.gd")
 const PathData = preload("path.gd")
+const SvgGradient=preload("svg_gradient.gd")
+const SvgFill=preload("../runtime/svg_fill.gd")
+const MAX_BYTES=16*1024*1024
+const MAX_EXPANSION=30000
+const MAX_PATH_BYTES=1024*1024
+const MAX_SHAPES=10000
 const DRAWABLES=["path","rect","circle","ellipse","line","polyline","polygon"]
 const SUPPORTED_STYLE=["fill","stroke","stroke-width","fill-opacity","stroke-opacity","color","fill-rule","stroke-linecap","stroke-linejoin","stroke-miterlimit"]
 const MAX_SPLIT_POINTS = 512
@@ -19,7 +25,38 @@ const STROKE_NOTICE=": Atelier использует собственную ге�
 var split_notices:={}
 var warnings:=PackedStringArray()
 
-func read(source: String, previous: Dictionary = {}) -> Dictionary:
+var group_opacity:Dictionary={}
+var shape_opacity:Dictionary={}
+var root_opacity:=1.0
+var partial:=false
+var visits:=0
+var expanded_bytes:=0
+var anonymous:=0
+var used_refs:Dictionary={}
+var paint_cache:Dictionary={}
+var has_animation:=false
+var has_stylesheet:=false
+var anonymous_uses:Dictionary={}
+
+func read(source:String,previous:Dictionary={}) -> Dictionary:
+	return _read(source,previous,false)
+
+func read_partial(source:String,previous:Dictionary={}) -> Dictionary:
+	return _read(source,previous,true)
+
+func _read(source:String,previous:Dictionary,allow_partial:bool) -> Dictionary:
+	partial=allow_partial
+	group_opacity={}
+	shape_opacity={}
+	root_opacity=1.0
+	has_animation=false
+	has_stylesheet=false
+	anonymous_uses.clear()
+	visits=0
+	expanded_bytes=0
+	anonymous=0
+	used_refs.clear()
+	paint_cache.clear()
 	error = ""
 	ids.clear()
 	seen.clear()
@@ -32,19 +69,43 @@ func read(source: String, previous: Dictionary = {}) -> Dictionary:
 	warnings=PackedStringArray()
 	var xml := XMLParser.new()
 	var file=FileAccess.open(source,FileAccess.READ)
+	if file and file.get_length()>MAX_BYTES:
+		error=L10n.pair("SVG больше 16 МиБ.","SVG exceeds 16 MiB.")
+		return {}
 	var text=file.get_as_text() if file else ""
+	if text.contains("<!ENTITY") or text.contains("<!DOCTYPE"):
+		error=L10n.pair("SVG с DTD или сущностями запрещён.","SVG DTDs or entities are blocked.")
+		return {}
 	if not file or xml.open_buffer(text.strip_edges().to_utf8_buffer()) != OK:
 		error = L10n.t("Не удалось открыть ") + source
 		return {}
 	var root := {"children":[]}
 	var stack := [root]
+	var count=0
 	var status := xml.read()
 	while status == OK:
 		if xml.get_node_type() == XMLParser.NODE_ELEMENT:
+			count+=1
+			if count>MAX_EXPANSION or stack.size()>64 or xml.get_attribute_count()>256:
+				error=L10n.pair("SVG слишком большой или глубокий.","SVG exceeds the size or nesting limit.")
+				return {}
 			var node := {"tag":xml.get_node_name(), "attrs":{}, "children":[]}
+			if node.tag=="style":has_stylesheet=true
+			if node.tag in ["animate","animateTransform","animateMotion","set"]:has_animation=true
+			if node.tag in ["script","foreignObject"]:
+				error=L10n.pair("Активное содержимое SVG запрещено.","SVG active content is blocked.")
+				return {}
 			for i in xml.get_attribute_count():
-				node.attrs[xml.get_attribute_name(i)] = xml.get_attribute_value(i)
+				var attr_name=xml.get_attribute_name(i)
+				var attr_value=xml.get_attribute_value(i)
+				if attr_name.to_lower().begins_with("on") or (attr_name in ["href","xlink:href"] and not attr_value.begins_with("#")):
+					error=L10n.pair("Внешние ссылки и обработчики SVG запрещены.","External SVG references and handlers are blocked.")
+					return {}
+				node.attrs[attr_name] = attr_value
 			var id: String = node.attrs.get("id", "")
+			if id.length()>512:
+				error=L10n.pair("Слишком длинный SVG id.","SVG id exceeds 512 characters.")
+				return {}
 			if id != "":
 				if ids.has(id):
 					error = L10n.t("Повтор ID ") + id
@@ -67,6 +128,13 @@ func read(source: String, previous: Dictionary = {}) -> Dictionary:
 	if text.contains("<?xml-stylesheet"):
 		error=L10n.t("Внешняя таблица CSS не поддерживается. Запишите стиль прямо в атрибуты SVG.")
 		return {}
+	if has_stylesheet and _loss(L10n.pair("CSS · правила таблицы стилей пропущены.","CSS · stylesheet rules omitted.")):return {}
+	if has_animation:
+		var message=L10n.pair("SMIL · импорт статического рисунка без анимации SVG.","SMIL · static artwork only, SVG animation omitted.")
+		if not partial:
+			error=message
+			return {}
+		warn(message)
 	_visit(root.children[0], {}, Transform2D.IDENTITY, PackedStringArray(), "", 0)
 	if error != "":
 		error+=L10n.pair(" Для просмотра попробуйте Импорт → Подложка.", " For preview try Import → Reference.")
@@ -100,6 +168,10 @@ func same_relink_warnings(previous)->bool:
 	return not current.is_empty() and current==_relink_signature(previous)
 
 func warn(message:String):
+	if warnings.size()>=256:
+		if warnings.size()==256:warnings.append(L10n.pair("Отчёт ограничен 256 предупреждениями.","Report limited to 256 warnings."))
+		return
+	message=message.left(1000)
 	if not warnings.has(message):warnings.append(message)
 
 func _document(source: String, previous: Dictionary) -> Dictionary:
@@ -113,29 +185,55 @@ func _document(source: String, previous: Dictionary) -> Dictionary:
 			missing.append(key)
 	return {"source":source, "shapes":shapes, "bindings":bindings, "missing":missing,
 		"group_labels":group_labels,"shape_labels":shape_labels,
+		"group_opacity":group_opacity,"shape_opacity":shape_opacity,"opacity":root_opacity,"partial":partial,
 		"hidden_groups":hidden_groups,"hidden_shapes":hidden_shapes,"warnings":warnings}
 
-func _visit(node: Dictionary, inherited: Dictionary, matrix: Transform2D, layers: PackedStringArray, instance: String, depth: int) -> void:
-	if error != "" or node.tag in ["defs","metadata","title","desc","sodipodi:namedview"]:
+func inline_style(source:Dictionary)->Dictionary:
+	var attrs=source.duplicate()
+	for item in attrs.get("style","").split(";",false):
+		if item.strip_edges().is_empty():continue
+		var pair=item.split(":",true,1)
+		if pair.size()!=2 or pair[1].contains("!important"):
+			error=L10n.t("Некорректный inline style (")+str(attrs.get("id",""))+L10n.t("). Примените обычные атрибуты.")
+			return attrs
+		attrs[pair[0].strip_edges().to_lower()]=pair[1].strip_edges()
+	return attrs
+
+func _loss(reason:String)->bool:
+	if not partial:
+		error=reason
+		return true
+	warn(reason)
+	return false
+
+func _visit(node:Dictionary,inherited:Dictionary,matrix:Transform2D,layers:PackedStringArray,instance:String,depth:int)->void:
+	if error!="" or node.tag in ["defs","metadata","title","style","desc","sodipodi:namedview","animate","animateTransform","animateMotion","set","linearGradient","radialGradient"]:
 		return
-	if depth > 64:
-		error = L10n.t("Слишком глубокая вложенность или цикл use")
+	if node.tag=="symbol" and not node.has("instance_viewport"):return
+	visits+=1
+	if visits>MAX_EXPANSION or depth>64 or shapes.size()>=MAX_SHAPES or expanded_bytes>MAX_BYTES:
+		error=L10n.pair("Превышен лимит SVG, глубины или ссылок use.","SVG exceeds expansion, depth or use limits.")
 		return
-	var attrs: Dictionary = node.attrs.duplicate()
-	var id: String = attrs.get("id", "")
-	for item in attrs.get("style","").split(";", false):
-		var pair = item.split(":", true, 1)
-		if pair.size() != 2 or pair[1].contains("!important"):
-			error=L10n.t("Некорректный inline style (")+id+L10n.t("). Примените обычные атрибуты.")
+	var attrs=inline_style(node.attrs)
+	if error!="":return
+	var id:String=attrs.get("id","")
+	var viewport:Vector2=inherited.get("_viewport",Vector2(300,150))
+	if node.tag=="svg" and depth==0 and attrs.has("viewBox"):
+		var box=_numbers(attrs.viewBox)
+		if box.size()==4:viewport=Vector2(box[2],box[3])
+	for key in ["x","y","width","height","x1","x2","y1","y2","cx","cy","r","rx","ry","stroke-width"]:
+		if not attrs.has(key) or not attrs[key].ends_with("%"):continue
+		var percent=attrs[key].trim_suffix("%")
+		if not percent.is_valid_float() or not is_finite(float(percent)):
+			error="SVG % · "+id+" · "+key
 			return
-		attrs[pair[0].strip_edges().to_lower()] = pair[1].strip_edges()
+		var factor=viewport.x if key in ["x","width","x1","x2","cx","rx"] else viewport.y
+		if key in ["r","stroke-width"]:factor=viewport.length()/sqrt(2.0)
+		attrs[key]=str(float(percent)*0.01*factor)
 	for key in ["mask","clip-path","filter","stroke-dasharray","marker-start","marker-mid","marker-end","marker","vector-effect"]:
 		if attrs.has(key) and attrs[key] not in ["none",""]:
-			error = L10n.t("Не поддерживается %s (%s). Сначала преобразуйте эффект в обычный контур.") % [key, id]
-			return
-	if attrs.get("class","")!="":
-		error=L10n.t("CSS class (%s) не поддерживается. Запишите вычисленный стиль в SVG.") % id
-		return
+			if _loss(L10n.t("Не поддерживается %s (%s). Сначала преобразуйте эффект в обычный контур.") % [key, id]):return
+	if attrs.get("class","")!="" and _loss(L10n.t("CSS class (%s) не поддерживается. Запишите вычисленный стиль в SVG.") % id):return
 	if attrs.get("paint-order","normal") not in ["normal","fill stroke markers"]:
 		error=L10n.t("paint-order (%s) меняет наложение штриха. Преобразуйте штрих в обычный путь.") % id
 		return
@@ -154,35 +252,55 @@ func _visit(node: Dictionary, inherited: Dictionary, matrix: Transform2D, layers
 			style[key] = attrs[key]
 	# display:none in a parent always hides descendants even if their display
 	# differs. Keep editable geometry and indicate initial visibility separately.
-	if attrs.get("display","inline")=="none":style["_hidden"]=true
+	var hidden=attrs.get("display","inline")=="none" or style.get("_hidden",false)
+	style["_hidden"]=hidden
 	var opacity=_fraction(attrs.get("opacity","1"),"opacity",id)
 	if error!="":return
-	if node.tag in ["svg","g","use"] and opacity!=1.0:
-		error=L10n.t("Групповая opacity (%s) требует композиции. Используйте непрозрачную группу и fill-opacity/stroke-opacity на рисунках.") % id
-		return
+	if node.tag in ["svg","g","use","symbol"] and opacity>0.0 and opacity<1.0:
+		if _loss(L10n.pair("Группа %s · прозрачность умножается у дочерних фигур, пересечения могут отличаться.","Group %s · opacity multiplies children, overlaps may differ.") % id):return
 	if attrs.has("transform"):
 		matrix = matrix * _transform(attrs.transform)
+		if not matrix.is_finite() or not is_finite(matrix.determinant()) or matrix.determinant()==0.0:
+			error=L10n.t("Вырожденная матрица transform ")+str(attrs.transform)
 		if error != "":
 			if id!="":error=id+" · "+error
 			return
-	if node.tag=="svg":
-		if depth!=0:
-			error=L10n.t("Вложенный svg не поддерживается.")
-			return
-		matrix=matrix*_viewbox(attrs)
+	var page=Vector2.ZERO
+	var page_matrix=Transform2D.IDENTITY
+	var first_shape=shapes.size()
+	if node.tag in ["svg","symbol"]:
+		if depth==0:root_opacity=opacity
+		else:
+			if not node.has("instance_viewport"):
+				matrix=matrix.translated_local(Vector2(_length(attrs.get("x","0"),"x"),_length(attrs.get("y","0"),"y")))
+			attrs.merge(node.get("instance_viewport",{}),true)
+			if not attrs.has("width"):attrs.width=str(viewport.x)
+			if not attrs.has("height"):attrs.height=str(viewport.y)
+		var local_box=_viewbox(attrs)
 		if error!="":return
+		page_matrix=matrix
+		matrix=matrix*local_box
+		page=Vector2(_length(attrs.get("width",str(viewport.x)),"width"),_length(attrs.get("height",str(viewport.y)),"height"))
+		viewport=page/Vector2(local_box.x.x,local_box.y.y)
+		if viewport.x<=0 or viewport.y<=0 or not viewport.is_finite():
+			error=L10n.t("Некорректный viewport SVG.")
+			return
+		style["_viewport"]=viewport
 	match node.tag:
-		"svg","g":
+		"svg","g","symbol":
 			# Animate sometimes wraps a single unnamed fill in an explicitly
 			# named FILL group. Keep that exact existing ID contract.
-			if node.tag=="g" and id.ends_with("_FILL") and node.children.size()==1 and node.children[0].tag=="path" and node.children[0].attrs.get("id","")=="":
+			if opacity==1.0 and node.tag=="g" and id.ends_with("_FILL") and node.children.size()==1 and node.children[0].tag=="path" and node.children[0].attrs.get("id","")=="":
 				var named=node.children[0].duplicate(true)
 				named.attrs.id=id
 				if node.get("unstable_animate_id",false):named["unstable_animate_id"]=true
 				if attrs.has("inkscape:label"):named.attrs["inkscape:label"]=attrs["inkscape:label"]
 				_visit(named,style,matrix,layers,instance,depth+1)
 				return
-			if node.tag == "g" and id != "":
+			if depth>0 and id=="" and (opacity!=1.0 or attrs.has("inkscape:label") or (node.tag=="g" and node.children.size()>1)):
+				id=_anonymous_id()
+				warn(L10n.pair("Группа без id · имя создано по порядку.","Unnamed group · generated an ordinal ID."))
+			if depth>0 and id!="":
 				if "/" in id:
 					error=L10n.t("ID группы содержит '/': ")+id
 					return
@@ -191,20 +309,30 @@ func _visit(node: Dictionary, inherited: Dictionary, matrix: Transform2D, layers
 				layers.append(instance+"__"+id if instance!="" else id)
 				var key="/"+"/".join(layers)
 				group_labels[key]=attrs.get("inkscape:label",id)
-				hidden_groups[key]=bool(style.get("_hidden",false))
-			elif node.tag=="g" and attrs.has("inkscape:label"):
-				warn(L10n.t("Группа «")+str(attrs["inkscape:label"])+L10n.t("» без id: вложенность не гарантируется. Сохраните явный id."))
+				hidden_groups[key]=hidden
+				group_opacity[key]=opacity
+				style["_hidden"]=false
 			for child in node.children:
+				var count=shapes.size()
 				_visit(child, style, matrix, layers, instance, depth + 1)
+				if error=="":continue
+				if not partial or visits>MAX_EXPANSION or expanded_bytes>MAX_BYTES or shapes.size()>=MAX_SHAPES:return
+				while shapes.size()>count:
+					var dropped=shapes.pop_back()
+					seen.erase(dropped.svg_id)
+				warn(L10n.pair("Пропуск ","Skipped ")+child.tag+" "+str(child.attrs.get("id",""))+" · "+error)
+				error=""
+			if page!=Vector2.ZERO and attrs.get("overflow","hidden")!="visible" and _outside_page(first_shape,page_matrix,page):
+				if depth==0:
+					warn(L10n.pair("Рисунок выходит за страницу SVG. Сохранены все части. Используйте «Вписать выделенное».","Artwork extends beyond the SVG page. All parts retained. Use Fit Selection."))
+				else:
+					_loss(L10n.pair("Вложенный viewport %s · содержимое за рамкой сохранено без обрезки.","Nested viewport %s · overflow kept unclipped.") % id)
 		"use":
 			var ref: String = attrs.get("href", attrs.get("xlink:href",""))
-			if not ref.begins_with("#") or not ids.has(ref.substr(1)) or instance != "":
+			if not ref.begins_with("#") or not ids.has(ref.substr(1)) or used_refs.has(ref):
 				error = L10n.t("Внешний или повторный use ") + ref
 				return
 			if id=="":warn(L10n.t("use без собственного id: совпадение при повторном импорте не гарантируется. Добавьте id."))
-			if attrs.has("width") or attrs.has("height"):
-				error=L10n.t("use с viewport (%s) не поддерживается.") % id
-				return
 			var offset := Vector2(_length(attrs.get("x","0"),"x"),_length(attrs.get("y","0"),"y"))
 			if error!="":return
 			var definition=ids[ref.substr(1)]
@@ -215,15 +343,46 @@ func _visit(node: Dictionary, inherited: Dictionary, matrix: Transform2D, layers
 				definition=definition.duplicate(true)
 				definition["unstable_animate_id"]=true
 				warn("Adobe Animate: "+ref+L10n.t(" — порядковый ID экспорта. Для безопасного повторного импорта задайте явный ID в копии SVG."))
-			_visit(definition, style, matrix.translated_local(offset), layers, id, depth + 1)
+			if definition.tag in ["svg","symbol"]:
+				definition=definition.duplicate()
+				definition.instance_viewport={}
+				for key in ["width","height"]:
+					if attrs.has(key):definition.instance_viewport[key]=attrs[key]
+			if id=="":
+				if instance!="" or anonymous_uses.has(ref) or seen.has(ref.trim_prefix("#")) or (definition.tag in ["g","symbol","svg"] and not ref.ends_with("_FILL")):
+					id=_anonymous_id()
+				anonymous_uses[ref]=true
+			var child_instance=id if instance=="" else instance+"__"+id
+			if opacity!=1.0:
+				if child_instance=="":child_instance=_anonymous_id()
+				layers=layers.duplicate()
+				layers.append(child_instance)
+				var key="/"+"/".join(layers)
+				group_labels[key]=attrs.get("inkscape:label",child_instance)
+				group_opacity[key]=opacity
+				hidden_groups[key]=hidden
+				style["_hidden"]=false
+			used_refs[ref]=true
+			_visit(definition, style, matrix.translated_local(offset), layers, child_instance, depth + 1)
+			used_refs.erase(ref)
 		_:
 			if node.tag not in DRAWABLES:
 				error = L10n.t("Не поддерживается <") + node.tag + L10n.t(">. Преобразуйте в обычный SVG path.")
 				return
+			if attrs.get("points","").length()>MAX_PATH_BYTES or attrs.get("d","").length()>MAX_PATH_BYTES:
+				error=L10n.pair("Слишком большой контур SVG","SVG path exceeds size limit")+" · "+id
+				return
 			var data=_path(attrs,node.tag)
 			if error!="":return
-			var fill=_paint(style.get("fill","black"),style.get("color","black"))
-			var stroke=_paint(style.get("stroke","none"),style.get("color","black"))
+			expanded_bytes+=data.length()
+			if data.length()>MAX_PATH_BYTES or expanded_bytes>MAX_BYTES or not matrix.is_finite() or not is_finite(matrix.determinant()):
+				error=L10n.pair("SVG · предел размера или трансформации","SVG size or transform limit")+" · "+id
+				return
+			var fill_paint=_gradient(style.get("fill","black"),style.get("color","black"),viewport)
+			var stroke_paint=_gradient(style.get("stroke","none"),style.get("color","black"),viewport)
+			if error!="":return
+			var fill=Color.WHITE if fill_paint else _paint(style.get("fill","black"),style.get("color","black"))
+			var stroke=Color.WHITE if stroke_paint else _paint(style.get("stroke","none"),style.get("color","black"))
 			fill.a*=_fraction(style.get("fill-opacity","1"),"fill-opacity",id)
 			stroke.a*=_fraction(style.get("stroke-opacity","1"),"stroke-opacity",id)
 			var width=_length(style.get("stroke-width","1"),"stroke-width")
@@ -233,12 +392,11 @@ func _visit(node: Dictionary, inherited: Dictionary, matrix: Transform2D, layers
 			if width<0.0:
 				error=L10n.t("Толщина линии меньше нуля: ")+id
 				return
-			if node.tag=="line":fill=Color.TRANSPARENT
+			if node.tag=="line":
+				fill=Color.TRANSPARENT
+				fill_paint=null
 			if opacity>0.0 and opacity<1.0 and fill.a>0 and stroke.a>0 and width>0:
-				error=L10n.t("Общая opacity заливки со штрихом (%s) требует композиции. Используйте fill-opacity/stroke-opacity отдельно.") % id
-				return
-			fill.a*=opacity
-			stroke.a*=opacity
+				if _loss(L10n.pair("Заливка и штрих %s · прозрачность применяется по отдельности, пересечения могут отличаться.","Fill and stroke %s · opacity applied separately, overlaps may differ.") % id):return
 			if stroke.a>0 and width>0:
 				for k in ["stroke-linecap","stroke-linejoin","stroke-miterlimit"]:
 					if style.has(k):
@@ -246,15 +404,13 @@ func _visit(node: Dictionary, inherited: Dictionary, matrix: Transform2D, layers
 			if style.get("fill-rule","nonzero") not in ["nonzero","evenodd"]:
 				error=L10n.t("Неизвестный fill-rule: ")+id
 				return
-			# Only absolute moves reset the current point independently.
+			# Preserve deterministic split IDs for existing independent paths.
+			# Intersections, holes and bounding-box paint require a shared fill.
 			var moves=RegEx.create_from_string("[Mm]").search_all(data)
-			if moves.size()>1 and node.tag=="path":
-				if id=="" or not data.strip_edges().begins_with("M") or RegEx.create_from_string("[maA]").search(data):
-					error=(id if id!="" else "<path>")+L10n.pair(" · нужны явный ID и независимые пути с M без дуг.", " · use an explicit ID and independent M paths without arcs.")
-					return
-				if moves.size()*2>MAX_SPLIT_POINTS or not matrix.is_finite() or not is_finite(matrix.determinant()) or is_zero_approx(matrix.determinant()):
-					error=id+L10n.pair(" · слишком много частей или вырожденное преобразование.", " · too many parts or singular transform.")
-					return
+			if moves.size()>MAX_SPLIT_POINTS:
+				error=L10n.pair("Слишком много частей SVG","Too many SVG subpaths")+" · "+id
+				return
+			if moves.size()>1 and moves.size()*2<=MAX_SPLIT_POINTS and node.tag=="path" and id!="" and not fill_paint and not stroke_paint and data.strip_edges().begins_with("M") and not RegEx.create_from_string("[maA]").search(data):
 				var first=shapes.size()
 				for i in moves.size():
 					var piece={"tag":"path","attrs":attrs.duplicate(),"children":[],"split_id":true}
@@ -263,16 +419,19 @@ func _visit(node: Dictionary, inherited: Dictionary, matrix: Transform2D, layers
 					piece.attrs.erase("style")
 					piece.attrs.id=id+"__"+str(i+1)
 					piece.attrs.d=data.substr(moves[i].get_start(),(moves[i+1].get_start() if i+1<moves.size() else data.length())-moves[i].get_start())
-					# Each piece inherits the already merged style; no double transforms.
 					_visit(piece,style,matrix,layers,instance,depth+1)
 					if error!="":return
-				if not _independent(first,style):
-					error=id+L10n.pair(" · возможны отверстие, наложение или сложный контур. Разделите независимые пути в копии SVG.", " · possible hole, overlap or complex contour. Separate independent paths in a copy of the SVG.")
+				if _independent(first,style):
+					var notice=id+L10n.pair(" · производные ID по порядку. Для изменения геометрии задайте отдельные id.", " · IDs derived by order. Use separate IDs for geometry edits.")
+					split_notices[notice]=true
+					warn(notice)
 					return
-				var notice=id+L10n.pair(" · производные ID по порядку. Для изменения геометрии задайте отдельные id.", " · IDs derived by order. Use separate IDs for geometry edits.")
-				split_notices[notice]=true
-				warn(notice)
-				return
+				while shapes.size()>first:
+					var dropped=shapes.pop_back()
+					seen.erase(dropped.svg_id)
+					shape_labels.erase(dropped.svg_id)
+					shape_opacity.erase(dropped.svg_id)
+					hidden_shapes.erase(dropped.svg_id)
 			var shape := Shape.new()
 			if node.get("unstable_animate_id",false):shape.set_meta("generated_svg_id",true)
 			if id=="":
@@ -289,20 +448,71 @@ func _visit(node: Dictionary, inherited: Dictionary, matrix: Transform2D, layers
 			if shape.svg_id == "" or seen.has(shape.svg_id) or (node.get("split_id",false) and ids.has(id)):
 				error = L10n.t("Нужен уникальный ID контура или use: ") + shape.svg_id
 				return
-			seen[shape.svg_id] = true
 			if node.get("split_id",false):shape.set_meta("generated_split_id",true)
 			shape.layers = layers
 			shape.matrix = matrix
 			shape.fill=fill
 			shape.stroke=stroke
 			shape.width=width
+			shape.fill_gradient=fill_paint
+			shape.stroke_gradient=stroke_paint
+			shape.set_meta("svg_fill_rule",true)
+			shape.even_odd=style.get("fill-rule","nonzero")=="evenodd"
 			var reason := PathData.parse(shape, data)
 			if reason != "":
 				error = shape.svg_id + " — " + reason
 				return
+			# Reject a compound fill before touching the scene if the renderer
+			# cannot realize it within the tessellation limits.
+			if shape.fill.a>0 and not shape.compound_curves.is_empty():
+				var paths=[shape.curve.tessellate(6,2.0)]
+				for curve in shape.compound_curves:paths.append(curve.tessellate(6,2.0))
+				if SvgFill.tessellate(paths,shape.even_odd).is_empty():
+					error=L10n.pair("Пустая или слишком сложная составная заливка · ","Empty or overly complex compound fill · ")+shape.svg_id
+					return
+			seen[shape.svg_id]=true
+			shape_opacity[shape.svg_id]=opacity
 			shape_labels[shape.svg_id]=attrs.get("inkscape:label",shape.svg_id)
 			hidden_shapes[shape.svg_id]=bool(style.get("_hidden",false))
 			shapes.append(shape)
+
+# Keep the entire drawing in editable mode. A nested viewport can clip a
+# symbol, so require a loss choice only when its bounds actually overflow.
+func _outside_page(first:int,frame:Transform2D,size:Vector2)->bool:
+	if not frame.is_finite() or frame.determinant()==0:return true
+	var local=frame.affine_inverse()
+	for i in range(first,shapes.size()):
+		var s=shapes[i]
+		var xf=local*s.matrix
+		var pad=Vector2.ZERO
+		if s.stroke.a>0 and s.width>0:
+			pad=Vector2(Vector2(xf.x.x,xf.y.x).length(),Vector2(xf.x.y,xf.y.y).length())*s.width*0.5
+		var page=Rect2(pad,size-2.0*pad).grow(0.001)
+		for curve in [s.curve]+s.compound_curves:
+			for j in curve.point_count:
+				var p=curve.get_point_position(j)
+				if not page.has_point(xf*p) or not page.has_point(xf*(p+curve.get_point_in(j))) or not page.has_point(xf*(p+curve.get_point_out(j))):return true
+	return false
+
+func _anonymous_id()->String:
+	anonymous+=1
+	var id="Group_"+str(anonymous)
+	while ids.has(id):
+		anonymous+=1
+		id="Group_"+str(anonymous)
+	return id
+
+func _gradient(paint:String,current:String,viewport:Vector2):
+	if not paint.strip_edges().begins_with("url("):return null
+	var key=[paint,current,viewport]
+	if not paint_cache.has(key):
+		if paint_cache.size()>=256:
+			error=L10n.pair("Больше 256 градиентов.","More than 256 active gradients.")
+			return null
+		var field=SvgGradient.read(self,paint,viewport,current)
+		if not field:return null
+		paint_cache[key]=field
+	return paint_cache[key]
 
 # A Bezier segment lies inside its control hull. Accept only simple paths
 # whose controls follow the convex boundary in order, or a single line.
@@ -421,8 +631,8 @@ func _paint(value: String, current:String="black") -> Color:
 		error = L10n.t("Неизвестная краска ") + value
 	return color
 
-# Absolute lengths (CSS px, 96 px/in); percent/em need a separate viewport or
-# text layout context, and are explicitly unsupported here.
+# Absolute CSS lengths use 96 px/in. Percentages are resolved by the caller
+# against either the current viewport or the gradient coordinate system.
 func _length(value:String,field:String)->float:
 	var text=value.strip_edges()
 	var unit=""
@@ -463,11 +673,14 @@ func _viewbox(attrs:Dictionary)->Transform2D:
 	var sx=w/v[2]
 	var sy=h/v[3]
 	var offset=Vector2.ZERO
+	if align[0]=="none" and (align.size()>2 or (align.size()==2 and align[1] not in ["meet","slice"])):
+		error="preserveAspectRatio · "+str(attrs.preserveAspectRatio)
+		return Transform2D.IDENTITY
 	if align[0]!="none":
-		if align[0] not in ["xMinYMin","xMidYMin","xMaxYMin","xMinYMid","xMidYMid","xMaxYMid","xMinYMax","xMidYMax","xMaxYMax"] or align.size()>2 or (align.size()==2 and align[1]!="meet"):
-			error=L10n.t("preserveAspectRatio с обрезкой/slice не поддерживается.")
+		if align[0] not in ["xMinYMin","xMidYMin","xMaxYMin","xMinYMid","xMidYMid","xMaxYMid","xMinYMax","xMidYMax","xMaxYMax"] or align.size()>2 or (align.size()==2 and align[1] not in ["meet","slice"]):
+			error="preserveAspectRatio · "+str(attrs.preserveAspectRatio)
 			return Transform2D.IDENTITY
-		sx=minf(sx,sy)
+		sx=maxf(sx,sy) if align.size()==2 and align[1]=="slice" else minf(sx,sy)
 		sy=sx
 		offset.x=(w-v[2]*sx)*(0.5 if align[0].begins_with("xMid") else (1.0 if align[0].begins_with("xMax") else 0.0))
 		offset.y=(h-v[3]*sy)*(0.5 if align[0].ends_with("YMid") else (1.0 if align[0].ends_with("YMax") else 0.0))

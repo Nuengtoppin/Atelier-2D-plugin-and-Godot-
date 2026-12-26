@@ -109,6 +109,9 @@ func make(source:Node2D,scene:Node,portable=false)->Node2D:
 	for n in all:
 		if not n is Art:continue
 		var doc=nodes[n].document
+		if n.has_meta("atelier_image"):
+			doc.item_id=new_id(nodes[n])
+			continue
 		var old_id=str(doc.get("source_id",""))
 		if old_id=="":continue
 		var old_item=str(doc.get("item_id",""))
@@ -140,12 +143,13 @@ func copy_value(value):
 	if value is Script:return value
 	if value is Resource:
 		var script=value.get_script()
-		if (script and not script.resource_path.begins_with("res://addons/atelier/runtime/")) or (not script and not value is Curve2D and value.get_class()!="Resource"):
+		var native=value is Curve2D or value is Gradient or value is PortableCompressedTexture2D or value.get_class()=="Resource"
+		if (script and not script.resource_path.begins_with("res://addons/atelier/runtime/")) or (not script and not native):
 			error=L10n.t("Неподдерживаемый тип ресурса в шаблоне.")
 			return null
 		if resources.has(value):return resources[value]
 		var copy=value.duplicate(false)
-		if copy==null:
+		if copy==null or (value is PortableCompressedTexture2D and (copy.get_size()!=value.get_size() or copy.get_width()==0)):
 			error=L10n.t("Не удалось создать независимый ресурс.")
 			return null
 		resources[value]=copy

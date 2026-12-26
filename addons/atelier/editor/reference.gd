@@ -1,11 +1,11 @@
 @tool
 extends HBoxContainer
 ## A view setting of the Edit canvas. Only editor metadata stores file paths.
-## No scene nodes, imported resources, selection or history actions are needed.
+## No reference texture or source path is written to the runtime scene.
 const L10n = preload("localization.gd")
 const SECTION = "atelier_reference"
-const SVG_MAX_BYTES = 16 * 1024 * 1024
-const SVG_MAX_PIXELS = 16 * 1024 * 1024
+const SvgRaster = preload("svg_raster.gd")
+const Bitmap = preload("bitmap_reader.gd")
 
 var screen
 var picker := EditorFileDialog.new()
@@ -19,6 +19,15 @@ var cache_bytes := 0
 var error := AcceptDialog.new()
 var shown := CheckBox.new()
 var opacity := SpinBox.new()
+var opacity_slider := HSlider.new()
+var resolution := OptionButton.new()
+var replace_button: Button
+var native_size := Vector2.ZERO
+var render_scale := 1.0
+var svg_source := false
+var notices := PackedStringArray()
+var decode_error := ""
+var sliding := false
 var locked := CheckBox.new()
 var x_pos := SpinBox.new()
 var y_pos := SpinBox.new()
@@ -42,6 +51,37 @@ var current := -1
 var scene_id := 0
 var scene_path := ""
 var picking_for := 0
+var dock_row: HBoxContainer
+var dock_title: Button
+var dock_eye: Button
+var dock_lock: Button
+
+# The separate Layers footer mirrors the actual reference controls. It has
+# no TreeItem, scene owner or layer index and therefore cannot be exported.
+func mount_footer(layers):
+	dock_row = HBoxContainer.new()
+	layers.box.add_child(dock_row)
+	layers.box.move_child(dock_row, layers.list.get_index() + 1)
+	dock_title = layers.button(dock_row, "", "", fit_reference)
+	dock_title.clip_text = true
+	dock_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	dock_title.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	dock_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	dock_eye = layers.button(dock_row, "", shown.text, func(): shown.button_pressed = not shown.button_pressed)
+	dock_lock = layers.button(dock_row, "", locked.tooltip_text, func(): locked.button_pressed = not locked.button_pressed)
+	for button in [dock_title, dock_eye, dock_lock]: button.flat = true
+	visibility_changed.connect(_sync_footer)
+	_sync_footer()
+
+func _sync_footer():
+	if not is_instance_valid(dock_row): return
+	dock_row.visible = is_visible_in_tree() and not paths.is_empty()
+	if not dock_row.visible: return
+	dock_title.text = L10n.pair("Подложка","Reference") + " · " + paths[0].get_file()
+	dock_title.tooltip_text = fit_button.text + "\n" + paths[0]
+	dock_eye.icon = screen.host.workspace.icon("GuiVisibilityVisible" if shown.button_pressed else "GuiVisibilityHidden")
+	dock_eye.tooltip_text = L10n.pair("Скрыть подложку","Hide reference") if shown.button_pressed else L10n.pair("Показать подложку","Show reference")
+	dock_lock.icon = screen.host.workspace.icon("Lock" if locked.button_pressed else "Unlock")
 
 func setup(edit):
 	screen = edit
@@ -63,6 +103,22 @@ func setup(edit):
 
 	_check(self, shown, L10n.pair("Подложка", "Reference"))
 	_spin(self, opacity, L10n.pair("Непрозрачность", "Opacity"), 0, 100, 1, "%")
+	opacity_slider.custom_minimum_size.x = 100 * EditorInterface.get_editor_scale()
+	opacity_slider.tooltip_text = L10n.pair("Непрозрачность подложки", "Reference opacity")
+	add_child(opacity_slider)
+	move_child(opacity_slider, opacity.get_index())
+	opacity.share(opacity_slider)
+	opacity_slider.drag_started.connect(func(): sliding = true)
+	opacity_slider.drag_ended.connect(func(_changed_value):
+		sliding = false
+		_save())
+	fit_button = screen.button(self, L10n.pair("Вписать", "Fit reference"), fit_reference)
+	replace_button = screen.button(self, L10n.pair("Заменить…", "Replace…"), choose)
+	for factor in [1, 2, 3, 4, 8]:
+		resolution.add_item("SVG ×%d" % factor, factor)
+	resolution.tooltip_text = L10n.pair("Разрешение без изменения размера на холсте", "Resolution without changing canvas size")
+	resolution.item_selected.connect(_change_resolution)
+	add_child(resolution)
 	add_child(sequence)
 	_spin(sequence, frame, L10n.pair("Кадр", "Frame"), 1, 1, 1)
 	_check(sequence, follow, L10n.pair("Шкала клипа", "Follow clip"))
@@ -74,7 +130,6 @@ func setup(edit):
 	_spin(self, x_pos, "X", -1000000, 1000000, 0.1)
 	_spin(self, y_pos, "Y", -1000000, 1000000, 0.1)
 	_spin(self, percent, L10n.pair("Масштаб", "Scale"), 0.01, 100000, 0.01, "%")
-	fit_button = screen.button(self, L10n.pair("Вписать", "Fit reference"), fit)
 	remove_button = screen.button(self, L10n.pair("Убрать", "Remove"), clear)
 	status.custom_minimum_size.x = 160 * EditorInterface.get_editor_scale()
 	status.clip_text = true
@@ -117,6 +172,9 @@ func can_choose():
 
 func choose():
 	if not can_choose(): return
+	if "add_file" in screen:
+		screen.add_file.open_reference()
+		return
 	picking_for = scene_id
 	picker.popup_centered_ratio(0.7)
 
@@ -141,8 +199,8 @@ func load_folder(path: String):
 		return
 	load_files(files, true)
 
-func load_files(files: PackedStringArray, expand_folder = false):
-	if picking_for != scene_id or not can_choose() or files.is_empty(): return
+func load_files(files: PackedStringArray, expand_folder = false) -> bool:
+	if picking_for != scene_id or not can_choose() or files.is_empty(): return false
 	var order := Array(files)
 	order.sort_custom(func(a, b):
 		var cmp = a.get_file().naturalnocasecmp_to(b.get_file())
@@ -161,46 +219,88 @@ func load_files(files: PackedStringArray, expand_folder = false):
 			current = index if texture else -1
 			_set_frame_range(paths.size() - index if reverse.button_pressed else index + 1)
 			_changed()
-			return
+			return true
 	# Folder and multi-select sequences stay PNG/JPEG only, so an SVG
 	# beside exported frames cannot change the timing.
-	if order.size() > 1 and order.any(func(path): return path.get_extension().to_lower() == "svg"):
+	if order.size() > 1 and order.any(func(path): return not _is_bitmap(path)):
 		error.dialog_text = L10n.pair("Выберите один SVG или серию PNG/JPEG.", "Choose a single SVG or a PNG/JPEG sequence.")
 		error.popup_centered()
-		return
-	_forget_frames()
-	var first = _decode(order[0])
-	if first == null:
-		error.dialog_text = L10n.pair("Не удалось открыть подложку PNG/JPEG/SVG", "Cannot read PNG/JPEG/SVG reference") + "\n" + order[0]
-		if order[0].get_extension().to_lower() == "svg":
-			error.dialog_text += L10n.pair("\nНужен автономный SVG с размерами или viewBox. Попробуйте экспорт в PNG.", "\nUse a self-contained SVG with dimensions or a viewBox. Try exporting to PNG.")
+		return false
+	var ordered := PackedStringArray(order)
+	var saved := _settings_for(ordered)
+	var scale: float = saved.get("render_scale", 1.0)
+	var result := _read(order[0], scale) if order.size() == 1 else Bitmap.read(order[0])
+	if result.has("error"):
+		error.dialog_text = result.error + "\n" + order[0]
 		error.popup_centered()
-		return
-	paths = PackedStringArray(order)
-	_restore({})
+		return false
+	_install(ordered, result.image, result.size, scale, result.warnings, result.get("origin", Vector2.ZERO), saved)
+	return true
+
+# The shared Add File transaction supplies an already validated image.
+func install(path: String, image: Image, size: Vector2, scale: float = 1.0, warnings: PackedStringArray = PackedStringArray(), origin: Vector2 = Vector2.ZERO) -> bool:
+	if not can_choose() or not image or image.is_empty() or not size.is_finite() or size.x <= 0 or size.y <= 0: return false
+	var files := PackedStringArray([path])
+	_install(files, image, size, scale, warnings, origin, _settings_for(files))
+	return true
+
+func _install(files: PackedStringArray, image: Image, size: Vector2, scale: float, warnings: PackedStringArray, origin: Vector2, saved: Dictionary):
+	_forget_frames()
+	paths = files
+	var center := origin + size * 0.5
+	if saved.is_empty():
+		saved = {"x": center.x, "y": center.y}
+	_restore(saved)
+	native_size = size
+	render_scale = scale
+	notices = warnings
+	var first := _make_texture(paths[0], image)
 	current = 0
 	texture = first
+	_changed()
+	_fit_after_layout(first)
+
+func _fit_after_layout(first: ImageTexture):
 	# Showing the scroll row changes the available height. Fit after layout
 	# so a tall image stays inside the canvas even on a narrow screen.
-	_changed()
 	await get_tree().process_frame
 	await get_tree().process_frame
 	if texture == first and screen.active:
-		fit()
+		fit_reference()
+
+func _change_resolution(index: int):
+	if paths.size() != 1: return
+	var scale := float(resolution.get_item_id(index))
+	var result := _read(paths[0], scale)
+	if result.has("error"):
+		error.dialog_text = result.error
+		error.popup_centered()
+		_refresh()
+		return
+	_forget_frames()
+	render_scale = scale
+	native_size = result.size
+	notices = result.warnings
+	texture = _make_texture(paths[0], result.image)
+	_changed()
+
+func _read(path: String, scale: float) -> Dictionary:
+	if _is_bitmap(path): return Bitmap.read(path)
+	return SvgRaster.rasterize(path, scale)
+
+func _is_bitmap(path: String) -> bool:
+	var file := FileAccess.open(path, FileAccess.READ)
+	return file != null and Bitmap.format_of(file.get_buffer(mini(8, file.get_length()))) != ""
 
 func _decode(path: String) -> ImageTexture:
-	var ext = path.get_extension().to_lower()
-	if ext not in ["png", "jpg", "jpeg", "svg"]: return null
-	var file = FileAccess.open(path, FileAccess.READ)
-	if not file: return null
-	if ext == "svg" and file.get_length() > SVG_MAX_BYTES: return null
-	var image := Image.new()
-	var bytes = file.get_buffer(file.get_length())
-	if ext == "svg":
-		if not _rasterize_svg(bytes, image): return null
-	else:
-		var result = image.load_png_from_buffer(bytes) if ext == "png" else image.load_jpg_from_buffer(bytes)
-		if result != OK or image.is_empty(): return null
+	var result := _read(path, render_scale) if paths.size() <= 1 else Bitmap.read(path)
+	decode_error = result.get("error", "")
+	if decode_error != "": return null
+	native_size = result.size
+	notices = result.warnings
+	return _make_texture(path, result.image)
+
+func _make_texture(path: String, image: Image) -> ImageTexture:
 	var result_texture = ImageTexture.create_from_image(image)
 	var cost = image.get_data_size()
 	if cost <= CACHE_BYTES:
@@ -212,55 +312,13 @@ func _decode(path: String) -> ImageTexture:
 		cache_bytes += cost
 	return result_texture
 
-# Inspect the viewport before allocating a raster. Only use Godot's
-# in-memory SVG renderer. No ResourceLoader, scene import or external tools.
-func _rasterize_svg(bytes: PackedByteArray, image: Image) -> bool:
-	var xml := XMLParser.new()
-	if xml.open_buffer(bytes) != OK: return false
-	var root := false
-	var stack := PackedStringArray()
-	var result = xml.read()
-	while result == OK:
-		if xml.get_node_type() == XMLParser.NODE_ELEMENT:
-			var tag = xml.get_node_name()
-			if stack.is_empty():
-				if root or tag != "svg" or not _valid_viewport(xml): return false
-				root = true
-			if tag in ["script", "foreignObject"]: return false
-			for i in xml.get_attribute_count():
-				if xml.get_attribute_name(i) in ["href", "xlink:href"]:
-					if not xml.get_attribute_value(i).strip_edges().begins_with("#"): return false
-			if not xml.is_empty(): stack.append(tag)
-		elif xml.get_node_type() == XMLParser.NODE_ELEMENT_END:
-			if stack.is_empty() or stack[-1] != xml.get_node_name(): return false
-			stack.remove_at(stack.size() - 1)
-		result = xml.read()
-	if result != ERR_FILE_EOF or not root or not stack.is_empty(): return false
-	return image.load_svg_from_buffer(bytes, 1.0) == OK and not image.is_empty()
-
-func _valid_viewport(xml: XMLParser) -> bool:
-	# Share numeric parsing with Add SVG, without interpreting any paint.
-	var units = preload("importer.gd").new()
-	var view = units._numbers(xml.get_named_attribute_value_safe("viewBox"))
-	var pixels := 1.0
-	for i in 2:
-		var field = "width" if i == 0 else "height"
-		var value = xml.get_named_attribute_value_safe(field).strip_edges()
-		var size: float
-		if value == "" or value == "100%":
-			if view.size() != 4: return false
-			size = view[i + 2]
-		else:
-			size = units._length(value, field)
-		if not is_finite(size) or size <= 0 or size > 8192: return false
-		pixels *= ceilf(size)
-	return pixels <= SVG_MAX_PIXELS
-
 func _frame_texture(path: String) -> ImageTexture:
 	if cache.has(path):
 		var hit = cache[path]
 		cache.erase(path)
 		cache[path] = hit
+		decode_error = ""
+		if paths.size() > 1: native_size = hit.texture.get_size()
 		return hit.texture
 	return _decode(path)
 
@@ -269,14 +327,16 @@ func _forget_frames():
 	cache_bytes = 0
 
 func fit():
-	if locked.button_pressed or not texture: return
+	fit_reference()
+
+func fit_reference():
+	if not texture or not screen.active or screen.gesture_active(): return
 	var canvas = screen.canvas
-	var center = canvas.camera().affine_inverse() * (canvas.size * 0.5)
-	var ratio = canvas.size / texture.get_size()
-	x_pos.set_value_no_signal(center.x)
-	y_pos.set_value_no_signal(center.y)
-	percent.set_value_no_signal(90.0 * minf(ratio.x, ratio.y) / canvas.zoom)
-	_changed()
+	var ratio = canvas.size / (native_size * percent.value / 100.0)
+	canvas.zoom = clampf(0.90 * minf(ratio.x, ratio.y), 0.001, 8.0)
+	canvas.offset = canvas.size * 0.5 - Vector2(x_pos.value, y_pos.value) * canvas.zoom
+	screen.update_view_label()
+	canvas.queue_redraw()
 
 func clear():
 	if locked.button_pressed: return
@@ -289,8 +349,13 @@ func _restore(data: Dictionary):
 	cancel_sample(false)
 	current = -1
 	texture = null
+	decode_error = ""
+	native_size = data.get("native_size", Vector2.ZERO)
+	svg_source = paths.size() == 1 and not _is_bitmap(paths[0])
+	render_scale = data.get("render_scale", 1.0)
+	notices = data.get("warnings", PackedStringArray())
 	shown.set_pressed_no_signal(data.get("shown", true))
-	opacity.set_value_no_signal(data.get("opacity", 50))
+	opacity.set_value_no_signal(data.get("opacity", 100))
 	locked.set_pressed_no_signal(data.get("locked", false))
 	x_pos.set_value_no_signal(data.get("x", 0))
 	y_pos.set_value_no_signal(data.get("y", 0))
@@ -334,20 +399,54 @@ func _save():
 	if scene_path == "": return
 	var data = null
 	if not paths.is_empty():
-		data = {"paths": paths, "shown": shown.button_pressed, "opacity": opacity.value,
-			"locked": locked.button_pressed, "x": x_pos.value, "y": y_pos.value, "scale": percent.value,
-			"frame": frame.value, "follow": follow.button_pressed, "fps": fps.value, "reverse": reverse.button_pressed}
+		data = _settings()
+		var prefs: Dictionary = data.duplicate()
+		prefs.erase("paths")
+		EditorInterface.get_editor_settings().set_project_metadata(SECTION, _settings_key(paths), prefs)
 	EditorInterface.get_editor_settings().set_project_metadata(SECTION, scene_path.md5_text(), data)
+
+func _settings_key(files: PackedStringArray) -> String:
+	return "file_" + (scene_path + "\n" + "\n".join(files)).md5_text()
+
+func _settings_for(files: PackedStringArray) -> Dictionary:
+	if scene_path.is_empty(): return {}
+	return EditorInterface.get_editor_settings().get_project_metadata(SECTION, _settings_key(files), {})
+
+func _settings() -> Dictionary:
+	return {"paths": paths, "shown": shown.button_pressed, "opacity": opacity.value,
+		"locked": locked.button_pressed, "x": x_pos.value, "y": y_pos.value, "scale": percent.value,
+		"native_size": native_size, "render_scale": render_scale, "warnings": notices,
+		"frame": frame.value, "follow": follow.button_pressed, "fps": fps.value, "reverse": reverse.button_pressed}
+
+func snapshot() -> Dictionary:
+	var data := _settings()
+	data["scene_id"] = scene_id
+	data["texture"] = texture
+	data["index"] = current
+	return data
+
+func restore_snapshot(data: Dictionary):
+	if data.get("scene_id", 0) != scene_id: return
+	_forget_frames()
+	paths = data.get("paths", PackedStringArray())
+	_restore(data)
+	texture = data.get("texture")
+	if texture: current = data.index
+	_changed()
 
 func _changed(_value = null):
 	_refresh()
-	_save()
+	if not sliding: _save()
 
 func _refresh():
 	get_parent().visible = not paths.is_empty()
+	_sync_footer()
 	sequence.visible = paths.size() > 1
 	for box in [x_pos, y_pos, percent]: box.editable = not locked.button_pressed
 	remove_button.disabled = locked.button_pressed
+	replace_button.disabled = locked.button_pressed
+	resolution.visible = paths.size() == 1 and svg_source
+	resolution.select(resolution.get_item_index(roundi(render_scale)))
 	frame.editable = not follow.button_pressed
 	fps.editable = follow.button_pressed
 	set_process(sequence.visible and follow.button_pressed and shown.button_pressed)
@@ -375,19 +474,23 @@ func _update_frame(poll = false):
 		# Decode only the displayed frame. A missing file never reuses a stale image.
 		texture = _frame_texture(paths[current])
 		screen.canvas.queue_redraw()
-	fit_button.disabled = locked.button_pressed or not texture
+	fit_button.disabled = not texture
 	status.text = paths[index].get_file()
 	status.tooltip_text = paths[index]
-	if texture and paths[index].get_extension().to_lower() == "svg":
+	if texture and svg_source:
 		status.text = "%d × %d · " % [texture.get_width(), texture.get_height()] + status.text
 		status.tooltip_text += L10n.pair("\nРастровая подложка SVG. Масштаб 100% — исходный размер.", "\nRasterized SVG reference. Scale 100% for original size.")
+	if not notices.is_empty():
+		status.text = "⚠ " + status.text
+		status.tooltip_text += "\n" + "\n".join(notices)
 	if shown.button_pressed and not texture:
 		status.text = L10n.pair("Нет кадра · ", "Missing frame · ") + status.text
+		status.tooltip_text += "\n" + decode_error
 
 # Use exactly the same canvas rectangle for display and pixel lookup.
 func _rect(canvas) -> Rect2:
 	var center = canvas.camera() * Vector2(x_pos.value, y_pos.value)
-	var extent = texture.get_size() * (canvas.zoom * percent.value / 100.0)
+	var extent = native_size * (canvas.zoom * percent.value / 100.0)
 	return Rect2(center - extent * 0.5, extent)
 
 func _sample_context(channel: int) -> Array:

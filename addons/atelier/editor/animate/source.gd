@@ -8,17 +8,56 @@ var errors=[]
 var warnings=[]
 var remaining=48*1024*1024
 var count=0
+var entries={}
+
+# ZIPReader.read_file allocates the advertised uncompressed size before it
+# returns. Check the directory first and reject split, encrypted and ZIP64
+# archives instead of trusting an extension or a post-decompression check.
+func index_archive(file:FileAccess)->bool:
+	var size=file.get_length()
+	if size<22 or size>128*1024*1024:return false
+	var start=maxi(0,size-65557)
+	file.seek(start)
+	var tail=file.get_buffer(size-start)
+	for i in range(tail.size()-22,-1,-1):
+		if tail.decode_u32(i)!=0x06054b50 or i+22+tail.decode_u16(i+20)!=tail.size():continue
+		var number=tail.decode_u16(i+10)
+		if tail.decode_u32(i+4)!=0 or number!=tail.decode_u16(i+8) or number>10000:return false
+		var offset=tail.decode_u32(i+16)
+		if offset+tail.decode_u32(i+12)!=start+i:return false
+		file.seek(offset)
+		for _entry in number:
+			if file.get_position()+46>start+i:return false
+			var data=file.get_buffer(46)
+			if data.decode_u32(0)!=0x02014b50 or data.decode_u16(8)&1:return false
+			var length=data.decode_u16(28)
+			var extra=data.decode_u16(30)+data.decode_u16(32)
+			if length>4096 or file.get_position()+length+extra>start+i:return false
+			var filename=file.get_buffer(length).get_string_from_utf8()
+			if entries.has(filename):return false
+			entries[filename]=data.decode_u32(24)
+			file.seek(file.get_position()+extra)
+		return file.get_position()==start+i and entries.has("DOMDocument.xml")
+	return false
 
 func warn(msg):
 	if warnings.size()<100 and not msg in warnings:warnings.append(msg)
 
 func read(path):
-	if path.get_extension().to_lower()=="fla":
+	var file=FileAccess.open(path,FileAccess.READ)
+	if file and file.get_length()>=4 and file.get_32()==0x04034b50:
+		if not index_archive(file):
+			errors.append(L10n.pair("Не удалось проверить архив FLA. Используйте распакованный XFL.","Cannot validate FLA archive. Use unpacked XFL."))
+			return {}
 		zip=ZIPReader.new()
 		if zip.open(path)!=OK:
 			errors.append(L10n.t("Файл не является ZIP/XFL. Сохраните распакованный XFL в Animate."))
 			return {}
-	else:folder=path.get_base_dir()
+	elif path.get_extension().to_lower()=="xfl" or path.get_file().to_lower()=="domdocument.xml":
+		folder=path.get_base_dir()
+	else:
+		errors.append(L10n.t("Нет корневого DOMDocument"))
+		return {}
 	return xml("DOMDocument.xml")
 
 func xml(path):
@@ -28,11 +67,21 @@ func xml(path):
 		return {}
 	var bytes
 	if zip:
+		if entries.get(path,0)>remaining:
+			errors.append(L10n.t("Недопустимый XML или превышен лимит 48 МБ"))
+			return {}
 		if not zip.file_exists(path):
 			errors.append(L10n.t("Отсутствует ")+path)
 			return {}
 		bytes=zip.read_file(path)
 	else:
+		var base=DirAccess.open(folder)
+		var part=""
+		for segment in path.split("/"):
+			part=part.path_join(segment) if part!="" else segment
+			if not base or base.is_link(part):
+				errors.append(L10n.t("Недопустимый путь XML"))
+				return {}
 		var file=FileAccess.open(folder.path_join(path),FileAccess.READ)
 		if not file or file.get_length()>remaining:
 			errors.append(L10n.t("Не удалось прочитать ")+path)

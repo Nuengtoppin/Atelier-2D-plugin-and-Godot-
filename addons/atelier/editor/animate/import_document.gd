@@ -19,6 +19,14 @@ var serial=0
 var cost=0
 var sizes={}
 var dimensions=Vector2.ZERO
+var in_memory:=false
+
+# Add File needs complete, undoable local nodes. Keep conversion in memory
+# until the artist has accepted all losses for every file in the batch.
+func prepare(path):
+	in_memory=true
+	self.convert(path,"")
+	return scenes if src.errors.is_empty() else []
 
 func add(parent,node,title,root):
 	var clean=str(title).validate_node_name().strip_edges()
@@ -33,7 +41,7 @@ func convert(path,output):
 	if doc.get("tag")!="DOMDocument":
 		src.errors.append(L10n.t("Нет корневого DOMDocument"))
 		return ""
-	if not output.begins_with("res://") or ".." in output or DirAccess.dir_exists_absolute(output) or output.get_file()=="":
+	if not in_memory and (not output.begins_with("res://") or ".." in output or DirAccess.dir_exists_absolute(output) or output.get_file()==""):
 		src.errors.append(L10n.t("Нужна новая папка внутри проекта"))
 		return ""
 	fps=float(doc.a.get("frameRate",24))
@@ -56,7 +64,7 @@ func convert(path,output):
 			return ""
 		library[sym.a.name]=sym
 	folder=output
-	if DirAccess.make_dir_recursive_absolute(folder+"/Library")!=OK:
+	if not in_memory and DirAccess.make_dir_recursive_absolute(folder+"/Library")!=OK:
 		src.errors.append(L10n.t("Не удалось создать каталог"))
 		return ""
 	for id in library:
@@ -64,9 +72,10 @@ func convert(path,output):
 		if src.errors:return ""
 	for tl in tls:
 		var file=folder+"/Scene_%02d.tscn"%(scenes.size()+1)
-		build(tl,file,tl.a.get("name","Scene"))
+		var scene=build(tl,file,tl.a.get("name","Scene"))
 		if src.errors:return ""
-		scenes.append(file)
+		scenes.append(scene if in_memory else file)
+	if in_memory:return ""
 	return scenes[0]
 
 func symbol(id):
@@ -138,9 +147,12 @@ func build(tl,file,title):
 	motor.autoplay="Timeline"
 	sizes[title]=root.find_children("*","",true,false).size()+1
 	var result=PackedScene.new()
-	if not src.errors and (result.pack(root)!=OK or ResourceSaver.save(result,file)!=OK):src.errors.append(L10n.t("Не удалось сохранить ")+file)
+	if in_memory:
+		for node in root.find_children("*","",true,false):node.owner=root
+	if not src.errors and (result.pack(root)!=OK or (not in_memory and ResourceSaver.save(result,file)!=OK)):src.errors.append(L10n.t("Не удалось сохранить ")+file)
 	root.free()
 	if src.errors:return null
+	if in_memory:return result
 	return load(file)
 
 func element(el,parent,root,key,xf):

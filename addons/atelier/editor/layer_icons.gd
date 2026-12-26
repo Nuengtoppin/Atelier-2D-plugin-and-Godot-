@@ -16,6 +16,7 @@ const GLYPHS={
 var cache={}
 
 func kind(art):
+	if art.has_meta("atelier_image"):return "bitmap"
 	var result=""
 	for shape in art.document.get("shapes",[]):
 		var part="empty"
@@ -43,7 +44,7 @@ func description(key):
 		"fill":return L10n.pair("Только заливка","Fill only")
 		"both":return L10n.pair("Заливка и обводка","Fill and stroke")
 		"mixed":return L10n.pair("Смешанный рисунок","Mixed artwork")
-		"bitmap":return L10n.pair("Изображение","Bitmap")
+		"bitmap":return L10n.pair("Изображение","Image")
 	return L10n.pair("Без видимого стиля","No visible paint")
 
 func update(item,art):
