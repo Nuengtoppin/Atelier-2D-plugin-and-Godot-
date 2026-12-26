@@ -1,0 +1,58 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://examples/Look/Actor.tscn" id="Actor"]
+
+[sub_resource type="Animation" id="Scan"]
+resource_name = "Scan"
+length = 6.0
+loop_mode = 1
+tracks/0/type = "value"
+tracks/0/path = NodePath("Actor:game/head_x/value")
+tracks/0/keys = {
+"times": PackedFloat32Array(0, 1, 2, 3, 4, 5, 6),
+"transitions": PackedFloat32Array(1, 1, 1, 1, 1, 1, 1),
+"update": 0,
+"values": [50.0, 50.0, 100.0, 50.0, 0.0, 0.0, 50.0]
+}
+tracks/1/type = "value"
+tracks/1/path = NodePath("Actor:game/head_y/value")
+tracks/1/keys = {
+"times": PackedFloat32Array(0, 1, 2, 3, 4, 5, 6),
+"transitions": PackedFloat32Array(1, 1, 1, 1, 1, 1, 1),
+"update": 0,
+"values": [50.0, 50.0, 50.0, 0.0, 50.0, 100.0, 50.0]
+}
+tracks/2/type = "value"
+tracks/2/path = NodePath("Actor:game/gaze_x/value")
+tracks/2/keys = {
+"times": PackedFloat32Array(0, 1, 2, 3, 4, 5, 6),
+"transitions": PackedFloat32Array(1, 1, 1, 1, 1, 1, 1),
+"update": 0,
+"values": [50.0, 100.0, 50.0, 0.0, 50.0, 100.0, 50.0]
+}
+tracks/3/type = "value"
+tracks/3/path = NodePath("Actor:game/gaze_y/value")
+tracks/3/keys = {
+"times": PackedFloat32Array(0, 1, 2, 3, 4, 5, 6),
+"transitions": PackedFloat32Array(1, 1, 1, 1, 1, 1, 1),
+"update": 0,
+"values": [50.0, 50.0, 0.0, 50.0, 100.0, 0.0, 50.0]
+}
+
+[sub_resource type="AnimationLibrary" id="Library"]
+_data = {&"Scan": SubResource("Scan")}
+
+[node name="Look" type="Node2D"]
+
+[node name="Backdrop" type="ColorRect" parent="."]
+offset_right = 960.0
+offset_bottom = 640.0
+color = Color(0.055, 0.095, 0.15, 1)
+
+[node name="Actor" parent="." instance=ExtResource("Actor")]
+position = Vector2(480, 320)
+scale = Vector2(1.3, 1.3)
+
+[node name="AnimationPlayer" type="AnimationPlayer" parent="."]
+libraries = {&"": SubResource("Library")}
+autoplay = "Scan"

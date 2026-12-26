@@ -1,0 +1,10 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://addons/atelier/runtime/actor.gd" id="Actor"]
+[ext_resource type="PackedScene" path="res://examples/Look/Studio.tscn" id="Figure"]
+
+[node name="Actor" type="Node2D"]
+script = ExtResource("Actor")
+clip_name = "Look"
+
+[node name="Figure" parent="." instance=ExtResource("Figure")]

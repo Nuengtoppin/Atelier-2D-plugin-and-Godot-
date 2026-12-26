@@ -20,6 +20,9 @@ static func check(h):
 	EditorInterface.set_main_screen_editor("Edit")
 	await UI.frames(tree,24)
 	var scene=EditorInterface.get_edited_scene_root()
+	if scene.scene_file_path=="res://examples/Look/Studio.tscn":
+		await check_look(h,scene)
+		return
 	var fig=scene.get_node("Figure")
 	var art=fig.get_node("tie/Tie/Blade/Light")
 	var motor=fig.get_node("AtelierMotion")
@@ -44,6 +47,25 @@ static func check(h):
 		undo.undo()
 		await UI.frames(tree)
 		assert(pair.value(a)==Vector2.ZERO)
+		var gaze_id=pair.items.keys()[1]
+		var clips_before=motor.clips.duplicate(true)
+		var shapes_before=art.parameters.duplicate(true)
+		assert(clips_before.Act.channels.size()==4)
+		for row in clips_before.Act.channels:assert(row["keys"].size()==2)
+		pair.unlink(gaze_id)
+		await UI.frames(tree)
+		for step in 4:
+			var linked=step%2==1
+			assert(pair.items.has(gaze_id)==linked)
+			assert(motor.clips==clips_before and art.parameters==shapes_before)
+			for axis in b:
+				assert(Param.find_source(fig,axis.get_meta(Param.ID))==axis)
+				assert(d.shared_widgets.has(axis)!=linked)
+			if step==3:break
+			if linked:undo.redo()
+			else:undo.undo()
+			await UI.frames(tree)
+		print("PASS reopening then unpairing and undo/redo keep four authored channels, IDs and shape keys")
 		print("PASS reopened figure has both XY cards and fully editable original sliders in a fresh session")
 		tree.quit()
 		return
@@ -228,4 +250,40 @@ static func check(h):
 	await UI.frames(tree)
 	assert(pair.items.size()==2 and d.xy_pins.size()==2 and not pair.items.has(free))
 	print("PASS XY without clip, motion controller or drawing, figure isolation and pin restoration")
+	tree.quit()
+
+static func check_look(h, fig):
+	var tree=h.get_tree()
+	var pupil=fig.get_node("LeftPupil")
+	var shell=fig.get_node("Shell")
+	h.focus(pupil)
+	var desk=h.workspace.desk
+	desk.show_dock()
+	await UI.frames(tree,16)
+	var pair=desk.pairs
+	var head="@xy/head"
+	var gaze="@xy/gaze"
+	assert(pair.items.size()==2 and pair.widgets.has(head) and pair.widgets.has(gaze))
+	var home=pupil.anchors(pupil.document.shapes[0])[0]
+	var base=shell.anchors(shell.document.shapes[0])[0]
+	for id in [head,gaze]:pair.widgets[id].pin.pressed.emit()
+	await UI.frames(tree)
+	var hp=desk.xy_pins[head]
+	var gp=desk.xy_pins[gaze]
+	assert(hp.visible and gp.visible and not hp.get_rect().intersects(gp.get_rect()))
+	UI.click(tree,hp.global_position+hp.screen(Vector2(15,0)))
+	await UI.frames(tree)
+	assert(pair.value(pair.items[head].axes).is_equal_approx(Vector2(15,0)))
+	assert(pair.value(pair.items[gaze].axes).is_equal_approx(Vector2(0.4,0)))
+	assert(shell.anchors(shell.document.shapes[0])[0].is_equal_approx(base+Vector2(29,0)))
+	pair.set_point(Vector2(0.7,0.5),gaze)
+	await UI.frames(tree)
+	assert(pupil.anchors(pupil.document.shapes[0])[0].is_equal_approx(home+Vector2(40,9.5)))
+	assert(shell.anchors(shell.document.shapes[0])[0].is_equal_approx(base+Vector2(29,0)))
+	print("PASS Look editor pins drive separate head and pupil geometry")
+	for id in [head,gaze]:pair.command(3,id)
+	await UI.frames(tree)
+	assert(pupil.anchors(pupil.document.shapes[0])[0].is_equal_approx(home))
+	assert(pair.value(pair.items[gaze].axes).is_equal_approx(Vector2(0.4,0)))
+	print("PASS Look reset restores fractional gaze neutral")
 	tree.quit()

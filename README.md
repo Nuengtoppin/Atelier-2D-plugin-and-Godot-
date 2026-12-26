@@ -15,6 +15,12 @@ Draw Bézier curves, rig them with bones and refine the outline while the charac
 
 [Release notes](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/releases/tag/v0.26.0-beta.2) · [Artist guide](docs/README.md) · [Tools and shortcuts](docs/tools.md) · [SHA-256 checksums](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/releases/download/v0.26.0-beta.2/SHA256SUMS.txt) · [Русский](#русский)
 
+## Artist workflow in this development build
+
+From PowerShell, run `./tools/ArtistDemo.ps1 -Godot <path-to-Godot>` for a fresh practice copy. Open Edit in Studio and use F5 for the linked game scene. The [Look guide](examples/Look/README.md) covers head and gaze, and [Daisy](examples/Daisy/README.md) covers rigging and corrective keys. Use `-Example Daisy` for the two-flower comparison.
+
+В локальной сборке запустите `./tools/ArtistDemo.ps1 -Godot <путь-к-Godot>`. В копии откроется Studio. Нажмите F5, чтобы проверить [голову и взгляд](examples/Look/README.md). Для [ромашки с ригом](examples/Daisy/README.md) добавьте `-Example Daisy`.
+
 ## Open artwork in this development build
 
 In **Edit → File**, choose **[Open File…](docs/open-artwork.md)** for a new tab or **Open as Project…** for a separate, portable Godot project. Keep drawing in Atelier, then use **Export PNG…** or flatten a copy into a single image layer.

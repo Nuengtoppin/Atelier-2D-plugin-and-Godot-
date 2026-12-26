@@ -31,6 +31,8 @@ static func sample(track,t):
 	var a=times[i-1]
 	if i==times.size() or track.kind in DISCRETE:return keys[a]
 	var u=clampf(inverse_lerp(a,times[i],t),0,1)
+	# Hand-authored parameter tracks may mix integral endpoints and a fractional rest.
+	if track.kind=="parameter":return lerpf(float(keys[a]),float(keys[times[i]]),u)
 	return lerp(keys[a],keys[times[i]],u)
 
 func remember(n):
