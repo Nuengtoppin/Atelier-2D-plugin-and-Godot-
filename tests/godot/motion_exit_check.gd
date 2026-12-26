@@ -39,6 +39,14 @@ static func check(h):
 	g.pose_slider.value=45
 	await click(tree,g.finish_button)
 	assert(not g.active and src.parameter_title=="321")
+	await UI.frames(tree)
+	assert(h.workspace.layers.relations.links[art].has(src))
+	d.browser.inspect_source(src)
+	await UI.frames(tree)
+	assert(d.browser.current==str(src.get_meta(d.Param.ID)) and art in d.browser.related)
+	assert(d.browser.details.text.contains("321"))
+	d.browser.fold.button_pressed=false
+	await UI.frames(tree)
 	print("PASS created 321 and finished group at 45 without recording a shape key")
 	await click(tree,pair.widgets["@xy/gaze"].key)
 	assert(w.motion_visible() and c.selected=="Look")
