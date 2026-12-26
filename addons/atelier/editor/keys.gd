@@ -71,6 +71,11 @@ func setup(plugin):
 	auto.button_pressed=true
 	row.add_child(auto)
 	tools.setup(panel,host.redraw_atelier)
+	var scope=Label.new()
+	scope.text=L10n.pair("Форма · точки","Shape points")
+	scope.tooltip_text=L10n.pair("Для трансформации рисунка откройте «Групповой ключ» даже для одного слоя.","Use Group key for whole-drawing transforms, even for a single layer.")
+	tools.row.add_child(scope)
+	tools.row.move_child(scope,0)
 	var bar=HBoxContainer.new()
 	panel.add_child(bar)
 	overview.custom_minimum_size.x=165
@@ -492,6 +497,9 @@ func input(e):
 	if roundi(current())==0 or absf(current()-roundi(current()))>0.001 or (not auto.button_pressed and not keys().has(roundi(current()))):
 		moving=-1
 		hint.text=L10n.t("Выберите ненулевое целое значение и включите автоключ или нажмите «+ Ключ».")
+		return true
+	if art.drawing_transform()!=Transform2D.IDENTITY:
+		hint.text=L10n.pair("Сначала верните трансформацию рисунка в нейтраль.","Reset the drawing transform to neutral before editing points.")
 		return true
 	gesture=tools.begin(e,[{"art":art,"shape":shape,"xf":xf(),"anchors":art.anchors(shape)}],hit)
 	if gesture.is_empty():return false

@@ -234,24 +234,6 @@ metadata/artwork = true
 [node name="LeftEye" type="Node2D" parent="." unique_id=1674180956]
 script = ExtResource("2_78dv2")
 parameters = {
-"5ywno_1818767738480": {
-&"bezier": {
-"LeftEye": {
-1000: PackedVector2Array(0, 0, 0, 0, 0, 31.35, 0, -31.35, 0, 0, 0, 0, 0, -31.35, 0, 31.35, 0, 0, 0, 0)
-}
-},
-&"cubic_keys": {
-"LeftEye": {
-1000: true
-}
-},
-"title": "Blink",
-"tracks": {
-"LeftEye": {
-1000: PackedVector2Array(0, 57, 0, 0, 0, -57, 0, 0, 0, 57)
-}
-}
-},
 "head_x": {
 "title": "Head X",
 "tracks": {
@@ -267,6 +249,24 @@ parameters = {
 "LeftEye": {
 -15000: PackedVector2Array(0, -30, 0, -30, 0, -30, 0, -30, 0, -30),
 15000: PackedVector2Array(0, 30, 0, 30, 0, 30, 0, 30, 0, 30)
+}
+}
+},
+"5ywno_1818767738480": {
+&"bezier": {
+"LeftEye": {
+1000: PackedVector2Array(0, 0, 0, 0, 0, 31.35, 0, -31.35, 0, 0, 0, 0, 0, -31.35, 0, 31.35, 0, 0, 0, 0)
+}
+},
+&"cubic_keys": {
+"LeftEye": {
+1000: true
+}
+},
+"title": "Blink",
+"tracks": {
+"LeftEye": {
+1000: PackedVector2Array(0, 57, 0, 0, 0, -57, 0, 0, 0, 57)
 }
 }
 }
@@ -280,24 +280,6 @@ metadata/artwork = true
 [node name="RightEye" type="Node2D" parent="." unique_id=1130700642]
 script = ExtResource("2_78dv2")
 parameters = {
-"5ywno_1818767738480": {
-&"bezier": {
-"RightEye": {
-1000: PackedVector2Array(0, 0, 0, 0, 0, 31.35, 0, -31.35, 0, 0, 0, 0, 0, -31.35, 0, 31.35, 0, 0, 0, 0)
-}
-},
-&"cubic_keys": {
-"RightEye": {
-1000: true
-}
-},
-"title": "Blink",
-"tracks": {
-"RightEye": {
-1000: PackedVector2Array(0, 57, 0, 0, 0, -57, 0, 0, 0, 57)
-}
-}
-},
 "head_x": {
 "title": "Head X",
 "tracks": {
@@ -315,6 +297,24 @@ parameters = {
 15000: PackedVector2Array(0, 30, 0, 30, 0, 30, 0, 30, 0, 30)
 }
 }
+},
+"5ywno_1818767738480": {
+&"bezier": {
+"RightEye": {
+1000: PackedVector2Array(0, 0, 0, 0, 0, 31.35, 0, -31.35, 0, 0, 0, 0, 0, -31.35, 0, 31.35, 0, 0, 0, 0)
+}
+},
+&"cubic_keys": {
+"RightEye": {
+1000: true
+}
+},
+"title": "Blink",
+"tracks": {
+"RightEye": {
+1000: PackedVector2Array(0, 57, 0, 0, 0, -57, 0, 0, 0, 57)
+}
+}
 }
 }
 document = {
@@ -326,24 +326,6 @@ metadata/artwork = true
 [node name="LeftPupil" type="Node2D" parent="." unique_id=222249586]
 script = ExtResource("2_78dv2")
 parameters = {
-"5ywno_1818767738480": {
-&"bezier": {
-"LeftPupil": {
-1000: PackedVector2Array(0, 0, 0, 0, 0, 15.2, 0, -15.2, 0, 0, 0, 0, 0, -15.2, 0, 15.2, 0, 0, 0, 0)
-}
-},
-&"cubic_keys": {
-"LeftPupil": {
-1000: true
-}
-},
-"title": "Blink",
-"tracks": {
-"LeftPupil": {
-1000: PackedVector2Array(0, 27.550001, 0, 0, 0, -27.550001, 0, 0, 0, 27.550001)
-}
-}
-},
 "gaze_x": {
 "title": "Gaze X",
 "tracks": {
@@ -379,6 +361,24 @@ parameters = {
 15000: PackedVector2Array(0, 30, 0, 30, 0, 30, 0, 30, 0, 30)
 }
 }
+},
+"5ywno_1818767738480": {
+&"bezier": {
+"LeftPupil": {
+1000: PackedVector2Array(0, 0, 0, 0, 0, 15.2, 0, -15.2, 0, 0, 0, 0, 0, -15.2, 0, 15.2, 0, 0, 0, 0)
+}
+},
+&"cubic_keys": {
+"LeftPupil": {
+1000: true
+}
+},
+"title": "Blink",
+"tracks": {
+"LeftPupil": {
+1000: PackedVector2Array(0, 27.550001, 0, 0, 0, -27.550001, 0, 0, 0, 27.550001)
+}
+}
 }
 }
 document = {
@@ -390,31 +390,42 @@ metadata/artwork = true
 [node name="RightPupil" type="Node2D" parent="." unique_id=689609624]
 script = ExtResource("2_78dv2")
 parameters = {
-"5ywno_1818767738480": {
-&"bezier": {
-"RightPupil": {
-1000: PackedVector2Array(0, 0, 0, 0, 0, 15.2, 0, -15.2, 0, 0, 0, 0, 0, -15.2, 0, 15.2, 0, 0, 0, 0)
+"26jrt_1845661615913": {
+"channels": {
+"drawing_rotation": {
+"base": 0.0,
+"samples": {
+1000: 1.5707964
 }
 },
-&"cubic_keys": {
-"RightPupil": {
-1000: true
+"drawing_scale_x": {
+"base": 1.0,
+"samples": {
+1000: 1.0
 }
 },
-"title": "Blink",
-"tracks": {
-"RightPupil": {
-1000: PackedVector2Array(0, 27.550001, 0, 0, 0, -27.550001, 0, 0, 0, 27.550001)
+"drawing_scale_y": {
+"base": 1.0,
+"samples": {
+1000: 1.0
+}
+},
+"drawing_x": {
+"base": 0.0,
+&"frame": Transform2D(1, 0, 0, 1, -65, 10),
+"samples": {
+1000: 6.0
+}
+},
+"drawing_y": {
+"base": 0.0,
+"samples": {
+1000: 2.0
 }
 }
 },
-"c63ux_1812241401388": {
-"title": "321",
-"tracks": {
-"RightPupil": {
-1000: PackedVector2Array(9, -4, 9, -4, 9, -4, 9, -4, 9, -4)
-}
-}
+"title": "Turn",
+"tracks": {}
 },
 "gaze_x": {
 "title": "Gaze X",
@@ -461,6 +472,32 @@ parameters = {
 15000: PackedVector2Array(0, 30, 0, 30, 0, 30, 0, 30, 0, 30)
 }
 }
+},
+"c63ux_1812241401388": {
+"title": "321",
+"tracks": {
+"RightPupil": {
+1000: PackedVector2Array(9, -4, 9, -4, 9, -4, 9, -4, 9, -4)
+}
+}
+},
+"5ywno_1818767738480": {
+&"bezier": {
+"RightPupil": {
+1000: PackedVector2Array(0, 0, 0, 0, 0, 15.2, 0, -15.2, 0, 0, 0, 0, 0, -15.2, 0, 15.2, 0, 0, 0, 0)
+}
+},
+&"cubic_keys": {
+"RightPupil": {
+1000: true
+}
+},
+"title": "Blink",
+"tracks": {
+"RightPupil": {
+1000: PackedVector2Array(0, 27.550001, 0, 0, 0, -27.550001, 0, 0, 0, 27.550001)
+}
+}
 }
 }
 document = {
@@ -472,24 +509,6 @@ metadata/artwork = true
 [node name="LeftGlint" type="Node2D" parent="." unique_id=226409108]
 script = ExtResource("2_78dv2")
 parameters = {
-"5ywno_1818767738480": {
-&"bezier": {
-"LeftGlint": {
-1000: PackedVector2Array(0, 0, 0, 0, 0, 3.8, 0, -3.8, 0, 0, 0, 0, 0, -3.8, 0, 3.8, 0, 0, 0, 0)
-}
-},
-&"cubic_keys": {
-"LeftGlint": {
-1000: true
-}
-},
-"title": "Blink",
-"tracks": {
-"LeftGlint": {
-1000: PackedVector2Array(0, 16.150002, 0, 9.5, 0, 2.8500001, 0, 9.5, 0, 16.150002)
-}
-}
-},
 "gaze_x": {
 "title": "Gaze X",
 "tracks": {
@@ -523,6 +542,24 @@ parameters = {
 "LeftGlint": {
 -15000: PackedVector2Array(0, -30, 0, -30, 0, -30, 0, -30, 0, -30),
 15000: PackedVector2Array(0, 30, 0, 30, 0, 30, 0, 30, 0, 30)
+}
+}
+},
+"5ywno_1818767738480": {
+&"bezier": {
+"LeftGlint": {
+1000: PackedVector2Array(0, 0, 0, 0, 0, 3.8, 0, -3.8, 0, 0, 0, 0, 0, -3.8, 0, 3.8, 0, 0, 0, 0)
+}
+},
+&"cubic_keys": {
+"LeftGlint": {
+1000: true
+}
+},
+"title": "Blink",
+"tracks": {
+"LeftGlint": {
+1000: PackedVector2Array(0, 16.150002, 0, 9.5, 0, 2.8500001, 0, 9.5, 0, 16.150002)
 }
 }
 }
@@ -536,23 +573,42 @@ metadata/artwork = true
 [node name="RightGlint" type="Node2D" parent="." unique_id=2056908015]
 script = ExtResource("2_78dv2")
 parameters = {
-"5ywno_1818767738480": {
-&"bezier": {
-"RightGlint": {
-1000: PackedVector2Array(0, 0, 0, 0, 0, 3.8, 0, -3.8, 0, 0, 0, 0, 0, -3.8, 0, 3.8, 0, 0, 0, 0)
+"26jrt_1845661615913": {
+"channels": {
+"drawing_rotation": {
+"base": 0.0,
+"samples": {
+1000: 1.5707964
 }
 },
-&"cubic_keys": {
-"RightGlint": {
-1000: true
+"drawing_scale_x": {
+"base": 1.0,
+"samples": {
+1000: 1.0
 }
 },
-"title": "Blink",
-"tracks": {
-"RightGlint": {
-1000: PackedVector2Array(0, 16.150002, 0, 9.5, 0, 2.8500001, 0, 9.5, 0, 16.150002)
+"drawing_scale_y": {
+"base": 1.0,
+"samples": {
+1000: 1.0
+}
+},
+"drawing_x": {
+"base": 0.0,
+&"frame": Transform2D(1, 0, 0, 1, -65, 10),
+"samples": {
+1000: 6.0
+}
+},
+"drawing_y": {
+"base": 0.0,
+"samples": {
+1000: 2.0
 }
 }
+},
+"title": "Turn",
+"tracks": {}
 },
 "gaze_x": {
 "title": "Gaze X",
@@ -587,6 +643,24 @@ parameters = {
 "RightGlint": {
 -15000: PackedVector2Array(0, -30, 0, -30, 0, -30, 0, -30, 0, -30),
 15000: PackedVector2Array(0, 30, 0, 30, 0, 30, 0, 30, 0, 30)
+}
+}
+},
+"5ywno_1818767738480": {
+&"bezier": {
+"RightGlint": {
+1000: PackedVector2Array(0, 0, 0, 0, 0, 3.8, 0, -3.8, 0, 0, 0, 0, 0, -3.8, 0, 3.8, 0, 0, 0, 0)
+}
+},
+&"cubic_keys": {
+"RightGlint": {
+1000: true
+}
+},
+"title": "Blink",
+"tracks": {
+"RightGlint": {
+1000: PackedVector2Array(0, 16.150002, 0, 9.5, 0, 2.8500001, 0, 9.5, 0, 16.150002)
 }
 }
 }
@@ -672,6 +746,13 @@ clips = {
 "links": ["node:321:parameter"],
 "lo": 0.0,
 "start": 0.0
+},
+"turn": {
+"end": 1.0,
+"hi": 1.0,
+"links": ["node:Turn:parameter"],
+"lo": 0.0,
+"start": 0.0
 }
 },
 "channels": [{
@@ -730,6 +811,14 @@ clips = {
 "kind": "parameter",
 "label": "Parameter · 321",
 "path": "321"
+}, {
+"keys": {
+0.0: 0.0,
+1.0: 1.0
+},
+"kind": "parameter",
+"label": "Parameter · Turn",
+"path": "Turn"
 }],
 "duration": 4.0,
 "fps": 24.0,
@@ -749,3 +838,9 @@ script = ExtResource("1_txa1p")
 parameter_title = "Blink"
 domain = [0.0, 0.0, 1.0]
 metadata/atelier_bone_id = "5ywno_1818767738480"
+
+[node name="Turn" type="Node" parent="." unique_id=1896407280]
+script = ExtResource("1_txa1p")
+parameter_title = "Turn"
+domain = [0.0, 0.0, 1.0]
+metadata/atelier_bone_id = "26jrt_1845661615913"

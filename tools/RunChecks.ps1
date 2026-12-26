@@ -109,6 +109,12 @@ Check 'FigureXYReopen' @('--editor','res://tests/proof/FigureXY.tscn','--quit-af
 Runtime 'FigureXYRuntime' 'figure_xy_runtime.gd' 2
 Editor 'Look' '--figure-xy-check' 2 820 0 'res://examples/Look/Studio.tscn' $false
 Runtime 'LookRuntime' 'look_runtime.gd' 2
+Editor 'Keyforms' '--keyforms-check' 8 900 0 'res://examples/Look/Studio.tscn' $false
+Editor 'KeyformsReopen' '--keyforms-check' 1 650 0 'res://tests/proof/Keyforms.tscn' $false
+Runtime 'KeyformsRuntime' 'keyforms_runtime.gd' 4
+Editor 'KeyformsRig' '--keyforms-check' 1 820 0 'res://examples/Daisy/Studio.tscn' $false
+Editor 'KeyformsSurface' '--keyforms-check' 1 650 0 'res://examples/Studies/GlobeXY.tscn' $false
+Check 'KeyformsPlayground' @('--script','res://tests/godot/keyforms_runtime.gd','--quit-after','180','--','--example') 5
 Editor 'MotionExit' '--motion-exit-check' 7 1100 0 'res://examples/Look/Studio.tscn' $false
 Editor 'CanvasDock' '--canvas-dock-check' 6 1100 0 'res://examples/Look/Studio.tscn' $false
 Check 'CanvasDockReopen' @('--editor','res://examples/Look/Studio.tscn','--quit-after','820','--','--canvas-dock-check','--reopen') 1

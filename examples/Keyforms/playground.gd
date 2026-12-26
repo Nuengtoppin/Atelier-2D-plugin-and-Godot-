@@ -1,7 +1,7 @@
 extends Node2D
 
 func _ready():
-	for id in ["blink","pupil","gaze_x","gaze_y","head_x"]:
+	for id in ["blink","pupil","turn","gaze_x","gaze_y","head_x"]:
 		var caption = Label.new()
 		var slider = HSlider.new()
 		slider.name = id
@@ -9,7 +9,7 @@ func _ready():
 		slider.min_value = action.lo
 		slider.max_value = action.hi
 		slider.step = (action.hi-action.lo)/100.0
-		slider.value = 0 if id in ["blink","pupil"] else 50
+		slider.value = 0 if id in ["blink","pupil","turn"] else 50
 		$Controls.add_child(caption)
 		$Controls.add_child(slider)
 		var title = "321   /   RightPupil" if id == "pupil" else id.capitalize()
@@ -22,5 +22,5 @@ func _ready():
 	reset.text = "Reset"
 	reset.pressed.connect(func():
 		for child in $Controls.get_children():
-			if child is HSlider: child.value = 0 if child.name in [&"blink",&"pupil"] else 50)
+			if child is HSlider: child.value = 0 if child.name in [&"blink",&"pupil",&"turn"] else 50)
 	$Controls.add_child(reset)

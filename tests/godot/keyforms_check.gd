@@ -11,7 +11,7 @@ static func mode(g,i):
 	g.tools.tool.select(i)
 	g.tools.tool.item_selected.emit(i)
 
-static func create(h,arts,label):
+static func create(h,arts,label,whole=false):
 	h.picking.select_nodes(arts)
 	var desk=h.workspace.desk
 	desk.refresh_shared()
@@ -23,6 +23,9 @@ static func create(h,arts,label):
 	g.begin_button.pressed.emit()
 	assert(g.active and g.members.size()==arts.size(),g.notice)
 	assert(g.first_key.visible and g.coordinate==0)
+	if whole:
+		g.scope.select(1)
+		g.scope.item_selected.emit(1)
 	g.first_key.pressed.emit()
 	assert(g.marks()==[0,1000] and g.bone.value==1)
 	return g.bone
@@ -36,6 +39,46 @@ static func check(h):
 	EditorInterface.set_main_screen_editor("Edit")
 	await Wait.frames(tree,20)
 	var fig=EditorInterface.get_edited_scene_root()
+	if fig.scene_file_path=="res://examples/Daisy/Studio.tscn":
+		var face=fig.get_node("daisy/Daisy/Face")
+		var stalk=fig.get_node("daisy/Daisy/Stalk")
+		var left=face.get_node("Left")
+		var tip=face.driver
+		var base=left.transform
+		var weights=stalk.skin_data.duplicate(true)
+		var rest_bone=tip.rest
+		h.focus(left)
+		h.workspace.desk.show_dock()
+		await Wait.frames(tree)
+		var g=h.group_keys
+		create(h,[left,face.get_node("Right")],"FaceTurn",true)
+		var shape=left.document.shapes[0]
+		var center=g.xf(left,shape)*(left.drawing_frame().affine_inverse()*Vector2.ZERO)
+		mode(g,g.tools.ROTATE)
+		Keys.drag(h.edit_screen.canvas,center+Vector2(40,0),center+Vector2(0,40))
+		assert(g.pending(),g.notice)
+		g.commit_button.pressed.emit()
+		g.pose.value=0.5
+		var local=left.anchors(shape)
+		assert(is_equal_approx(left.drawing_transform().get_rotation(),PI/4))
+		g.finish_button.pressed.emit()
+		h.workspace.run("pick")
+		h.focus(face)
+		var before=left.global_transform*local[0]
+		preload("tie_workflow_integrated_check.gd").bone_pose(h,tip,18)
+		assert((left.global_transform*local[0]).distance_to(before)>1)
+		assert(left.anchors(shape)==local and face.driver==tip and tip.rest==rest_bone)
+		assert(left.transform==base and stalk.skin_data==weights)
+		preload("tie_workflow_integrated_check.gd").bone_pose(h,tip,0)
+		h.workspace.run("pick")
+		create(h,[stalk.get_node("Stem")],"Protected")
+		g.scope.select(1)
+		g.scope.item_selected.emit(1)
+		Keys.drag(h.edit_screen.canvas,center,center+Vector2(15,0))
+		assert(g.notice!="" and not g.pending() and stalk.skin_data==weights)
+		print("PASS rigid group follows numeric bone pose and protected mesh rejects whole-drawing edit")
+		tree.quit()
+		return
 	if fig.scene_file_path=="res://examples/Studies/GlobeXY.tscn":
 		var globe=fig.get_node("Figure/Globe/Globe")
 		var decal=fig.get_node("Figure/Globe/Shine")
@@ -69,7 +112,18 @@ static func check(h):
 		return
 	if fig.scene_file_path=="res://tests/proof/Keyforms.tscn":
 		assert(fig.get_node("Blink").domain==[0.0,0.0,1.0])
-		assert(fig.get_node("RightPupil").parameters.gaze_x.has("xy_corners"))
+		var pupil=fig.get_node("RightPupil")
+		assert(pupil.parameters.gaze_x.has("xy_corners"))
+		h.focus(pupil)
+		h.workspace.desk.show_dock()
+		await Wait.frames(tree)
+		h.workspace.desk.shared_edit(fig.get_node("Turn"))
+		var g=h.group_keys
+		assert(g.active and g.scope.selected==1 and g.members.size()==2)
+		g.pose.value=0.5
+		assert(is_equal_approx(pupil.drawing_transform().get_rotation(),PI/4))
+		g.pose.value=0
+		g.finish_button.pressed.emit()
 		print("PASS reopened Studio with Blink and XY correction")
 		tree.quit()
 		return
@@ -193,12 +247,46 @@ static func check(h):
 	h.workspace.run("pick")
 	d.pairs.set_point(Vector2(0.4,0),"@xy/gaze")
 	assert(g.curve_signature(s)==sig)
+	var glint=fig.get_node("RightGlint")
+	var turn=create(h,[pupil,glint],"Turn",true)
+	var binding=pupil.drawing_frame()
+	assert(binding!=null and pupil.parameters[g.token].tracks.is_empty())
+	var pivot=binding.affine_inverse()*Vector2.ZERO
+	center=g.xf(pupil,s)*pivot
+	mode(g,g.tools.ROTATE)
+	Keys.drag(c,center+Vector2(60,0),center+Vector2(0,60))
+	mode(g,g.tools.MOVE)
+	Keys.drag(c,center,center+g.xf(pupil,s).basis_xform(Vector2(6,2)))
+	assert(g.pending() and g.drafts.is_empty() and g.handles.is_empty())
+	var preview=pupil.anchors(s)
+	g.commit_button.pressed.emit()
+	assert(pupil.anchors(s)==preview and pupil.parameters[g.token].tracks.is_empty())
+	assert(pupil.parameters[g.token].channels.drawing_rotation.samples.has(1000))
+	undo.undo()
+	assert(pupil.anchors(s)==rest)
+	undo.redo()
+	assert(pupil.anchors(s)==preview)
+	mode(g,g.tools.SCALE)
+	var moved_center=g.xf(pupil,s)*(pivot+Vector2(6,2))
+	Keys.drag(c,moved_center+Vector2(60,0),moved_center+Vector2(90,0))
+	g.commit_button.pressed.emit()
+	assert(is_equal_approx(pupil.parameter_value("drawing_scale_x",1),1.5))
+	undo.undo()
+	g.pose.value=0.5
+	var half=pupil.anchors(s)
+	assert(half[0].distance_to(pivot+Vector2(3,1)+(rest[0]-pivot).rotated(PI/4))<0.001)
+	assert(is_equal_approx(half[0].distance_to(half[2]),58))
+	assert(pupil.drawing_frame()==binding and g.curve_signature(s)==sig)
+	g.pose.value=0
+	g.finish_button.pressed.emit()
+	h.workspace.run("pick")
+	print("PASS whole drawing and glint move, rotate and scale, pivot, undo and 45 degree midpoint")
 	EditorInterface.save_scene_as("res://tests/proof/Keyforms.tscn",false)
 	h.focus(pupil)
 	d.shared_command(3,blink)
 	var c_ui=h.clips
 	assert(c_ui.selected=="Look")
-	for axis in [blink,move]:
+	for axis in [blink,move,turn]:
 		c_ui.channels.select_parameter(axis)
 		for t in [0,1]:
 			c_ui.seek(t)
@@ -206,8 +294,8 @@ static func check(h):
 			c_ui.channels.write_key()
 	var game=c_ui.game
 	game.show_game()
-	for axis in [blink,move]:
-		var alias="blink" if axis==blink else "pupil"
+	for axis in [blink,move,turn]:
+		var alias="blink" if axis==blink else ("pupil" if axis==move else "turn")
 		game.rebuild("")
 		game.alias_box.text=alias
 		game.fields[1].value=25
