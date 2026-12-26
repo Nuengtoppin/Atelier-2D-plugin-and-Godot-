@@ -226,5 +226,5 @@ func apply_layer_transaction(t,forward):
 	host.picking.select_nodes([add_group] if add_group else t.moved)
 	host.sync()
 	host.update_overlays()
-	e.schedule()
+	e.reveal(add_group if add_group else t.moved[0])
 	e.status.text=L10n.pair("Слои перенесены. Контуры и мировые координаты сохранены.","Layers moved. Curves and world coordinates preserved.")

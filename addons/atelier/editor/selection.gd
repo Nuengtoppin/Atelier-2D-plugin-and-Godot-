@@ -18,6 +18,7 @@ var multi=Multi.new()
 var roots=[]
 var trace=PackedVector2Array()
 var clicked
+var click_press:InputEventMouseButton
 var area_selection=false
 var start=Vector2.ZERO
 var changing=false
@@ -607,9 +608,11 @@ func apply_click(items,e,area=false):
 		else:chosen=roots.filter(func(n):return valid(n))
 		if chosen==EditorInterface.get_selection().get_selected_nodes():return
 	select_nodes(chosen)
+	if not area and items.size()==1 and items[0] in chosen:
+		host.workspace.layers.reveal(items[0])
 
-func hold_frame(e):
-	pending_frame={"press":e.duplicate(),"roots":roots.duplicate()}
+func hold_frame():
+	pending_frame={"press":click_press,"roots":roots.duplicate()}
 	return true
 
 func explicit_frame(e):
@@ -668,7 +671,7 @@ func handle(e):
 			pending_frame={}
 			# Click-through on visible leaf; a stationary frame handle outside
 			# artwork simply retains the selection.
-			if valid(clicked):apply_click([clicked],e)
+			if valid(clicked):apply_click([clicked],click_press)
 			return true
 		if e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT and e.pressed:
 			# Recover if release was lost outside the canvas.
@@ -703,6 +706,7 @@ func handle(e):
 	if e.button_index!=1:return false
 	if e.pressed:
 		start=e.position
+		click_press=e.duplicate()
 		trace.clear()
 		picked_detail=detail(start,target_kind)
 		clicked=picked_detail[0] if not picked_detail.is_empty() else null
@@ -722,7 +726,7 @@ func handle(e):
 			var f=active_frame()
 			var data=f.layout(subject())
 			if f.hit(data,start)!=f.MOVE or (clicked and roots.any(func(n):return n==clicked or n.is_ancestor_of(clicked))):
-				return hold_frame(e)
+				return hold_frame()
 		trace.append(start)
 	elif not trace.is_empty():
 		trace.append(e.position)
@@ -732,7 +736,8 @@ func handle(e):
 		var result=hits(start,region(),e.alt_pressed or target_kind==4,target_kind) if area else ([clicked] if valid(clicked) else [])
 		trace.clear()
 		if area:result=result.filter(func(n):return not result.any(func(other):return n!=other and other.is_ancestor_of(n)))
-		apply_click(result,e,area)
+		# Click modifiers belong to mouse-down. Keep live modifiers for drags.
+		apply_click(result,e if area else click_press,area)
 		if not area and target_kind in [1,2,3]:select_shape(picked_detail)
 		# Selection target and gesture are independent. Repeat lasso or
 		# rectangle until the user explicitly chooses a different tool.

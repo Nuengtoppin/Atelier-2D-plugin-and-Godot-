@@ -42,6 +42,7 @@ var items={}
 var rows=[]
 var order=[]
 var selected=[]
+var reveal_target
 var signature=[]
 var commands=[]
 var context_groups={}
@@ -628,6 +629,12 @@ func close():
 func help_action(i,popup):
 	if i>=0 and i<popup.item_count:run(str(popup.get_item_metadata(i)))
 
+# Resolve the row after any pending rebuild. A regular refresh must respect
+# manual folding and scrolling, even while the child remains selected.
+func reveal(n):
+	reveal_target=n
+	schedule()
+
 func schedule():
 	if not alive or queued:return
 	queued=true
@@ -708,6 +715,15 @@ func refresh():
 		elif item.is_selected(0):item.deselect(0)
 	selected=requested.filter(func(n):return items.has(n))
 	apply_filter()
+	if is_instance_valid(reveal_target) and reveal_target in selected and list.is_visible_in_tree():
+		var row=items[reveal_target]
+		var parent=row.get_parent()
+		while parent and parent!=list.get_root():
+			parent.collapsed=false
+			parent=parent.get_parent()
+		list.set_selected(row,0)
+		list.scroll_to_item(row)
+	reveal_target=null
 	var first=selected[0] if selected.size()==1 else null
 	opacity.sync(first if requested.size()==1 else null)
 	fit_button.disabled=selected.is_empty()
