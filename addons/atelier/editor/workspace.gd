@@ -415,7 +415,11 @@ func run(id):
 			if id=="nodes":host.nodes.toggle.button_pressed=true
 			else:host.pen.enabled.button_pressed=true
 		"bones":host.toggle_gizmos()
-		"chain","joint","bind","pose":host.rig.select(["select","chain","joint","bind","pose"].find(id))
+		"chain","joint","bind","pose":
+			# Edit derives its canvas tool from the visible bottom page. An
+			# old FX page would otherwise keep consuming the next Rig click.
+			if host.edit_screen.active and pages.is_visible_in_tree():host.hide_bottom_panel()
+			host.rig.select(["select","chain","joint","bind","pose"].find(id))
 		"weights":show_page(host.weights.panel)
 		"fx":show_page(host.influences.panel)
 		"joins":show_page(host.joins)

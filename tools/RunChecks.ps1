@@ -99,6 +99,7 @@ Editor 'Drawing' '--workshop-drawing' 10
 Editor 'Polish' '--workshop-polish' 11 650 1
 Editor 'Input' '--tie-input-check' 25
 Editor 'Effects' '--effects-check' 13
+Editor 'RigWorkflow' '--rig-workflow-check' 4 850 0 'res://examples/Look/Studio.tscn' $false
 Editor 'Rig' '--rig-selection-check' 2 650 0 'res://Workshop.tscn' $false
 Editor 'Group' '--group-keys-check' 9
 Runtime 'GroupRuntime' 'group_keys_runtime_check.gd' 1

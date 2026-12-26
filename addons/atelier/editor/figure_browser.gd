@@ -186,9 +186,9 @@ func choose():
 	var id=browser.get_selected().get_metadata(0)
 	if id is Node:
 		if not locked() and is_instance_valid(id) and id.is_inside_tree():
-			host.focus(id)
-			if id is Bone2D:host.workspace.run("pose")
+			if id is Bone2D:host.rig.inspect_bone(id)
 			else:
+				host.focus(id)
 				host.workspace.layers.show()
 				host.workspace.layers.reveal(id)
 		return
