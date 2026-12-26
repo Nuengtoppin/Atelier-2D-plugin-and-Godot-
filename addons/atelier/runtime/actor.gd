@@ -34,7 +34,8 @@ func _ready():
 	last_error=motion.message
 	if last_error!="":push_warning(last_error)
 	for id in initial:
-		if initial[id].enabled:set_parameter(id,initial[id].value)
+		if initial[id].get("play_on_start",false):play_action(id)
+		elif initial[id].enabled:set_parameter(id,initial[id].value)
 	if play_base:motion.play_clip(clip_name,1.0,repeat_base)
 
 func controls():
@@ -56,7 +57,7 @@ func play_action(id:String,rate:float=1.0,loop:bool=false)->bool:
 
 func _get_property_list() -> Array[Dictionary]:
 	var props:Array[Dictionary]=[]
-	if not Engine.is_editor_hint() or not is_inside_tree():return props
+	if not is_inside_tree():return props
 	var defs=controls()
 	for id in defs:
 		var p=defs[id]
@@ -64,23 +65,55 @@ func _get_property_list() -> Array[Dictionary]:
 		props.append({"name":prefix+"hold","type":TYPE_BOOL,"usage":PROPERTY_USAGE_EDITOR})
 		props.append({"name":prefix+"value","type":TYPE_FLOAT,"hint":PROPERTY_HINT_RANGE,
 			"hint_string":str(p.lo)+","+str(p.hi)+",0.01","usage":PROPERTY_USAGE_EDITOR})
+		props.append({"name":prefix+"play_on_start","type":TYPE_BOOL,"usage":PROPERTY_USAGE_EDITOR})
 	return props
+
+# In the inspector these properties edit serialized defaults. During playback
+# value tracks drive the live cursor without changing those defaults.
+func _definition(id):
+	if not Engine.is_editor_hint() and is_node_ready():
+		return motion.actions.definitions.get(id) if is_instance_valid(motion) else null
+	return controls().get(id)
 
 func _get(property):
 	var key=str(property)
-	if not key.begins_with("game/"):return null
+	if not key.begins_with("game/") or key.get_slice_count("/")!=3:return null
 	var id=key.get_slice("/",1)
-	if key.ends_with("/hold"):return initial.get(id,{}).get("enabled",false)
-	return initial.get(id,{}).get("value",controls().get(id,{}).get("lo",0.0))
+	var p=_definition(id)
+	if p==null:return null
+	var item=initial.get(id,{})
+	var live=not Engine.is_editor_hint() and is_node_ready()
+	match key.get_slice("/",2):
+		"hold":return get_parameter(id)!=null if live else item.get("enabled",false)
+		"value":
+			var current=get_parameter(id) if live else null
+			return current if current!=null else item.get("value",p.lo)
+		"play_on_start":return item.get("play_on_start",false)
+	return null
 
 func _set(property,v):
 	var key=str(property)
-	if not key.begins_with("game/"):return false
+	if not key.begins_with("game/") or key.get_slice_count("/")!=3:return false
 	var id=key.get_slice("/",1)
-	var next=initial.duplicate(true)
-	var item=next.get(id,{"enabled":false,"value":controls().get(id,{}).get("lo",0.0)})
-	if key.ends_with("/hold"):item.enabled=v
-	else:item.value=v
+	var p=_definition(id)
+	if p==null:return false
+	var field=key.get_slice("/",2)
+	if not Engine.is_editor_hint() and is_node_ready():
+		match field:
+			"value":return set_parameter(id,v)
+			"hold":
+				if v==(get_parameter(id)!=null):return true
+				return set_parameter(id,initial.get(id,{}).get("value",p.lo)) if v else release_parameter(id)
+			_:return false
+	var item=initial.get(id,{"enabled":false,"value":p.lo}).duplicate()
+	match field:
+		"hold":item.enabled=v
+		"value":
+			if not is_finite(v):return false
+			item.value=clampf(v,p.lo,p.hi)
+		"play_on_start":item.play_on_start=v
+		_:return false
+	var next=initial.duplicate()
 	next[id]=item
 	initial=next
 	return true
