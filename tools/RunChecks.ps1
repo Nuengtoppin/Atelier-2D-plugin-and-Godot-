@@ -141,6 +141,10 @@ Editor 'Edit19Layout' '--edit19-layout-check' 9 1400 0 'res://examples/Sleeve/Sl
 Editor 'Edit19Activation' '--edit19-activation-check' 5 1400 0 'res://examples/Sleeve/SleeveStudio07.tscn' $false
 Editor 'Edit20Palette' '--edit20-palette-check' 7 1800 0 'res://examples/Sleeve/SleeveStudio07.tscn' $false
 Editor 'Edit21Inspector' '--edit21-inspector-check' 5 1800 0 'res://examples/Sleeve/SleeveStudio07.tscn' $false
+Editor 'LayerStack' '--layer-stack-check' 15 2000 0 'res://Workshop.tscn' $false
+Editor 'DrawOrderGroup' '--layer-draw-order-demo-check' 5 2000 0 'res://Workshop.tscn' $false
+Editor 'LayerRig' '--layer-rig-check' 5 2000 0 'res://examples/Sleeve/SleeveTemplate07.tscn' $false
+Runtime 'LayerRigRuntime' 'layer_rig_runtime_check.gd' 3
 Editor 'Edit22Library' '--edit22-library-check' 5 1800 0 'res://examples/Sleeve/SleeveStudio07.tscn' $false
 Runtime 'Edit22Runtime' 'edit22_library_runtime_check.gd' 3 1000
 Editor 'Edit23SceneLifecycle' '--edit23-scene-lifecycle-check' 3 1800 0 'res://examples/Sleeve/SleeveStudio07.tscn' $false

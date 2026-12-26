@@ -171,53 +171,60 @@ func influence(parent):
 		parent=parent.get_parent()
 	return result
 
-func place(node,dest,idx,local):
-	node.reparent(dest,false)
-	dest.move_child(node,idx)
-	node.transform=local
-	for n in [node]+node.find_children("*","Node2D",true,false):
-		if n is Layer:
-			n.rebase()
-			n.update_skin(true)
-	host.focus(node)
-	host.sync()
-	host.update_overlays()
+const LayerTree=preload("layer_tree_transaction.gd")
 
 func relocate(n,dest):
-	if not is_instance_valid(n) or not n is Layer or not is_instance_valid(dest) or not dest.is_inside_tree() or host.workspace.layers.protected(n,true) or host.workspace.layers.protected(dest):return false
-	var root=host.rig.root
-	if not is_instance_valid(root) or not root.is_ancestor_of(n) or (dest!=root and (not root.is_ancestor_of(dest) or not dest is Layer or dest is Art)):return false
-	var old=n.get_parent()
-	if dest==old or n==dest or n.is_ancestor_of(dest):return false
-	if dest.has_node(NodePath(n.name)) or absf(dest.global_transform.determinant())<0.000001:
-		hint.text=L10n.t("Проверьте имя рисунка и масштаб целевой папки.")
+	return relocate_layers([n],dest,false,false,not stacking.button_pressed)
+
+func relocate_layers(selection:Array,dest,group=false,ungroup=false,preserve_visual=true):
+	var e=host.workspace.layers
+	e.apply_selection()
+	e.refresh()
+	var transaction=LayerTree.new()
+	if not transaction.plan(e,selection,dest,group,ungroup,preserve_visual):
+		hint.text=transaction.problem
+		e.status.text=transaction.problem
+		transaction.abandon()
 		return false
-	if influence(old)!=influence(dest):
-		hint.text=L10n.t("Перенос изменит унаследованную сетку или кость. Перенесите папку с привязкой целиком.")
-		return false
-	# Insert at the nearest gap in preorder. Moving into another subtree
-	# may make preserving the order of rendered siblings impossible.
-	var idx=0
-	for child in dest.get_children():
-		if n.is_greater_than(child) and not child.is_ancestor_of(n):idx+=1
-		elif child.is_ancestor_of(n):
-			var before=false
-			for c in child.find_children("*","Node2D",true,false):
-				if c is Art and n.is_greater_than(c):before=true
-			if before:idx+=1
-	var boundary=dest if idx==0 else dest.get_child(idx-1)
-	if idx>0:
-		while boundary.get_child_count():boundary=boundary.get_child(-1)
-	if not stacking.button_pressed:
-		for c in root.find_children("*","Node2D",true,false):
-			if not c is Art or c==n or n.is_ancestor_of(c):continue
-			if n.is_greater_than(c)!=(boundary==c or boundary.is_greater_than(c)):
-				hint.text=L10n.t("Папка находится по другую сторону слоя ")+str(c.name)+L10n.t(". Выберите другую папку или разрешите смену порядка.")
-				return false
 	var h=host.get_undo_redo()
-	h.create_action(L10n.t("Перенести рисунок в папку"),UndoRedo.MERGE_DISABLE,root)
-	h.add_do_method(self,"place",n,dest,idx,dest.global_transform.affine_inverse()*n.global_transform)
-	h.add_undo_method(self,"place",n,old,n.get_index(),n.transform)
+	var title=L10n.pair("Сгруппировать слои","Group layers") if group else (L10n.pair("Разгруппировать слои","Ungroup layers") if ungroup else L10n.pair("Перенести слои","Move layers"))
+	h.create_action(title,UndoRedo.MERGE_DISABLE,transaction.scene)
+	if transaction.created:h.add_do_reference(transaction.created)
+	if transaction.removed:h.add_undo_reference(transaction.removed)
+	h.add_do_method(self,"apply_layer_transaction",transaction,true)
+	h.add_undo_method(self,"apply_layer_transaction",transaction,false)
 	h.commit_action()
 	return true
 
+func apply_layer_transaction(t,forward):
+	var e=host.workspace.layers
+	var add_group=t.created if forward else t.removed
+	var del_group=t.removed if forward else t.created
+	if add_group:
+		t.group_parent.add_child(add_group)
+		add_group.owner=t.scene
+		t.group_parent.move_child(add_group,t.group_index)
+	for n in t.moved:
+		var dest=t.future_parents[n] if forward else t.original_parents[n]
+		if n.get_parent()!=dest:n.reparent(dest,false)
+		n.owner=t.scene
+		n.transform=t.future_local[n] if forward else t.original_local[n]
+	if not forward:
+		var ordered=t.moved.duplicate()
+		ordered.sort_custom(func(a,b):
+			return t.original_indices[a]<t.original_indices[b] if t.original_parents[a]==t.original_parents[b] else t.original_parents[a].is_greater_than(t.original_parents[b]))
+		for n in ordered:n.get_parent().move_child(n,t.original_indices[n])
+	if del_group:del_group.get_parent().remove_child(del_group)
+	for n in t.new_z:n.z_index=t.new_z[n] if forward else t.old_z[n]
+	for row in t.edits:row[0].set(row[1],row[3] if forward else row[2])
+	for row in t.tracks:row[0].track_set_path(row[1],row[3] if forward else row[2])
+	for n in t.moved:
+		for child in [n]+n.find_children("*","Node2D",true,false):
+			if child is Layer:
+				child.rebase()
+				child.update_skin(true)
+	host.picking.select_nodes([add_group] if add_group else t.moved)
+	host.sync()
+	host.update_overlays()
+	e.schedule()
+	e.status.text=L10n.pair("Слои перенесены. Контуры и мировые координаты сохранены.","Layers moved. Curves and world coordinates preserved.")

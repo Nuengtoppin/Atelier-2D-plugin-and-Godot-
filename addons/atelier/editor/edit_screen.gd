@@ -1043,6 +1043,7 @@ func route(e):
 		return false
 	if locked:return false
 	if e is InputEventKey and e.pressed and not e.echo:
+		if mode in ["pick","marquee","lasso"] and canvas.has_focus() and not gesture_active() and host.workspace.layers.group_shortcut(e):refresh();return true
 		# Alt+N belongs to Godot's Animation dock. Use the focused canvas only.
 		if (e.keycode==KEY_N or e.physical_keycode==KEY_N) and e.get_modifiers_mask()==0 and canvas.has_focus() and not gesture_active():
 			choose("nodes")

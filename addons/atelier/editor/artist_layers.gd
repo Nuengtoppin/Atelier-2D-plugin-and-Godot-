@@ -53,6 +53,10 @@ const RenamePlan=preload("layer_rename.gd")
 const RENAME=901
 const FRONT=902
 const BACK=903
+const GROUP_LAYERS=904
+const UNGROUP_LAYERS=905
+const DRAW_ORDER_GROUP=906
+const DrawOrderGroup=preload("draw_order_group.gd")
 var rename_dialog=ConfirmationDialog.new()
 var rename_field=LineEdit.new()
 var rename_error=Label.new()
@@ -63,13 +67,20 @@ func add_layer_commands(menu):
 	menu.add_item(L10n.pair("Переименовать…  F2","Rename…  F2"),RENAME)
 	menu.add_item(L10n.pair("На передний план","Bring to front"),FRONT)
 	menu.add_item(L10n.pair("На задний план","Send to back"),BACK)
+	menu.add_item(L10n.pair("Сгруппировать  Ctrl+G","Group  Ctrl+G"),GROUP_LAYERS)
+	menu.add_item(L10n.pair("Разгруппировать  Ctrl+Shift+G","Ungroup  Ctrl+Shift+G"),UNGROUP_LAYERS)
+	menu.add_check_item(L10n.pair("Папка как один слой","Folder as a single layer"),DRAW_ORDER_GROUP)
+	var current=EditorInterface.get_selection().get_selected_nodes()
+	var index=menu.get_item_index(DRAW_ORDER_GROUP)
+	menu.set_item_checked(index,current.size()==1 and current[0].has_meta(DrawOrderGroup.KEY))
 	menu.add_separator()
 
 func setup_layer_commands():
 	add_layer_commands(edit_more.get_popup())
 	edit_more.get_popup().id_pressed.connect(on_command)
+	edit_more.get_popup().about_to_popup.connect(refresh_order_group_menu)
 	list.gui_input.connect(layer_key)
-	list.item_activated.connect(activate_name)
+	list.item_activated.connect(activate_layer)
 	list.set_drag_forwarding(drag_layer,can_drop_layer,drop_layer)
 	rename_dialog.title=L10n.pair("Переименовать слой","Rename layer")
 	rename_dialog.ok_button_text=L10n.pair("Переименовать","Rename")
@@ -88,10 +99,59 @@ func setup_layer_commands():
 	box.add_child(rename_dialog)
 
 func layer_key(e):
+	if e is InputEventKey and group_shortcut(e):
+		list.accept_event()
+		return
 	if e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_F2 and not e.get_modifiers_mask():
 		list.accept_event()
 		activate_name()
 
+func group_shortcut(e)->bool:
+	if not e.pressed or e.echo or e.keycode!=KEY_G or not e.is_command_or_control_pressed() or e.alt_pressed:return false
+	group_selection(e.shift_pressed)
+	return true
+
+func refresh_order_group_menu():
+	var menu=edit_more.get_popup()
+	var index=menu.get_item_index(DRAW_ORDER_GROUP)
+	var current=EditorInterface.get_selection().get_selected_nodes()
+	var folder=current[0] if current.size()==1 else null
+	menu.set_item_disabled(index,not (folder is Layer and not folder is Art))
+	menu.set_item_checked(index,is_instance_valid(folder) and folder.has_meta(DrawOrderGroup.KEY))
+
+func toggle_draw_order_group():
+	var folder=layer_target()
+	var plan=DrawOrderGroup.plan(self,folder)
+	if not plan.has("changes"):
+		status.text=plan.get("why",L10n.pair("Выберите группу.","Select a group."))
+		return false
+	var h=host.get_undo_redo()
+	h.create_action(L10n.pair("Папка как один слой","Folder as single layer"),UndoRedo.MERGE_DISABLE,scene)
+	for n in plan.changes:
+		h.add_do_property(n,"z_index",plan.changes[n])
+		h.add_undo_property(n,"z_index",n.z_index)
+	h.add_do_method(folder,"set_meta",DrawOrderGroup.KEY,plan.meta)
+	h.add_undo_method(folder,"set_meta",DrawOrderGroup.KEY,folder.get_meta(DrawOrderGroup.KEY,null) if folder.has_meta(DrawOrderGroup.KEY) else null)
+	h.commit_action()
+	status.text=plan.notice
+	refresh()
+	if plan.meta!=null and items.has(folder):items[folder].collapsed=true
+	return true
+
+func group_selection(ungroup=false):
+	apply_selection()
+	var chosen=EditorInterface.get_selection().get_selected_nodes()
+	if chosen.is_empty():return false
+	return host.tree_tools.relocate_layers(Array(chosen),null,not ungroup,ungroup)
+
+func activate_layer():
+	var row=list.get_selected()
+	if row and list.get_selected_column()==0:
+		var n=row.get_metadata(0)
+		if is_instance_valid(n) and is_folder(n):
+			row.collapsed=not row.collapsed
+			return
+	activate_name()
 func activate_name():
 	if list.get_selected_column()==0:begin_rename.call_deferred()
 
@@ -180,46 +240,56 @@ func send_to_edge(direction):
 			return
 	status.text=L10n.pair("Достигнут предел Z. Измените Z группы вручную.","Z limit reached. Review the parent Z in Inspector.")
 
-# Drag only across a single visible sibling. Reuse the checked swap and
-# refuse if it would require editing any third layer.
+# Drag a visible selection block across siblings, not just one neighbor.
+const LayerStack=preload("layer_stack.gd")
+
 func drag_layer(pos):
 	var item=list.get_item_at_position(pos)
 	if not item or list.get_column_at_position(pos)!=0 or layer_filter.text!="":return null
+	apply_selection()
 	var n=item.get_metadata(0)
-	if not n is Art or not item.is_selected(0) or layer_problem(n)!="":return null
+	if not item.is_selected(0) or layer_problem(n)!="":return null
+	var picked=EditorInterface.get_selection().get_selected_nodes().filter(func(a):return items.has(a))
+	if picked.is_empty() or n not in picked:return null
+	for a in picked:
+		if layer_problem(a)!="":return null
 	var label=Label.new()
-	label.text=str(n.name)
+	label.text=str(n.name) if picked.size()==1 else L10n.pair("Слоёв: ","Layers: ")+str(picked.size())
 	list.set_drag_preview(label)
-	return {"atelier_neighbor":n}
+	return {"atelier_layers":picked,"scene":scene}
 
 func drop_plan(pos,data):
-	if not data is Dictionary or not data.has("atelier_neighbor") or layer_filter.text!="":return {}
-	var n=data.atelier_neighbor
-	if not n is Art or not is_instance_valid(n) or n!=host.chosen or layer_problem(n)!="" or scene!=EditorInterface.get_edited_scene_root():return {}
+	if not data is Dictionary or not data.has("atelier_layers") or layer_filter.text!="":return {}
+	if data.scene!=scene or scene!=EditorInterface.get_edited_scene_root():return {}
+	var picked=data.atelier_layers
+	if picked.is_empty():return {}
+	for n in picked:
+		if not is_instance_valid(n) or not items.has(n) or not items[n].is_selected(0) or layer_problem(n)!="":return {}
 	var item=list.get_item_at_position(pos)
-	if not item or not items.has(n) or not items[n].is_visible_in_tree():return {}
-	var other=item.get_metadata(0)
-	if not is_instance_valid(other) or not other is Art or other.get_parent()!=n.get_parent() or not item.is_visible_in_tree():return {}
-	var direction=order.find(other)-order.find(n)
-	if absi(direction)!=1 or list.get_drop_section_at_position(pos)!=direction:return {}
-	var neighbor=items[n].get_next_visible() if direction==1 else items[n].get_prev_visible()
-	if item!=neighbor:return {}
-	var plan=stack_plan(n,direction)
-	if not plan.has("changes") or plan.changes.keys().any(func(a):return a!=n and a!=other):return {}
-	return plan
+	if not item or not item.is_visible_in_tree():return {}
+	var target=item.get_metadata(0)
+	var section=list.get_drop_section_at_position(pos)
+	if not is_instance_valid(target):return {}
+	if section==0:
+		if not is_folder(target) or protected(target) or picked.any(func(n):return n==target or n.is_ancestor_of(target) or n.get_parent()==target):return {}
+		var figure=target.figure if target is Layer else target
+		if picked.any(func(n):return not n is Layer or n.figure!=figure):return {"why":L10n.pair("Перенос только внутри одной Figure.","Move within one Figure only.")}
+		return {"reparent":picked,"destination":target}
+	return LayerStack.plan(self,picked,target,section>0)
 
 func can_drop_layer(pos,data):
-	if not data is Dictionary or not data.has("atelier_neighbor"):return false
-	list.drop_mode_flags=Tree.DROP_MODE_INBETWEEN
-	var valid=not drop_plan(pos,data).is_empty()
-	if not valid:
-		status.text=L10n.pair("Только сосед в той же папке со свободным Z. Для края используйте «…».","Drop across one sibling with free Z. Use … for front/back.")
-	return valid
+	if not data is Dictionary or not data.has("atelier_layers"):return false
+	list.drop_mode_flags=Tree.DROP_MODE_INBETWEEN|Tree.DROP_MODE_ON_ITEM
+	var plan=drop_plan(pos,data)
+	if not plan.has("changes") and not plan.has("reparent"):
+		status.text=plan.get("why",L10n.pair("Перетащите между слоями или на папку.","Drop between layers or onto a folder."))
+	return plan.has("changes") or plan.has("reparent")
 
 func drop_layer(pos,data):
 	if not alive:return
 	var plan=drop_plan(pos,data)
-	if not plan.is_empty():apply_order(plan)
+	if plan.has("changes"):apply_order(plan)
+	elif plan.has("reparent"):host.tree_tools.relocate_layers(plan.reparent,plan.destination)
 
 func toolbar(plugin):
 	host=plugin
@@ -529,7 +599,7 @@ func refresh():
 	var requested=EditorInterface.get_selection().get_selected_nodes()
 	var identity=rows.map(func(row):
 		var n=row[0]
-		return [n,row[1],str(n.name),rank.get(n,99999),n.is_visible_in_tree(),n.visible,effective_locked(n),n.get_meta("_edit_lock_",false),depth(n,{})])
+		return [n,row[1],str(n.name),rank.get(n,99999),n.is_visible_in_tree(),n.visible,effective_locked(n),n.get_meta("_edit_lock_",false),depth(n,{}),n.has_meta(DrawOrderGroup.KEY)])
 	syncing=true
 	if not same or identity!=signature:
 		var old={}
@@ -546,6 +616,7 @@ func refresh():
 			layer_icons.update(item,n)
 			tint=list.get_theme_color("font_color")
 		item.set_icon_modulate(0,host.picking.selection_color() if highlighted else tint)
+		item.set_custom_color(0,host.picking.selection_color() if highlighted else (Color("8593a6") if not n.is_visible_in_tree() else list.get_theme_color("font_color")))
 		if n in requested:
 			if not item.is_selected(0):item.select(0)
 		elif item.is_selected(0):item.deselect(0)
@@ -601,13 +672,13 @@ func build_group(parent,tree_parent,children,rank,old):
 		var item=list.create_item(tree_parent)
 		item.set_metadata(0,n)
 		var linked=SceneLink.root(n,scene)!=null
-		item.set_text(0,str(n.name)+(L10n.t(" · экземпляр") if linked else ""))
+		item.set_text(0,str(n.name)+(L10n.t(" · экземпляр") if linked else (L10n.pair(" · один слой"," · single layer") if n.has_meta(DrawOrderGroup.KEY) else "")))
 		item.set_icon(0,host.workspace.icon("PackedScene" if linked else ("Curve2D" if n is Art else "Folder")))
 		var tip=L10n.t("Рисунок · порядок ")+str(order.find(n)+1)+" · Z "+str(depth(n,{})) if n is Art else L10n.t("Группа рисунков (не меняет родителей Godot)")
 		if linked:tip=L10n.t("Связанный экземпляр · ")+n.scene_file_path+L10n.t(" · правка внутри исходной сцены")
 		if not n.is_visible_in_tree():tip+=L10n.t(" · скрыт")
 		if effective_locked(n):tip+=L10n.t(" · защищён")
-		tip+=L10n.pair(" · F2 или двойной щелчок — переименовать"," · F2 or double-click to rename")
+		tip+=L10n.pair(" · F2 или двойной щелчок — переименовать"," · F2 or double-click to rename") if n is Art else L10n.pair(" · Двойной щелчок — раскрыть / свернуть; F2 — имя"," · Double-click to expand/collapse; F2 to rename")
 		if n is Art and not linked:item.set_metadata(1,tip)
 		else:item.set_tooltip_text(0,tip)
 		item.set_selectable(1,false)
@@ -850,6 +921,9 @@ func show_context(overlap=[],overlap_pos=Vector2.ZERO,overlap_alt=false,from_lay
 	context.popup(Rect2i(Vector2i(host.get_tree().root.get_mouse_position()),Vector2i.ZERO))
 
 func on_command(id):
+	if id==DRAW_ORDER_GROUP:toggle_draw_order_group();return
+	if id==GROUP_LAYERS:group_selection();return
+	if id==UNGROUP_LAYERS:group_selection(true);return
 	if id==RENAME:begin_rename.call_deferred();return
 	if id in [FRONT,BACK]:send_to_edge(-1 if id==FRONT else 1);return
 	if id>=1000 and id-1000<commands.size():run(commands[id-1000])
@@ -1178,12 +1252,29 @@ func shift_layer(direction):
 	apply_order(plan)
 
 func apply_order(plan):
+	var active_groups=[]
+	for n in plan.changes:
+		for folder in DrawOrderGroup.affected_groups(n):
+			if folder not in active_groups:active_groups.append(folder)
+	if active_groups.size()>1:
+		status.text=L10n.pair("Переставляйте активные группы по одной.","Reorder active draw-order groups one at a time.")
+		return
+	var updated={}
+	if active_groups.size()==1:
+		updated=DrawOrderGroup.track_order(active_groups[0],plan.changes)
+		if updated.is_empty():
+			status.text=L10n.pair("Прежний Z изменён извне. Сначала восстановите его.","Saved Z changed externally. Restore it first.")
+			return
 	var h=host.get_undo_redo()
 	h.create_action(L10n.t("Художественный порядок Atelier"),UndoRedo.MERGE_DISABLE,scene)
 	for n in plan.changes:
 		if n.z_index==plan.changes[n]:continue
 		h.add_do_property(n,"z_index",plan.changes[n])
 		h.add_undo_property(n,"z_index",n.z_index)
+	if not updated.is_empty():
+		var f=active_groups[0]
+		h.add_do_method(f,"set_meta",DrawOrderGroup.KEY,updated)
+		h.add_undo_method(f,"set_meta",DrawOrderGroup.KEY,f.get_meta(DrawOrderGroup.KEY))
 	h.commit_action()
 	status.text=L10n.t("Порядок изменён. Родители, кости и контуры остались прежними.")
 	schedule()
