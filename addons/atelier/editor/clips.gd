@@ -261,6 +261,8 @@ func clear_parameter_preview():
 	host.workspace.desk.schedule()
 
 func stop():
+	# Cancel an unfinished pad drag before restoring its pre-preview values.
+	if host.workspace.desk.pairs.drag.get("timeline",false):host.workspace.desk.pairs.cancel()
 	clear_parameter_preview()
 	pad.drag=""
 	pad.selected=-1

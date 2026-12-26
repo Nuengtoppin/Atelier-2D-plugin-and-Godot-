@@ -314,7 +314,8 @@ func setup(plugin):
 		refresh())
 	resume_key_button=button(key_bar,L10n.t("К ключу"),func():host.workspace.resume_key();refresh())
 	for spec in [["motors",L10n.t("Моторчики")],["clips",L10n.t("Клипы времени")],["xy",L10n.t("Поле XY")]]:mode_button(key_bar,spec[0],spec[1])
-	end_motion_button=button(key_bar,L10n.t("К основе · выход"),func():leave_motion();refresh())
+	end_motion_button=button(key_bar,L10n.pair("Выйти из просмотра","Exit preview"),leave_motion)
+	end_motion_button.tooltip_text=L10n.pair("Вернуть рисунок и закрыть режим движения. Esc на холсте.","Restore the drawing and leave motion editing. Esc on the canvas.")
 	# Exit routes must remain reachable even if the user browses another
 	# palette during a held key or preview.
 	for exit_button in [end_key_button,resume_key_button,end_motion_button]:exit_button.reparent(exits)
@@ -710,16 +711,24 @@ func motion_protected(id=""):
 func leave_motion():
 	if motion_exiting or not motion_visible():return
 	motion_exiting=true
+	host.workspace.desk.pairs.cancel()
+	host.workspace.desk.stop_xy()
 	host.clips.pad.drag=""
 	host.clips.pad.selected=-1
 	host.clips.lane.cancel()
 	host.motors.graph.hide()
 	host.motors.stop()
 	host.clips.stop()
+	# Visibility alone is not a mode switch. A dock can stay visible or
+	# reopen with its last tab, which would put the editor back in Motion.
 	host.hide_bottom_panel()
+	host.workspace.pages.current_tab=host.pen.panel.get_index()
 	mode="pick"
 	host.picking.mode="pick"
+	if category=="motion":show_category("draw",false)
 	motion_exiting=false
+	host.workspace.desk.schedule()
+	refresh()
 	host.redraw_atelier()
 
 func gesture_active():
@@ -976,9 +985,8 @@ func refresh():
 		pen_hint.text=host.pen.hint.text
 		pen_hint.tooltip_text=pen_hint.text
 	info.text=(str(host.chosen.name)+" · " if is_instance_valid(host.chosen) else "")+node.info.text if mode=="nodes" else L10n.t("%d объектов · колесо масштаб · СКМ панорама")%host.picking.roots.size()
-	notice.text=(L10n.t("Просмотр движения · редактируйте дорожки, значения или поле XY. К основе · выход — восстановить рисунок.") if motion_visible() else (L10n.t("Групповой ключ: запишите или отмените черновик; затем Завершить.") if host.group_keys.active else (L10n.t("Ключ формы: правьте ненулевую позу; В основу завершает режим.") if host.keys.editing() else L10n.t("Ключ удержан или открыт предпросмотр. Здесь только просмотр."))) if locked else (L10n.t("FK предпросмотр · изменения не записаны. Применить или сбросить; смена режима/сцены и сохранение сбрасывают.") if preview else L10n.t("Общий проект и история · Перо, примитивы, узлы, связь с узлом, цепь, rest, привязка и FK. Warp, сетка, связи и температуры, стыки, AutoPatch, поверхность, ключи формы и общие параметры. Моторчики, клипы и поле XY используют общие дорожки и предпросмотр. Мягкий контур пока 2D.")))
+	notice.text=(L10n.pair("Стоп оставляет клип открытым. Для правки рисунка выйдите из просмотра.","Stop keeps the clip open. Exit preview to edit artwork.") if motion_visible() else (L10n.t("Групповой ключ: запишите или отмените черновик; затем Завершить.") if host.group_keys.active else (L10n.t("Ключ формы: правьте ненулевую позу; В основу завершает режим.") if host.keys.editing() else L10n.t("Ключ удержан или открыт предпросмотр. Здесь только просмотр."))) if locked else (L10n.t("FK предпросмотр · изменения не записаны. Применить или сбросить; смена режима/сцены и сохранение сбрасывают.") if preview else L10n.t("Общий проект и история · Перо, примитивы, узлы, связь с узлом, цепь, rest, привязка и FK. Warp, сетка, связи и температуры, стыки, AutoPatch, поверхность, ключи формы и общие параметры. Моторчики, клипы и поле XY используют общие дорожки и предпросмотр. Мягкий контур пока 2D.")))
 	notice.tooltip_text=notice.text
-	if motion_visible():notice.text=L10n.t("Пробный просмотр   ·   «К основе» вернёт исходную позу")
 	if not locked and not preview:notice.text=L10n.t("%d объектов · колесо — масштаб · СКМ — панорама")%host.picking.roots.size()
 	if SceneLink.selected(EditorInterface.get_edited_scene_root()):
 		notice.text=L10n.t("Связанный экземпляр · откройте оригинал или сделайте независимым (ПКМ / Библиотека)")

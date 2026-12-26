@@ -84,7 +84,7 @@ func enabled_changed(on):
 
 func activate(id):
 	var w=host.workspace
-	if host.edit_screen.active and host.edit_screen.motion_visible() and id in ["motors","clips","xy","keys"]:
+	if host.edit_screen.active and host.edit_screen.motion_visible() and id in ["motors","clips","xy","keys","group_keys"]:
 		host.edit_screen.leave_motion()
 	if id=="fx" and (host.keys.editing() or w.key_held()):
 		w.run("fx")
@@ -617,12 +617,13 @@ func shared_targets(control):
 		if a is Art and a.figure==root and a.parameters.has(str(control.get_meta(Param.ID,""))):result.append(a)
 	return result
 
-func shared_ok(control):
+func shared_ok(control,navigate=false):
 	if not is_instance_valid(control) or not control.is_inside_tree() or host.workspace.layers.protected(control):return false
 	var root=Param.source_figure(control)
 	var scene=EditorInterface.get_edited_scene_root()
 	if not is_instance_valid(scene) or not scene.is_ancestor_of(control) or not is_instance_valid(root) or root!=shared_current_figure() or Param.find_source(root,str(control.get_meta(Param.ID,"")))!=control:return false
-	if host.workspace.key_held() or host.keys.editing() or host.motors.is_visible_in_tree() or host.clips.is_visible_in_tree():return false
+	if host.workspace.key_held() or host.keys.editing():return false
+	if host.edit_screen.motion_visible() and not (navigate and host.edit_screen.active):return false
 	if host.group_keys.active:return host.group_keys.bone==control and not host.group_keys.pending() and host.group_keys.drag.is_empty()
 	return not shared_targets(control).any(func(a):return host.workspace.layers.protected(a))
 
@@ -632,6 +633,8 @@ func shared_edit(control):
 	if host.group_keys.active:
 		if host.group_keys.bone==control:host.workspace.run("group_keys")
 		return
+	if not shared_ok(control,true):return
+	if host.edit_screen.motion_visible():host.edit_screen.leave_motion()
 	if not shared_ok(control):return
 	host.workspace.run("group_keys")
 	var g=host.group_keys
@@ -742,7 +745,7 @@ func refresh_shared():
 		var count=shared_targets(n).size()
 		controls[0].text=n.parameter_title+" ("+str(count)+")"
 		controls[0].tooltip_text=controls[0].text+" · "+L10n.t("Открыть все рисунки этого параметра")
-		controls[0].disabled=not shared_ok(n) and not (host.group_keys.active and host.group_keys.bone==n)
+		controls[0].disabled=not shared_ok(n,true) and not (host.group_keys.active and host.group_keys.bone==n)
 		controls[1].editable=shared_ok(n)
 		controls[1].set_value_no_signal(n.value)
 		controls[2].text=n.caption()
@@ -753,7 +756,8 @@ func refresh_shared():
 		controls[4].tooltip_text=controls[4].text
 
 func can_new_shared():
-	if host.group_keys.active or host.workspace.key_held() or host.keys.editing() or host.motors.is_visible_in_tree() or host.clips.is_visible_in_tree():return false
+	if host.group_keys.active or host.workspace.key_held() or host.keys.editing():return false
+	if not host.edit_screen.active and host.edit_screen.motion_visible():return false
 	return not host.group_keys.candidates(EditorInterface.get_selection().get_selected_nodes()).is_empty()
 
 func new_shared():
@@ -786,10 +790,10 @@ func scale_tip(n):
 
 func update_shared_menu(popup,n):
 	var ok=shared_ok(n)
-	popup.set_item_disabled(0,not ok)
+	popup.set_item_disabled(0,not shared_ok(n,true))
 	popup.set_item_disabled(1,not ok or not can_new_shared())
 	popup.set_item_disabled(2,not ok or shared_targets(n).is_empty())
-	popup.set_item_disabled(3,not ok or host.group_keys.active)
+	popup.set_item_disabled(3,not shared_ok(n,true) or host.group_keys.active)
 	popup.set_item_checked(4,is_pinned(n))
 	popup.set_item_disabled(5,not ok or host.group_keys.active)
 	popup.set_item_disabled(6,not ok or host.group_keys.active)
@@ -800,6 +804,8 @@ func shared_command(i,n):
 	if i==4:
 		toggle_pin(n)
 		return
+	if i in [0,3] and host.edit_screen.motion_visible() and shared_ok(n,true):
+		host.edit_screen.leave_motion()
 	if not shared_ok(n):return
 	match i:
 		0:shared_edit(n)

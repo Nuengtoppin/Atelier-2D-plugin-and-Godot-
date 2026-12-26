@@ -85,7 +85,10 @@ func refresh():
 		var path=str(f.get_path_to(n))
 		paths.append(path)
 		target.add_item(str(path))
-		if path==previous or (previous==null and n==ui.host.chosen) or n==pending_parameter:target.select(paths.size()-1)
+		# An explicit Animate request wins over the previous row, in either node order.
+		if is_instance_valid(pending_parameter):
+			if n==pending_parameter:target.select(paths.size()-1)
+		elif path==previous or (previous==null and n==ui.host.chosen):target.select(paths.size()-1)
 	pending_parameter=null
 	options()
 

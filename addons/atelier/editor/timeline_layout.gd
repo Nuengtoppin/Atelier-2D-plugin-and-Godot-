@@ -12,6 +12,7 @@ var fold=Button.new()
 var stamp=Label.new()
 var active_track=Label.new()
 var transport=[]
+var exit_button:Button
 var nav
 var row_for_channels
 var scale=1.0
@@ -67,6 +68,9 @@ func arrange(panel,management,playback,keys):
 		b.custom_minimum_size.x=29*scale
 		b.focus_mode=Control.FOCUS_NONE
 		b.tooltip_text={"◀":L10n.t("Воспроизвести назад"),"▶":L10n.t("Воспроизвести"),L10n.t("Пауза"):L10n.t("Пауза"),L10n.t("К основе"):L10n.t("Остановить и вернуть исходную позу")}[text]
+	transport[3].text=L10n.pair("Стоп","Stop")
+	transport[3].tooltip_text=L10n.pair("Сбросить пробную позу и оставить клип открытым","Reset the preview pose and keep the clip open")
+	exit_button=tool(L10n.pair("Выйти","Exit"),L10n.pair("Закрыть клип и вернуться к рисунку","Close the clip and return to the drawing"),ui.host.edit_screen.leave_motion)
 	tool("+1",L10n.t("Следующий кадр"),step.bind(1))
 	ui.loop.reparent(header)
 	icon(ui.loop,"Loop",L10n.t("Повторять клип"))
