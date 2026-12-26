@@ -90,7 +90,9 @@ static func check(host):
 	for f in 600:
 		await tree.process_frame
 		if EditorInterface.get_edited_scene_root()!=null:break
-	for i in 25:await tree.process_frame
+	# open_workshop switches tools after 45 frames. Let its deferred
+	# selection bootstrap finish before deliberately clearing the native tree.
+	for i in 60:await tree.process_frame
 	EditorInterface.set_main_screen_editor("2D")
 	var w=host.workspace
 	var l=w.layers
@@ -129,7 +131,7 @@ static func check(host):
 	EditorInterface.get_selection().clear()
 	await tree.process_frame
 	host.sync()
-	assert(host.chosen==null and host.rig.root==unit.get_parent())
+	assert(host.chosen==null and host.rig.root==unit.get_parent(),str([host.chosen,host.rig.root,unit.get_parent(),EditorInterface.get_selection().get_selected_nodes()]))
 	# The editor may recenter its viewport between these frames on a new
 	# project layout. Click the same world location, not stale screen pixels.
 	cap_xy=at(cap,Vector2(208,70))

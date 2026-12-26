@@ -21,6 +21,10 @@ From PowerShell, run `./tools/ArtistDemo.ps1 -Godot <path-to-Godot>` for a fresh
 
 В локальной сборке запустите `./tools/ArtistDemo.ps1 -Godot <путь-к-Godot>`. В копии откроется Studio. Нажмите F5, чтобы проверить [голову и взгляд](examples/Look/README.md). Для [ромашки с ригом](examples/Daisy/README.md) добавьте `-Example Daisy`.
 
+For [Keyforms](examples/Keyforms/README.md) add `-Example Keyforms`. Try Blink, pupil offset and Turn in the game. In Edit, use **Publish / Update animations** to export a named clip to an [AnimationLibrary](docs/runtime-actor.md).
+
+Для проверки обоих глаз, смещения зрачка и поворота с бликом добавьте `-Example Keyforms`. [Пошаговый пример](examples/Keyforms/README.md) включает публикацию клипов для AnimationPlayer и AnimationTree.
+
 ## Open artwork in this development build
 
 In **Edit → File**, choose **[Open File…](docs/open-artwork.md)** for a new tab or **Open as Project…** for a separate, portable Godot project. Keep drawing in Atelier, then use **Export PNG…** or flatten a copy into a single image layer.

@@ -372,6 +372,38 @@ func anchors(shape):
 
 const LineSkin=preload("line_skin.gd")
 
+# Drawing channels use the same signed scalar sampling as Warp and relief.
+# The bind frame maps shape coordinates to axes centered on the shared pivot.
+# Never write the Node2D transform (owned by the rig) or source Curve2D.
+const DRAWING = {"drawing_x":0.0,"drawing_y":0.0,"drawing_rotation":0.0,"drawing_scale_x":1.0,"drawing_scale_y":1.0}
+
+func drawing_frame():
+	if preview_channels.has("drawing_frame"):return preview_channels.drawing_frame
+	if not parameter_outputs.has("drawing_x"):return null
+	for entry in parameters.values():
+		var channel=entry.get("channels",{}).get("drawing_x",{})
+		if channel.has("frame"):return channel.frame
+	return null
+
+func drawing_transform():
+	var frame=drawing_frame()
+	if frame==null:return Transform2D.IDENTITY
+	var pos=Vector2(parameter_value("drawing_x",0),parameter_value("drawing_y",0))
+	var angle=parameter_value("drawing_rotation",0)
+	var size=Vector2(parameter_value("drawing_scale_x",1),parameter_value("drawing_scale_y",1))
+	if pos==Vector2.ZERO and angle==0 and size==Vector2.ONE:return Transform2D.IDENTITY
+	return frame.affine_inverse()*Transform2D(angle,size,0,pos)*frame
+
+func drawing_curve(curve):
+	var xf=drawing_transform()
+	if xf==Transform2D.IDENTITY:return curve
+	var result=curve.duplicate()
+	for i in curve.point_count:
+		result.set_point_position(i,xf*curve.get_point_position(i))
+		result.set_point_in(i,xf.basis_xform(curve.get_point_in(i)))
+		result.set_point_out(i,xf.basis_xform(curve.get_point_out(i)))
+	return result
+
 func base_anchors(shape):
 	var bones=LineSkin.available(self,shape)
 	var result=PackedVector2Array()
@@ -379,8 +411,15 @@ func base_anchors(shape):
 	var skin=skin_owner()
 	var xf=Transform2D.IDENTITY
 	if skin:xf=skin.global_transform.affine_inverse()*global_transform*shape.matrix
+	var drawing=drawing_transform()
+	# Cubic keys belong to the drawing. Independent post-pose offsets
+	# (e.g. Look's Head and Gaze) stay in the surrounding coordinate frame.
+	var cubic=PackedVector2Array()
+	if drawing!=Transform2D.IDENTITY and not skin and not effects and not FX.has_contact(self):
+		cubic=PoseTangents.cubic_offsets(self,shape)
 	for i in result.size():
-		var p=shape.curve.get_point_position(i)
+		var p=drawing*shape.curve.get_point_position(i)
+		if not cubic.is_empty():p+=drawing.basis_xform(cubic[i])-cubic[i]
 		if skin and skin.field.valid and absf(xf.determinant())>0.000001:
 			var projected=xf.affine_inverse()*skin.field.map(xf*p)
 			p=LineSkin.position(bones,skin.field,xf,p,projected,i) if bones else projected
@@ -523,7 +562,7 @@ func raw_posed_contour(shape,marks=null,override_delta=null):
 			delta=delta.duplicate()
 			for i in pose_draft.delta:delta[i]+=pose_draft.delta[i]
 	delta=delta.duplicate()
-	c=keyform_curve(shape,c,delta)
+	c=drawing_curve(keyform_curve(shape,c,delta))
 	var changed=false
 	for v in delta:
 		if not v.is_zero_approx():
@@ -747,7 +786,7 @@ func rendered_contour(shape,marks,screen_xf:Transform2D)->PackedVector2Array:
 	if pose_draft.get("shape")==shape and not pose_draft.delta.is_empty():
 		delta=delta.duplicate()
 		for i in delta.size():delta[i]+=pose_draft.delta[i]
-	c=keyform_curve(shape,c,delta)
+	c=drawing_curve(keyform_curve(shape,c,delta))
 	var out:=PackedVector2Array()
 	var n:int=c.point_count
 	if n<2 or delta.size()!=n:return contour(shape,marks)

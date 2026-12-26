@@ -54,6 +54,8 @@ var token=""
 var drafts={}
 var handles={}
 var tools=preload("keyform_tools.gd").new()
+const Drawing=preload("keyform_transform.gd")
+var scope=OptionButton.new()
 var first_key=Button.new()
 var hold=CheckBox.new()
 var corner_button=Button.new()
@@ -146,6 +148,11 @@ func setup(plugin):
 	pose_slider.drag_ended.connect(finish_scrub)
 	panel.add_child(pose_slider)
 	tools.setup(panel,host.redraw_atelier)
+	tools.row.add_child(scope)
+	tools.row.move_child(scope,0)
+	scope.add_item(L10n.pair("Форма · точки","Shape points"))
+	scope.add_item(L10n.pair("Рисунок · трансформация","Whole drawing"))
+	scope.item_selected.connect(choose_scope)
 	first_key.text=L10n.pair("+ Первый ключ","+ First key")
 	first_key.pressed.connect(start_key)
 	tools.row.add_child(first_key)
@@ -348,7 +355,7 @@ func begin():
 	for m in members:m.params=m.art.parameters.duplicate(true)
 	coordinate=Param.source_value(bone)
 	active=true
-	tools.reset()
+	choose_scope(1 if members.any(func(m):return m.art.parameters[token].get("channels",{}).has("drawing_x")) else 0)
 	var manager=host.get_undo_redo()
 	session_history=manager.get_history_undo_redo(manager.get_object_history_id(scene))
 	if is_instance_valid(session_history) and not session_history.version_changed.is_connected(on_history):session_history.version_changed.connect(on_history)
@@ -483,13 +490,32 @@ func set_hold(enabled):
 		if data!=m.art.parameters:changes[m.art]=data
 	batch(changes,hold.text)
 
+func choose_scope(i):
+	scope.select(i)
+	for index in [tools.POINT,tools.HANDLE]:tools.tool.set_item_disabled(index,i==1)
+	tools.reset()
+	tools.clear.visible=i==0
+	if i==1:tools.tool.select(tools.MOVE)
+	tools.update()
+	notice=Drawing.reason(self) if i==1 else ""
+	if i==1 and notice=="":notice=L10n.pair("Положение, угол и масштаб всей группы. Жёлтая точка — центр вращения.","Position, angle and scale for the entire group. The gold dot marks its pivot.")
+	host.redraw_atelier()
+	if active:refresh()
+
 func start_key():
 	if not valid() or pending() or scrubbing or drag or marks().size()!=1:return
 	var target=90.0
 	if bone is Param.Shared:
 		target=bone.domain[2] if bone.domain[2]!=bone.domain[1] else bone.domain[0]
 	if not set_pose(target):return
-	for m in members:drafts[m.art]={}
+	if scope.selected==1:
+		var initial=Drawing.begin(self,Vector2.ZERO,true)
+		if not initial:return
+		for item in initial.parts:
+			channel_drafts[item.art]=item.values.duplicate()
+			channel_drafts[item.art].drawing_frame=item.frame
+	else:
+		for m in members:drafts[m.art]={}
 	commit()
 
 func update_preview(a):
@@ -541,6 +567,9 @@ func cancel_drag():
 	drag.clear()
 
 func restore_drag():
+	if drag.get("whole",false):
+		Drawing.restore(self)
+		return
 	drafts=drag.prior.duplicate(true)
 	handles=drag.handles.duplicate(true)
 	for item in drag.parts:update_preview(item.art)
@@ -555,6 +584,9 @@ func accumulate(target,a,delta):
 	else:target[a]=result
 
 func apply_gesture(p):
+	if drag.get("whole",false):
+		Drawing.apply(self,p)
+		return
 	restore_drag()
 	if p.distance_to(drag.start)<0.5:return
 	var changes=tools.evaluate(drag,p)
@@ -632,7 +664,9 @@ func commit():
 		var data=changes.get(a,a.parameters.duplicate(true))
 		if not data[token].has("channels"):data[token]["channels"]={}
 		for kind in channel_drafts[a]:
+			if kind=="drawing_frame":continue
 			var channel=data[token].channels.get(kind,{"base":channel_base(a,kind),"samples":{}})
+			if kind=="drawing_x":channel.frame=channel_drafts[a].drawing_frame
 			channel.samples[x]=channel_drafts[a][kind]
 			data[token].channels[kind]=channel
 		changes[a]=data
@@ -692,12 +726,18 @@ func refresh():
 	discard_button.disabled=not active or (not pending() and drag.is_empty())
 	finish_button.disabled=not active or pending() or not drag.is_empty() or scrubbing
 	tools.row.visible=active
+	scope.disabled=pending() or not drag.is_empty() or scrubbing
 	tools.tool.disabled=not drag.is_empty()
+	if scope.selected==1 and active:
+		var problem=Drawing.reason(self)
+		tools.info.text=problem if problem else L10n.pair("Угол, положение и масштаб всей группы","Group position, rotation and scale")
+		tools.info.tooltip_text=tools.info.text
+	hold.visible=scope.selected==0
 	hold.disabled=pending() or not drag.is_empty() or scrubbing
 	if active:
 		hold.set_pressed_no_signal(members.all(func(m):return is_instance_valid(m.art) and m.art.parameters.get(token,{}).get("hold",false)))
 	var pair=corner()
-	corner_button.visible=not pair.is_empty()
+	corner_button.visible=scope.selected==0 and not pair.is_empty()
 	if pair:
 		var saved=members.any(func(m):return m.art.parameters[token].get("xy_corners",{}).get(m.shape.svg_id,{}).get(pair.y,{}).has(pair.index))
 		corner_button.disabled=scrubbing or not drag.is_empty() or not handles.is_empty() or not channel_drafts.is_empty() or (not saved and not drafts)
@@ -737,6 +777,9 @@ func hit(p):
 
 func draw(overlay):
 	if not active or not valid():return
+	if scope.selected==1:
+		Drawing.draw(self,overlay)
+		return
 	for m in members:
 		var a=m.art
 		var pts=xf(a,m.shape)*pre_anchors(a,m.shape)
@@ -805,6 +848,13 @@ func input(e):
 	if coordinate==0 or absf(roundf(coordinate)-coordinate)>0.001:
 		fail(L10n.pair("Для правки выберите позицию вне нейтрали.","Choose a position away from neutral to edit."))
 		return true
+	if scope.selected==1:
+		drag=Drawing.begin(self,e.position)
+		refresh()
+		return true
+	if members.any(func(m):return m.art.drawing_transform()!=Transform2D.IDENTITY):
+		fail(L10n.pair("Верните трансформацию в нейтраль для правки точек.","Reset the drawing transform before editing points."))
+		return true
 	var items=[]
 	for m in members:
 		items.append({"art":m.art,"shape":m.shape,"xf":xf(m.art,m.shape),"anchors":pre_anchors(m.art,m.shape)})
@@ -863,6 +913,7 @@ func pre_anchors(a,s):
 
 func eligible_channel(a,kind):
 	if not is_instance_valid(a) or not member(a):return false
+	if kind in Art.DRAWING or kind=="drawing_frame":return true
 	if kind=="warp" and not a.has_warp():return false
 	if kind=="slide" and (not a.effects.get("slide",{}).get("enabled",false) or a.effects.get("slide",{}).get("mode",-1) not in [1,2]):return false
 	if kind=="view" and not a.relief:return false
@@ -873,6 +924,7 @@ func eligible_channel(a,kind):
 	return true
 
 func channel_base(a,kind):
+	if kind in Art.DRAWING:return Art.DRAWING[kind]
 	var base=100.0
 	match kind:
 		"slide":base=a.slide_position
@@ -997,6 +1049,8 @@ func remove_key():
 		samples.erase(k)
 		a.PoseTangents.sync_time(t,m.shape.svg_id,k)
 		for c in t.get("channels",{}).values():c.samples.erase(k)
+		if t.get("channels",{}).has("drawing_x") and t.channels.drawing_x.samples.is_empty():
+			for kind in Art.DRAWING:t.channels.erase(kind)
 		if data!=a.parameters:changes[a]=data
 	return batch(changes,L10n.t("Удалить общий ключ ")+str(k))
 
