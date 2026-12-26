@@ -22,7 +22,7 @@ func canvas(_node:Node2D)->Transform2D:
 	return parent_canvas(_node)*proxy.transform
 
 func parent_canvas(_node:Node2D)->Transform2D:
-	return viewport_adapter.call(members[0]) if viewport_adapter.is_valid() else members[0].get_viewport_transform()
+	return view_for(members[0])
 
 func bounds(_node:Node2D,_world=false):
 	var result=null
@@ -37,7 +37,7 @@ func begin(host,n:Node2D,e):
 	initial.clear()
 	shared.clear()
 	for node in members:
-		if absf(node.get_parent().global_transform.determinant())<0.000001:return
+		if absf(parent_world(node).determinant())<0.000001:return
 		initial.append([node,node.transform,node.global_transform])
 	var groups={}
 	for art in EditorInterface.get_edited_scene_root().find_children("*","Node2D",true,false):

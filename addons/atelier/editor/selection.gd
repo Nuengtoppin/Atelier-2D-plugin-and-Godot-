@@ -615,6 +615,15 @@ func hold_frame():
 	pending_frame={"press":click_press,"roots":roots.duplicate()}
 	return true
 
+func start_pending_frame(e):
+	var pending=pending_frame
+	pending_frame={}
+	if pending.roots!=roots or not frame_allowed():return
+	var f=active_frame()
+	f.begin(host,subject(),pending.press)
+	if not f.drag.is_empty():f.input(host,subject(),e)
+	dragging_frame=not f.drag.is_empty()
+
 func explicit_frame(e):
 	# Same Frame/MultiFrame math as Pick; deliberate transform never retargets.
 	if not frame_allowed():
@@ -625,7 +634,7 @@ func explicit_frame(e):
 		else:host.workspace.run("pick")
 		return true
 	var f=active_frame()
-	if f.bounds(subject())==null:return false
+	if not dragging_frame and f.bounds(subject())==null:return false
 	var handled=f.input(host,subject(),e)
 	dragging_frame=not f.drag.is_empty()
 	return handled
@@ -656,18 +665,13 @@ func handle(e):
 			if (e.button_mask&MOUSE_BUTTON_MASK_LEFT)==0:
 				pending_frame={}
 				return false
-			if not frame_allowed() or pending_frame.roots!=roots:
-				pending_frame={}
-				return true
-			if e.position.distance_to(start)>=DRAG_THRESHOLD and (e.button_mask&MOUSE_BUTTON_MASK_LEFT)!=0:
-				var press=pending_frame.press
-				pending_frame={}
-				var f=active_frame()
-				f.begin(host,subject(),press)
-				dragging_frame=not f.drag.is_empty()
-				if dragging_frame:f.input(host,subject(),e)
+			if e.position.distance_to(start)>=DRAG_THRESHOLD:start_pending_frame(e)
 			return true
 		if e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT and not e.pressed:
+			# A fast drag may arrive as press + release with no intermediate motion.
+			if e.position.distance_to(start)>=DRAG_THRESHOLD:
+				start_pending_frame(e)
+				return true
 			pending_frame={}
 			# Click-through on visible leaf; a stationary frame handle outside
 			# artwork simply retains the selection.
@@ -722,10 +726,13 @@ func handle(e):
 				select_shape(picked_detail)
 			elif scope:leave()
 			return true
-		if mode=="pick" and target_kind in [0,4] and frame_allowed() and not e.shift_pressed and not e.ctrl_pressed and not e.alt_pressed:
+		if mode=="pick" and target_kind in [0,4] and frame_allowed() and not e.ctrl_pressed and not e.alt_pressed:
 			var f=active_frame()
 			var data=f.layout(subject())
-			if f.hit(data,start)!=f.MOVE or (clicked and roots.any(func(n):return n==clicked or n.is_ancestor_of(clicked))):
+			var kind=f.hit(data,start)
+			# Shift may already be down when the rotation handle is grabbed.
+			if kind==f.ROTATE:return hold_frame()
+			if not e.shift_pressed and (kind!=f.MOVE or (clicked and roots.any(func(n):return n==clicked or n.is_ancestor_of(clicked)))):
 				return hold_frame()
 		trace.append(start)
 	elif not trace.is_empty():

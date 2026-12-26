@@ -56,11 +56,20 @@ func pivot(n,box):
 		if child is Marker2D and child.has_meta("atelier_svg_anchor"):return child.position
 	return box.get_center()
 
+func view_for(n:Node2D)->Transform2D:
+	return viewport_adapter.call(n) if viewport_adapter.is_valid() else n.get_viewport_transform()
+
 func canvas(n:Node2D)->Transform2D:
-	return (viewport_adapter.call(n) if viewport_adapter.is_valid() else n.get_viewport_transform())*n.global_transform
+	return view_for(n)*n.global_transform
+
+# A scene root lives under the editor SubViewport. It has no inherited
+# CanvasItem transform, but still needs the full camera (pan and zoom).
+func parent_world(n:Node2D)->Transform2D:
+	var parent=n.get_parent() as CanvasItem
+	return parent.get_global_transform() if parent and not n.top_level else Transform2D.IDENTITY
 
 func parent_canvas(n:Node2D)->Transform2D:
-	return canvas(n.get_parent())
+	return view_for(n)*parent_world(n)
 
 func layout(n:Node2D):
 	var box=drag.box if not drag.is_empty() and drag.node==n else bounds(n)
@@ -88,6 +97,18 @@ func hit(data,p):
 			best=d
 	return result
 
+func paint_rotation(overlay,pivot_pos,color):
+	if drag.is_empty() or drag.kind!=ROTATE:return
+	overlay.draw_dashed_line(pivot_pos,drag.mouse,color,1.25,5)
+	var sc=Giz.scale_ui()
+	var font=overlay.get_theme_default_font()
+	var px=roundi(13*sc)
+	var caption="Δ %.1f°"%rad_to_deg(drag.get("angle",0.0))
+	var size=font.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,px)+Vector2(12,6)*sc
+	var pos=(drag.mouse+Vector2(16,14)*sc).clamp(Vector2.ZERO,(overlay.size-size).max(Vector2.ZERO))
+	overlay.draw_rect(Rect2(pos,size),Color(INK,0.93))
+	overlay.draw_string(font,pos+Vector2(6*sc,3*sc+font.get_ascent(px)),caption,HORIZONTAL_ALIGNMENT_LEFT,-1,px,Color.WHITE)
+
 func paint(overlay,n,active,tint=null):
 	var data=layout(n)
 	if data.is_empty():return
@@ -101,7 +122,7 @@ func paint(overlay,n,active,tint=null):
 		for i in 8:Giz.knob(overlay,pts[i],Color.WHITE if focus==i else tint,true,false,focus==i)
 		overlay.draw_arc(pts[ROTATE],6*Giz.scale_ui(),0,TAU,32,Color.WHITE if focus==ROTATE else tint,1.25,true)
 		var pivot_pos=pts[PIVOT]
-		if not drag.is_empty() and drag.kind==ROTATE:overlay.draw_dashed_line(pivot_pos,drag.mouse,tint,1.25,5)
+		paint_rotation(overlay,pivot_pos,tint)
 		overlay.draw_arc(pivot_pos,7,0,TAU,32,Color.WHITE if focus==PIVOT else tint,1.25,true)
 		for axis in [Vector2.RIGHT,Vector2.DOWN]:
 			overlay.draw_line(pivot_pos-axis*4,pivot_pos+axis*4,tint,1.25,true)
@@ -114,8 +135,7 @@ func paint(overlay,n,active,tint=null):
 	for i in 8:Giz.knob(overlay,pts[i],accent if hot==i else LINE,true,false,hot==i)
 	Giz.ring(overlay,pts[8],accent if hot==ROTATE else LINE,6)
 	var origin:=pts[PIVOT]
-	if not drag.is_empty() and drag.kind==ROTATE:
-		overlay.draw_dashed_line(origin,drag.mouse,ORANGE,1.5,5)
+	paint_rotation(overlay,origin,ORANGE)
 	overlay.draw_arc(origin,7,0,TAU,32,Color.WHITE if hot==PIVOT else ORANGE,1.25,true)
 	for d in [Vector2.RIGHT,Vector2.DOWN]:
 		overlay.draw_line(origin-d*4,origin+d*4,ORANGE,1.5,true)
@@ -189,6 +209,7 @@ func motion(host,e):
 			if a.length_squared()<0.000001 or b.length_squared()<0.000001:return
 			var angle:=a.angle_to(b)
 			if e.shift_pressed:angle=snappedf(angle,PI/12)
+			drag.angle=angle
 			var rot:=Transform2D(angle,Vector2.ZERO)
 			rot.origin=fixed-rot*fixed
 			n.transform=rot*base
@@ -243,7 +264,10 @@ func input(host,n,e):
 		if e.pressed:
 			if not drag.is_empty():cancel(host)
 			begin(host,n,e)
-		elif not drag.is_empty():finish(host)
+		elif not drag.is_empty():
+			# A release may be newer than the last coalesced motion event.
+			if e.position!=drag.mouse:motion(host,e)
+			finish(host)
 		return true
 	if e is InputEventMouseMotion:
 		if not drag.is_empty():

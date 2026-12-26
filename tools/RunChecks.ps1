@@ -181,6 +181,7 @@ Runtime 'Edit15Runtime' 'edit15_keys_runtime_check.gd' 4
 Editor 'Edit16Motion' '--edit16-motion-check' 8 1800 0 'res://Workshop.tscn'
 Runtime 'Edit16Runtime' 'edit16_motion_runtime_check.gd' 4
 Editor 'Edit17Library' '--edit17-library-check' 9 1800 0 'res://Workshop.tscn' $false
+Editor 'RotationUX' '--rotation-ux-check' 6 920 0 'res://examples/Look/Studio.tscn' $false
 Editor 'Edit18Polish' '--edit18-polish-check' 7 1100 0 'res://examples/Sleeve/SleeveStudio07.tscn' $false
 Editor 'Edit19Layout' '--edit19-layout-check' 9 1400 0 'res://examples/Sleeve/SleeveStudio07.tscn' $false
 Editor 'Edit19Activation' '--edit19-activation-check' 5 1400 0 'res://examples/Sleeve/SleeveStudio07.tscn' $false
