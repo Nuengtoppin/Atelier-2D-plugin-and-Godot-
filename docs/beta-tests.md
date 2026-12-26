@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Artist guide](README.md) · [Report a problem](limitations.md#report-a-problem)
 
-**Tie** and **Mole** are beta test scenes. Each has a repeatable check and an expected result. The sleeve is a separate exercise for curve correction. The instructions below use the current source layout. For **v0.26.0-beta.1** use [the guide shipped with that ZIP](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/blob/v0.26.0-beta.1/docs/beta-tests.md). The plugin ZIP contains only the add-on and installation files.
+**Tie** and **Mole** are beta test scenes. Each has a repeatable check and an expected result. The sleeve is a separate exercise for curve correction. These paths work in the Beta 2 test ZIP and the source checkout. Extract the test ZIP into a fresh folder and import `project.godot` in Godot 4.7.2. You can run all three exercises without Python. For **v0.26.0-beta.1** use [the guide shipped with that ZIP](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/blob/v0.26.0-beta.1/docs/beta-tests.md). The plugin ZIP contains only the add-on and installation files.
 
 In Godot’s **FileSystem**, double-click a scene and select **Scene → Save Scene As…**. Save into your own practice folder. Click **Edit** and press **F**. Use the original files again for a clean comparison.
 
