@@ -1,0 +1,39 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://addons/atelier/runtime/shared_parameter.gd" id="1"]
+[ext_resource type="Script" path="res://addons/atelier/runtime/motion/controller.gd" id="2"]
+
+[node name="Dial" type="Node2D"]
+metadata/atelier_group = true
+
+[node name="Face" type="Polygon2D" parent="."]
+polygon = PackedVector2Array(-130, 45, -130, -40, -85, -110, 0, -135, 85, -110, 130, -40, 130, 45)
+color = Color(0.16, 0.29, 0.38, 1)
+
+[node name="Arc" type="Line2D" parent="."]
+points = PackedVector2Array(-102, -37, -70, -83, 0, -108, 70, -83, 102, -37)
+width = 6.0
+default_color = Color(0.45, 0.95, 0.84, 1)
+
+[node name="Needle" type="Polygon2D" parent="."]
+polygon = PackedVector2Array(-9, 12, 0, -98, 9, 12)
+color = Color(1, 0.7, 0.26, 1)
+
+[node name="Level" type="Node" parent="."]
+script = ExtResource("1")
+parameter_title = "Level"
+metadata/atelier_bone_id = "level_source"
+
+[node name="AtelierMotion" type="Node" parent="."]
+script = ExtResource("2")
+clips = {
+"Sweep": {
+"actions": {"level": {"start": 0.0, "end": 1.0, "lo": -100.0, "hi": 100.0, "links": ["node:Level:parameter", "node:Needle:rotation"]}},
+"channels": [{
+"kind": "parameter", "label": "Level", "path": "Level", "keys": {0.0: -100.0, 1.0: 100.0}
+}, {
+"kind": "rotation", "label": "Needle", "path": "Needle", "keys": {0.0: -65.0, 1.0: 65.0}
+}],
+"duration": 1.0, "fps": 24.0, "frames": 24, "tracks": {}
+}
+}

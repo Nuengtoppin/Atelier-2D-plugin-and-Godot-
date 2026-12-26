@@ -1,0 +1,11 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://addons/atelier/runtime/actor.gd" id="1_85spg"]
+[ext_resource type="PackedScene" path="res://examples/Runtime/Dial.tscn" id="2_pxgea"]
+
+[node name="Actor" type="Node2D" unique_id=413783650]
+script = ExtResource("1_85spg")
+clip_name = "Sweep"
+
+[node name="Figure" type="Node2D" parent="." unique_id=873190209 instance=ExtResource("2_pxgea")]
+metadata/atelier_group = true
