@@ -161,4 +161,116 @@ static func check(h):
 	assert(restored.point_ids==original and C.node_mode(restored,0)==3 and C.node_mode(restored,2)==3)
 	instance.free()
 	print("PASS multiple selected nodes, closure and mode persistence through save/load")
+	await open_joins(h,tree,w,c)
+	await unified(h,tree,w,c,root)
 	tree.quit()
+
+static func open_joins(h,tree,w,c):
+	for zoom in [0.5,1.0,2.0]:
+		c.zoom=zoom
+		c.offset=Vector2(100,100)
+		for delta in [Vector2(290,80),Vector2(0,276),Vector2(-187,153),Vector2(-334,56)]:
+			w.draw_buttons.line.pressed.emit()
+			await UI.frames(tree,2)
+			var art=h.chosen
+			var start=c.global_position+c.offset+Vector2(195,74)
+			var joint=start+Vector2(168,0)
+			UI.click(tree,start)
+			UI.click(tree,joint)
+			await UI.frames(tree,3)
+			var width=art.overlay_paths[0][3]
+			assert(width>0)
+			UI.click(tree,joint+delta)
+			await UI.frames(tree,3)
+			var shape=art.document.shapes[0]
+			var path=art.overlay_paths[0][1]
+			assert(not shape.closed and shape.curve.point_count==3 and art.overlay_paths[0][3]==width)
+			var b=shape.curve.get_point_position(1)
+			var k=path.find(b)
+			assert(k>0 and k<path.size()-1)
+			var sides=R.affine_stroke_sides(path,width)
+			for side in [sides.left,sides.right]:
+				assert(absf(absf((side[k]-b).y)-width/2)<0.002)
+				var out=k+int(R.needs_bevel(path))
+				assert(absf(absf((side[out]-b).cross(delta.normalized()))-width/2)<0.002)
+			w.pen_finish.pressed.emit()
+	print("PASS open A-B-C measured on both sides of B at 4 angles and 3 zooms")
+
+static func unified(h,tree,w,c,root):
+	var buttons=preload("edit20_palette_check.gd")
+	w.create_figure.pressed.emit()
+	w.show_category("draw",false)
+	await UI.frames(tree,8)
+	for id in ["line","outline","form"]:assert(not w.draw_buttons[id].visible)
+	await buttons.click_button(tree,w.modes.pen,w.palette_scroll)
+	var art=h.chosen
+	assert(w.mode=="pen" and art==h.pen.target and art.document.shapes.is_empty())
+	c.zoom=1
+	c.offset=Vector2(80,80)
+	var a=c.global_position+c.offset+Vector2(120,90)
+	var b=a+Vector2(220,0)
+	var d=b+Vector2(0,170)
+	UI.click(tree,a)
+	UI.click(tree,b)
+	var enter=InputEventKey.new()
+	enter.keycode=KEY_ENTER
+	enter.pressed=true
+	tree.root.push_input(enter,true)
+	await UI.frames(tree,4)
+	assert(h.pen.active=="" and w.mode=="pen")
+	UI.click(tree,d)
+	UI.click(tree,d+Vector2(68,42))
+	await UI.frames(tree,4)
+	assert(art.document.shapes.size()==2 and art.document.shapes[0].curve.point_count==2)
+	await buttons.click_button(tree,w.modes.nodes,w.palette_scroll)
+	assert(h.nodes.active==1)
+	await buttons.click_button(tree,w.modes.pen,w.palette_scroll)
+	UI.click(tree,d+Vector2(-110,10))
+	assert(art.document.shapes.size()==3 and art.document.shapes[1].curve.point_count==2)
+	w.pen_paths.select(1)
+	w.pen_paths.item_selected.emit(1)
+	UI.click(tree,d)
+	assert(art.document.shapes[0].curve.point_count==3 and art.document.shapes[0].fill.a==0)
+	UI.click(tree,a)
+	await UI.frames(tree,4)
+	assert(art.document.shapes[0].closed)
+	h.pen.fill_switch.button_pressed=false
+	h.pen.fill_switch.button_pressed=true
+	assert(art.document.shapes[0].fill.a>0)
+	print("PASS visible Pen from Figure, Enter, new paths, explicit resume, first-node closure and fill")
+	await buttons.click_button(tree,w.modes.nodes,w.palette_scroll)
+	assert(h.nodes.active==0)
+	var mid=(a+b)*0.5
+	var end=mid+Vector2(0,58)
+	var before=art.document
+	var ids=before.shapes[0].point_ids.duplicate()
+	var offsets=PackedVector2Array([Vector2.ZERO,Vector2(1,5),Vector2.ZERO,Vector2.ZERO])
+	var token=before.shapes[0].svg_id
+	art.parameters={"@manual":{"title":"Probe","tracks":{token:{100:offsets}}}}
+	UI.click(tree,mid)
+	assert(h.nodes.edges==[0] and is_same(art.document,before))
+	UI.mouse(tree,mid,true)
+	move(tree,end)
+	assert(not is_same(art.document,before))
+	var esc=InputEventKey.new()
+	esc.keycode=KEY_ESCAPE
+	esc.pressed=true
+	tree.root.push_input(esc,true)
+	UI.mouse(tree,end,false)
+	assert(is_same(art.document,before))
+	UI.drag(tree,mid,end)
+	var s=art.document.shapes[0]
+	assert(s.point_ids==ids and s.curve.point_count==4)
+	assert((c.global_position+h.nodes.matrix()*s.curve.sample(0,0.5)).distance_to(end)<0.1)
+	assert(History.native(w) and is_same(art.document,before))
+	assert(History.native(w,true))
+	var scene=PackedScene.new()
+	assert(scene.pack(root)==OK)
+	var file="res://tests/proof/UnifiedPen.tscn"
+	assert(ResourceSaver.save(scene,file)==OK)
+	var copy=ResourceLoader.load(file,"",ResourceLoader.CACHE_MODE_IGNORE).instantiate()
+	var restored=copy.get_node(root.get_path_to(art)).document.shapes[0]
+	assert(restored.point_ids==ids and restored.curve.get_point_out(0)==s.curve.get_point_out(0))
+	assert(copy.get_node(root.get_path_to(art)).parameters["@manual"].tracks[token][100]==offsets)
+	copy.free()
+	print("PASS segment click, direct bend, Escape, native Undo/Redo and save/load preserve point IDs")

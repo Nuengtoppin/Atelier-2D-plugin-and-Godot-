@@ -412,9 +412,7 @@ func setup():
 	setup_files()
 	var bar=toolbar_row()
 	legacy_rows.append(bar.get_parent())
-	var add=button(bar,L10n.t("+ Линия"),L10n.t("Новая открытая линия: без заливки"),run.bind("line"))
-	button(bar,L10n.t("+ Контур"),L10n.t("Замкнутый контур без заливки"),run.bind("outline"))
-	button(bar,L10n.t("+ Форма"),L10n.t("Замкнутый контур с заливкой и штрихом"),run.bind("form"))
+	var add=button(bar,L10n.t("Перо"),L10n.pair("Новый рисунок · Enter — завершить, первый узел — замкнуть","New drawing · Enter to finish, first node to close"),func():host.workspace.run("new"))
 	add.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	style_bar=toolbar_row()
 	legacy_rows.append(style_bar.get_parent())

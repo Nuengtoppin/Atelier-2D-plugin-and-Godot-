@@ -1,7 +1,7 @@
 @tool
 extends RefCounted
 
-enum Part { ANCHOR, IN, OUT }
+enum Part { ANCHOR, IN, OUT, SEGMENT }
 enum Tangents { FREE, ALIGNED, MIRROR }
 
 var original: Dictionary
@@ -84,3 +84,47 @@ func move(mouse: Vector2):
 		curve.set_point_out(other,opposite)
 	else:
 		curve.set_point_in(other,opposite)
+
+# Drag a point on the cubic, distributing the displacement between its
+# controls by least squares. Endpoints, material samples and IDs stay fixed.
+var grab:Vector2
+var parameter:float
+
+func begin_segment(document,index,xf,edge,mouse,samples):
+	begin(document,index,xf,[edge,Part.SEGMENT,mouse],mouse,0)
+	grab=mouse
+	var best=INF
+	for k in range(1,samples.size()):
+		var a=samples[k-1]
+		var b=samples[k]
+		var p=Geometry2D.get_closest_point_to_segment(mouse,a,b)
+		if p.distance_squared_to(mouse)<best:
+			best=p.distance_squared_to(mouse)
+			var u=a.distance_to(p)/maxf(0.00001,a.distance_to(b))
+			parameter=(k-1+u)/(samples.size()-1)
+	parameter=clampf(parameter,0.05,0.95)
+
+func bend(mouse,index):
+	var s=preview.shapes[index]
+	var next=(point+1)%curve.point_count
+	changed=grab.distance_to(mouse)>2.0
+	var delta=inverse.basis_xform(mouse-grab) if changed else Vector2.ZERO
+	var t=parameter
+	var a=3*t*(1-t)*(1-t)
+	var b=3*t*t*(1-t)
+	var weight=a*a+b*b
+	curve.set_point_out(point,source.get_point_out(point)+delta*(a/weight))
+	curve.set_point_in(next,source.get_point_in(next)+delta*(b/weight))
+	var contour=preload("contour.gd")
+	for i in [point,next]:
+		var id=i%contour.count(s)
+		var mode=contour.node_mode(s,id)
+		if mode<=0:continue
+		var j=contour.incoming_index(s,id)
+		var outgoing=i==point
+		var handle=curve.get_point_out(id) if outgoing else curve.get_point_in(j)
+		var other=source.get_point_in(j) if outgoing else source.get_point_out(id)
+		var opposite=-handle if mode==2 else -handle.normalized()*other.length()
+		if outgoing:curve.set_point_in(j,opposite)
+		else:curve.set_point_out(id,opposite)
+		if mode==3 and changed:contour.set_mode(s,id,1)

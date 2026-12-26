@@ -246,7 +246,7 @@ func refresh_shapes():
 		var index=selected_item[3].find(token)
 		if index>=0:selection=[index,part]
 	if active<0:info.text=L10n.t("Нет видимых контуров")
-	else:info.text=L10n.t("Двойной щелчок по линии — вставить узел")
+	else:info.text=L10n.pair("Тяните сегмент для изгиба · двойной щелчок — вставить узел","Drag a segment to bend it · Double-click inserts a node")
 	if host.workspace.draw_quick.alive:host.workspace.draw_quick.refresh()
 
 func watch_history(scene):
@@ -604,6 +604,9 @@ func _forward_canvas_gui_input(event: InputEvent) -> bool:
 		var edge=Giz.edge_at(shape,transform,event.position)
 		if edge<0:return false
 		select_detail(false,edge,event)
+		if not (event.ctrl_pressed or event.shift_pressed or event.alt_pressed):
+			drag=Gesture.new()
+			drag.begin_segment(art.document,active,transform,edge,event.position,Giz.segment(shape,transform,edge))
 		return true
 	if hit[1]==Part.ANCHOR and not event.alt_pressed and (event.shift_pressed or event.ctrl_pressed):
 		select_detail(true,hit[0],event)
@@ -634,6 +637,12 @@ func _forward_canvas_gui_input(event: InputEvent) -> bool:
 	return true
 
 func preview(pos: Vector2):
+	if drag.part==Part.SEGMENT:
+		drag.bend(pos,active)
+		if drag.changed:art.document=drag.preview
+		else:art.document=drag.original
+		update_overlays()
+		return
 	if drag.part==Part.ANCHOR:
 		var s=art.document.shapes[active]
 		var point=host.snap.point(pos+drag.offset,art,s.svg_id)

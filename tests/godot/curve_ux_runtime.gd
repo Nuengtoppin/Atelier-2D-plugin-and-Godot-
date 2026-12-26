@@ -43,8 +43,10 @@ func check():
 	art.draw.connect(func():draws[0]+=1)
 	var paint=Shape.SvgPaint.new()
 	paint.stops=Gradient.new()
-	for closed in [false,true]:
-		s.closed=closed
+	for variant in ["open","profile","closed"]:
+		s.closed=variant=="closed"
+		s.width_profile={s.point_ids[2]:150.0} if variant=="profile" else {}
+		s.curve.set_point_position(4,Vector2.ZERO if s.closed else Vector2(-65,112))
 		for gradient in [null,paint]:
 			s.stroke_gradient=gradient
 			for quality in [0,1]:

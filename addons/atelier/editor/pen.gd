@@ -60,6 +60,8 @@ func setup(plugin):
 	enabled.toggled.connect(_toggle)
 	row.add_child(enabled)
 	list.custom_minimum_size.x = 130
+	list.tooltip_text=L10n.pair("Выберите открытый путь для продолжения","Select an open path to continue")
+	list.allow_reselect=true
 	list.item_selected.connect(_choose)
 	row.add_child(list)
 	_button(row,L10n.t("Новый"),_new)
@@ -179,7 +181,9 @@ func _toggle(on: bool) -> void:
 	if on:
 		if active=="":use_brush(true)
 		host.workspace.show_page(panel)
-	else:creation_kind=""
+	else:
+		creation_kind=""
+		extending=false
 	_message()
 	style_sync()
 
@@ -215,7 +219,7 @@ func _refresh() -> void:
 	var s := _shape()
 	if s and creation_kind=="":
 		load_style(s)
-	close_btn.disabled = creation_kind=="line" or not s or s.closed or s.curve.point_count < 2
+	close_btn.disabled = not s or s.closed or s.curve.point_count < 2
 	_message()
 
 func _message() -> void:
@@ -225,15 +229,17 @@ func _message() -> void:
 		hint.text = L10n.t("Включите «Рисовать». Для прозрачной заливки поставьте A = 0, для отключения штриха — ширину 0.")
 	else:
 		var s := _shape()
-		var mode := L10n.t("Правка") if s and (s.closed or not extending) else L10n.t("ЛКМ — точка, протяжка — изгиб, первая точка — замкнуть")
-		if creation_kind=="line":mode=L10n.t("Открытая линия: Enter закончить, без заливки")
+		var mode := L10n.pair("Enter — новый путь · Первый узел — замкнуть · Выберите путь в списке, чтобы продолжить","Enter starts a new path · First node closes · Select an open path to continue")
+		if s and (s.closed or not extending):mode=L10n.pair("Клик вне узла — новый путь","Click away from a node to start a new path")
 		elif creation_kind=="outline":mode=L10n.t("Замкнутый контур: первая точка или Enter замкнуть, без заливки")
 		elif creation_kind=="form":mode=L10n.t("Форма: первая точка или Enter замкнуть и залить")
-		hint.text = mode + L10n.t(". Тяните узлы и ручки. Shift от узла — пара ручек. Enter — завершить, Esc — отменить жест.")
+		hint.text = mode + L10n.pair(". Тяните для изгиба. Shift от узла — пара ручек. Esc — отменить жест.",". Drag to curve. Shift-drag a node for paired handles. Esc cancels the gesture.")
 	if host.workspace.draw_quick.alive:host.workspace.draw_quick.refresh()
 
 func _choose(i: int) -> void:
+	creation_kind=""
 	active = list.get_item_text(i) if i > 0 else ""
+	_sync_nodes_path()
 	if i == 0: use_brush(true)
 	extending = true
 	_refresh()
@@ -265,10 +271,13 @@ func _finish() -> void:
 	if creation_kind=="line":
 		creation_kind=""
 		host.workspace.run("pick")
-	else:_message()
+	else:
+		active=""
+		use_brush(true)
+		_refresh()
+		style_sync()
 
 func _close() -> void:
-	if creation_kind=="line":return
 	var s := _shape()
 	if not s or s.closed or s.curve.point_count < 2:
 		return
@@ -484,10 +493,24 @@ func _save_style(s,next)->String:
 	style_sync()
 	return error
 
+# Keep Nodes on the authored path even after Finish arms a fresh Pen stroke.
+func _sync_nodes_path():
+	var nodes=host.nodes
+	if active=="" or not is_instance_valid(target) or nodes.art!=target:return
+	for i in nodes.picker.item_count:
+		var idx=nodes.picker.get_item_metadata(i)
+		if idx>=target.document.shapes.size() or target.document.shapes[idx].svg_id!=active:continue
+		if nodes.active!=idx:
+			nodes.picker.select(i)
+			nodes.picker.item_selected.emit(i)
+		return
+
 func _commit(s: Shape, title: String) -> void:
 	active = s.svg_id
+	if kind=="append":extending=true
 	var error=preload("topology.gd").new().commit(host,target,s,title)
 	_refresh()
+	if error=="":_sync_nodes_path()
 	if error!="":hint.text=error
 
 func _matrix(s: Shape) -> Transform2D:
@@ -510,13 +533,18 @@ func _press(event: InputEventMouseButton) -> void:
 		return
 	var hit := _hit(s,start) if s else []
 	if not hit.is_empty():
-		if hit[0] == 0 and hit[1] == "anchor" and not event.shift_pressed and extending and not s.closed and creation_kind!="line" and Contour.count(s) >= 2:
+		if hit[0] == 0 and hit[1] == "anchor" and not event.shift_pressed and extending and not s.closed and Contour.count(s) >= 2:
 			_close()
 			return
 		draft = Contour.copy_shape(s)
 		index = hit[0]
 		kind = "pair" if event.shift_pressed and hit[1] == "anchor" else hit[1]
-	elif not s or (not s.closed and extending):
+	else:
+		# Only an explicit path choice or an in-progress stroke extends a path.
+		if s and (s.closed or not extending):
+			_new()
+			s=null
+			m=_matrix(null)
 		draft = Contour.copy_shape(s) if s else Contour.fresh(target.document)
 		if not s or creation_kind!="":
 			_set_style(draft)

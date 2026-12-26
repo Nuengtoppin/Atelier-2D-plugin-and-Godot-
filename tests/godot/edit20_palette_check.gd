@@ -49,7 +49,7 @@ static func check(h):
 	EditorInterface.set_main_screen_editor("Edit")
 	await frames(tree,40)
 	assert(w.active and c.rendered_ids.has(art.get_instance_id()))
-	assert(w.palette_buttons.size()==25 and w.palette_scroll.get_parent()==w.body and c.get_parent()==w.body)
+	assert(w.palette_buttons.size()==22 and w.palette_scroll.get_parent()==w.body and c.get_parent()==w.body)
 	assert(w.palette_scroll.get_global_rect().end.x<=c.get_global_rect().position.x)
 	for id in w.palette_buttons:
 		var b=w.palette_buttons[id]
@@ -57,7 +57,7 @@ static func check(h):
 		assert(w.palette_stack.is_ancestor_of(b))
 	for id in ["pick","marquee","lasso","frame"]:assert(w.modes[id].is_visible_in_tree() and not w.palette_stack.is_ancestor_of(w.modes[id]))
 	assert(w.mode_caption.is_visible_in_tree() and undo.get_version()==version)
-	print("PASS Edit20: one real vertical mode palette, all 25 labelled icons, global selection and status outside it")
+	print("PASS Edit20: one real vertical mode palette, all 22 labelled icons, global selection and status outside it")
 	c.fit()
 	I.select_and_compare(h,c,art)
 	await click_button(tree,w.category_buttons.rig)
@@ -88,6 +88,11 @@ static func check(h):
 	if w.palette_scroll.get_v_scroll_bar().max_value<=w.palette_scroll.get_v_scroll_bar().page:
 		tree.root.size=Vector2i(1024,480)
 		await frames(tree,25)
+	# Larger controls still need to scroll when the shorter palette fits.
+	var normal_height=w.modes.pen.custom_minimum_size.y
+	if w.palette_scroll.get_v_scroll_bar().max_value<=w.palette_scroll.get_v_scroll_bar().page:
+		w.modes.pen.custom_minimum_size.y=w.palette_scroll.size.y
+		await frames(tree,15)
 	assert(w.palette_scroll.get_v_scroll_bar().max_value>w.palette_scroll.get_v_scroll_bar().page)
 	w.palette_scroll.ensure_control_visible(w.fill_button)
 	await frames(tree)
@@ -95,6 +100,7 @@ static func check(h):
 	var initial_fill=art.document.shapes[0].fill
 	await click_button(tree,w.fill_button,w.palette_scroll)
 	assert(art.document.shapes[0].fill.a==0 and initial_fill.a>0 and art.document.shapes[0].point_ids==ids)
+	w.modes.pen.custom_minimum_size.y=normal_height
 	NativeHistory.run(w)
 	assert(art.document.shapes[0].fill==initial_fill and undo.get_version()==version)
 	print("PASS Edit20: three real editor sizes; last drawing tool reached through actual narrow rail scrolling and native click, Undo restores")

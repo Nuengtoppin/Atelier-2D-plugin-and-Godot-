@@ -294,7 +294,9 @@ func setup(plugin):
 	for spec in [["nodes",L10n.pair("Узлы (N)","Nodes (N)")],["pen",L10n.t("Перо")]]:mode_button(draw_bar,spec[0],spec[1])
 	for spec in [["line",L10n.t("Линия +")],["outline",L10n.t("Контур +")],["form",L10n.t("Форма +")],["rectangle",L10n.t("Прямоугольник")],["ellipse",L10n.t("Эллипс")]]:
 		draw_buttons[spec[0]]=button(draw_bar,spec[1],choose.bind(spec[0]))
-		compact_button(draw_buttons[spec[0]],spec[0])
+		# Presets remain callable from Layers and by legacy actions.
+		if spec[0] in ["line","outline","form"]:draw_buttons[spec[0]].hide()
+		else:compact_button(draw_buttons[spec[0]],spec[0])
 	var rig_bar=palette("rig")
 	create_figure=button(rig_bar,L10n.t("Создать Figure со скелетом"),func():host.new_group();refresh();canvas.grab_focus())
 	compact_button(create_figure,"create_figure","Skeleton2D")
@@ -400,6 +402,8 @@ func setup(plugin):
 	tools.add_child(info)
 	context_row(pen_tools)
 	pen_paths.custom_minimum_size.x=125
+	pen_paths.tooltip_text=host.pen.list.tooltip_text
+	pen_paths.allow_reselect=true
 	pen_paths.fit_to_longest_item=false
 	pen_tools.add_child(pen_paths)
 	pen_paths.item_selected.connect(func(i):
@@ -796,6 +800,13 @@ func choose(id):
 	if is_instance_valid(host.chosen) and host.chosen.has_meta("atelier_image") and id in ["nodes","pen","keys","fill"]+FX_MODES:
 		host.workspace.layers.status.text=host.workspace.layers.image_warning()
 		return
+	if id=="pen" and not host.chosen is Art:
+		if host.rig.has_preview() or not host.workspace.layers.guard("new"):return
+		cancel_gestures(true)
+		host.workspace.run("new")
+		refresh()
+		canvas.grab_focus()
+		return
 	if id in ["nodes","pen"] and (not host.chosen is Art or not host.picking.allowed(host.chosen)):
 		refresh()
 		return
@@ -887,6 +898,7 @@ func refresh():
 	for id in modes:
 		modes[id].set_pressed_no_signal(mode==id)
 		modes[id].disabled=locked or (id in ["nodes","pen"] and (not host.chosen is Art or not host.picking.allowed(host.chosen))) or (id in RIG_MODES and (not rigged or (id!="bind" and host.workspace.layers.protected(rig.root,true))))
+	if not host.chosen is Art:modes.pen.disabled=locked or preview or (is_instance_valid(host.chosen) and host.workspace.layers.protected(host.chosen))
 	modes.frame.disabled=locked or preview or not host.picking.frame_allowed()
 	document_button.disabled=locked or preview or not rigged
 	bones_button.disabled=not rigged
@@ -982,7 +994,7 @@ func refresh():
 		pen_paths.disabled=not can_edit
 		pen_close.disabled=not can_edit or host.pen.close_btn.disabled
 		pen_new.disabled=not can_edit
-		pen_finish.disabled=not can_edit
+		pen_finish.disabled=not can_edit or not host.pen._shape()
 		pen_hint.text=host.pen.hint.text
 		pen_hint.tooltip_text=pen_hint.text
 	info.text=(str(host.chosen.name)+" · " if is_instance_valid(host.chosen) else "")+node.info.text if mode=="nodes" else L10n.t("%d объектов · колесо масштаб · СКМ панорама")%host.picking.roots.size()

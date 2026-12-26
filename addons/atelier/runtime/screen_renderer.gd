@@ -26,7 +26,10 @@ func can_screen()->bool:
 	return absf(to_screen.determinant())>0.00000001
 func draw_polyline(points:PackedVector2Array,color:Color,width:float,antialias:bool):
 	var xf:=to_screen*active
-	if width>0 and needs_bevel(points):
+	# Use explicit offsets on open joins too. Native AA polyline joins
+	# otherwise depend on the viewport scale and renderer backend.
+	var open_join=points.size()>2 and not points[0].is_equal_approx(points[-1])
+	if width>0 and (open_join or needs_bevel(points)):
 		paint_line(points,color,width,null,Rect2())
 		return
 	var sx:=xf.x.length()

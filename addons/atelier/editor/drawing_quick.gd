@@ -30,6 +30,7 @@ func setup(plugin):
 	title.clip_text=true
 	title.custom_minimum_size.x=96*scale
 	title.tooltip_text=L10n.t("Действующий инструмент и вид выбранного пути")
+	path.allow_reselect=true
 	path.fit_to_longest_item=false
 	path.custom_minimum_size.x=130*scale
 	path.tooltip_text=L10n.t("Путь внутри выбранного рисунка")
@@ -113,13 +114,13 @@ func refresh():
 		var anchor=not nodes.selection.is_empty() and nodes.selection[1]==nodes.Part.ANCHOR
 		remove.disabled=not anchor
 		sharp.disabled=not anchor
-		hint.text=L10n.t("Тяни точку · ПКМ — операции")
+		hint.text=L10n.pair("Тяните узел или сегмент · ПКМ — операции","Drag node or segment · Right-click for actions")
 		hint.tooltip_text=nodes.info.text+"\n"+nodes.info.tooltip_text
 	elif editing_pen:
 		sync_path(pen.list)
 		# During a typed new layer, +Путь would split the unfinished contour.
 		new_path.disabled=pen.creation_kind!=""
-		close_path.disabled=pen.close_btn.disabled or pen.creation_kind=="line"
+		close_path.disabled=pen.close_btn.disabled
 		finish.disabled=pen._shape()==null
 		hint.text=L10n.t("ЛКМ · Enter · Esc")
 		hint.tooltip_text=pen.hint.text
