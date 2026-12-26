@@ -166,7 +166,7 @@ static func check(h):
 	print("PASS portable project, local source link, plugin, main scene and independent viewport")
 	EditorInterface.open_scene_from_path(before.scene_file_path)
 	await frames(tree,15)
-	assert(lib.catalog.entries.is_empty() and lib.source.item_count==4 and not lib.accepts_drag(data))
+	assert(lib.catalog.entries.is_empty() and lib.source.item_count==lib.ANIMATE and not lib.accepts_drag(data))
 	assert(EditorInterface.get_edited_scene_root()==before and unsaved.get_parent()==before)
 	assert(History.native(h.edit_screen))
 	tree.quit(0)

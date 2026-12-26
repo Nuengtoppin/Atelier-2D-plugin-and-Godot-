@@ -7,7 +7,15 @@ const Art=preload("../runtime/art.gd")
 const ImageLayer=preload("../runtime/image_layer.gd")
 const Layer=preload("../runtime/layer.gd")
 const Catalog=preload("animate/catalog.gd")
-const ANIMATE=4
+const Bank=preload("../runtime/motion/motor_bank.gd")
+const CLIPS=4
+const PRESETS=5
+const ANIMATE=6
+var folder_source=-1
+var folder_dirty=true
+var target_label=Label.new()
+var context=MenuButton.new()
+var figure_cache={}
 var catalog=Catalog.new()
 var folders=OptionButton.new()
 var insert_row=GridContainer.new()
@@ -49,20 +57,24 @@ func setup(plugin,ui):
 	host.workspace.wrap_dock(dock,box)
 	var row=HBoxContainer.new()
 	box.add_child(row)
-	source.add_item(L10n.t("SVG проекта · редактируемые"))
+	source.add_item(L10n.pair("Проект · файлы рисунков","Project · artwork files"))
 	source.add_item(L10n.t("Рисунки сцены"))
 	source.add_item(L10n.t("Символы сцены"))
-	source.add_item(L10n.t("Сцены проекта · Figure"))
+	source.add_item(L10n.pair("Проект · фигуры и сцены","Project · figures and scenes"))
+	source.add_item(L10n.pair("Анимации Figure","Figure animations"))
+	source.add_item(L10n.pair("Пресеты движения","Motion presets"))
+	source.select(1)
 	source.fit_to_longest_item=false
 	source.clip_text=true
 	source.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	source.item_selected.connect(func(_i):rebuild())
+	source.item_selected.connect(func(_i):search.clear();rebuild())
 	row.add_child(source)
-	var external=Button.new()
-	external.icon=ui.icon("Folder")
-	external.tooltip_text=L10n.t("Импортировать SVG с диска в редактируемые кривые Atelier")
-	external.pressed.connect(ui.run.bind("svg"))
-	row.add_child(external)
+	context.icon=ui.icon("Tools")
+	context.text="⋯"
+	context.tooltip_text=L10n.pair("Действия с выделением на холсте","Canvas selection actions")
+	context.about_to_popup.connect(selection_menu)
+	context.get_popup().id_pressed.connect(selection_action)
+	row.add_child(context)
 	reveal_file.icon=ui.icon("FileSystem")
 	reveal_file.tooltip_text=L10n.t("Показать выбранный файл в FileSystem Godot")
 	reveal_file.pressed.connect(func():
@@ -81,7 +93,7 @@ func setup(plugin,ui):
 	search.right_icon=ui.icon("Search")
 	search.text_changed.connect(func(_q):rebuild())
 	box.add_child(search)
-	explain.text=L10n.t("Файлы из FileSystem Godot · SVG здесь → кривые и папки Atelier. Обычный импорт Godot → Texture2D в 2D.")
+	explain.text=""
 	explain.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	explain.tooltip_text=explain.text
 	explain.custom_minimum_size.x=150*ui.scale
@@ -95,14 +107,18 @@ func setup(plugin,ui):
 	list.icon_mode=ItemList.ICON_MODE_TOP
 	list.item_activated.connect(add_item)
 	list.set_drag_forwarding(drag_data,Callable(),Callable())
-	list.item_selected.connect(func(i):info.text=list.get_item_tooltip(i);update_state())
+	list.item_selected.connect(func(i):
+		if source.selected in [CLIPS,PRESETS]:motion_selection=list.get_item_metadata(i).id
+		update_state())
 	box.add_child(list)
 	info.clip_text=true
 	box.add_child(info)
+	target_label.clip_text=true
+	box.add_child(target_label)
 	insert.text=L10n.t("Добавить в сцену")
 	insert.icon=ui.icon("Add")
 	insert.pressed.connect(func():
-		if list.is_anything_selected():place(list.get_item_metadata(list.get_selected_items()[0]),source.selected==2))
+		if list.is_anything_selected():apply_item(list.get_selected_items()[0]))
 	box.add_child(insert_row)
 	insert.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	insert_linked.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -159,6 +175,8 @@ func setup(plugin,ui):
 	scan()
 	
 func scan():
+	folder_dirty=true
+	figure_cache.clear()
 	files.clear()
 	scene_files.clear()
 	collect(EditorInterface.get_resource_filesystem().get_filesystem())
@@ -171,12 +189,11 @@ func refresh_catalog(rescan=false):
 	var scene=EditorInterface.get_edited_scene_root()
 	var previous=catalog.folder
 	if not catalog.select_document(scene.scene_file_path if scene else "",rescan):return false
-	var current=folders.get_selected_metadata() if folders.selected>=0 and previous==catalog.folder else null
-	folders.clear()
+	folder_dirty=true
 	if catalog.entries.is_empty():
 		if source.item_count>ANIMATE:
 			if source.selected==ANIMATE:
-				source.select(0)
+				source.select(1)
 				search.clear()
 			source.remove_item(ANIMATE)
 		return true
@@ -186,25 +203,13 @@ func refresh_catalog(rescan=false):
 	if first or previous!=catalog.folder:
 		source.select(ANIMATE)
 		search.clear()
-	folders.add_item(L10n.pair("Все папки","All folders"))
-	var seen={}
-	for row in catalog.entries.values():
-		var folder=row.name.get_base_dir()
-		if seen.has(folder):continue
-		seen[folder]=true
-		var i=folders.item_count
-		var label=folder if folder!="" else L10n.pair("Корень","Root")
-		folders.add_item(label.get_file())
-		folders.get_popup().set_item_tooltip(i,label)
-		folders.set_item_metadata(i,folder)
-		if current==folder:folders.select(i)
 	return true
 
 func collect(dir):
 	if not dir:return
 	for i in dir.get_file_count():
 		var path=dir.get_file_path(i)
-		if path.get_extension().to_lower()=="svg":files.append(path)
+		if path.get_extension().to_lower() in ["svg","png","jpg","jpeg"]:files.append(path)
 		elif path.get_extension().to_lower() in ["tscn","scn"]:scene_files.append(path)
 	for i in dir.get_subdir_count():
 		var child=dir.get_subdir(i)
@@ -220,13 +225,17 @@ func rebuild():
 	var scene=EditorInterface.get_edited_scene_root()
 	var items=files
 	var animate=source.selected==ANIMATE
-	folders.visible=animate
+	setup_folders()
+	folders.visible=animate or (source.selected in [0,3] and folders.item_count>1)
 	folders.tooltip_text=str(folders.get_selected_metadata()) if folders.selected>0 else ""
 	insert_row.columns=2 if animate else 1
-	explain.visible=not animate
-	symbol_button.get_parent().visible=not animate
-	copy_template.visible=not animate
-	save_template.visible=not animate
+	explain.visible=true
+	symbol_button.get_parent().hide()
+	copy_template.hide()
+	save_template.hide()
+	if source.selected in [CLIPS,PRESETS]:
+		rebuild_motion()
+		return
 	if source.selected==ANIMATE:items=catalog.entries.keys()
 	elif source.selected==3:items=scene_files
 	elif source.selected>0:
@@ -241,6 +250,7 @@ func rebuild():
 		if source.selected==ANIMATE:
 			path=catalog.entries[entry].name
 			if folders.selected>0 and path.get_base_dir()!=folders.get_selected_metadata():continue
+		if source.selected in [0,3] and folders.selected>0 and path.get_base_dir()!=folders.get_selected_metadata():continue
 		if not search.text.is_empty() and path.findn(search.text)<0:continue
 		var image=fallback if source.selected!=3 else dock.get_theme_icon("PackedScene","EditorIcons")
 		var label=path.get_file().get_basename() if file else str(entry.name)
@@ -263,16 +273,20 @@ func rebuild():
 			list.set_item_icon(i,keep[key])
 		list.set_item_tooltip(i,path)
 		list.set_item_metadata(i,entry)
-		if file and source.selected==0:EditorInterface.get_resource_previewer().queue_resource_preview(path,self,"preview",[generation,i])
+		if file and source.selected in [0,3] and DisplayServer.get_name()!="headless":EditorInterface.get_resource_previewer().queue_resource_preview(path,self,"preview",[generation,i])
 		if is_same(entry,previous):list.select(i)
 	thumbnails=keep
 	if not list.is_anything_selected() and list.item_count:list.select(0)
 	info.text=(L10n.t("%d объектов") % list.item_count) if list.item_count else (L10n.t("Нет совпадений") if search.text else L10n.t("Папка пуста"))
-	insert.text=[L10n.t("Импортировать редактируемый SVG"),L10n.t("Копировать рисунок"),L10n.t("Создать экземпляр"),L10n.t("Вставить независимую Figure"),L10n.pair("Копия","Copy")][source.selected]
+	explain.text=[
+		L10n.pair("Исходники проекта. Вставка создаёт новый рисунок.","Project files. Inserting creates new artwork."),
+		L10n.pair("Рисунки этой сцены. Копии можно править отдельно.","Scene artwork. Edit copies independently."),
+		L10n.pair("Экземпляры разделяют форму оригинала.","Instances share the original shape."),
+		L10n.pair("Откройте сцену или вставьте сохранённую Figure.","Open a scene or place a saved Figure."),
+		"","",""][source.selected]
+	insert.text=[L10n.pair("Вставить рисунок","Insert artwork"),L10n.t("Копировать рисунок"),L10n.t("Создать экземпляр"),L10n.t("Вставить независимую Figure"),"","",L10n.pair("Копия","Copy")][source.selected]
 	insert_linked.text=L10n.pair("Экземпляр","Instance") if animate else L10n.t("Вставить связанный экземпляр")
 	open_scene_button.text=L10n.pair("Открыть оригинал","Open original") if animate else L10n.t("Открыть исходную сцену")
-	insert.tooltip_text=L10n.t("Или перетащите из этой библиотеки на холст. ")+(L10n.t("Редактируемые кривые и исходная иерархия; не Texture2D") if source.selected==0 else (L10n.t("Общая геометрия, собственные привязки") if source.selected==2 else L10n.t("Независимая геометрия без привязок")))
-	explain.text=L10n.t("Сцены из Godot · открыть исходник, вставить экземпляр со связью либо независимую Figure. Обычные сцены только открываются.") if source.selected==3 else L10n.t("Файлы из FileSystem Godot · SVG здесь → кривые и папки Atelier. Обычный импорт Godot → Texture2D в 2D.")
 	if source.selected==ANIMATE:explain.text=L10n.pair("Перетащите символ на холст для вставки связанного экземпляра. Двойной щелчок открывает оригинал.","Drag to place a linked instance. Double-click to edit the original.")
 	source.tooltip_text=explain.text
 	if animate:
@@ -324,7 +338,8 @@ func scene_resource(resource):
 	return resource is String and (catalog.entries.has(resource) or scene_files.has(resource))
 
 func valid_resource(resource,link,scene):
-	if resource is String:return FileAccess.file_exists(resource) and ((not link and resource.get_extension().to_lower()=="svg") or scene_resource(resource))
+	if resource is Dictionary:return false
+	if resource is String:return FileAccess.file_exists(resource) and ((not link and resource.get_extension().to_lower() in ["svg","png","jpg","jpeg"]) or scene_resource(resource))
 	if not is_instance_valid(resource) or not resource is Art or resource.owner!=scene or not scene.is_ancestor_of(resource):return false
 	if host.workspace.layers.protected(resource):return false
 	if resource is ImageLayer:return not link and resource.source!=null and resource.source.texture!=null
@@ -359,6 +374,7 @@ func update_state():
 	var scene=EditorInterface.get_edited_scene_root()
 	var selected=list.get_selected_items()
 	var resource=list.get_item_metadata(selected[0]) if not selected.is_empty() else null
+	var motion=source.selected in [CLIPS,PRESETS]
 	var scene_reason=scene_insert_reason(resource) if source.selected in [3,ANIMATE] else reason
 	insert.disabled=not scene_reason.is_empty() or selected.is_empty() or not valid_resource(list.get_item_metadata(selected[0]),source.selected==2,scene)
 	if not scene_reason.is_empty():insert.tooltip_text=scene_reason
@@ -371,6 +387,25 @@ func update_state():
 	var art=host.chosen
 	insert_linked.visible=source.selected in [3,ANIMATE]
 	insert_linked.disabled=selected.is_empty() or not scene_reason.is_empty()
+	insert.visible=not selected.is_empty()
+	if selected.size():
+		info.text=list.get_item_tooltip(selected[0])
+		info.tooltip_text=info.text
+	if source.selected==3 and selected.size():
+		insert.visible=is_figure_file(resource)
+		insert_linked.visible=insert.visible
+	if source.selected==0 and selected.size():
+		insert.text=L10n.pair("Вставить как кривые","Insert as curves") if resource.get_extension().to_lower()=="svg" else L10n.pair("Вставить изображение","Insert image")
+	var dest=scene if source.selected in [3,ANIMATE] else host.destination()
+	target_label.visible=insert.visible and not motion
+	target_label.text=L10n.pair("Куда · ","Into · ")+(str(dest.name) if is_instance_valid(dest) else L10n.pair("Новая Figure","New Figure"))
+	if motion:
+		insert.disabled=selected.is_empty() or switch_reason()!=""
+		insert.tooltip_text=explain.text
+		if source.selected==PRESETS:
+			var m=host.motors
+			insert.disabled=selected.is_empty() or not m.is_visible_in_tree() or m.picked<0 or not is_instance_valid(m.preview)
+			if not insert.disabled:insert.tooltip_text=m.entries[m.picked].label
 	var linked=SceneLink.root(art,scene)
 	open_linked_button.visible=linked!=null
 	unique_button.visible=linked!=null
@@ -397,12 +432,15 @@ func update_state():
 		symbol_button.tooltip_text=reason
 		detach.tooltip_text=reason
 
+	context.visible=not (symbol_button.disabled and copy_template.disabled and save_template.disabled)
+	context.tooltip_text=L10n.pair("Выделение · ","Selection · ")+str(art.name) if context.visible else ""
+
 func sync():
 	if refresh_catalog():
 		rebuild()
 		return
 	update_state()
-	if source.selected in [1,2] and not pending:
+	if source.selected in [1,2,CLIPS] and not pending:
 		pending=true
 		rebuild.call_deferred()
 
@@ -508,7 +546,7 @@ func add_item(i):
 		if i>=0 and i<list.item_count:open_original(list.get_item_metadata(i))
 		return
 	if insert.disabled or i<0 or i>=list.item_count:return
-	place(list.get_item_metadata(i),source.selected==2)
+	apply_item(i)
 
 func place(resource,link,world=null):
 	var scene_file=scene_resource(resource)
@@ -524,9 +562,7 @@ func place(resource,link,world=null):
 	if scene_file:return insert_scene(resource,world,link)
 	if not resource is String and not is_instance_valid(host.rig.root):host.new_group()
 	if resource is String:
-		host.target=host.rig.root
-		host.folder=host.destination()
-		if not host.import_svg(resource,world):
+		if not host.edit_screen.add_file.drop(PackedStringArray([resource]),host.destination(),world):
 			info.text=host.label.text
 			info.tooltip_text=info.text
 			return false
@@ -860,3 +896,141 @@ func inbound_reference(scene,linked)->bool:
 			for connection in n.get_signal_connection_list(signal_info.name):
 				if int(connection.flags)&Object.CONNECT_PERSIST and points_inside(connection.callable,linked,seen):return true
 	return false
+
+func setup_folders():
+	if folder_source==source.selected and not folder_dirty:return
+	var current=folders.get_selected_metadata() if folder_source==source.selected and folders.selected>0 else null
+	folder_dirty=false
+	folder_source=source.selected
+	folders.clear()
+	folders.add_item(L10n.pair("Все папки","All folders"))
+	if folder_source not in [0,3,ANIMATE]:return
+	var paths=files if folder_source==0 else scene_files
+	if folder_source==ANIMATE:paths=catalog.entries.values().map(func(row):return row.name)
+	var seen={}
+	for path in paths:
+		var folder=path.get_base_dir()
+		if seen.has(folder):continue
+		seen[folder]=true
+		var label=folder.trim_prefix("res://")
+		var i=folders.item_count
+		folders.add_item(label if label!="" else L10n.pair("Корень","Root"))
+		folders.get_popup().set_item_tooltip(i,folder)
+		folders.set_item_metadata(i,folder)
+		if current==folder:folders.select(i)
+
+func selection_menu():
+	var popup=context.get_popup()
+	popup.clear()
+	update_state()
+	var art=host.chosen
+	context.set_meta("subject",art)
+	if not is_instance_valid(art):return
+	for i in 4:
+		var b=[symbol_button,detach,copy_template,save_template][i]
+		if b.disabled or (b==detach and not detach.visible):continue
+		popup.add_item(b.text,i)
+		popup.set_item_tooltip(popup.item_count-1,b.tooltip_text)
+
+func selection_action(id):
+	if context.get_meta("subject",null)!=host.chosen:return
+	update_state()
+	var b=[symbol_button,detach,copy_template,save_template][id]
+	if not b.disabled:b.pressed.emit()
+
+func clip_controller():
+	var figure=host.rig.root
+	return figure.get_node_or_null("AtelierMotion") if is_instance_valid(figure) else null
+
+func motion_icon(key,channel=null,duration=1.0):
+	var limits=channel["keys"].values() if channel else []
+	var lo=limits.min() if channel else 0.0
+	var hi=limits.max() if channel else 1.0
+	var coords=PackedStringArray()
+	for i in 49:
+		var y
+		if channel:
+			var value=preload("../runtime/motion/channels.gd").sample(channel,duration*i/48.0)
+			if value==null:continue
+			y=inverse_lerp(lo,hi,value) if hi!=lo else 0.5
+		else:y=Bank.sample({"curve":key,"low":0.0,"high":1.0},i/48.0)
+		coords.append("%d,%f"%[8+i,55-y*46])
+	if coords.size()<2:return dock.get_theme_icon("Animation","EditorIcons")
+	var img=Image.new()
+	var svg='<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><polyline points="%s" fill="none" stroke="#42beab" stroke-width="3"/></svg>'%" ".join(coords)
+	if img.load_svg_from_string(svg)!=OK:return fallback
+	return ImageTexture.create_from_image(img)
+
+func rebuild_motion():
+	var controller=clip_controller()
+	var presets=source.selected==PRESETS
+	var keep={}
+	var entries=Bank.CURVES if presets else (controller.clips if controller else {})
+	for id in entries:
+		if presets and id=="custom":continue
+		var label=entries[id] if presets else id
+		if search.text!="" and label.findn(search.text)<0:continue
+		var icon=dock.get_theme_icon("Animation","EditorIcons")
+		var detail=label
+		if presets:
+			if not thumbnails.has(id):thumbnails[id]=motion_icon(id)
+			icon=thumbnails[id]
+			keep[id]=icon
+		else:
+			var c=entries[id]
+			detail+=" · %.2f s"%c.duration
+			if c.has("fps"):detail+=" · %d fps"%c.fps
+			for channel in c.get("channels",[]):
+				if channel.kind!="parameter" or channel["keys"].is_empty():continue
+				var key=[id,c.duration,hash(channel)]
+				if not thumbnails.has(key):thumbnails[key]=motion_icon(id,channel,c.duration)
+				icon=thumbnails[key]
+				keep[key]=icon
+				detail+=" · "+channel.label
+				break
+		var i=list.add_item(label,icon)
+		list.set_item_metadata(i,{"id":id,"controller":controller})
+		list.set_item_tooltip(i,detail)
+		if id==motion_selection:list.select(i)
+	thumbnails=keep
+	if not list.is_anything_selected() and list.item_count:list.select(0)
+	info.text=L10n.t("Нет совпадений") if search.text else L10n.pair("Нет клипов Figure","No Figure clips")
+	insert.text=L10n.pair("Примерить","Preview") if presets else L10n.pair("Открыть на шкале","Open on timeline")
+	explain.text=L10n.pair("Выберите дорожку в «Моторчиках». Для сохранения нажмите «Назначить».","Choose a track in Motors. Use Assign to keep the change.") if presets else L10n.pair("Клипы выбранной Figure хранятся в её сцене.","Clips belong to the selected Figure in this scene.")
+	source.tooltip_text=explain.text
+	explain.tooltip_text=explain.text
+	update_state()
+
+var motion_selection=""
+
+func apply_item(i):
+	if i<0 or i>=list.item_count:return
+	var item=list.get_item_metadata(i)
+	if source.selected==CLIPS:
+		var controller=clip_controller()
+		if not controller or controller!=item.controller or not controller.clips.has(item.id) or switch_reason()!="":return
+		host.workspace.desk.activate("clips")
+		if host.clips.motor!=controller or not host.clips.is_visible_in_tree():return
+		host.clips.stop()
+		host.clips.selected=item.id
+		host.clips.sync()
+		host.clips.seek(0)
+	elif source.selected==PRESETS:
+		var m=host.motors
+		if not m.is_visible_in_tree() or m.picked<0 or not is_instance_valid(m.preview):return
+		m.curve.select(Bank.CURVES.keys().find(item.id))
+		m.command("play",m.picked)
+	else:place(item,source.selected==2)
+
+# Inspect only the selected scene. Never instantiate a project file for a preview.
+func is_figure_file(path):
+	if figure_cache.has(path):return figure_cache[path]
+	figure_cache[path]=false
+	var packed=ResourceLoader.load(path,"PackedScene",ResourceLoader.CACHE_MODE_IGNORE) as PackedScene
+	if packed:
+		var state=packed.get_state()
+		if state.get_node_count():
+			for i in state.get_node_property_count(0):
+				if state.get_node_property_name(0,i)==&"metadata/atelier_group":
+					figure_cache[path]=state.get_node_property_value(0,i)==true
+	return figure_cache[path]

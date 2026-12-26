@@ -39,6 +39,29 @@ Choose **Atelier Layers → + Add → [Add File…](add-file.md)** for SVG, PNG/
 
 Select **Rig → Bone chain**, place the joints and press **Enter**. Use **Joints · rest** for the resting chain and **FK · pose** to preview a bend. Preview is temporary. **Apply FK** writes a change to the scene and **Reset pose** discards the preview. For a first weighted bend use the prepared [Tie test](beta-tests.md#tie--rig-and-deformation).
 
+## Reuse artwork from the Library
+
+Use **Add File…** for new material and **Open File…** for a separate tab.
+In **Library**, choose a folder in Layers first and check **Into** before inserting.
+Scene drawings and symbols live in the current scene. A drawing copy is independent.
+To share vector shapes, select an original on the canvas, choose **⋯ → Create symbol**
+and place an instance from Scene symbols. The same menu can detach an instance.
+
+Project files stay in their existing folders. Search by name or choose a folder.
+Insert a project image or editable curves explicitly. Use **Update SVG…** to review
+changes to an existing import. Select a whole Figure and use **⋯** to save a new
+scene. Open it separately, insert a linked instance, or insert an independent copy
+at the scene root. Ordinary project scenes only open.
+
+**Figure animations** opens an existing clip on the timeline. **Motion presets**
+previews a curve on the selected Motors track. Use Assign in Motors to save it.
+
+Select a PNG and a vector drawing (or its entire SVG folder) under the same parent
+and press **Ctrl+G**. Expand the group to edit either element. Use **Move to parent**
+on a child to take it out one level. Drop a nested layer on its Figure row or
+in the empty list area to return it to the Figure root with draw order preserved.
+Use **Ctrl+Shift+G** on an ordinary group to ungroup all its children.
+
 ## Choose where a curve edit goes
 
 | Nodes mode | What changes | Use it for |
