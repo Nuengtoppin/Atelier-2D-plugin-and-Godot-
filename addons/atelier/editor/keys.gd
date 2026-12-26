@@ -23,7 +23,8 @@ var shape
 var id=""
 var list=[]
 var moving=-1
-var start=Vector2.ZERO
+var tools=preload("keyform_tools.gd").new()
+var gesture={}
 var scrub=false
 var initial=0.0
 var scrub_node
@@ -69,6 +70,7 @@ func setup(plugin):
 	auto.text=L10n.t("Автоключ")
 	auto.button_pressed=true
 	row.add_child(auto)
+	tools.setup(panel,host.redraw_atelier)
 	var bar=HBoxContainer.new()
 	panel.add_child(bar)
 	overview.custom_minimum_size.x=165
@@ -133,6 +135,7 @@ func close():
 	panel.queue_free()
 
 func cancel():
+	gesture.clear()
 	if host.group_keys.active:
 		moving=-1
 		return
@@ -143,6 +146,7 @@ func cancel():
 	host.redraw_atelier()
 
 func stop():
+	tools.reset()
 	if host.edit_screen.active:cancel_scrub()
 	else:finish_scrub()
 	cancel()
@@ -327,6 +331,7 @@ func refresh():
 	if not scrub and panel.is_visible_in_tree():rebuild_overview()
 	update_sheet()
 	edit.disabled=not bound()
+	tools.row.visible=bound() and edit.button_pressed
 	if edit.disabled:edit.set_pressed_no_signal(false)
 	slider.editable=ready()
 	slider.set_marks(keys().keys()+[0])
@@ -392,7 +397,7 @@ func finish_scrub():
 	scrub_node=null
 	if ready():host.change(bone if bone else art,"rotation" if bone else "manual_value",initial,read_raw(),L10n.t("Поза параметра"))
 
-func record(delta):
+func record(delta,handles={}):
 	if not bound():return
 	var x=roundi(current())
 	if x==0:
@@ -401,13 +406,7 @@ func record(delta):
 	if absf(x-current())>0.001:
 		hint.text=L10n.t("Выберите целое значение параметра перед правкой.")
 		return
-	var data=art.parameters.duplicate(true)
-	var tracks=data[id].tracks
-	if not tracks.has(shape.svg_id):tracks[shape.svg_id]={}
-	var samples=tracks[shape.svg_id]
-	var offsets=Param.sample(samples,x,shape.curve.point_count)
-	for i in delta:offsets[i]+=delta[i]
-	samples[x]=offsets
+	var data=art.PoseTangents.write(art,shape,id,x,delta,handles,true)
 	host.change(art,"parameters",art.parameters,data,L10n.t("Ключ контура ")+str(x))
 	refresh()
 
@@ -450,6 +449,7 @@ func draw(overlay):
 		if i==pts.size()-1 and Gesture.joined(shape):continue
 		overlay.draw_circle(pts[i],6,Color("132135"))
 		overlay.draw_circle(pts[i],4,Color("ffbb57") if i==moving else Color("6cf7d5"))
+	tools.draw(overlay,art,shape,xf(),pts)
 
 func input(e):
 	if e is InputEventKey and e.pressed:
@@ -465,14 +465,14 @@ func input(e):
 		if e is InputEventMouseButton and e.pressed and e.button_index==2:
 			cancel()
 			return true
-		var delta={moving:xf().affine_inverse().basis_xform(e.position-start)}
-		if moving==0 and Gesture.joined(shape):delta[shape.curve.point_count-1]=delta[0]
-		art.preview_key={"shape":shape.svg_id,"delta":delta,"id":id}
+		var change=tools.evaluate(gesture,e.position)[art]
+		art.preview_key={"shape":shape.svg_id,"delta":change.points,"handles":change.handles,"id":id}
 		art.queue_redraw()
 		host.redraw_atelier()
 		if e is InputEventMouseButton and not e.pressed and e.button_index==1:
+			var changed=e.position.distance_to(gesture.start)>0.5
 			cancel()
-			if e.position.distance_to(start)>0.5:record(delta)
+			if changed:record(change.points,change.handles)
 		return true
 	if not e is InputEventMouseButton or not e.pressed or e.button_index!=1:return false
 	if absf(xf().determinant())<0.000001:return true
@@ -483,11 +483,18 @@ func input(e):
 		if d<best:
 			moving=i
 			best=d
-	if moving<0:return false
+	var hit={"art":art,"point":moving} if moving>=0 else {}
+	moving=-1
+	if tools.tool.selected==tools.POINT and e.shift_pressed and hit:
+		tools.toggle(art,hit.point)
+		host.redraw_atelier()
+		return true
 	if roundi(current())==0 or absf(current()-roundi(current()))>0.001 or (not auto.button_pressed and not keys().has(roundi(current()))):
 		moving=-1
 		hint.text=L10n.t("Выберите ненулевое целое значение и включите автоключ или нажмите «+ Ключ».")
 		return true
-	start=e.position
+	gesture=tools.begin(e,[{"art":art,"shape":shape,"xf":xf(),"anchors":art.anchors(shape)}],hit)
+	if gesture.is_empty():return false
+	moving=hit.get("point",0)
 	return true
 

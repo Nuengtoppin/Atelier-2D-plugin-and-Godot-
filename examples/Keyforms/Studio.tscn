@@ -1,0 +1,751 @@
+[gd_scene format=3 uid="uid://pdv72ekxbhp4"]
+
+[ext_resource type="Script" uid="uid://vs4h7yx5235h" path="res://addons/atelier/runtime/shared_parameter.gd" id="1_txa1p"]
+[ext_resource type="Script" uid="uid://y66ohtysqi8g" path="res://addons/atelier/runtime/art.gd" id="2_78dv2"]
+[ext_resource type="Script" uid="uid://dutgv77ot30lm" path="res://addons/atelier/runtime/shape.gd" id="3_82kjn"]
+[ext_resource type="Script" uid="uid://3vf5o5vej8xg" path="res://addons/atelier/runtime/motion/controller.gd" id="4_2d8f3"]
+
+[sub_resource type="Curve2D" id="Curve_Shell"]
+_data = {
+"points": PackedVector2Array(-99, 0, 99, 0, 0, -151, 0, -83, 0, 83, 180, 0, 99, 0, -99, 0, 0, 151, 0, 83, 0, -83, -180, 0, -99, 0, 99, 0, 0, -151)
+}
+point_count = 5
+
+[sub_resource type="Resource" id="Shape_Shell"]
+script = ExtResource("3_82kjn")
+svg_id = "Shell"
+point_ids = PackedStringArray("p0", "p1", "p2", "p3", "p4")
+curve = SubResource("Curve_Shell")
+closed = true
+fill = Color(0.36, 0.85, 0.74, 1)
+
+[sub_resource type="Curve2D" id="Curve_Mask"]
+_data = {
+"points": PackedVector2Array(-86, 0, 86, 0, 0, -121, 0, -67, 0, 67, 155, 0, 86, 0, -86, 0, 0, 121, 0, 67, 0, -67, -155, 0, -86, 0, 86, 0, 0, -121)
+}
+point_count = 5
+
+[sub_resource type="Resource" id="Shape_Mask"]
+script = ExtResource("3_82kjn")
+svg_id = "Mask"
+point_ids = PackedStringArray("p0", "p1", "p2", "p3", "p4")
+curve = SubResource("Curve_Mask")
+closed = true
+fill = Color(0.07, 0.15, 0.23, 1)
+
+[sub_resource type="Curve2D" id="Curve_LeftEye"]
+_data = {
+"points": PackedVector2Array(-28, 0, 28, 0, -65, -70, 0, -33, 0, 33, -14, -10, 28, 0, -28, 0, -65, 50, 0, 33, 0, -33, -116, -10, -28, 0, 28, 0, -65, -70)
+}
+point_count = 5
+
+[sub_resource type="Resource" id="Shape_LeftEye"]
+script = ExtResource("3_82kjn")
+svg_id = "LeftEye"
+point_ids = PackedStringArray("p0", "p1", "p2", "p3", "p4")
+curve = SubResource("Curve_LeftEye")
+closed = true
+fill = Color(0.98, 0.96, 0.88, 1)
+
+[sub_resource type="Curve2D" id="Curve_RightEye"]
+_data = {
+"points": PackedVector2Array(-28, 0, 28, 0, 65, -70, 0, -33, 0, 33, 116, -10, 28, 0, -28, 0, 65, 50, 0, 33, 0, -33, 14, -10, -28, 0, 28, 0, 65, -70)
+}
+point_count = 5
+
+[sub_resource type="Resource" id="Shape_RightEye"]
+script = ExtResource("3_82kjn")
+svg_id = "RightEye"
+point_ids = PackedStringArray("p0", "p1", "p2", "p3", "p4")
+curve = SubResource("Curve_RightEye")
+closed = true
+fill = Color(0.98, 0.96, 0.88, 1)
+
+[sub_resource type="Curve2D" id="Curve_LeftPupil"]
+_data = {
+"points": PackedVector2Array(-13, 0, 13, 0, -65, -39, 0, -16, 0, 16, -42, -10, 13, 0, -13, 0, -65, 19, 0, 16, 0, -16, -88, -10, -13, 0, 13, 0, -65, -39)
+}
+point_count = 5
+
+[sub_resource type="Resource" id="Shape_LeftPupil"]
+script = ExtResource("3_82kjn")
+svg_id = "LeftPupil"
+point_ids = PackedStringArray("p0", "p1", "p2", "p3", "p4")
+curve = SubResource("Curve_LeftPupil")
+closed = true
+fill = Color(0.07, 0.15, 0.23, 1)
+
+[sub_resource type="Curve2D" id="Curve_RightPupil"]
+_data = {
+"points": PackedVector2Array(-13, 0, 13, 0, 65, -39, 0, -16, 0, 16, 88, -10, 13, 0, -13, 0, 65, 19, 0, 16, 0, -16, 42, -10, -13, 0, 13, 0, 65, -39)
+}
+point_count = 5
+
+[sub_resource type="Resource" id="Shape_RightPupil"]
+script = ExtResource("3_82kjn")
+svg_id = "RightPupil"
+point_ids = PackedStringArray("p0", "p1", "p2", "p3", "p4")
+curve = SubResource("Curve_RightPupil")
+closed = true
+fill = Color(0.07, 0.15, 0.23, 1)
+
+[sub_resource type="Curve2D" id="Curve_LeftGlint"]
+_data = {
+"points": PackedVector2Array(-4, 0, 4, 0, -72, -27, 0, -4, 0, 4, -65, -20, 4, 0, -4, 0, -72, -13, 0, 4, 0, -4, -79, -20, -4, 0, 4, 0, -72, -27)
+}
+point_count = 5
+
+[sub_resource type="Resource" id="Shape_LeftGlint"]
+script = ExtResource("3_82kjn")
+svg_id = "LeftGlint"
+point_ids = PackedStringArray("p0", "p1", "p2", "p3", "p4")
+curve = SubResource("Curve_LeftGlint")
+closed = true
+fill = Color(0.98, 0.96, 0.88, 1)
+
+[sub_resource type="Curve2D" id="Curve_RightGlint"]
+_data = {
+"points": PackedVector2Array(-4, 0, 4, 0, 58, -27, 0, -4, 0, 4, 65, -20, 4, 0, -4, 0, 58, -13, 0, 4, 0, -4, 51, -20, -4, 0, 4, 0, 58, -27)
+}
+point_count = 5
+
+[sub_resource type="Resource" id="Shape_RightGlint"]
+script = ExtResource("3_82kjn")
+svg_id = "RightGlint"
+point_ids = PackedStringArray("p0", "p1", "p2", "p3", "p4")
+curve = SubResource("Curve_RightGlint")
+closed = true
+fill = Color(0.98, 0.96, 0.88, 1)
+
+[sub_resource type="Curve2D" id="Curve_Indicator"]
+_data = {
+"points": PackedVector2Array(-13, 0, 13, 0, 0, 69, 0, -5, 0, 5, 24, 78, 13, 0, -13, 0, 0, 87, 0, 5, 0, -5, -24, 78, -13, 0, 13, 0, 0, 69)
+}
+point_count = 5
+
+[sub_resource type="Resource" id="Shape_Indicator"]
+script = ExtResource("3_82kjn")
+svg_id = "Indicator"
+point_ids = PackedStringArray("p0", "p1", "p2", "p3", "p4")
+curve = SubResource("Curve_Indicator")
+closed = true
+fill = Color(1, 0.68, 0.24, 1)
+
+[node name="Figure" type="Node2D" unique_id=1725978925]
+metadata/atelier_group = true
+metadata/atelier_xy_controls = {
+"@xy/gaze": {
+"order": 1,
+"title": "Gaze",
+"x": "gaze_x",
+"y": "gaze_y"
+},
+"@xy/head": {
+"order": 0,
+"title": "Head",
+"x": "head_x",
+"y": "head_y"
+}
+}
+
+[node name="Skeleton2D" type="Skeleton2D" parent="." unique_id=738990132]
+
+[node name="HeadX" type="Node" parent="." unique_id=81637501]
+script = ExtResource("1_txa1p")
+parameter_title = "Head X"
+domain = [-30, 0, 30]
+metadata/atelier_bone_id = "head_x"
+
+[node name="HeadY" type="Node" parent="." unique_id=1582411605]
+script = ExtResource("1_txa1p")
+parameter_title = "Head Y"
+domain = [-15, 0, 15]
+metadata/atelier_bone_id = "head_y"
+
+[node name="GazeX" type="Node" parent="." unique_id=912750892]
+script = ExtResource("1_txa1p")
+parameter_title = "Gaze X"
+domain = [0, 0.4, 1]
+value = 0.4
+metadata/atelier_bone_id = "gaze_x"
+
+[node name="GazeY" type="Node" parent="." unique_id=399284138]
+script = ExtResource("1_txa1p")
+parameter_title = "Gaze Y"
+domain = [-1, 0, 1]
+metadata/atelier_bone_id = "gaze_y"
+
+[node name="Shell" type="Node2D" parent="." unique_id=378574836]
+script = ExtResource("2_78dv2")
+parameters = {
+"head_x": {
+"title": "Head X",
+"tracks": {
+"Shell": {
+-30000: PackedVector2Array(-58, 0, -58, 0, -58, 0, -58, 0, -58, 0),
+30000: PackedVector2Array(58, 0, 58, 0, 58, 0, 58, 0, 58, 0)
+}
+}
+},
+"head_y": {
+"title": "Head Y",
+"tracks": {
+"Shell": {
+-15000: PackedVector2Array(0, -30, 0, -30, 0, -30, 0, -30, 0, -30),
+15000: PackedVector2Array(0, 30, 0, 30, 0, 30, 0, 30, 0, 30)
+}
+}
+}
+}
+document = {
+"item_id": "Shell",
+"shapes": [SubResource("Shape_Shell")]
+}
+metadata/artwork = true
+
+[node name="Mask" type="Node2D" parent="." unique_id=541802531]
+script = ExtResource("2_78dv2")
+parameters = {
+"head_x": {
+"title": "Head X",
+"tracks": {
+"Mask": {
+-30000: PackedVector2Array(-58, 0, -58, 0, -58, 0, -58, 0, -58, 0),
+30000: PackedVector2Array(58, 0, 58, 0, 58, 0, 58, 0, 58, 0)
+}
+}
+},
+"head_y": {
+"title": "Head Y",
+"tracks": {
+"Mask": {
+-15000: PackedVector2Array(0, -30, 0, -30, 0, -30, 0, -30, 0, -30),
+15000: PackedVector2Array(0, 30, 0, 30, 0, 30, 0, 30, 0, 30)
+}
+}
+}
+}
+document = {
+"item_id": "Mask",
+"shapes": [SubResource("Shape_Mask")]
+}
+metadata/artwork = true
+
+[node name="LeftEye" type="Node2D" parent="." unique_id=1674180956]
+script = ExtResource("2_78dv2")
+parameters = {
+"5ywno_1818767738480": {
+&"bezier": {
+"LeftEye": {
+1000: PackedVector2Array(0, 0, 0, 0, 0, 31.35, 0, -31.35, 0, 0, 0, 0, 0, -31.35, 0, 31.35, 0, 0, 0, 0)
+}
+},
+&"cubic_keys": {
+"LeftEye": {
+1000: true
+}
+},
+"title": "Blink",
+"tracks": {
+"LeftEye": {
+1000: PackedVector2Array(0, 57, 0, 0, 0, -57, 0, 0, 0, 57)
+}
+}
+},
+"head_x": {
+"title": "Head X",
+"tracks": {
+"LeftEye": {
+-30000: PackedVector2Array(-58, 0, -58, 0, -58, 0, -58, 0, -58, 0),
+30000: PackedVector2Array(58, 0, 58, 0, 58, 0, 58, 0, 58, 0)
+}
+}
+},
+"head_y": {
+"title": "Head Y",
+"tracks": {
+"LeftEye": {
+-15000: PackedVector2Array(0, -30, 0, -30, 0, -30, 0, -30, 0, -30),
+15000: PackedVector2Array(0, 30, 0, 30, 0, 30, 0, 30, 0, 30)
+}
+}
+}
+}
+document = {
+"item_id": "LeftEye",
+"shapes": [SubResource("Shape_LeftEye")]
+}
+metadata/artwork = true
+
+[node name="RightEye" type="Node2D" parent="." unique_id=1130700642]
+script = ExtResource("2_78dv2")
+parameters = {
+"5ywno_1818767738480": {
+&"bezier": {
+"RightEye": {
+1000: PackedVector2Array(0, 0, 0, 0, 0, 31.35, 0, -31.35, 0, 0, 0, 0, 0, -31.35, 0, 31.35, 0, 0, 0, 0)
+}
+},
+&"cubic_keys": {
+"RightEye": {
+1000: true
+}
+},
+"title": "Blink",
+"tracks": {
+"RightEye": {
+1000: PackedVector2Array(0, 57, 0, 0, 0, -57, 0, 0, 0, 57)
+}
+}
+},
+"head_x": {
+"title": "Head X",
+"tracks": {
+"RightEye": {
+-30000: PackedVector2Array(-58, 0, -58, 0, -58, 0, -58, 0, -58, 0),
+30000: PackedVector2Array(58, 0, 58, 0, 58, 0, 58, 0, 58, 0)
+}
+}
+},
+"head_y": {
+"title": "Head Y",
+"tracks": {
+"RightEye": {
+-15000: PackedVector2Array(0, -30, 0, -30, 0, -30, 0, -30, 0, -30),
+15000: PackedVector2Array(0, 30, 0, 30, 0, 30, 0, 30, 0, 30)
+}
+}
+}
+}
+document = {
+"item_id": "RightEye",
+"shapes": [SubResource("Shape_RightEye")]
+}
+metadata/artwork = true
+
+[node name="LeftPupil" type="Node2D" parent="." unique_id=222249586]
+script = ExtResource("2_78dv2")
+parameters = {
+"5ywno_1818767738480": {
+&"bezier": {
+"LeftPupil": {
+1000: PackedVector2Array(0, 0, 0, 0, 0, 15.2, 0, -15.2, 0, 0, 0, 0, 0, -15.2, 0, 15.2, 0, 0, 0, 0)
+}
+},
+&"cubic_keys": {
+"LeftPupil": {
+1000: true
+}
+},
+"title": "Blink",
+"tracks": {
+"LeftPupil": {
+1000: PackedVector2Array(0, 27.550001, 0, 0, 0, -27.550001, 0, 0, 0, 27.550001)
+}
+}
+},
+"gaze_x": {
+"title": "Gaze X",
+"tracks": {
+"LeftPupil": {
+-400: PackedVector2Array(-22, 0, -22, 0, -22, 0, -22, 0, -22, 0),
+600: PackedVector2Array(22, 0, 22, 0, 22, 0, 22, 0, 22, 0)
+}
+}
+},
+"gaze_y": {
+"title": "Gaze Y",
+"tracks": {
+"LeftPupil": {
+-1000: PackedVector2Array(0, -19, 0, -19, 0, -19, 0, -19, 0, -19),
+1000: PackedVector2Array(0, 19, 0, 19, 0, 19, 0, 19, 0, 19)
+}
+}
+},
+"head_x": {
+"title": "Head X",
+"tracks": {
+"LeftPupil": {
+-30000: PackedVector2Array(-58, 0, -58, 0, -58, 0, -58, 0, -58, 0),
+30000: PackedVector2Array(58, 0, 58, 0, 58, 0, 58, 0, 58, 0)
+}
+}
+},
+"head_y": {
+"title": "Head Y",
+"tracks": {
+"LeftPupil": {
+-15000: PackedVector2Array(0, -30, 0, -30, 0, -30, 0, -30, 0, -30),
+15000: PackedVector2Array(0, 30, 0, 30, 0, 30, 0, 30, 0, 30)
+}
+}
+}
+}
+document = {
+"item_id": "LeftPupil",
+"shapes": [SubResource("Shape_LeftPupil")]
+}
+metadata/artwork = true
+
+[node name="RightPupil" type="Node2D" parent="." unique_id=689609624]
+script = ExtResource("2_78dv2")
+parameters = {
+"5ywno_1818767738480": {
+&"bezier": {
+"RightPupil": {
+1000: PackedVector2Array(0, 0, 0, 0, 0, 15.2, 0, -15.2, 0, 0, 0, 0, 0, -15.2, 0, 15.2, 0, 0, 0, 0)
+}
+},
+&"cubic_keys": {
+"RightPupil": {
+1000: true
+}
+},
+"title": "Blink",
+"tracks": {
+"RightPupil": {
+1000: PackedVector2Array(0, 27.550001, 0, 0, 0, -27.550001, 0, 0, 0, 27.550001)
+}
+}
+},
+"c63ux_1812241401388": {
+"title": "321",
+"tracks": {
+"RightPupil": {
+1000: PackedVector2Array(9, -4, 9, -4, 9, -4, 9, -4, 9, -4)
+}
+}
+},
+"gaze_x": {
+"title": "Gaze X",
+"tracks": {
+"RightPupil": {
+-400: PackedVector2Array(-22, 0, -22, 0, -22, 0, -22, 0, -22, 0),
+600: PackedVector2Array(22, 0, 22, 0, 22, 0, 22, 0, 22, 0)
+}
+},
+&"xy_corners": {
+"RightPupil": {
+"gaze_y": {
+8: {
+"p0": Vector2(-4, -3),
+"p4": Vector2(-4, -3)
+}
+}
+}
+}
+},
+"gaze_y": {
+"title": "Gaze Y",
+"tracks": {
+"RightPupil": {
+-1000: PackedVector2Array(0, -19, 0, -19, 0, -19, 0, -19, 0, -19),
+1000: PackedVector2Array(0, 19, 0, 19, 0, 19, 0, 19, 0, 19)
+}
+}
+},
+"head_x": {
+"title": "Head X",
+"tracks": {
+"RightPupil": {
+-30000: PackedVector2Array(-58, 0, -58, 0, -58, 0, -58, 0, -58, 0),
+30000: PackedVector2Array(58, 0, 58, 0, 58, 0, 58, 0, 58, 0)
+}
+}
+},
+"head_y": {
+"title": "Head Y",
+"tracks": {
+"RightPupil": {
+-15000: PackedVector2Array(0, -30, 0, -30, 0, -30, 0, -30, 0, -30),
+15000: PackedVector2Array(0, 30, 0, 30, 0, 30, 0, 30, 0, 30)
+}
+}
+}
+}
+document = {
+"item_id": "RightPupil",
+"shapes": [SubResource("Shape_RightPupil")]
+}
+metadata/artwork = true
+
+[node name="LeftGlint" type="Node2D" parent="." unique_id=226409108]
+script = ExtResource("2_78dv2")
+parameters = {
+"5ywno_1818767738480": {
+&"bezier": {
+"LeftGlint": {
+1000: PackedVector2Array(0, 0, 0, 0, 0, 3.8, 0, -3.8, 0, 0, 0, 0, 0, -3.8, 0, 3.8, 0, 0, 0, 0)
+}
+},
+&"cubic_keys": {
+"LeftGlint": {
+1000: true
+}
+},
+"title": "Blink",
+"tracks": {
+"LeftGlint": {
+1000: PackedVector2Array(0, 16.150002, 0, 9.5, 0, 2.8500001, 0, 9.5, 0, 16.150002)
+}
+}
+},
+"gaze_x": {
+"title": "Gaze X",
+"tracks": {
+"LeftGlint": {
+-400: PackedVector2Array(-22, 0, -22, 0, -22, 0, -22, 0, -22, 0),
+600: PackedVector2Array(22, 0, 22, 0, 22, 0, 22, 0, 22, 0)
+}
+}
+},
+"gaze_y": {
+"title": "Gaze Y",
+"tracks": {
+"LeftGlint": {
+-1000: PackedVector2Array(0, -19, 0, -19, 0, -19, 0, -19, 0, -19),
+1000: PackedVector2Array(0, 19, 0, 19, 0, 19, 0, 19, 0, 19)
+}
+}
+},
+"head_x": {
+"title": "Head X",
+"tracks": {
+"LeftGlint": {
+-30000: PackedVector2Array(-58, 0, -58, 0, -58, 0, -58, 0, -58, 0),
+30000: PackedVector2Array(58, 0, 58, 0, 58, 0, 58, 0, 58, 0)
+}
+}
+},
+"head_y": {
+"title": "Head Y",
+"tracks": {
+"LeftGlint": {
+-15000: PackedVector2Array(0, -30, 0, -30, 0, -30, 0, -30, 0, -30),
+15000: PackedVector2Array(0, 30, 0, 30, 0, 30, 0, 30, 0, 30)
+}
+}
+}
+}
+document = {
+"item_id": "LeftGlint",
+"shapes": [SubResource("Shape_LeftGlint")]
+}
+metadata/artwork = true
+
+[node name="RightGlint" type="Node2D" parent="." unique_id=2056908015]
+script = ExtResource("2_78dv2")
+parameters = {
+"5ywno_1818767738480": {
+&"bezier": {
+"RightGlint": {
+1000: PackedVector2Array(0, 0, 0, 0, 0, 3.8, 0, -3.8, 0, 0, 0, 0, 0, -3.8, 0, 3.8, 0, 0, 0, 0)
+}
+},
+&"cubic_keys": {
+"RightGlint": {
+1000: true
+}
+},
+"title": "Blink",
+"tracks": {
+"RightGlint": {
+1000: PackedVector2Array(0, 16.150002, 0, 9.5, 0, 2.8500001, 0, 9.5, 0, 16.150002)
+}
+}
+},
+"gaze_x": {
+"title": "Gaze X",
+"tracks": {
+"RightGlint": {
+-400: PackedVector2Array(-22, 0, -22, 0, -22, 0, -22, 0, -22, 0),
+600: PackedVector2Array(22, 0, 22, 0, 22, 0, 22, 0, 22, 0)
+}
+}
+},
+"gaze_y": {
+"title": "Gaze Y",
+"tracks": {
+"RightGlint": {
+-1000: PackedVector2Array(0, -19, 0, -19, 0, -19, 0, -19, 0, -19),
+1000: PackedVector2Array(0, 19, 0, 19, 0, 19, 0, 19, 0, 19)
+}
+}
+},
+"head_x": {
+"title": "Head X",
+"tracks": {
+"RightGlint": {
+-30000: PackedVector2Array(-58, 0, -58, 0, -58, 0, -58, 0, -58, 0),
+30000: PackedVector2Array(58, 0, 58, 0, 58, 0, 58, 0, 58, 0)
+}
+}
+},
+"head_y": {
+"title": "Head Y",
+"tracks": {
+"RightGlint": {
+-15000: PackedVector2Array(0, -30, 0, -30, 0, -30, 0, -30, 0, -30),
+15000: PackedVector2Array(0, 30, 0, 30, 0, 30, 0, 30, 0, 30)
+}
+}
+}
+}
+document = {
+"item_id": "RightGlint",
+"shapes": [SubResource("Shape_RightGlint")]
+}
+metadata/artwork = true
+
+[node name="Indicator" type="Node2D" parent="." unique_id=1682444288]
+script = ExtResource("2_78dv2")
+parameters = {
+"head_x": {
+"title": "Head X",
+"tracks": {
+"Indicator": {
+-30000: PackedVector2Array(-58, 0, -58, 0, -58, 0, -58, 0, -58, 0),
+30000: PackedVector2Array(58, 0, 58, 0, 58, 0, 58, 0, 58, 0)
+}
+}
+},
+"head_y": {
+"title": "Head Y",
+"tracks": {
+"Indicator": {
+-15000: PackedVector2Array(0, -30, 0, -30, 0, -30, 0, -30, 0, -30),
+15000: PackedVector2Array(0, 30, 0, 30, 0, 30, 0, 30, 0, 30)
+}
+}
+}
+}
+document = {
+"item_id": "Indicator",
+"shapes": [SubResource("Shape_Indicator")]
+}
+metadata/artwork = true
+
+[node name="AtelierMotion" type="Node" parent="." unique_id=1842217261]
+process_priority = -1
+script = ExtResource("4_2d8f3")
+clips = {
+"Look": {
+"actions": {
+"blink": {
+"end": 1.0,
+"hi": 1.0,
+"links": ["node:Blink:parameter"],
+"lo": 0.0,
+"start": 0.0
+},
+"gaze_x": {
+"end": 3.0,
+"hi": 100.0,
+"links": ["node:GazeX:parameter"],
+"lo": 0.0,
+"start": 1.0
+},
+"gaze_y": {
+"end": 3.0,
+"hi": 100.0,
+"links": ["node:GazeY:parameter"],
+"lo": 0.0,
+"start": 1.0
+},
+"head_x": {
+"end": 3.0,
+"hi": 100.0,
+"links": ["node:HeadX:parameter"],
+"lo": 0.0,
+"start": 1.0
+},
+"head_y": {
+"end": 3.0,
+"hi": 100.0,
+"links": ["node:HeadY:parameter"],
+"lo": 0.0,
+"start": 1.0
+},
+"pupil": {
+"end": 1.0,
+"hi": 1.0,
+"links": ["node:321:parameter"],
+"lo": 0.0,
+"start": 0.0
+}
+},
+"channels": [{
+"keys": {
+0.0: 0,
+1.0: -30,
+2.0: 0,
+3.0: 30
+},
+"kind": "parameter",
+"label": "HeadX",
+"path": "HeadX"
+}, {
+"keys": {
+0.0: 0,
+1.0: -15,
+2.0: 0,
+3.0: 15
+},
+"kind": "parameter",
+"label": "HeadY",
+"path": "HeadY"
+}, {
+"keys": {
+0.0: 0.4,
+1.0: 0,
+2.0: 0.4,
+3.0: 1
+},
+"kind": "parameter",
+"label": "GazeX",
+"path": "GazeX"
+}, {
+"keys": {
+0.0: 0,
+1.0: -1,
+2.0: 0,
+3.0: 1
+},
+"kind": "parameter",
+"label": "GazeY",
+"path": "GazeY"
+}, {
+"keys": {
+0.0: 0.0,
+1.0: 1.0
+},
+"kind": "parameter",
+"label": "Parameter · Blink",
+"path": "Blink"
+}, {
+"keys": {
+0.0: 0.0,
+1.0: 1.0
+},
+"kind": "parameter",
+"label": "Parameter · 321",
+"path": "321"
+}],
+"duration": 4.0,
+"fps": 24.0,
+"frames": 96,
+"tracks": {}
+}
+}
+
+[node name="321" type="Node" parent="." unique_id=1036526097]
+script = ExtResource("1_txa1p")
+parameter_title = "321"
+domain = [0.0, 0.0, 1.0]
+metadata/atelier_bone_id = "c63ux_1812241401388"
+
+[node name="Blink" type="Node" parent="." unique_id=1789312290]
+script = ExtResource("1_txa1p")
+parameter_title = "Blink"
+domain = [0.0, 0.0, 1.0]
+metadata/atelier_bone_id = "5ywno_1818767738480"

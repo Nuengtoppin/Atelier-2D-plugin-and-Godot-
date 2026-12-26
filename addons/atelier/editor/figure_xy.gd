@@ -324,6 +324,8 @@ func build_row(id):
 	popup.add_item(L10n.pair("В нейтраль","Reset to rest"))
 	popup.add_item(L10n.pair("Снять ключ XY в кадре","Remove XY key at frame"))
 	popup.add_item(L10n.pair("Разъединить · оставить ползунки","Unpair and keep sliders"))
+	popup.add_item(L10n.pair("Поправка угла XY…","XY corner correction…"))
+	popup.add_item(L10n.pair("Поле поз XY в клипе…","Clip XY pose field…"))
 	more.about_to_popup.connect(func():
 		if not items.has(id):return
 		popup.set_item_checked(0,expanded.has(id))
@@ -331,7 +333,9 @@ func build_row(id):
 		popup.set_item_disabled(2,not can_create(root))
 		popup.set_item_disabled(3,not editable(id))
 		popup.set_item_disabled(4,not host.clips.is_visible_in_tree() or not editable(id))
-		popup.set_item_disabled(5,not can_create(root)))
+		popup.set_item_disabled(5,not can_create(root))
+		popup.set_item_disabled(6,not can_create(root))
+		popup.set_item_disabled(7,not can_create(root)))
 	popup.index_pressed.connect(command.bind(id))
 	var body=HBoxContainer.new()
 	box.add_child(body)
@@ -374,6 +378,18 @@ func command(index,id):
 		3:set_point(Vector2(axes[0].domain[1],axes[1].domain[1]),id)
 		4:record(id,true)
 		5:unlink(id)
+		6:
+			if not can_create(root):return
+			if absf(Param.fraction(axes[0]))!=1 or absf(Param.fraction(axes[1]))!=1:
+				host.workspace.layers.status.text=L10n.pair("Сначала переведите обе оси в угол вне нейтрали.","Set both axes to a non-neutral corner first.")
+				return
+			d.shared_edit(axes[0])
+			var g=host.group_keys
+			if g.active:
+				g.notice=L10n.pair("Правьте узлы и нажмите «Записать угол XY». Enter запишет обычный ключ X.","Edit points and click Save XY corner. Enter writes a regular X key.") if g.corner() else L10n.pair("Для угла все участники X должны иметь ось Y.","All X members must also have Y to correct the corner.")
+				g.refresh()
+		7:
+			if can_create(root):d.activate("xy")
 
 func record(id,remove=false):
 	var c=host.clips

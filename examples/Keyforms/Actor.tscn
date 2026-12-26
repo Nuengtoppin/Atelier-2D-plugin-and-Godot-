@@ -1,0 +1,25 @@
+[gd_scene format=3 uid="uid://dka0ji7hpf1ok"]
+
+[ext_resource type="Script" uid="uid://dynqai5mael2d" path="res://addons/atelier/runtime/actor.gd" id="1_ms1hp"]
+[ext_resource type="PackedScene" uid="uid://pdv72ekxbhp4" path="res://examples/Keyforms/Studio.tscn" id="2_duha3"]
+
+[node name="Actor" type="Node2D" unique_id=1237658669]
+script = ExtResource("1_ms1hp")
+clip_name = "Look"
+
+[node name="Figure" type="Node2D" parent="." unique_id=1347788079 instance=ExtResource("2_duha3")]
+metadata/atelier_group = true
+metadata/atelier_xy_controls = {
+"@xy/gaze": {
+"order": 1,
+"title": "Gaze",
+"x": "gaze_x",
+"y": "gaze_y"
+},
+"@xy/head": {
+"order": 0,
+"title": "Head",
+"x": "head_x",
+"y": "head_y"
+}
+}
