@@ -16,12 +16,26 @@ var tiles_id=null
 var preparing=false
 var stamp=0
 
-static func controls(path,marks,count):
+# The original rest cage stays fixed across Bézier edits. Each sample has
+# a coordinate on the current contour (segment + fraction of rest arc).
+# Older scenes used four samples per segment and no explicit coordinates.
+static func valid_marks(data,count):
+	if not data.get("controls") is PackedVector2Array:return false
+	var positions=data.get("control_marks")
+	if positions==null:return data.controls.size()==count*4
+	if not positions is PackedFloat64Array or positions.size()!=data.controls.size() or positions.is_empty():return false
+	var previous=-1.0
+	for t in positions:
+		if not is_finite(t) or t<0.0 or t>=count or t<=previous:return false
+		previous=t
+	return true
+
+static func controls(path,marks,count,positions=null):
 	var out=PackedVector2Array()
 	var k=1
 	if path.size()<4 or path.size()!=marks.size():return out
-	for i in count*4:
-		var t=i/4.0
+	for i in (count*4 if positions==null else positions.size()):
+		var t=i/4.0 if positions==null else positions[i]
 		while k+1<marks.size() and marks[k]<t:k+=1
 		out.append(path[k-1].lerp(path[k],(t-marks[k-1])/maxf(0.000001,marks[k]-marks[k-1])))
 	return out
@@ -65,7 +79,7 @@ func prepare(leader):
 	var s=null
 	for item in leader.document.get("shapes",[]):
 		if item.svg_id==data.shape:s=item
-	if not s or not s.curve or s.point_ids!=data.ids or not s.closed:
+	if not s or not s.curve or s.point_ids!=data.get("ids") or not s.closed:
 		warning=L10n.t("Изменены опоры. Перепривяжите поверхность.")
 		return false
 	preparing=true
@@ -76,11 +90,14 @@ func prepare(leader):
 	var pitch=clampf(leader.parameter_value("pitch",data.get("pitch",0.0)),-100.0,100.0)*0.01
 	var key=hash([data,path,marks,leader.parameter_value("view",data.view),pitch])
 	if key==signature:return true
+	if not valid_marks(data,Heat.count(s)):
+		warning=L10n.t("Изменены опоры. Перепривяжите поверхность.")
+		return false
 	var rest_key=hash([data.loop,data.controls,data.resolution])
 	if binding!=rest_key:
 		if not bind(data):return false
 		binding=rest_key
-	var moved=controls(path,marks,Heat.count(s))
+	var moved=controls(path,marks,Heat.count(s),data.get("control_marks"))
 	if moved.size()!=data.controls.size():return false
 	var shifts=PackedVector2Array()
 	for i in moved.size():shifts.append(moved[i]-data.controls[i])

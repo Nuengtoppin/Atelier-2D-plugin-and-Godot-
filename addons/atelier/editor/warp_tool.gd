@@ -27,6 +27,7 @@ var index=-1
 var prior={}
 var handles=preload("deform_handles.gd").new()
 var last_safe=Vector2.ZERO
+var last_motion=Vector2.ZERO
 var from_rest=false
 var limited_dir=Vector2.ZERO
 var blocked=[]
@@ -407,6 +408,7 @@ func input(e):
 		return true
 	if e is InputEventMouseButton and e.button_index==1:
 		if e.pressed:
+			last_motion=Vector2.ZERO
 			if cubic.button_pressed:
 				press_cubic(e.position)
 				return true
@@ -445,6 +447,8 @@ func input(e):
 			last_safe=Vector2.ZERO
 			limited_dir=Vector2.ZERO
 		elif index>=0:
+			# A final pointer sample can arrive only on button-up.
+			pointer_drag(e)
 			var next=warp.grid
 			cancel()
 			apply(next,L10n.t("Изгиб общей решётки"))
@@ -454,11 +458,16 @@ func input(e):
 		if (e.button_mask&MOUSE_BUTTON_MASK_LEFT)==0:
 			cancel()
 			return true
-		var motion=e.position-handles.start
-		if e.shift_pressed and handles.mode==handles.MOVE:motion[0 if absf(motion.x)<absf(motion.y) else 1]=0
-		drag(motion)
+		pointer_drag(e)
 		return true
 	return false
+
+func pointer_drag(e):
+	var motion=e.position-handles.start
+	if e.shift_pressed and handles.mode==handles.MOVE:motion[0 if absf(motion.x)<absf(motion.y) else 1]=0
+	if motion==last_motion:return
+	last_motion=motion
+	drag(motion)
 
 func numeric_move():
 	if cubic.button_pressed:return
