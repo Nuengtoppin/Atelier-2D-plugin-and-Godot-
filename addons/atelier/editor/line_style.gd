@@ -390,6 +390,9 @@ func refresh():
 	elif section.selected==4:refresh_library(s)
 	updating=false
 
+func marker_title(index,percent):
+	return "%s %d · %.1f%%" % [L.pair("Точка","Point"),index+1,percent]
+
 func refresh_width(s,style):
 	var pins=P.pins(s)
 	var linked=style.has("preset")
@@ -402,7 +405,7 @@ func refresh_width(s,style):
 	for pin in pins:locations.append(P.arc(lengths,P.position(s,pin))/lengths[-1])
 	marker_list.clear()
 	for i in pins.size():
-		marker_list.add_item("%s %d · %.1f%%" % [L.pair("Точка","Point"),i+1,100*locations[i]])
+		marker_list.add_item(marker_title(i,100*locations[i]))
 		marker_list.set_item_metadata(i,pins[i].id)
 	if chosen>=0:marker_list.select(chosen)
 	else:marker_list.add_item(L.pair("Нет точек","No points"))
@@ -506,6 +509,7 @@ func save(shape):
 		if error!="":feedback(error)
 	host.pen.style_signature=[]
 	host.pen.style_sync()
+	host.edit_screen.strip.sync()
 	host.effect_context.schedule()
 	host.redraw_atelier()
 	refresh()
@@ -581,6 +585,8 @@ func change(key,value):
 
 func gradient(s,key,which):
 	var channel=key.trim_suffix("_gradient")
+	host.edit_screen.strip.channel.select(int(channel=="stroke"))
+	host.edit_screen.strip.stop_index=0
 	var old=s.get(key)
 	var tint=s.get(channel)
 	if which==0:
@@ -604,8 +610,6 @@ func gradient(s,key,which):
 			paint.end=b.end if which==1 else paint.start
 			paint.radius=maxf(0.001,b.size.length()*0.5)
 	s.set(key,paint)
-	host.edit_screen.strip.channel.select(int(channel=="stroke"))
-	host.edit_screen.strip.stop_index=0
 
 func collides(s,t):
 	for pin in s.line_style.get("profile",[]):
@@ -890,9 +894,12 @@ func begin(event):
 		insert_marker(s,hit.t)
 		handle=geometry(s).handles[-1]
 		part="size"
+	var switch_pin=selected!=handle.id
 	selected=handle.id
 	var pin=s.line_style.profile[pin_index(s.line_style.profile)]
-	drag={"art":host.nodes.art,"original":target,"edited":s,"pin":pin,"initial":pin.duplicate(),"part":part,"press":event.position,"handle":handle,"changed":fresh,"geo":geo}
+	drag={"art":host.nodes.art,"original":target,"edited":s,"pin":pin,"initial":pin.duplicate(),"part":part,"press":event.position,"handle":handle,"changed":fresh,"fresh":fresh,"geo":geo}
+	if part=="center":drag.lengths=P.lengths(s)
+	if fresh or switch_pin:refresh_width(s,s.line_style)
 	if fresh:preview()
 	return true
 
@@ -900,13 +907,26 @@ func preview():
 	drag.edited.set_meta(&"_line_width_draft",true)
 	drag.art.pen_preview=drag.edited
 	drag.art.queue_redraw()
+	# Only mirror the draft values. Emitting value_changed would create
+	# separate edits, and rebuilding the full list on every motion is costly.
+	for key in ["left","right","alpha"]:show_value(key,100*drag.pin[key])
+	if drag.part=="center":
+		var pos=100*P.arc(drag.lengths,P.position(drag.edited,drag.pin))/drag.lengths[-1]
+		show_value("position",pos)
+		var i=marker_list.selected
+		if i>=0:marker_list.set_item_text(i,marker_title(i,pos))
 	graph.shape=drag.edited
 	graph.selected=selected
 	graph.queue_redraw()
 	host.redraw_atelier()
 
 func update_drag(event):
-	if event.position.distance_to(drag.press)<0.5:return
+	if event.position.distance_to(drag.press)<0.5:
+		if drag.changed and drag.pin!=drag.initial:
+			drag.pin.assign(drag.initial)
+			drag.changed=drag.fresh
+			preview()
+		return
 	var delta=event.position-drag.press
 	var pin=drag.pin
 	var axis=drag.handle.axis

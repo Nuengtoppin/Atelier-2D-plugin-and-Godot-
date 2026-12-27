@@ -38,7 +38,10 @@ static func same_ids(scene):
 
 static func inside(mesh,point):
 	for i in range(0,mesh.indices.size(),3):
-		if Geometry2D.point_is_inside_triangle(point,mesh.points[mesh.indices[i]],mesh.points[mesh.indices[i+1]],mesh.points[mesh.indices[i+2]]):return true
+		# The ring's horizontal center lies on the tessellator's shared edges.
+		# Include those edges just like the editor's visible-ink hit test.
+		var tri=PackedVector2Array([mesh.points[mesh.indices[i]],mesh.points[mesh.indices[i+1]],mesh.points[mesh.indices[i+2]]])
+		if Geometry2D.is_point_in_polygon(point,tri):return true
 	return false
 
 static func verify(scene):
@@ -66,6 +69,7 @@ static func verify(scene):
 	assert(style.profile.size()==1 and pin.anchor==ridge.point_ids[0])
 	assert(absf(pin.u-53.0/113.0)<0.0005 and is_equal_approx(pin.left,2.3) and is_equal_approx(pin.right,0.7) and is_equal_approx(pin.alpha,0.62))
 	assert(style.start.cap=="round" and style.end.cap=="taper" and style.end.length==108 and not style.end.get("alpha",false))
+	assert(is_zero_approx(style.end.get("tip",0.0)) and style.end.curve=="smooth")
 	assert(style.join=="round" and style.corners[ridge.point_ids[2]].join=="bevel" and style.corners[ridge.point_ids[4]].radius==22)
 	assert(echo.line_style.join=="miter" and echo.line_style.start.cap=="square" and echo.line_style.end.cap=="butt")
 	var marks=[]

@@ -51,21 +51,23 @@ static func option(widget,i):
 	widget.select(i)
 	widget.item_selected.emit(i)
 
-static func pointer(tree,at,pressed,alt=false):
+static func pointer(tree,at,pressed,alt=false,shift=false):
 	var e=InputEventMouseButton.new()
 	e.position=at
 	e.global_position=at
 	e.button_index=MOUSE_BUTTON_LEFT
 	e.pressed=pressed
+	e.shift_pressed=shift
 	e.button_mask=MOUSE_BUTTON_MASK_LEFT if pressed else 0
 	e.alt_pressed=alt
 	tree.root.push_input(e,true)
 
-static func motion(tree,at,relative,alt=false):
+static func motion(tree,at,relative,alt=false,shift=false):
 	var e=InputEventMouseMotion.new()
 	e.position=at
 	e.global_position=at
 	e.relative=relative
+	e.shift_pressed=shift
 	e.button_mask=MOUSE_BUTTON_MASK_LEFT
 	e.alt_pressed=alt
 	tree.root.push_input(e,true)
@@ -101,7 +103,7 @@ static func circle(h,art,r):
 
 static func paint(strip,fill,kind,colors):
 	option(strip.channel,0 if fill else 1)
-	option(strip.kind,kind)
+	if strip.kind.selected!=kind:option(strip.kind,kind)
 	if colors.size()==3:strip.change_stop(1)
 	for i in colors.size():
 		option(strip.stops,i)
@@ -147,10 +149,20 @@ static func check(h):
 		await UI.frames(tree,8)
 		c.zoom=0.79
 		c.offset=Vector2(98,49)
+		var xf=h.canvas_for(ink)
+		# From the first path, hit the star near its closing anchor in one click.
+		UI.click(tree,c.global_position+xf*Vector2(480,53))
+		await UI.frames(tree,4)
+		assert(h.nodes.active==3 and h.nodes.points_selected()==[0],str([h.nodes.active,h.nodes.selection]))
+		var corner=c.global_position+xf*Vector2(489,85)
+		pointer(tree,corner,true,false,true)
+		pointer(tree,corner,false,false,true)
+		await UI.frames(tree,4)
+		assert(h.nodes.points_selected()==[0,1],str(h.nodes.points_selected()))
 		var pos=c.global_position+h.canvas_for(ink)*Vector2(328,350)
 		UI.click(tree,pos)
 		await UI.frames(tree,6)
-		assert(h.nodes.active==4 and h.nodes.selection[0]==2)
+		assert(h.nodes.active==4 and h.nodes.points_selected()==[2],str([h.nodes.active,h.nodes.selection]))
 		line.open()
 		await UI.frames(tree,4)
 		assert(line.selected==line.source().line_style.profile[0].id and line.fields.alpha.value==62)
@@ -215,13 +227,24 @@ static func check(h):
 	paint(strip,true,1,["f0a74f","fff6bcca","e48338"])
 	await UI.frames(tree,4)
 	assert(line.compound.add.visible)
+	var picker=line.compound.picker
+	var boundary=art.document.shapes[1].svg_id
+	for i in picker.item_count:
+		if picker.get_item_metadata(i)==boundary:option(picker,i)
+	assert(picker.selected>=0 and picker.get_item_metadata(picker.selected)==boundary)
+	assert(line.target==line.source() and line.fields.fill_gradient.selected==1)
 	await Buttons.click_button(tree,line.compound.add,line.panel)
 	await UI.frames(tree,5)
 	var outer=line.source()
 	var hole=art.document.shapes[1]
-	assert(hole.compound_owner==outer.svg_id and outer.fill_gradient.stops.get_point_count()==3)
+	assert(hole.compound_owner==outer.svg_id,line.message.text)
+	assert(outer.fill_gradient.stops.get_point_count()==3)
+	assert(H.native(w) and art.document.shapes[1].compound_owner=="" and line.source().fill_gradient.stops.get_point_count()==3)
+	assert(H.native(w,true) and art.document.shapes[1].compound_owner==outer.svg_id)
+	outer=line.source()
 	var mesh=art.compound_ink(outer,art.contour(outer),art.subpaths(outer))
-	assert(not P.inside(mesh,P.Moon) and P.inside(mesh,P.Center+Vector2.RIGHT*170))
+	assert(not P.inside(mesh,P.Moon))
+	for y in [-0.5,0.0,0.5]:assert(P.inside(mesh,P.Center+Vector2(170,y)))
 	await choose(h,2,"Орбита")
 	line.fields.fill_on.button_pressed=false
 	line.fields.stroke_on.button_pressed=true
@@ -233,9 +256,18 @@ static func check(h):
 	await choose(h,3,"Полярная звезда")
 	line.fields.fill_on.button_pressed=true
 	line.fields.stroke_on.button_pressed=false
+	option(line.fields.fill_gradient,2)
+	await UI.frames(tree,3)
+	assert(strip.channel.selected==0 and strip.kind.selected==2 and strip.bar.is_visible_in_tree() and strip.stops.item_count==2,str([strip.channel.selected,strip.kind.selected,strip.bar.visible,strip.stops.item_count]))
 	paint(strip,true,2,["fff6cd","ef6c43"])
 	await UI.frames(tree,3)
 	assert(line.source().fill_gradient.kind==1)
+	option(strip.channel,1)
+	option(line.fields.fill_gradient,0)
+	assert(strip.channel.selected==0 and strip.kind.selected==0 and not strip.bar.visible)
+	assert(H.native(w) and line.source().fill_gradient.kind==1)
+	await UI.frames(tree,3)
+	assert(strip.kind.selected==2 and strip.bar.visible)
 	await shot(tree,"03-cutout")
 	print("PASS Q02 transparent three-stop linear fill, shared paint opening, radial fill and dashed orbit")
 	await choose(h,5,"Эхо")
@@ -270,12 +302,48 @@ static func check(h):
 		await tree.process_frame
 	assert(line.drag and art.pen_preview and art.pen_preview.line_style.profile[0].left>2.25)
 	assert(art.pen_preview.line_style.profile[0].right==1.0 and line.source().line_style.profile[0].left==1.0)
+	assert(is_equal_approx(line.fields.left.value,230.0) and line.fields.right.value==100)
 	await shot(tree,"04-held")
 	pointer(tree,handle+displacement,false,true)
 	await UI.frames(tree,5)
 	assert(absf(line.source().line_style.profile[0].left-2.3)<0.001)
-	line.fields.right.value=70
-	line.fields.alpha.value=62
+	handle=c.global_position+line.geometry(line.source()).handles[0].r
+	displacement=Vector2.UP*0.3*7*c.zoom
+	pointer(tree,handle,true,true)
+	motion(tree,handle+displacement,displacement,true)
+	assert(line.fields.right.value==70 and line.source().line_style.profile[0].right==1.0)
+	pointer(tree,handle+displacement,false,true)
+	await UI.frames(tree,4)
+	var center=c.global_position+line.geometry(line.source()).handles[0].center
+	displacement=Vector2.DOWN*38*line.scale
+	pointer(tree,center,true,false,true)
+	motion(tree,center+displacement,displacement,false,true)
+	assert(line.fields.alpha.value==62 and line.source().line_style.profile[0].alpha==1.0)
+	pointer(tree,center+displacement,false,false,true)
+	await UI.frames(tree,4)
+	assert(H.native(w) and line.source().line_style.profile[0].alpha==1.0)
+	assert(H.native(w,true) and is_equal_approx(line.source().line_style.profile[0].alpha,0.62))
+	var stable=line.source()
+	var history=h.get_undo_redo().get_history_undo_redo(h.get_undo_redo().get_object_history_id(root))
+	var version=history.get_version()
+	var marker_pos=line.fields.position.value
+	var marker_title=line.marker_list.get_item_text(0)
+	pointer(tree,center,true)
+	motion(tree,center+Vector2(24,0),Vector2(24,0))
+	assert(line.fields.position.value>marker_pos and line.marker_list.get_item_text(0)!=marker_title)
+	var esc=InputEventKey.new()
+	esc.keycode=KEY_ESCAPE
+	esc.pressed=true
+	tree.root.push_input(esc,true)
+	pointer(tree,center+Vector2(24,0),false)
+	await UI.frames(tree,4)
+	assert(line.source()==stable and line.fields.position.value==marker_pos and line.marker_list.get_item_text(0)==marker_title)
+	pointer(tree,center,true,false,true)
+	motion(tree,center+displacement,displacement,false,true)
+	assert(line.fields.alpha.value==24)
+	pointer(tree,center,false,false,true)
+	await UI.frames(tree,4)
+	assert(line.source()==stable and line.fields.alpha.value==62 and not art.pen_preview and history.get_version()==version)
 	assert(line.source().point_ids==ids and line.source().curve.point_count==8)
 	await shot(tree,"05-profile")
 	print("PASS Q02 arbitrary width between anchors via Alt-drag, independent sides and local opacity without splitting")
@@ -302,11 +370,15 @@ static func check(h):
 	print("PASS Q02 independent round, square, flat and pointed ends, miter, round and local bevel, local radius")
 	var zoom=c.zoom
 	var kept_id=line.source().svg_id
+	for tab in ["rig","deform","draw"]:
+		await Buttons.click_button(tree,w.category_buttons[tab],w.category_scroll)
+		assert(w.category==tab and h.chosen==art and h.nodes.active==4 and c.zoom==zoom)
+		assert(h.nodes.points_selected()==[2] and line.selected==marker.id)
 	for mode in ["pick","frame","nodes"]:
 		await Buttons.click_button(tree,w.modes[mode],w.palette_scroll)
 		assert(h.chosen==art and h.nodes.active==4 and c.zoom==zoom,str([mode,h.chosen,h.nodes.active,c.zoom]))
-	assert(line.source().svg_id==kept_id and h.nodes.selection[0]==2 and line.selected==marker.id)
-	print("PASS Q02 Select, Transform and Nodes preserve the chosen artwork, contour, point, marker and zoom")
+	assert(line.source().svg_id==kept_id and h.nodes.points_selected()==[2] and line.selected==marker.id)
+	print("PASS Q02 Rig, Deform, Draw, Select, Transform and Nodes preserve the chosen artwork, contour, point, marker and zoom")
 	var file=FileAccess.open(P.IDS,FileAccess.WRITE)
 	file.store_var(P.identity(root))
 	file.close()
