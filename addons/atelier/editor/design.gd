@@ -418,6 +418,22 @@ func stack(f):
 		l.add_theme_font_size_override("font_size",int(13*scale))
 		widgets[j]=l
 
+# The canvas already resolved the active seam. Refresh only existing clipped
+# labels while dragging, with no row rebuild, extra solve or deferred refresh.
+func update_fx_trace(trace):
+	if not alive or not signature.begins_with("fx") or not dock.is_visible_in_tree():return
+	for i in widgets:
+		var l=widgets[i]
+		var show=i<trace.size()
+		if l.visible!=show:l.visible=show
+		if not show:continue
+		var t=trace[i]
+		var value=str(t[0])+"   "+(L10n.t("уступил") if t[2] else str(t[1].snapped(Vector2(0.1,0.1))))
+		if l.text!=value:
+			l.text=value
+			l.tooltip_text=value
+		l.modulate=Color("f7bb78") if t[2] else MINT
+
 func refresh():
 	queued=false
 	if not alive:return
@@ -441,15 +457,7 @@ func refresh():
 		stack(f)
 		if f.ready() and widgets:
 			f.art.refresh_values()
-			var trace=FX.solve(f.art,f.shape,f.index).trace
-			for i in widgets:
-				var l=widgets[i]
-				l.visible=i<trace.size()
-				if not l.visible:continue
-				var t=trace[i]
-				l.text=str(t[0])+"   "+(L10n.t("уступил") if t[2] else str(t[1].snapped(Vector2(0.1,0.1))))
-				l.tooltip_text=l.text
-				l.modulate=Color("f7bb78") if t[2] else MINT
+			update_fx_trace(FX.solve(f.art,f.shape,f.index).trace)
 		return
 	if drag=="":visible_tracks=gather()
 	var keys=[]

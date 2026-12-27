@@ -10,6 +10,21 @@ const PIXELS=3.0
 const EDGE_PIXELS=2.5
 const ROLES=["Fixed","Ribbon","Travel","Zone","Nearest","Triangle","Bud"]
 
+static func verify_links(figure):
+	var stem=figure.get_node("Trunk")
+	var modes={"Fixed":3,"Travel":1,"Zone":4,"Nearest":0,"Triangle":5,"Bud":2}
+	var guide=stem.document.shapes[0]
+	for name in modes:
+		var a=figure.get_node(name)
+		var slide=a.effects.slide
+		if a.slide_guide!=stem or slide.mode!=modes[name] or not slide.enabled:return false
+		if slide.source!=a.document.shapes[0].svg_id or slide.guide!=guide.svg_id:return false
+	var ribbon=figure.get_node("Ribbon")
+	if ribbon.seam_rules.size()!=1 or ribbon.seam_guides!=[stem]:return false
+	var shape=ribbon.document.shapes[0]
+	var r=ribbon.seam_rules[0]
+	return r.enabled and r.reverse and r.source==shape.svg_id and r.shape==guide.svg_id and r.a==shape.point_ids[2] and r.b==shape.point_ids[3] and r.c==guide.point_ids[6] and r.d==guide.point_ids[7]
+
 static func path(a):
 	var s=a.document.shapes[0]
 	var points
@@ -72,9 +87,12 @@ static func contact(a,stem):
 			# material direction, not just two shapes crossing somewhere.
 			var lo=rest(stem,7)
 			var hi=rest(stem,6)
+			# This authored ribbon uses a straight edge with no inserted marks.
+			# Check orientation as well as overlap; a reversed or crossing edge fails.
+			assert(line.size()==8)
 			for k in 17:
-				var p=lo.lerp(hi,float(k)/16.0)
-				result.append([nearest(line,p),p])
+				var fraction=float(k)/16.0
+				result.append([line[2].lerp(line[3],fraction),lo.lerp(hi,fraction)])
 			return result
 		"Travel":
 			wanted=sample(guide,a.slide_position*0.01)

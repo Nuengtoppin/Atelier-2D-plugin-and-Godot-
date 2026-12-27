@@ -2,6 +2,8 @@
 extends RefCounted
 
 const I=preload("edit09_check.gd")
+const WindowInput=preload("xy_pin_check.gd")
+const Buttons=preload("edit20_palette_check.gd")
 const Links=preload("edit13_links_check.gd")
 const UI=preload("effect_context_check.gd")
 const H=preload("native_history_check_helper.gd")
@@ -14,6 +16,16 @@ static func frames(tree,count=4):
 
 static func screen(c):
 	return c.get_global_transform_with_canvas()*c.camera()
+
+static func pointer(c,p,down):
+	WindowInput.mouse(c.get_tree(),c.get_global_transform_with_canvas()*p,down)
+
+static func motion(c,p,held=false):
+	var e=InputEventMouseMotion.new()
+	e.position=c.get_global_transform_with_canvas()*p
+	e.global_position=e.position
+	e.button_mask=MOUSE_BUTTON_MASK_LEFT if held else 0
+	c.get_tree().root.push_input(e,true)
 
 static func shot(tree,name):
 	if DisplayServer.get_name()=="headless":return null
@@ -70,11 +82,20 @@ static func edge(h,a,stem):
 	var j=h.joins
 	var c=h.edit_screen.canvas
 	assert(j.art==a and not j.edge_pick.disabled and j.edge_pick.is_visible_in_tree())
-	j.edge_pick.button_pressed=true
+	var tree=h.get_tree()
+	await frames(tree)
+	await Buttons.click_button(tree,j.edge_pick)
 	for p in [Vector2(409,303),Vector2(460,302)]:
-		I.motion(c,c.camera()*p,0)
+		var at=c.camera()*p
+		motion(c,at)
 		assert(not j.hover.is_empty())
-		I.click(c,c.camera()*p)
+		pointer(c,at,true)
+		pointer(c,at,false)
+		# A second EditorSelection notification can arrive in either phase.
+		h.sync()
+		await frames(tree)
+		if p.x==409:assert(j.stage==1 and j.edge_pick.button_pressed)
+		else:assert(j.nums.map(func(field):return int(field.value))==[3,4,7,8])
 	assert(j.preview_ready() and j.pair(1)[0]==stem and j.flip.button_pressed,j.status.text)
 
 static func guide(h,a,stem,mode):
@@ -89,6 +110,48 @@ static func guide(h,a,stem,mode):
 	UI.press(f.panel,L.t("Назначить шов"))
 	assert(a.slide_guide==stem and a.effects.slide.mode==mode,f.hint.text)
 
+static func reopen(h,root):
+	var tree=h.get_tree()
+	var w=h.edit_screen
+	var c=w.canvas
+	var fig=root.get_node("Figure")
+	var stem=fig.get_node("Trunk")
+	w.choose("pick")
+	h.focus(fig)
+	c.zoom=1.0
+	c.offset=Vector2(56,58)
+	w.update_view_label()
+	await frames(tree,10)
+	assert(P.verify_links(fig))
+	var image=shot(tree,"12-reopen")
+	for name in P.ROLES:
+		assert(P.check(fig.get_node(name),stem,image,screen(c),"reopen"))
+	print("PASS Q05 fresh editor resolves seven contacts and original directed span by ID")
+	var travel=fig.get_node("Travel")
+	var saved=travel.slide_position
+	assert(P.path(travel)[0].distance_to(Vector2(620,248))<P.EPS)
+	focus(h,travel,"nodes")
+	Links.point_menu(h,0,36)
+	await frames(tree)
+	var f=h.influences
+	pointer(c,f.anchor_pixels()[0],true)
+	var end=h.canvas_for(stem)*Vector2(620,170)
+	motion(c,end,true)
+	await frames(tree)
+	assert(f.dragging and f.scrub and P.path(travel)[0].distance_to(Vector2(620,170))<P.EPS)
+	assert(P.check(travel,stem,shot(tree,"13-reopen-held"),screen(c),"reopen held"))
+	var escape=InputEventKey.new()
+	escape.keycode=KEY_ESCAPE
+	escape.pressed=true
+	tree.root.push_input(escape,true)
+	escape.pressed=false
+	tree.root.push_input(escape,true)
+	pointer(c,end,false)
+	await frames(tree)
+	assert(not f.dragging and not f.scrub and is_equal_approx(travel.slide_position,saved))
+	assert(P.path(travel)[0].distance_to(Vector2(620,248))<P.EPS)
+	print("PASS Q05 reopened Travel follows pointer on held frame and Esc restores saved contact")
+
 static func check(h):
 	var tree=h.get_tree()
 	for i in 300:
@@ -97,9 +160,13 @@ static func check(h):
 	tree.root.size=Vector2i(1920,1080)
 	await frames(tree,45)
 	var root=EditorInterface.get_edited_scene_root()
-	assert(root.scene_file_path=="res://Workshop.tscn" and root.get_child_count()==0)
 	EditorInterface.set_main_screen_editor("Edit")
 	await frames(tree,14)
+	if root.scene_file_path==P.FILE:
+		await reopen(h,root)
+		tree.quit(0)
+		return
+	assert(root.scene_file_path=="res://Workshop.tscn" and root.get_child_count()==0)
 	var w=h.edit_screen
 	var c=w.canvas
 	w.create_figure.pressed.emit()
@@ -111,11 +178,11 @@ static func check(h):
 	var stem=make(h,fig,"Trunk",[Vector2(460,128),Vector2(500,70),Vector2(580,70),Vector2(620,128),Vector2(620,425),Vector2(460,425),Vector2(460,352),Vector2(460,265),Vector2(460,195)],"283d58",10,"d1e5eb")
 	var fixed=make(h,fig,"Fixed",[Vector2(424,180),Vector2(303,123),Vector2(198,88),Vector2(92,109)],"a82f42",15)
 	var ribbon=make(h,fig,"Ribbon",[Vector2(144,188),Vector2(276,199),Vector2(409,273),Vector2(409,347),Vector2(268,276),Vector2(169,292),Vector2(93,226)],"00675b",9,"9edfc1")
-	var travel=make(h,fig,"Travel",[Vector2(676,174),Vector2(742,122),Vector2(844,118),Vector2(950,175)],"c12b82",14)
+	var travel=make(h,fig,"Travel",[Vector2(676,174),Vector2(742,122),Vector2(844,118),Vector2(934,175)],"c12b82",14)
 	var zone=make(h,fig,"Zone",[Vector2(550,373),Vector2(702,398),Vector2(793,382),Vector2(923,320)],"c7560c",13)
 	var nearest=make(h,fig,"Nearest",[Vector2(417,402),Vector2(304,361),Vector2(208,396),Vector2(117,374)],"6863ac",12)
-	var triangle=make(h,fig,"Triangle",[Vector2(629,301),Vector2(771,288),Vector2(862,251),Vector2(965,290)],"087ab0",13)
-	var bud=make(h,fig,"Bud",[Vector2(510,20),Vector2(535,3),Vector2(560,20),Vector2(535,45)],"267944",9,"c8dd71")
+	var triangle=make(h,fig,"Triangle",[Vector2(629,301),Vector2(771,288),Vector2(862,251),Vector2(936,290)],"087ab0",13)
+	var bud=make(h,fig,"Bud",[Vector2(510,20),Vector2(535,10),Vector2(560,20),Vector2(535,45)],"267944",9,"c8dd71")
 	w.choose("pick")
 	h.focus(fig)
 	await frames(tree)
@@ -128,23 +195,44 @@ static func check(h):
 	assert(P.check(fixed,stem,shot(tree,"02-point"),screen(c),"fixed"))
 	print("PASS Q05 point-to-point assignment from node menu, real authored endpoint")
 	var j=h.joins
-	edge(h,ribbon,stem)
+	await edge(h,ribbon,stem)
 	await frames(tree)
-	assert(ribbon.seam_warning=="" and ribbon.seam_rules.is_empty())
-	assert(P.check(ribbon,stem,null,screen(c),"preview"))
+	assert(j.preview_ready() and ribbon.seam_warning=="" and ribbon.seam_rules.is_empty())
 	shot(tree,"03-preview")
-	j.flip.button_pressed=false
-	w.done_button.pressed.emit()
+	# Hide diagnostic handles, leaving the unsaved seam preview in place.
+	h.effect_context.effects.overlay.button_pressed=false
+	await frames(tree)
+	assert(j.preview_ready() and ribbon.seam_rules.is_empty())
+	assert(P.check(ribbon,stem,shot(tree,"03-preview-ink"),screen(c),"preview"))
+	h.effect_context.effects.overlay.button_pressed=true
+	await Buttons.click_button(tree,j.flip)
+	assert(not j.flip.button_pressed and ribbon.seam_warning!="")
+	await Buttons.click_button(tree,w.done_button)
 	assert(w.mode=="joins" and j.preview and ribbon.seam_rules.is_empty(),j.status.text)
 	await frames(tree)
 	shot(tree,"04-crossed")
-	w.cancel_button.pressed.emit()
-	assert(w.mode=="pick" and not j.preview and ribbon.seam_rules.is_empty() and not stem.has_meta(j.Art.JOIN_ID))
-	edge(h,ribbon,stem)
-	j.flip.button_pressed=false
-	j.flip.button_pressed=true
-	await frames(tree)
-	w.done_button.pressed.emit()
+	await Buttons.click_button(tree,w.cancel_button)
+	assert(w.mode=="pick" and not j.preview and ribbon.seam_warning=="" and ribbon.seam_rules.is_empty() and not stem.has_meta(j.Art.JOIN_ID))
+	# A later contour used to overwrite the warning for the first one.
+	var single=ribbon.document
+	var compound=single.duplicate()
+	var detail=fixed.document.shapes[0].duplicate()
+	detail.svg_id="Q05-extra"
+	compound.shapes=[single.shapes[0],detail]
+	h.change(ribbon,"document",single,compound,"QA · compound ribbon")
+	await edge(h,ribbon,stem)
+	await Buttons.click_button(tree,j.flip)
+	var problem=j.preview_error(j.draft())
+	assert(problem!="" and j.status.text==problem,j.status.text)
+	await Buttons.click_button(tree,w.done_button)
+	assert(w.mode=="joins" and not ribbon.seam_rules and j.status.text==problem)
+	await Buttons.click_button(tree,w.cancel_button)
+	assert(not j.preview and not stem.has_meta(j.Art.JOIN_ID))
+	assert(H.native(w) and ribbon.document.shapes.size()==1)
+	await edge(h,ribbon,stem)
+	await Buttons.click_button(tree,j.flip)
+	await Buttons.click_button(tree,j.flip)
+	await Buttons.click_button(tree,w.done_button)
 	assert(w.mode=="pick" and ribbon.seam_rules.size()==1 and ribbon.seam_rules[0].reverse,j.status.text)
 	assert(H.native(w) and not ribbon.seam_rules and not stem.has_meta(j.Art.JOIN_ID))
 	assert(H.native(w,true) and ribbon.seam_guides[0]==stem)
@@ -158,21 +246,43 @@ static func check(h):
 	var f=h.influences
 	assert(f.editing() and f.art==travel and f.travel.editable)
 	var start=f.anchor_pixels()[0]
-	I.mouse(c,start,1,true)
+	var desk=h.workspace.desk
+	var live_label=desk.widgets[0] if desk.dock.is_visible_in_tree() else null
+	var viewport=c.get_global_rect()
+	var before=travel.slide_position
+	pointer(c,start,true)
+	assert(f.dragging and f.scrub)
 	var dest=start
+	var previous_y=167
 	for y in [160,211,242]:
-		dest=h.canvas_for(stem)*Vector2(620,y)
-		I.motion(c,dest,1)
-		await frames(tree)
+		# Send intermediate pointer samples on separate frames, not a series
+		# of jumps. Never release the button between measurement points.
+		for step in range(1,11):
+			var next_y=lerpf(previous_y,y,step/10.0)
+			dest=h.canvas_for(stem)*Vector2(620,next_y)
+			motion(c,dest,true)
+			await frames(tree,2)
+			assert(f.dragging and P.path(travel)[0].distance_to(Vector2(620,next_y))<P.EPS)
+		previous_y=y
+		await frames(tree,2)
 		var proof=f.travel_probe
 		assert(f.dragging and proof.held and proof.gap<P.EPS and absf(proof.value-travel.slide_position)<P.EPS,str(proof))
 		assert(P.path(travel)[0].distance_to(Vector2(620,y))<P.EPS)
+		assert(f.hint.text.contains("%.1f%%"%travel.slide_position) and f.trace.text.contains(str(Vector2(620,y))),str([f.hint.text,f.trace.text]))
+		assert(c.get_global_rect()==viewport)
+		if live_label:
+			assert(desk.widgets[0]==live_label and live_label.text.contains(str(Vector2(-56,y-174))),live_label.text)
 		assert(P.check(travel,stem,shot(tree,"06-held-%d"%y),screen(c),"held %.4f%%"%travel.slide_position))
-	I.mouse(c,dest,1,false)
-	assert(not f.dragging)
-	w.done_button.pressed.emit()
+	pointer(c,h.canvas_for(stem)*Vector2(620,248),false)
+	await frames(tree)
+	assert(not f.dragging and not f.scrub)
+	assert(P.path(travel)[0].distance_to(Vector2(620,248))<P.EPS)
+	var after_drag=travel.slide_position
+	assert(H.native(w) and is_equal_approx(travel.slide_position,before))
+	assert(H.native(w,true) and is_equal_approx(travel.slide_position,after_drag))
+	await Buttons.click_button(tree,w.done_button)
 	assert(w.mode=="pick")
-	print("PASS Q05 three held Travel frames with percentage, contact and final stroke")
+	print("PASS Q05 30 held pointer samples, three Travel frames with percentage, contact and final stroke")
 	bind(h,zone,stem,32,Vector2(564,365))
 	w.choose("pick")
 	h.focus(fig)
@@ -182,12 +292,13 @@ static func check(h):
 	focus(h,zone,"nodes")
 	var pos=h.nodes.matrix()*zone.document.shapes[0].curve.get_point_position(0)
 	var outside=c.camera()*Vector2(687,366)
-	I.mouse(c,pos,1,true)
-	I.motion(c,outside,1)
+	await frames(tree)
+	pointer(c,pos,true)
+	motion(c,outside,true)
 	await frames(tree)
 	assert(P.path(zone)[0].distance_to(Vector2(620,366))<P.EPS,str(P.path(zone)[0]))
 	shot(tree,"08-zone-held")
-	I.mouse(c,outside,1,false)
+	pointer(c,outside,false)
 	w.choose("pick")
 	h.focus(fig)
 	await frames(tree)
@@ -216,6 +327,7 @@ static func check(h):
 	for title in P.ROLES:
 		var a=fig.get_node(title)
 		assert(P.check(a,stem,image,screen(c),"saved"))
+	assert(P.verify_links(fig))
 	EditorInterface.save_scene_as(P.FILE,false)
 	assert(FileAccess.file_exists(P.FILE))
 	var packed=ResourceLoader.load(P.FILE,"PackedScene",ResourceLoader.CACHE_MODE_IGNORE)

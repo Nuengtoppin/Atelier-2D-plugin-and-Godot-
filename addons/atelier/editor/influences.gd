@@ -489,8 +489,7 @@ func move_slide(x):
 		last_preview=art.slide_position
 		# Pointer input can exceed display refresh. Don't rebuild both docks,
 		# solve the rig or render diagnostics on every raw event.
-		# The canvas already paints exact Travel and gap. Keep the dock's
-		# hint stable during a canvas drag to avoid relayout on motion.
+		# Edit's dock and canvas share one sample per rendered frame in draw_probe().
 		if not dragging or not host.edit_screen.active:
 			hint.text=L10n.pair("Ход %.1f%% · Esc отменяет","Travel %.1f%% · Esc cancels")%last_preview
 		if host.edit_screen.active:host.edit_screen.canvas.queue_redraw()
@@ -565,6 +564,13 @@ func draw_probe(overlay,info,canvas):
 	var gap=travel_probe.gap
 	var detail=L10n.pair("нет штриха","no stroke") if not is_finite(gap) else L10n.pair("зазор %.3f","gap %.3f")%gap
 	var text=L10n.pair("Ход %.1f%%","Travel %.1f%%")%travel_probe.value+"  ·  "+detail
+	# Don't leave the original Travel/coordinates visible while dragging.
+	# Reuse the emitted ink point, including Warp and any cut segments.
+	hint.text=text+L10n.pair("  ·  Esc отменяет","  ·  Esc cancels")
+	var point=str(travel_probe.point.snapped(Vector2(0.1,0.1))) if is_finite(gap) else "—"
+	trace.text=L10n.pair("№%d · Штрих %s  →  Цель %s","№%d · Stroke %s  →  Target %s")%[index+1,point,travel_probe.target.snapped(Vector2(0.1,0.1))]
+	trace.tooltip_text=trace.text
+	host.workspace.desk.update_fx_trace(info.trace)
 	var font=overlay.get_theme_default_font()
 	var px=roundi(13.0*EditorInterface.get_editor_scale())
 	var extent=font.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,px)

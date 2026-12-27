@@ -108,6 +108,13 @@ static func check(h):
 	view(h,fold,4.0,Vector2(112,185))
 	I.click(c,n.matrix()*fold.document.shapes[0].curve.get_point_position(0))
 	await Inspect.frames(tree,8)
+	# Parameters and the native Inspector may share a tab group.
+	var dock:Node=EditorInterface.get_inspector()
+	while dock and not dock is EditorDock:dock=dock.get_parent()
+	assert(dock is EditorDock)
+	dock.make_visible()
+	await Inspect.frames(tree)
+	assert(EditorInterface.get_inspector().is_visible_in_tree())
 	var inspector=Inspect.panel(h,fold)
 	assert(inspector and inspector.link_rows.size()==1)
 	inspector.expand_links.button_pressed=true

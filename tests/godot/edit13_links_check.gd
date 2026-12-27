@@ -357,9 +357,28 @@ static func check(h):
 	j.pick.button_pressed=true
 	for q in [j.points(0)[1],j.points(0)[2],j.points(1)[0],j.points(1)[2]]:I.click(c,q)
 	assert(not j.pick.button_pressed and int(j.nums[0].value)==2 and int(j.nums[1].value)==3 and int(j.nums[2].value)==1 and int(j.nums[3].value)==3)
+	# Thread exits above the top of Silk. Its first span crosses the
+	# neighbouring edge of the closed silhouette in either direction.
+	var before_join=undo.get_version()
+	var rejection=LocaleText.pair("Края не совмещаются. Проверьте направление и выбранные участки.","The edges do not match. Check Reverse and the selected spans.")
+	for reversed in [false,true]:
+		j.flip.button_pressed=reversed
+		UI.press(j,LocaleText.t("Сохранить стык"))
+		assert(j.status.text==rejection and j.preview_ready(),j.status.text)
+		assert(undo.get_version()==before_join and silk.seam_rules.is_empty() and not thread.has_meta(j.Art.JOIN_ID))
+	j.cancel_button.pressed.emit()
+	assert(not j.preview and silk.seam_warning=="")
+	pick_pair(j.guides,thread)
+	# Entering the same crossing manually must be rejected as well.
+	for k in 4:j.nums[k].value=[2,3,1,3][k]
+	UI.press(j,LocaleText.t("Сохранить стык"))
+	assert(j.status.text==rejection and undo.get_version()==before_join and silk.seam_rules.is_empty(),j.status.text)
+	j.pick.button_pressed=true
+	for q in [j.points(0)[1],j.points(0)[2],j.points(1)[1],j.points(1)[2]]:I.click(c,q)
+	assert(j.preview_ready() and j.nums.map(func(field):return int(field.value))==[2,3,2,3])
 	UI.press(j,LocaleText.t("Сохранить стык"))
 	assert(silk.seam_rules.size()==1)
-	assert(silk.contour(silk.document.shapes[0]).size()>0)
+	assert(silk.contour(silk.document.shapes[0]).size()>0 and silk.seam_warning=="",silk.seam_warning)
 	var seam=silk.seam_rules.duplicate(true)
 	NativeHistory.run(w)
 	assert(silk.seam_rules.is_empty())
