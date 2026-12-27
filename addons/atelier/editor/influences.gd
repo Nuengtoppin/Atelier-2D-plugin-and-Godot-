@@ -21,6 +21,7 @@ var radius=SpinBox.new()
 var lo=SpinBox.new()
 var hi=SpinBox.new()
 var travel=HSlider.new()
+var travel_label=Label.new()
 var enabled=CheckBox.new()
 var edit=Button.new()
 var hint=Label.new()
@@ -95,9 +96,8 @@ func setup(plugin):
 	spin(b,lo,L10n.t("От %"),100,0)
 	spin(b,hi,L10n.t("До %"),100,100)
 	spin(b,radius,L10n.t("Соседи"),40,1)
-	var label=Label.new()
-	label.text=L10n.t("Ход")
-	b.add_child(label)
+	travel_label.text=L10n.t("Ход")
+	b.add_child(travel_label)
 	travel.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	travel.step=0.1
 	b.add_child(travel)
@@ -254,6 +254,7 @@ func refresh():
 	heat.refresh(self)
 	row.clear()
 	edit.disabled=not ready()
+	travel_label.text=L10n.t("Ход")
 	travel.editable=false
 	pair_bar.hide()
 	if not ready():
@@ -277,6 +278,7 @@ func refresh():
 		radius.value=r.radius
 		var current=travel_value()
 		var owner_id=channel_owner("slide")
+		if owner_id!="":travel_label.text=L10n.t("Ход")+" · "+param_name(owner_id).left(20)
 		travel.editable=r.mode in [1,2] and owner_id==""
 		travel.tooltip_text=channel_notice("slide")+L10n.t(" · Измените в панели Параметры.") if owner_id!="" else L10n.t("Положение узла вдоль направляющей.")
 		travel.set_value_no_signal(current)
@@ -331,7 +333,7 @@ func inspect():
 		hint.text=L10n.t("Тяните линию ЛКМ и отпускайте. Жёлтый — шов, белый — крепление. Esc при захвате — сброс.")
 	elif heat.button.button_pressed:
 		hint.text=L10n.t("ЛКМ — кисть · ПКМ — охладить · Shift — сгладить · белый — крепление · жёлтый — шов")
-		if heat.channel=="physics":hint.text=L10n.t("Синий — плотнее · оранжевый — мягче · ")+(L10n.t("проверка мягкого контура пока в 2D.") if host.edit_screen.active else L10n.t("включите «Мягкий контур», чтобы потянуть."))
+		if heat.channel=="physics":hint.text=L10n.t("Синий — плотнее · оранжевый — мягче · ")+L10n.t("включите «Мягкий контур», чтобы потянуть.")
 		elif heat.channel=="warp":hint.text=L10n.t("Синий — исходное положение · оранжевый — вся деформация Warp. ПКМ уменьшает влияние.")
 		elif heat.channel=="bones":hint.text=L10n.t("ЛКМ усиливает выбранную кость, ПКМ ослабляет. Белое крепление возвращает влияние сетки.")
 		elif not has_slide():
@@ -487,14 +489,13 @@ func xf():
 
 func draw(overlay):
 	if not editing():return
-	if soft.grab.button_pressed and not host.edit_screen.active:
+	if soft.grab.button_pressed:
 		soft.draw(self,overlay)
 		return
 	var info=FX.solve(art,shape,index)
 	var canvas=host.viewport_for(art)
 	if info.has("path"):
-		overlay.draw_polyline(canvas*info.path,Color("f6ae45"),2,true)
-		overlay.draw_line(canvas*info.start,canvas*info.end,Color("f6ae45"),1.5,true)
+		overlay.draw_polyline(canvas*info.path,Color("f6ae45",0.46),1.5,true)
 		overlay.draw_circle(canvas*info.end,8,Color("f6ae45"),false,2,true)
 		if info.has("guide_end"):
 			overlay.draw_dashed_line(canvas*info.guide_start,canvas*info.guide_end,Color("ca95e8"),1.5,5)
@@ -510,11 +511,12 @@ func draw(overlay):
 
 func input(e):
 	if not writable():
+		soft.release()
 		heat.cancel(self)
 		if scrub:cancel_scrub()
 		dragging=false
 		return false
-	if soft.grab.button_pressed and not host.edit_screen.active:return soft.input(self,e)
+	if soft.grab.button_pressed:return soft.input(self,e)
 	if heat.button.button_pressed:return heat.input(self,e)
 	if dragging:
 		if host.edit_screen.active and e is InputEventMouseMotion and (e.button_mask&MOUSE_BUTTON_MASK_LEFT)==0:
@@ -554,4 +556,3 @@ func input(e):
 		begin_scrub()
 	inspect()
 	return true
-

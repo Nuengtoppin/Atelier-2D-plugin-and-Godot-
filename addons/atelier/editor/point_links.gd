@@ -245,5 +245,4 @@ func draw(overlay,shape,transform):
 	Giz.ring(overlay,a,Giz.BAD if data.warning!="" else Giz.LINK if r.enabled and not data.blocked else Giz.IDLE)
 	if data.has("end"):
 		var b=host.viewport_for(nodes.art)*data.end
-		overlay.draw_dashed_line(a,b,Giz.LINK,1.5*Giz.scale_ui(),6.0*Giz.scale_ui())
 		Giz.ring(overlay,b,Giz.LINK,7)

@@ -15,6 +15,9 @@ var sy=SpinBox.new()
 var radius=SpinBox.new()
 var strength=SpinBox.new()
 var brush=Button.new()
+var mesh=CheckBox.new()
+var pick_decal=Button.new()
+var binding=Label.new()
 var status=Label.new()
 var busy=false
 var drag={}
@@ -71,6 +74,20 @@ func setup(plugin):
 	sx.value_changed.connect(move.bind("surface_x"))
 	sy.value_changed.connect(move.bind("surface_y"))
 	var c=row()
+	mesh.text=L10n.pair("Карта высоты","Height mesh")
+	mesh.toggled.connect(func(_on):host.redraw_atelier())
+	c.add_child(mesh)
+	pick_decal.text=L10n.pair("Выбрать на холсте","Pick on canvas")
+	pick_decal.toggle_mode=true
+	pick_decal.toggled.connect(func(on):
+		if on:
+			brush.button_pressed=false
+			status.text=L10n.pair("Нажмите на линию или край рисунка. Затем «Наложить». Esc — отмена.","Click a line or outline, then Attach. Esc cancels.")
+		else:refresh())
+	c.add_child(pick_decal)
+	binding.clip_text=true
+	binding.add_theme_color_override("font_color",Color("7bdacf"))
+	add_child(binding)
 	brush.text=L10n.t("Кисть высоты")
 	brush.toggle_mode=true
 	brush.toggled.connect(func(_v):cancel())
@@ -96,6 +113,7 @@ func close():
 	queue_free()
 
 func cancel():
+	pick_decal.set_pressed_no_signal(false)
 	if drag and is_instance_valid(drag.node):drag.node.relief_preview={}
 	drag={}
 	cursor=Vector2.INF
@@ -192,7 +210,9 @@ func refresh():
 	var data=leader.relief if is_instance_valid(leader) else {}
 	enabled.disabled=data.is_empty() or (host.edit_screen.active and not leader_writable())
 	lighting.disabled=enabled.disabled
-	brush.disabled=enabled.disabled
+	mesh.disabled=enabled.disabled
+	pick_decal.disabled=enabled.disabled
+	brush.disabled=enabled.disabled or not data.get("enabled",false)
 	if brush.disabled:brush.button_pressed=false
 	enabled.set_pressed_no_signal(data.get("enabled",false))
 	lighting.set_pressed_no_signal(data.get("light",true))
@@ -203,6 +223,14 @@ func refresh():
 	var linked=is_instance_valid(decal) and is_instance_valid(leader) and decal.surface_target==leader
 	sx.editable=linked and (not host.edit_screen.active or (leader_writable() and writable(decal)))
 	sy.editable=sx.editable
+	binding.visible=not data.is_empty()
+	if data:
+		var followers=[]
+		for i in decals.item_count:
+			var n=decals.get_item_metadata(i)
+			if is_instance_valid(n) and n.surface_target==leader:followers.append(str(n.name))
+		binding.text=str(leader.name)+"  ·  "+L10n.pair("Карта высоты","Height map")+"  →  "+(", ".join(followers) if followers else L10n.pair("нет привязок","no attachments"))
+		binding.tooltip_text=binding.text
 	sx.set_value_no_signal(decal.surface_x if linked else 0)
 	sy.set_value_no_signal(decal.surface_y if linked else 0)
 	status.text=L10n.t("Выберите замкнутую заливку и нажмите «Создать». Исходная поверхность плоская.")
@@ -235,6 +263,7 @@ func create():
 	if not data:
 		status.text=L10n.t("Не удалось построить поверхность. Проверьте замыкание и пересечения.")
 		return
+	mesh.button_pressed=true
 	host.change(leader,"relief",leader.relief,data,L10n.t("Создать поверхность"))
 	sync()
 
@@ -336,6 +365,14 @@ func dab(p):
 	leader.relief_preview=drag.data
 
 func input(e):
+	if pick_decal.button_pressed:
+		if (e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE) or not leader_writable():
+			pick_decal.button_pressed=false
+			return true
+		if e is InputEventMouseButton and e.pressed:
+			if e.button_index==2:pick_decal.button_pressed=false
+			elif e.button_index==1:pick_at(e.position)
+		return e is InputEventMouse
 	if not active():
 		if drag:cancel()
 		return false
@@ -374,12 +411,46 @@ func draw(overlay):
 				if not s.curve:continue
 				path=host.canvas_for(decal)*s.matrix*decal.contour(s)
 				if path.size()>1:overlay.draw_polyline(path,Color("fdb95d",0.7),1.5,true)
-	if not active():return
+	if not active() and not (mesh.button_pressed and leader_writable() and leader.relief):return
 	var f=leader.surface_field()
 	if not f.prepare(leader):return
 	var transform=xf()
+	if mesh.button_pressed:
+		var lines=PackedVector2Array()
+		var seen={}
+		var ids=f.field.triangles
+		for j in range(0,ids.size(),3):
+			for k in 3:
+				var a=ids[j+k]
+				var b=ids[j+(k+1)%3]
+				if minf(f.profile[a],f.profile[b])<=0:continue
+				var key=Vector2i(mini(a,b),maxi(a,b))
+				if seen.has(key):continue
+				seen[key]=true
+				lines.append(transform*f.field.posed[a])
+				lines.append(transform*f.field.posed[b])
+		if lines.size():overlay.draw_multiline(lines,Color("62dcea",0.32),1.0,true)
 	for i in f.field.rest.size():
 		if f.profile[i]>0:
 			overlay.draw_circle(transform*f.field.posed[i],2.7,Color("3ad6f8").lerp(Color("ff7e35"),f.field.heat[i]))
 	if cursor.is_finite():overlay.draw_arc(cursor,radius.value,0,TAU,48,Color.WHITE,1.3,true)
 
+func pick_at(pos):
+	var nearest=-1
+	var distance=12.0*EditorInterface.get_editor_scale()
+	for i in decals.item_count:
+		var n=decals.get_item_metadata(i)
+		if decals.is_item_disabled(i) or not writable(n):continue
+		for s in n.document.get("shapes",[]):
+			if not s.curve:continue
+			var path=host.canvas_for(n)*s.matrix*n.contour(s)
+			for j in range(1,path.size()):
+				var d=pos.distance_to(Geometry2D.get_closest_point_to_segment(pos,path[j-1],path[j]))
+				if d<distance:
+					distance=d
+					nearest=i
+	if nearest<0:return
+	decals.select(nearest)
+	select_decal(nearest)
+	if decal.surface_target!=leader:
+		status.text=str(decal.name)+" → "+str(leader.name)+"  ·  "+L10n.pair("Нажмите «Наложить».","Press Attach.")

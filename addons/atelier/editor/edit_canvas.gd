@@ -102,6 +102,9 @@ func source_drawn():
 # repeatedly tessellating a static unchanged scene.
 func _process(delta):
 	if not screen.active:return
+	if screen.mode=="fx" and host.influences.soft.grab.button_pressed:
+		var subject=host.influences.art
+		if is_instance_valid(subject) and subject.bodies.values().any(func(body):return not body.sleeping):queue_redraw()
 	poll+=delta
 	if poll<0.08:return
 	poll=0.0
@@ -151,7 +154,10 @@ func _draw():
 	var has_reference=screen.reference.paint(self)
 	for a in visible_art():
 		var sink=Sink.new(self,camera()*a.global_transform,tint_for(a),a.smoothing_enabled())
+		var preview=screen.mode=="joins" and a==host.joins.art and host.joins.preview_ready()
+		if preview:a.seam_preview=host.joins.draft()
 		a.render_to(sink,true)
+		if preview:a.seam_preview={}
 		rendered_ids.append(a.get_instance_id())
 	draw_set_transform_matrix(Transform2D.IDENTITY)
 	draw_pass+=1

@@ -765,7 +765,7 @@ func leave_motion():
 func gesture_active():
 	if host.workspace.desk.pin_layout.moving!="":return true
 	if not host.workspace.layers.opacity.drag.is_empty():return true
-	return (motion_visible() and (host.clips.pad.drag!="" or not host.clips.lane.drag.is_empty())) or not host.group_keys.drag.is_empty() or host.group_keys.scrubbing or host.keys.moving>=0 or host.keys.scrub or not host.workspace.desk.pairs.drag.is_empty() or not host.workspace.desk.shared_drag.is_empty() or not host.surface.drag.is_empty() or host.influences.scrub or host.influences.dragging or not host.influences.heat.drag.is_empty() or not host.patch_tool.drag.is_empty() or host.joins.pick.button_pressed or host.warp_tool.index>=0 or host.weights.cage_pose.active() or host.weights.points.drag>=0 or not host.weights.before.is_empty() or host.pen.draft!=null or host.workspace.layers.primitive_drag or not host.nodes.links.pending.is_empty() or host.rig.moving!=null or host.rig.anchor!=null or host.nodes.drag!=null or host.picking.dragging_frame or not host.picking.pending_frame.is_empty() or not host.picking.trace.is_empty()
+	return (motion_visible() and (host.clips.pad.drag!="" or not host.clips.lane.drag.is_empty())) or not host.group_keys.drag.is_empty() or host.group_keys.scrubbing or host.keys.moving>=0 or host.keys.scrub or not host.workspace.desk.pairs.drag.is_empty() or not host.workspace.desk.shared_drag.is_empty() or not host.surface.drag.is_empty() or host.influences.scrub or host.influences.dragging or not host.influences.heat.drag.is_empty() or not host.patch_tool.drag.is_empty() or host.joins.pick.button_pressed or host.joins.edge_pick.button_pressed or host.surface.pick_decal.button_pressed or is_instance_valid(host.influences.soft.held_art) or host.warp_tool.index>=0 or host.weights.cage_pose.active() or host.weights.points.drag>=0 or not host.weights.before.is_empty() or host.pen.draft!=null or host.workspace.layers.primitive_drag or not host.nodes.links.pending.is_empty() or host.rig.moving!=null or host.rig.anchor!=null or host.nodes.drag!=null or host.picking.dragging_frame or not host.picking.pending_frame.is_empty() or not host.picking.trace.is_empty()
 
 func cancel_gestures(reset_pose=false):
 	reference.cancel_sample()
@@ -797,11 +797,14 @@ func cancel_gestures(reset_pose=false):
 	host.weights.points.cancel()
 	host.weights.cancel()
 	host.influences.cancel_scrub()
+	host.influences.soft.release()
 	host.influences.dragging=false
 	host.influences.heat.cancel(host.influences)
 	host.patch_tool.cancel()
 	host.surface.cancel()
-	if reset_pose:host.joins.pick.button_pressed=false
+	if reset_pose:
+		host.joins.pick.button_pressed=false
+		host.joins.clear_edges()
 	if host.rig.mode.selected!=host.rig.OFF or host.rig.has_preview():host.rig.cancel(reset_pose)
 	host.pen._cancel()
 	if reset_pose or host.workspace.layers.primitive_drag:host.workspace.layers.cancel_primitive()
@@ -1027,7 +1030,7 @@ func refresh():
 		pen_hint.text=host.pen.hint.text
 		pen_hint.tooltip_text=pen_hint.text
 	info.text=(str(host.chosen.name)+" · " if is_instance_valid(host.chosen) else "")+node.info.text if mode=="nodes" else L10n.t("%d объектов · колесо масштаб · СКМ панорама")%host.picking.roots.size()
-	notice.text=(L10n.pair("Стоп оставляет клип открытым. Для правки рисунка выйдите из просмотра.","Stop keeps the clip open. Exit preview to edit artwork.") if motion_visible() else (L10n.t("Групповой ключ: запишите или отмените черновик; затем Завершить.") if host.group_keys.active else (L10n.t("Ключ формы: правьте ненулевую позу; В основу завершает режим.") if host.keys.editing() else L10n.t("Ключ удержан или открыт предпросмотр. Здесь только просмотр."))) if locked else (L10n.pair("FK · примените или сбросьте позу. При смене экрана, сцены или сохранении поза сбрасывается.","FK · Apply or Reset before switching tools. Changing screen, scene or saving resets the preview.") if preview else L10n.t("Общий проект и история · Перо, примитивы, узлы, связь с узлом, цепь, rest, привязка и FK. Warp, сетка, связи и температуры, стыки, AutoPatch, поверхность, ключи формы и общие параметры. Моторчики, клипы и поле XY используют общие дорожки и предпросмотр. Мягкий контур пока 2D.")))
+	notice.text=(L10n.pair("Стоп оставляет клип открытым. Для правки рисунка выйдите из просмотра.","Stop keeps the clip open. Exit preview to edit artwork.") if motion_visible() else (L10n.t("Групповой ключ: запишите или отмените черновик; затем Завершить.") if host.group_keys.active else (L10n.t("Ключ формы: правьте ненулевую позу; В основу завершает режим.") if host.keys.editing() else L10n.t("Ключ удержан или открыт предпросмотр. Здесь только просмотр."))) if locked else (L10n.pair("FK · примените или сбросьте позу. При смене экрана, сцены или сохранении поза сбрасывается.","FK · Apply or Reset before switching tools. Changing screen, scene or saving resets the preview.") if preview else L10n.t("Общий проект и история · Перо, примитивы, узлы, связь с узлом, цепь, rest, привязка и FK. Warp, сетка, связи и температуры, стыки, AutoPatch, поверхность, ключи формы и общие параметры. Моторчики, клипы и поле XY используют общие дорожки и предпросмотр. Мягкий контур доступен в Edit.")))
 	notice.tooltip_text=notice.text
 	if not locked and not preview:notice.text=L10n.t("%d объектов · колесо — масштаб · СКМ — панорама")%host.picking.roots.size()
 	if SceneLink.selected(EditorInterface.get_edited_scene_root()):

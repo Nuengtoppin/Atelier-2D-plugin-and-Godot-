@@ -884,7 +884,7 @@ const EN = {
 	"Общий источник. Один жест ползунка — одно Undo.": "Shared source. One slider drag creates one undo step.",
 	"Общий параметр": "Shared parameter",
 	"Общий параметр ": "Shared parameter ",
-	"Общий проект и история · Перо, примитивы, узлы, связь с узлом, цепь, rest, привязка и FK. Warp, сетка, связи и температуры, стыки, AutoPatch, поверхность, ключи формы и общие параметры. Моторчики, клипы и поле XY используют общие дорожки и предпросмотр. Мягкий контур пока 2D.": "Shared project and history · Pen, shapes, nodes, node links, bone chains, rest, binding and FK. Warp, mesh, links and heat maps, stitches, AutoPatch, surface, shape keys and shared parameters. Motors, clips and the XY field share tracks and preview. Soft contours are currently available in 2D only.",
+	"Общий проект и история · Перо, примитивы, узлы, связь с узлом, цепь, rest, привязка и FK. Warp, сетка, связи и температуры, стыки, AutoPatch, поверхность, ключи формы и общие параметры. Моторчики, клипы и поле XY используют общие дорожки и предпросмотр. Мягкий контур доступен в Edit.": "Shared project and history · Pen, shapes, nodes, node links, bone chains, rest, binding and FK. Warp, mesh, links and heat maps, stitches, AutoPatch, surface, shape keys and shared parameters. Motors, clips and the XY field share tracks and preview. Soft paths are available in Edit.",
 	"Общий сгиб": "Shared bend",
 	"Объём": "Volume",
 	"Объём · ": "Relief · ",
