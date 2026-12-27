@@ -569,9 +569,10 @@ func layer_icon(b:Button,key:String):
 	b.custom_minimum_size=Vector2(24,24)*EditorInterface.get_editor_scale()
 
 func set_edit_controls(on:bool):
-	if not alive or edit_controls==on:return
+	if not alive:return
+	for row in legacy_rows:row.visible=not on and host.legacy_canvas_enabled()
+	if edit_controls==on:return
 	edit_controls=on
-	for row in legacy_rows:row.visible=not on
 	edit_row.get_parent().visible=on
 	layer_filter.visible=on
 	for b in [earlier,later]:

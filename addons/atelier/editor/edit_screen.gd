@@ -120,6 +120,7 @@ var mode_caption=Label.new()
 var last_mode=""
 var style_scroll:ScrollContainer
 var brush_scroll:ScrollContainer
+var view_state=preload("view_state.gd").new()
 var initial_fit_pending=false
 var initial_fit_queued=false
 var last_view_anchor=null
@@ -903,6 +904,21 @@ func canvas_resized():
 	last_canvas=current
 	last_view_anchor=anchor
 
+# Keep a read-only snapshot of the actual native viewport the user last saw.
+# Godot's internal zoom and view_offset are intentionally never modified.
+func capture_native_view(overlay):
+	if active or not is_instance_valid(overlay) or not overlay.is_visible_in_tree():return
+	var scene=EditorInterface.get_edited_scene_root()
+	if not is_instance_valid(scene) or not scene is Node2D:return
+	var native=EditorInterface.get_editor_viewport_2d()
+	if not is_instance_valid(native):return
+	view_state.remember_native(scene,native.global_canvas_transform,overlay.size)
+
+func remember_edit_view():
+	if initial_fit_pending or not is_instance_valid(current_scene) or canvas.size.x<120 or canvas.size.y<120:return
+	var center=(canvas.drawable_rect().get_center()-canvas.offset)/maxf(canvas.zoom,0.001)
+	view_state.remember_edit(current_scene,canvas.zoom,center)
+
 # The first fit is valid only when both the reopened scene and the bounded
 # canvas are ready. Keep the pending flag through earlier zero-size layouts.
 func fit_initial():
@@ -910,6 +926,13 @@ func fit_initial():
 	if not active or not initial_fit_pending or not is_instance_valid(current_scene) or not current_scene is Node2D or not current_scene.is_inside_tree():return
 	if canvas.size.x<120 or canvas.size.y<120:return
 	initial_fit_pending=false
+	var saved=view_state.resolve(current_scene)
+	if not saved.is_empty():
+		canvas.zoom=saved.zoom
+		canvas.offset=canvas.drawable_rect().get_center()-saved.center*saved.zoom
+		update_view_label()
+		canvas.queue_redraw()
+		return
 	# Leave room for the first track in an animated scene. Only the initial
 	# framing may do this. Opening a tool never changes the artist's zoom.
 	var reserve=0.0
@@ -990,6 +1013,7 @@ func supports(id):
 func set_active(on):
 	if on==active:return
 	if not on:
+		remember_edit_view()
 		cancel_gestures(true)
 		host.warp_tool.stop()
 		host.weights.stop()
@@ -1015,7 +1039,15 @@ func set_active(on):
 		active=false
 		host.context_inspector.schedule()
 		host.workspace.layers.set_edit_controls(false)
-		if host.picking.mode=="frame":host.workspace.run("pick")
+		if host.legacy_canvas_enabled():
+			if host.picking.mode=="frame":host.workspace.run("pick")
+		else:
+			host.workspace.stop()
+			host.picking.outside()
+			host.workspace.native_selection=true
+			if host.workspace.pages.is_visible_in_tree():host.hide_bottom_panel()
+			host.workspace.refresh()
+			host.update_overlays()
 		host.brush_quick.refresh()
 		host.effect_context.schedule()
 		hide()
@@ -1046,6 +1078,7 @@ func show_svg_error(path,reason):
 func sync_scene(scene):
 	if not active:return
 	if current_scene!=scene:
+		remember_edit_view()
 		svg_issue.hide()
 		current_scene=scene
 		initial_fit_pending=true

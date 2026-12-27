@@ -45,6 +45,13 @@ var edit_screen_requested=false
 var edit_visibility_pending=false
 var restoring_layout=false
 
+# Legacy native canvas routes are retained exclusively for explicit project-local QA.
+func legacy_canvas_enabled()->bool:
+	return dev_harness!=null and dev_harness.has_method("legacy_canvas_enabled") and dev_harness.legacy_canvas_enabled()
+
+func atelier_input_active()->bool:
+	return edit_screen.active or legacy_canvas_enabled()
+
 # Optional development entry point. Production only handles known, explicitly
 # provided command-line forms; the project-local harness is not a dependency.
 func setup_optional_dev_harness():
@@ -378,6 +385,7 @@ func pick_anchor(scene):
 # selection. Wait for native restoration before supplying a neutral anchor.
 func bootstrap_scene_selection(scene,expected_mode=""):
 	for i in 2:await get_tree().process_frame
+	if not atelier_input_active():return
 	if not is_instance_valid(scene) or scene!=EditorInterface.get_edited_scene_root() or workspace.native_selection or not workspace.enabled.button_pressed or group_keys.active:return
 	if edit_screen.active and picking.mode=="pick":return
 	if expected_mode!="" and picking.mode!=expected_mode:return
@@ -391,6 +399,7 @@ func bootstrap_scene_selection(scene,expected_mode=""):
 # Explicit area selection transfers any unrelated native row to the neutral
 # input anchor, without making the scene root part of the artistic selection.
 func bootstrap_area_selection(scene):
+	if not atelier_input_active():return
 	if scene!=EditorInterface.get_edited_scene_root() or workspace.native_selection or not picking.area_mode() or workspace.key_held() or group_keys.active or not picking.roots.is_empty():return
 	var anchor=pick_anchor(scene)
 	if anchor and EditorInterface.get_selection().get_selected_nodes()!=[anchor]:picking.select_nodes([anchor])
@@ -399,7 +408,8 @@ func sync():
 	context_inspector.schedule()
 	effect_context.schedule()
 	var scene=EditorInterface.get_edited_scene_root()
-	menu.visible=scene is Node2D
+	menu.visible=scene is Node2D and legacy_canvas_enabled()
+	if not atelier_input_active():workspace.native_selection=true
 	var selected=EditorInterface.get_selection().get_selected_nodes()
 	var first_canvas=picking.canvas_scene!=scene
 	group_keys.sync()
@@ -455,7 +465,7 @@ func sync():
 		if edit_screen.active and edit_screen.motion_visible():edit_screen.leave_motion()
 		rig.open(g)
 	workspace.validate_key(scene,g)
-	if first_canvas and scene is Node2D:bootstrap_scene_selection.call_deferred(scene)
+	if atelier_input_active() and first_canvas and scene is Node2D:bootstrap_scene_selection.call_deferred(scene)
 	if first_canvas and selected.is_empty() and g and not workspace.native_selection and not group_keys.active and picking.mode=="":picking.mode="pick"
 	# Explicit area mode still works if the user clears the native tree
 	# selection after activation. Preserve the chosen gesture and avoid
@@ -619,7 +629,8 @@ func change(node,key,prev,value,title):
 	h.commit_action()
 
 func _forward_canvas_force_draw_over_viewport(overlay):
-	if edit_screen.active:return
+	if not edit_screen.active:edit_screen.capture_native_view(overlay)
+	if edit_screen.active or not legacy_canvas_enabled():return
 	if group_keys.active:return
 	if workspace.enabled.button_pressed and menu.visible:
 		surface.draw(overlay)
@@ -631,7 +642,7 @@ func _forward_canvas_force_draw_over_viewport(overlay):
 		effect_context.draw(overlay)
 
 func _forward_canvas_draw_over_viewport(overlay):
-	if edit_screen.active:return
+	if edit_screen.active or not legacy_canvas_enabled():return
 	if not workspace.enabled.button_pressed or warp_tool.active:return
 	if group_keys.active:
 		group_keys.draw(overlay)
@@ -665,7 +676,7 @@ func _forward_canvas_draw_over_viewport(overlay):
 	frame.paint(overlay,n,move_tool.button_pressed)
 
 func _forward_canvas_gui_input(e):
-	if edit_screen.active:return false
+	if edit_screen.active or not legacy_canvas_enabled():return false
 	if not workspace.enabled.button_pressed:return false
 	# The editor may finish loading a saved scene after our initial deferred sync.
 	if picking.canvas_scene!=EditorInterface.get_edited_scene_root():sync()

@@ -4,6 +4,7 @@ extends RefCounted
 ## recipient project. Normal EditorPlugin never imports this as a dependency.
 const Art=preload("res://addons/atelier/runtime/art.gd")
 const CHECKS={
+	"--native-2d-isolation-check":"res://tests/godot/native_2d_isolation_check.gd",
 	"--pose-correction-check":"res://tests/godot/pose_correction_check.gd",
 	"--butler-input-bench-check":"res://tests/godot/butler_input_bench.gd",
 	"--butler-canvas-check":"res://tests/godot/butler_canvas_check.gd",
@@ -125,6 +126,26 @@ const CHECKS={
 	"--edit19-activation-check": "res://tests/godot/edit19_activation_check.gd",
 	"--selection08-check": "res://tests/godot/selection08_check.gd",
 }
+# Compatibility/unit coverage for retired native-working implementations, not
+# production 2D UX. This harness is absent from the recipient plugin.
+const LEGACY_NATIVE_CHECKS=[
+ "--artist-ux-check","--combined07-check","--contact-check","--design",
+ "--effects-check","--group-keys-check","--import06-check","--links-check",
+ "--localization-check","--mesh-anchor-check","--mesh-cage-check","--overlap-check",
+ "--rig-selection-check","--selection08-check","--sleeve07-check","--shared-parameter-check",
+ "--tie-input-check","--tie-workflow-integrated","--workshop-check","--workshop-drawing",
+ "--workshop-polish","--layer-draw-order-demo-check","--layer-stack-check",
+ "--soft-test","--heat-test","--slide-test","--patch-check","--keys-test","--skin-test",
+ "--atelier-test","--mix-test","--ball-test","--workspace-test","--symbol-test",
+ "--pick-test","--warp-test","--pin-test","--source-test","--document-test",
+ "--motors-check","--curve-check","--xy-check","--sheet-check","--surface-check",
+ "--join-check","--clips-check","--channels-check","--demo20","--bake-editor"
+]
+func legacy_canvas_enabled()->bool:
+	for arg in OS.get_cmdline_user_args():
+		if arg in LEGACY_NATIVE_CHECKS:return true
+	return false
+
 var host
 
 func example_path(arg):

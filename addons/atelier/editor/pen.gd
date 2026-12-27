@@ -492,7 +492,7 @@ func style_sync():
 	host.context_inspector.schedule()
 	if not is_instance_valid(style_row) or not is_instance_valid(host.workspace.enabled):return
 	var w=host.workspace
-	var drawing=w.enabled.button_pressed and host.menu.visible and host.rig.mode.selected==host.rig.OFF and not w.key_held() and not host.keys.editing() and not host.warp_tool.active and not host.weights.editing() and not host.influences.editing() and not host.patch_tool.editing() and not host.surface.active() and w.layers.pose_lock_reason().is_empty()
+	var drawing=w.enabled.button_pressed and (host.edit_screen.active or host.menu.visible) and host.rig.mode.selected==host.rig.OFF and not w.key_held() and not host.keys.editing() and not host.warp_tool.active and not host.weights.editing() and not host.influences.editing() and not host.patch_tool.editing() and not host.surface.active() and w.layers.pose_lock_reason().is_empty()
 	style_row.visible=drawing
 	if not drawing:return
 	var owner=style_owner()
