@@ -62,7 +62,7 @@ function Check([string]$Name,[string[]]$Arguments,[int]$Minimum=1,[int]$Expected
   $lines=Get-Content -LiteralPath $file
   $pass=@($lines|Where-Object {$_ -match '\bPASS\b'}).Count
   $skip=@($lines|Where-Object {$_ -match '\bSKIP\b'}).Count
-  $bad=@($lines|Where-Object {$_ -match '^\s*(?:SCRIPT ERROR|ERROR|WARNING|FAIL)\b'})
+  $bad=@($lines|Where-Object {$_ -match '^\s*(?:SCRIPT ERROR|ERROR|WARNING|FAIL|Unicode parsing error|Assertion failed)\b'})
   $ok=$code -eq 0 -and $pass -ge $Minimum -and $skip -eq $ExpectedSkips -and !$bad
   $results.Add([pscustomobject]@{Suite=$Name;Pass=$pass;Skip=$skip;Exit=$code;Issues=$bad.Count;OK=$ok})
   if(!$ok){Write-Host "FAIL $Name — $pass PASS, $skip SKIP, exit $code; see $file" -ForegroundColor Red; $bad|Select-Object -First 4|Write-Host}
@@ -99,7 +99,7 @@ if(!$results[0].OK){throw 'Initial editor import failed; see WarmImport.log'}
 Editor 'Localization' '--localization-check' 3 600 0 'res://examples/Mole/Studio.tscn' $false
 Editor 'Core' '--workshop-check' 16
 Editor 'Drawing' '--workshop-drawing' 10
-Editor 'Polish' '--workshop-polish' 11 650 1
+Editor 'Polish' '--workshop-polish' 12 650 0
 Editor 'Input' '--tie-input-check' 25
 Editor 'Effects' '--effects-check' 13
 Editor 'RigWorkflow' '--rig-workflow-check' 4 850 0 'res://examples/Look/Studio.tscn' $false
@@ -247,9 +247,25 @@ Runtime 'LineStyle' 'line_style_runtime.gd' 8
 Editor 'C03' '--c03-editor-check' 8 1100 0 'res://examples/Sprout/Travel.tscn' $false
 Runtime 'C03Runtime' 'c03_runtime_check.gd' 2
 Editor 'C04Materials' '--c04-material-check' 3 1400 0 'res://Workshop.tscn' $false
+Editor 'AtelierGizmos' '--atelier-gizmos-check' 10 1500 0 'res://examples/Sleeve/SleeveStudio07.tscn' $false
+Editor 'Q02' '--q02-editor-check' 8 1500
+Editor 'Q02Reopen' '--q02-editor-check' 1 1500 0 'res://tests/proof/Q02Aurora.tscn'
+Runtime 'Q02Runtime' 'q02_runtime_check.gd' 1 400
+Editor 'Q05' '--q05-editor-check' 6 1500 0 'res://Workshop.tscn'
+Editor 'Q05Reopen' '--q05-editor-check' 2 900 0 'res://tests/proof/Q05Willow.tscn' $false
+Runtime 'Q05Runtime' 'q05_runtime_check.gd' 3 400
+Editor 'Q07Ribbon' '--q07-editor-check' 9 1500
+Editor 'Q07Reopen' '--q07-editor-check' 3 1500 0 'res://tests/proof/Q07Ribbon.tscn'
+Runtime 'Q07Runtime' 'q07_runtime_check.gd' 2 400
+Editor 'Q09Wave' '--q09-editor-check' 5 1300 0 'res://Workshop.tscn' $false
+Editor 'Q09Reopen' '--q09-editor-check' 2 850 0 'res://tests/proof/Q09Wave.tscn' $false
+Runtime 'Q09Actors' 'q09_runtime_check.gd' 2
+Editor 'Q12Document' '--q12-editor-check' 2 1200 0 'res://Workshop.tscn' $false
+Editor 'Q12Reopen' '--q12-editor-check' 1 800 0 'res://tests/proof/Q12Document.tscn' $false
+Runtime 'Q12Runtime' 'q12_runtime_check.gd' 1
 Editor 'C06Svg' '--c06-svg-check' 3 1000
 Editor 'LiveInk' '--live-ink-check' 4 1100 0 'res://Workshop.tscn' $false
-Editor 'LiveReopen' '--live-reopen-check' 4 1000 0 'res://examples/Willow/Studio.tscn' $false
+Editor 'LiveReopen' '--live-reopen-check' 5 1000 0 'res://examples/Willow/Studio.tscn' $false
 Runtime 'Willow' 'live_ink_runtime.gd' 5
 $results | Format-Table -AutoSize
 $results | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $logDir 'Summary.json') -Encoding UTF8
