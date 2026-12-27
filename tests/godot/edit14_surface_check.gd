@@ -200,6 +200,48 @@ static func check(h):
 	NativeHistory.run(w)
 	assert(art.relief==raised)
 	print("PASS Edit14: detach and reset preserve source; Undo restores the same surface and decal")
+	# Start directly on an already rotated and painted surface.
+	h.focus(art)
+	w.choose("surface")
+	surf.ink.button_pressed=true
+	assert(not surf.ink.disabled and not surf.brush.button_pressed)
+	field=art.surface_field()
+	assert(field.prepare(art))
+	var count=art.get_parent().get_child_count()
+	var start=surf.xf()*field.field.map(Vector2(201,120))
+	var middle=surf.xf()*field.field.map(Vector2(222,150))
+	var end=surf.xf()*field.field.map(Vector2(202,180))
+	drag(c,start-Vector2(500,0),start)
+	assert(art.get_parent().get_child_count()==count)
+	I.mouse(c,start,1,true)
+	I.motion(c,middle,1)
+	assert(surf.drag.screen.size()>1)
+	I.motion(c,end,0)
+	assert(surf.drag.is_empty() and art.get_parent().get_child_count()==count)
+	I.mouse(c,start,1,true)
+	I.motion(c,middle,1)
+	I.mouse(c,end,1,false)
+	var direct=surf.decal
+	assert(direct and direct.surface_target==art and direct.document.surface_local)
+	assert(direct.get_parent()==art.get_parent() and direct in c.visible_art())
+	var path=direct.document.shapes[0]
+	var result=direct.contour(path)
+	assert((h.canvas_for(direct)*result[0]).distance_to(start)<0.2)
+	assert((h.canvas_for(direct)*result[-1]).distance_to(end)<0.2)
+	NativeHistory.run(w)
+	assert(not direct.is_inside_tree())
+	NativeHistory.run(w,true)
+	assert(direct.has_surface() and direct.contour(path)==result)
+	surf.view.value=-35
+	assert(direct.contour(path)!=result)
+	surf.view.value=35
+	var proof=PackedScene.new()
+	assert(proof.pack(root)==OK and ResourceSaver.save(proof,"res://tests/proof/SurfaceInk.tscn")==OK)
+	print("PASS Surface Ink follows the cursor in current pose, cancels cleanly and binds in one Undo")
+	NativeHistory.run(w) # Undo restoring view
+	NativeHistory.run(w) # Undo turning
+	NativeHistory.run(w) # Undo Ink
+	assert(not direct.is_inside_tree())
 	# Saving during a draft must cancel it rather than serialize an unsaved stroke.
 	h.focus(art)
 	w.choose("surface")

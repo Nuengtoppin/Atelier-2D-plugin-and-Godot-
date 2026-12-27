@@ -177,8 +177,8 @@ Runtime 'CurveUXRuntime' 'curve_ux_runtime.gd' 3
 Editor 'Edit11Curves' '--edit11-curve-check' 7 1400 0 'res://Workshop.tscn'
 Editor 'Edit12Deform' '--edit12-deform-check' 6 1400 0 'res://Workshop.tscn'
 Editor 'Edit13Links' '--edit13-links-check' 14 1400 0 'res://Workshop.tscn'
-Editor 'Edit14Surface' '--edit14-surface-check' 8 1400 0 'res://Workshop.tscn'
-Runtime 'SeamSurfaceRuntime' 'seam_surface_runtime.gd' 2
+Editor 'Edit14Surface' '--edit14-surface-check' 9 1400 0 'res://Workshop.tscn'
+Runtime 'SeamSurfaceRuntime' 'seam_surface_runtime.gd' 3
 Editor 'Edit14Globe' '--edit14-globe-check' 2 1400 0 'res://examples/Studies/GlobeXY.tscn'
 Editor 'Edit15Keys' '--edit15-keys-check' 6 1600 0 'res://Workshop.tscn'
 Runtime 'Edit15Runtime' 'edit15_keys_runtime_check.gd' 4
