@@ -1,0 +1,482 @@
+[gd_scene format=3 uid="uid://cnakhk6ro5t1f"]
+
+[ext_resource type="Script" uid="uid://y66ohtysqi8g" path="res://addons/atelier/runtime/art.gd" id="1_d0dvb"]
+[ext_resource type="Script" uid="uid://dutgv77ot30lm" path="res://addons/atelier/runtime/shape.gd" id="2_x323m"]
+[ext_resource type="Script" uid="uid://cx068qy1dvre1" path="res://addons/atelier/runtime/warp.gd" id="3_3lv52"]
+[ext_resource type="Script" uid="uid://bsidl0aqr3y7v" path="res://addons/atelier/runtime/layer.gd" id="4_xojef"]
+[ext_resource type="Script" uid="uid://vs4h7yx5235h" path="res://addons/atelier/runtime/shared_parameter.gd" id="5_j0n4u"]
+[ext_resource type="Script" uid="uid://3vf5o5vej8xg" path="res://addons/atelier/runtime/motion/controller.gd" id="6_xojef"]
+
+[sub_resource type="Curve2D" id="Curve2D_buxit"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, 423.6015, 188.81226, 0, 0, 0, 0, 480, 188.81226, 0, 0, 0, 0, 480, 475.70877, 0, 0, 0, 0, 423.6015, 475.70877, 0, 0, 0, 0, 423.6015, 188.81226)
+}
+point_count = 5
+
+[sub_resource type="Resource" id="Resource_3lv52"]
+script = ExtResource("2_x323m")
+svg_id = "pen-1"
+point_ids = PackedStringArray("t8wdq", "2km1x", "toyn3", "xv2fq", "o6qar")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_buxit")
+closed = true
+fill = Color(0.21960784, 0.6392157, 0.39215687, 1)
+stroke = Color(0.31764707, 0.18431373, 0.27450982, 1)
+width = 4.0
+
+[sub_resource type="Resource" id="Resource_6bked"]
+resource_local_to_scene = true
+script = ExtResource("3_3lv52")
+grid = {
+"box": Rect2(229.69348, 247.47125, 213.71649, 110.72797),
+"delta": PackedVector2Array(0, 0, 0, 0, 0, 0, -34.329502, -41.68582, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+&"smooth": true,
+"x": PackedFloat32Array(0, 0.5, 1),
+"y": PackedFloat32Array(0, 0.5, 1)
+}
+
+[sub_resource type="Curve2D" id="Curve2D_6bked"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 25.053837, 433.40997, 302.83524, 53.49333, -1.5340544e-15, -53.49333, 1.5340544e-15, 336.55173, 348.19922, 6.550827e-15, 25.053837, -6.550827e-15, -25.053837, 239.69348, 302.83524, -53.49333, 4.6021634e-15, 53.49333, -4.6021634e-15, 336.55173, 257.47125, 0, -25.053837, 0, 0, 433.40997, 302.83524)
+}
+point_count = 5
+
+[sub_resource type="Resource" id="Resource_54fao"]
+script = ExtResource("2_x323m")
+svg_id = "pen-1"
+point_ids = PackedStringArray("hpc0p", "xmb2o", "rv3ma", "qb3hj", "emk0j")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_6bked")
+closed = true
+fill = Color(0.18039216, 0.76862746, 0.7137255, 1)
+stroke = Color(0.31764707, 0.18431373, 0.27450982, 1)
+width = 4.0
+
+[sub_resource type="Curve2D" id="Curve2D_bwwwb"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, 418.69733, 166.74329, 0, 0, 0, 0, 480, 174.09961)
+}
+point_count = 2
+
+[sub_resource type="Resource" id="Resource_aapbx"]
+script = ExtResource("2_x323m")
+svg_id = "pen-1"
+point_ids = PackedStringArray("kxab5", "r4oy7")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_bwwwb")
+fill = Color(1, 1, 1, 0)
+stroke = Color(0.31764707, 0.18431373, 0.27450982, 1)
+width = 4.0
+
+[sub_resource type="Curve2D" id="Curve2D_otroq"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 14.896875, 509.4253, 120.15325, 8.125569, -9.121405e-16, -8.125569, 9.121405e-16, 494.71265, 147.12643, 9.950623e-16, 14.896875, -9.950623e-16, -14.896875, 480, 120.15325, -8.125569, 2.7364213e-15, 8.125569, -2.7364213e-15, 494.71265, 93.18008, 0, -14.896875, 0, 0, 509.4253, 120.15325)
+}
+point_count = 5
+
+[sub_resource type="Resource" id="Resource_1uda7"]
+script = ExtResource("2_x323m")
+svg_id = "pen-1"
+point_ids = PackedStringArray("2r0ci", "0uhce", "gnk5k", "fn4l8", "65vft")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_otroq")
+closed = true
+fill = Color(0.07058824, 0.08627451, 0.12156863, 1)
+stroke = Color(0.31764707, 0.18431373, 0.27450982, 1)
+width = 4.0
+
+[sub_resource type="Curve2D" id="Curve2D_lr43m"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 14.896875, 418.69733, 120.15325, 8.125569, -9.121405e-16, -8.125569, 9.121405e-16, 403.98468, 147.12643, 9.950623e-16, 14.896875, -9.950623e-16, -14.896875, 389.27203, 120.15325, -8.125569, 2.7364213e-15, 8.125569, -2.7364213e-15, 403.98468, 93.18008, 0, -14.896875, 0, 0, 418.69733, 120.15325)
+}
+point_count = 5
+
+[sub_resource type="Resource" id="Resource_5to5a"]
+script = ExtResource("2_x323m")
+svg_id = "pen-1"
+point_ids = PackedStringArray("xp6wo", "5y0fg", "ejw4y", "boob1", "tkgtw")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_lr43m")
+closed = true
+fill = Color(0.07058824, 0.08627451, 0.12156863, 1)
+stroke = Color(0.31764707, 0.18431373, 0.27450982, 1)
+width = 4.0
+
+[sub_resource type="Curve2D" id="Curve2D_xojef"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 48.753414, 563.37164, 127.509575, 63.650288, -2.985187e-15, -63.650288, 2.985187e-15, 448.12262, 215.78543, 7.794655e-15, 48.753414, -7.794655e-15, -48.753414, 332.87357, 127.509575, -63.650288, 8.955561e-15, 63.650288, -8.955561e-15, 448.12262, 39.23371, 0, -48.753414, 0, 0, 563.37164, 127.509575)
+}
+point_count = 5
+
+[sub_resource type="Resource" id="Resource_j0n4u"]
+script = ExtResource("2_x323m")
+svg_id = "pen-1"
+point_ids = PackedStringArray("bi2hb", "wxv56", "3k0dt", "6phcf", "cikhg")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_xojef")
+closed = true
+fill = Color(1, 0.8666667, 0.33333334, 1)
+stroke = Color(0.31764707, 0.18431373, 0.27450982, 1)
+width = 4.0
+
+[node name="Workshop" type="Node2D" unique_id=1604591109]
+
+[node name="Figure" type="Node2D" parent="." unique_id=1785165936]
+metadata/atelier_group = true
+metadata/atelier_xy_controls = {
+"@xy/idvh8_1833565245128": {
+"order": 0,
+"title": "Expression",
+"x": "xes7r_2111664337463",
+"y": "c32g0_2134816936307"
+}
+}
+
+[node name="Skeleton2D" type="Skeleton2D" parent="Figure" unique_id=2013123707]
+
+[node name="Bone_1" type="Bone2D" parent="Figure/Skeleton2D" unique_id=358071304]
+position = Vector2(450.5747, 463.44824)
+rotation = -1.5707964
+rest = Transform2D(-4.371139e-08, -1, 1, -4.371139e-08, 450.5747, 463.44824)
+auto_calculate_length_and_angle = false
+length = 164.29114
+bone_angle = 0.0
+metadata/title = "Bone 1"
+
+[node name="Bone_2" type="Bone2D" parent="Figure/Skeleton2D/Bone_1" unique_id=405703628]
+position = Vector2(164.29114, 3.0517578e-05)
+rotation = -1.5707963
+rest = Transform2D(7.54979e-08, -1, 1, 7.54979e-08, 164.29114, 3.0517578e-05)
+auto_calculate_length_and_angle = false
+length = 198.6207
+bone_angle = 0.0
+metadata/title = "Bone 2"
+
+[node name="Rectangle" type="Node2D" parent="Figure" unique_id=56525078 node_paths=PackedStringArray("driver")]
+z_index = -5
+script = ExtResource("1_d0dvb")
+document = {
+&"bindings": {},
+&"missing": PackedStringArray(),
+&"shapes": [SubResource("Resource_3lv52")],
+&"source": ""
+}
+driver = NodePath("../Skeleton2D/Bone_1")
+metadata/artwork = true
+
+[node name="Ellipse2" type="Node2D" parent="Figure" unique_id=1541123200 node_paths=PackedStringArray("warp_space", "driver")]
+z_index = -3
+script = ExtResource("1_d0dvb")
+warp_space = NodePath(".")
+warp = SubResource("Resource_6bked")
+document = {
+&"bindings": {},
+&"missing": PackedStringArray(),
+&"shapes": [SubResource("Resource_54fao")],
+&"source": ""
+}
+driver = NodePath("../Skeleton2D/Bone_1/Bone_2")
+metadata/artwork = true
+metadata/atelier_motion_id = "j0n4u"
+
+[node name="Group" type="Node2D" parent="Figure" unique_id=1192782515 node_paths=PackedStringArray("driver")]
+script = ExtResource("4_xojef")
+driver = NodePath("../Skeleton2D/Bone_1")
+metadata/artwork = true
+
+[node name="Ink" type="Node2D" parent="Figure/Group" unique_id=1829078417]
+script = ExtResource("1_d0dvb")
+parameters = {
+"xes7r_2111664337463": {
+"channels": {
+"drawing_rotation": {
+"base": 0.0,
+"samples": {
+45: 0.5561633
+}
+},
+"drawing_scale_x": {
+"base": 1.0,
+"samples": {
+45: 1.0
+}
+},
+"drawing_scale_y": {
+"base": 1.0,
+"samples": {
+45: 1.0
+}
+},
+"drawing_x": {
+"base": 0.0,
+&"frame": Transform2D(1, 0, 0, 1, -448.12262, -127.509575),
+"samples": {
+45: 0.0
+}
+},
+"drawing_y": {
+"base": 0.0,
+"samples": {
+45: 0.0
+}
+}
+},
+"title": "HeadTilt",
+"tracks": {}
+}
+}
+document = {
+&"bindings": {},
+&"missing": PackedStringArray(),
+&"shapes": [SubResource("Resource_aapbx")],
+&"source": ""
+}
+metadata/artwork = true
+
+[node name="Ellipse4" type="Node2D" parent="Figure/Group" unique_id=935352097]
+z_index = -1
+script = ExtResource("1_d0dvb")
+parameters = {
+"c32g0_2134816936307": {
+&"bezier": {
+"pen-1": {
+1000: PackedVector2Array(0, 0, 0, -12.544737, 0, 0, 0, 0, 0, -12.544737, 0, 12.544737, 0, 0, 0, 0, 0, 12.544737, 0, 0)
+}
+},
+&"cubic_keys": {
+"pen-1": {
+1000: true
+}
+},
+"title": "Blink",
+"tracks": {
+"pen-1": {
+1000: PackedVector2Array(0, 0, 0, -22.714256, 0, 0, 0, 22.714256, 0, 0)
+}
+}
+},
+"xes7r_2111664337463": {
+"channels": {
+"drawing_rotation": {
+"base": 0.0,
+"samples": {
+45: 0.5561633
+}
+},
+"drawing_scale_x": {
+"base": 1.0,
+"samples": {
+45: 1.0
+}
+},
+"drawing_scale_y": {
+"base": 1.0,
+"samples": {
+45: 1.0
+}
+},
+"drawing_x": {
+"base": 0.0,
+&"frame": Transform2D(1, 0, 0, 1, -448.12262, -127.509575),
+"samples": {
+45: 0.0
+}
+},
+"drawing_y": {
+"base": 0.0,
+"samples": {
+45: 0.0
+}
+}
+},
+"title": "HeadTilt",
+"tracks": {}
+}
+}
+document = {
+&"bindings": {},
+&"missing": PackedStringArray(),
+&"shapes": [SubResource("Resource_1uda7")],
+&"source": ""
+}
+metadata/artwork = true
+
+[node name="Ellipse3" type="Node2D" parent="Figure/Group" unique_id=1804586404]
+z_index = -2
+script = ExtResource("1_d0dvb")
+parameters = {
+"c32g0_2134816936307": {
+&"bezier": {
+"pen-1": {
+1000: PackedVector2Array(0, 0, 0, -12.544737, 0, 0, 0, 0, 0, -12.544737, 0, 12.544737, 0, 0, 0, 0, 0, 12.544737, 0, 0)
+}
+},
+&"cubic_keys": {
+"pen-1": {
+1000: true
+}
+},
+"title": "Blink",
+"tracks": {
+"pen-1": {
+1000: PackedVector2Array(0, 0, 0, -22.714256, 0, 0, 0, 22.714256, 0, 0)
+}
+}
+},
+"xes7r_2111664337463": {
+"channels": {
+"drawing_rotation": {
+"base": 0.0,
+"samples": {
+45: 0.5561633
+}
+},
+"drawing_scale_x": {
+"base": 1.0,
+"samples": {
+45: 1.0
+}
+},
+"drawing_scale_y": {
+"base": 1.0,
+"samples": {
+45: 1.0
+}
+},
+"drawing_x": {
+"base": 0.0,
+&"frame": Transform2D(1, 0, 0, 1, -448.12262, -127.509575),
+"samples": {
+45: 0.0
+}
+},
+"drawing_y": {
+"base": 0.0,
+"samples": {
+45: 0.0
+}
+}
+},
+"title": "HeadTilt",
+"tracks": {}
+}
+}
+document = {
+&"bindings": {},
+&"missing": PackedStringArray(),
+&"shapes": [SubResource("Resource_5to5a")],
+&"source": ""
+}
+metadata/artwork = true
+
+[node name="Ellipse" type="Node2D" parent="Figure/Group" unique_id=367218180]
+z_index = -4
+script = ExtResource("1_d0dvb")
+parameters = {
+"xes7r_2111664337463": {
+"channels": {
+"drawing_rotation": {
+"base": 0.0,
+"samples": {
+45: 0.5561633
+}
+},
+"drawing_scale_x": {
+"base": 1.0,
+"samples": {
+45: 1.0
+}
+},
+"drawing_scale_y": {
+"base": 1.0,
+"samples": {
+45: 1.0
+}
+},
+"drawing_x": {
+"base": 0.0,
+&"frame": Transform2D(1, 0, 0, 1, -448.12262, -127.509575),
+"samples": {
+45: 0.0
+}
+},
+"drawing_y": {
+"base": 0.0,
+"samples": {
+45: 0.0
+}
+}
+},
+"title": "HeadTilt",
+"tracks": {}
+}
+}
+document = {
+&"bindings": {},
+&"missing": PackedStringArray(),
+&"shapes": [SubResource("Resource_j0n4u")],
+&"source": ""
+}
+metadata/artwork = true
+
+[node name="HeadTilt" type="Node" parent="Figure" unique_id=75010544]
+script = ExtResource("5_j0n4u")
+parameter_title = "HeadTilt"
+domain = [-100.0, 0.0, 100.0]
+metadata/atelier_bone_id = "xes7r_2111664337463"
+
+[node name="Blink" type="Node" parent="Figure" unique_id=1693021669]
+script = ExtResource("5_j0n4u")
+parameter_title = "Blink"
+domain = [0.0, 0.0, 1.0]
+metadata/atelier_bone_id = "c32g0_2134816936307"
+
+[node name="AtelierMotion" type="Node" parent="Figure" unique_id=349369355]
+process_priority = -1
+script = ExtResource("6_xojef")
+clips = {
+"Sprout": {
+&"channels": [{
+"keys": {
+0.0: 0.0,
+1.0833333333333333: 30.0,
+1.25: 45.0,
+1.5: 45.0,
+1.6666666666666667: 38.0,
+2.5416666666666665: 0.0
+},
+"kind": "parameter",
+"label": "Expression X",
+"path": "HeadTilt"
+}, {
+"keys": {
+0.0: 0.0,
+1.0833333333333333: 0.0,
+1.25: 1.0,
+1.5: 1.0,
+1.6666666666666667: 0.0,
+2.5416666666666665: 0.0
+},
+"kind": "parameter",
+"label": "Expression Y",
+"path": "Blink"
+}],
+"duration": 3.0,
+"fps": 24.0,
+"frames": 72,
+"tracks": {
+"j0n4u/warp": {
+"id": "j0n4u",
+"kind": "warp",
+"label": "Warp · Ellipse2",
+"samples": {
+0.0: 100.0,
+1.25: 0.0,
+2.541667: 100.0
+},
+"source": "time"
+}
+}
+}
+}
+autoplay = "Sprout"

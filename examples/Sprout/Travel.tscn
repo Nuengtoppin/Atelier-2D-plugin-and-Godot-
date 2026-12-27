@@ -1,0 +1,86 @@
+[gd_scene format=3 uid="uid://5u7w6iq2pu4w"]
+
+[ext_resource type="Script" uid="uid://y66ohtysqi8g" path="res://addons/atelier/runtime/art.gd" id="1_aut6t"]
+[ext_resource type="Script" uid="uid://dutgv77ot30lm" path="res://addons/atelier/runtime/shape.gd" id="2_qddbi"]
+
+[sub_resource type="Curve2D" id="Curve2D_tuudh"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 78.88428, 853.5622, 238.05435, 98.60535, -4.8301092e-15, -98.60535, 4.8301092e-15, 675.0214, 380.88696, 1.2075274e-14, 78.88428, -1.2075274e-14, -78.88428, 496.48068, 238.05435, -98.60535, 1.449033e-14, 98.60535, -1.449033e-14, 675.0214, 95.22174, 0, -78.88428, 0, 0, 853.5622, 238.05435)
+}
+point_count = 5
+
+[sub_resource type="Resource" id="Resource_70u5i"]
+script = ExtResource("2_qddbi")
+svg_id = "pen-1"
+point_ids = PackedStringArray("xojef", "j0n4u", "6bked", "54fao", "lr43m")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_tuudh")
+closed = true
+fill = Color(1, 0.8666667, 0.33333334, 1)
+stroke = Color(0.31764707, 0.18431373, 0.27450982, 1)
+width = 4.0
+
+[sub_resource type="Curve2D" id="Curve2D_qjrrt"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, 166.86694, 305.8083, 0, 0, 0, 0, 445.20743, 237.13876)
+}
+point_count = 2
+
+[sub_resource type="Resource" id="Resource_o5lk1"]
+script = ExtResource("2_qddbi")
+svg_id = "pen-1"
+point_ids = PackedStringArray("5to5a", "otroq")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_qjrrt")
+fill = Color(1, 1, 1, 0)
+stroke = Color(0.80784315, 0.20784314, 0.28235295, 1)
+width = 4.0
+metadata/_atelier_fill_alpha = 1.0
+
+[node name="Node2D" type="Node2D" unique_id=1516608722]
+
+[node name="Figure" type="Node2D" parent="." unique_id=1479589152]
+metadata/atelier_group = true
+
+[node name="Skeleton2D" type="Skeleton2D" parent="Figure" unique_id=641195802]
+
+[node name="Ellipse" type="Node2D" parent="Figure" unique_id=1255509959]
+script = ExtResource("1_aut6t")
+document = {
+&"bindings": {},
+&"missing": PackedStringArray(),
+&"shapes": [SubResource("Resource_70u5i")],
+&"source": ""
+}
+metadata/artwork = true
+
+[node name="Ink" type="Node2D" parent="Figure" unique_id=663487440 node_paths=PackedStringArray("slide_guide")]
+script = ExtResource("1_aut6t")
+slide_guide = NodePath("../Ellipse")
+slide_position = 38.0
+effects = {
+&"orders": {
+"pen-1": []
+},
+&"slide": {
+"anchor_id": "otroq",
+"count": 2,
+"enabled": true,
+"guide": "pen-1",
+"hi": 100.0,
+"index": 1,
+"lo": 0.0,
+"mode": 1,
+"priority": 50,
+"radius": 1,
+"source": "pen-1",
+"strength": 100.0
+}
+}
+document = {
+&"bindings": {},
+&"missing": PackedStringArray(),
+&"shapes": [SubResource("Resource_o5lk1")],
+&"source": ""
+}
+metadata/artwork = true

@@ -1,5 +1,19 @@
 # Atelier 2D for Godot
 
+**[Download the Edit preview · ZIP](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/archive/refs/heads/development/edit.zip)** · [Changes and known issues](docs/edit-preview.md) · [Что сделано и что осталось](docs/edit-preview.md#что-изменилось) · [Русский](#русский)
+
+## Try Sprout in Godot 4.7.2
+
+Extract the preview, import `project.godot`, open [examples/Sprout/Studio.tscn](examples/Sprout/Studio.tscn) and press **F6**. Watch both eyes blink as the head tilts and the leaf changes shape. In **Edit → Motion**, compare frames **1, 31 and 62**. [How to edit the drawing and run it with F5](examples/Sprout/README.md).
+
+| Frame 1 · rest | Frame 31 · blink, turn and Warp |
+| --- | --- |
+| ![Sprout at rest](docs/screenshots/sprout-rest.jpg) | ![Sprout in motion](docs/screenshots/sprout-turn.jpg) |
+
+The tool strip stays available across Edit modes. Opening Motion now keeps the artwork in place. The track panel can still scroll sideways and hide its labels. The [preview notes](docs/edit-preview.md) describe the checks, workarounds and limits of Bézier Warp, Surface Ink and animation export.
+
+## Earlier Beta 2 downloads
+
 **[Public beta · v0.26.0-beta.2](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/releases/tag/v0.26.0-beta.2)** · Godot 4.7.2 · English / Русский · [MIT](LICENSE)
 
 Draw Bézier curves, rig them with bones and refine the outline while the character is posed. Atelier adds an **Edit** workspace to Godot, with a frame-by-frame timeline and actions you can trigger from GDScript.
@@ -62,6 +76,14 @@ Use **Save Scene As…** before editing a sample. The Tie stripe can fall back t
 
 ## Русский
 
+**[Скачать текущую сборку Edit](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/archive/refs/heads/development/edit.zip)** · [Что сделано, что проверено и что осталось](docs/edit-preview.md#что-изменилось)
+
+Распакуйте архив, импортируйте `project.godot`, откройте [пример с цветком](examples/Sprout/README.md#цветок-от-рисунка-до-запуска) в `examples/Sprout/Studio.tscn` и нажмите **F6**. На кадре **31** цветок наклоняет голову и моргает, а лист становится овальным. К кадру **62** возвращается исходная поза. В учебной копии Sprout этот же пример запускается по **F5**.
+
+После исправления рисунок остаётся на месте при открытии Motion. Горизонтальная прокрутка самой панели всё ещё может скрыть названия дорожек. Обходные пути и ограничения перечислены в [описании сборки](docs/edit-preview.md).
+
+### Предыдущая бета
+
 **[Публичная бета v0.26.0-beta.2](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/releases/tag/v0.26.0-beta.2)** добавляет в Godot рабочий экран **Edit** для рисования, риггинга, правки кривых в позе и покадровой анимации. Язык интерфейса берётся из настроек редактора.
 
 [Скачать проект со стендами](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/releases/download/v0.26.0-beta.2/Atelier2D-0.26.0-beta.2-test-project.zip) · [Скачать только плагин](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/releases/download/v0.26.0-beta.2/Atelier2D-0.26.0-beta.2-plugin.zip)
@@ -74,4 +96,4 @@ Use **Save Scene As…** before editing a sample. The Tie stripe can fall back t
 
 ## Working on Atelier
 
-[Project layout and checks](docs/structure.md) · [Development branch](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/tree/develop) · [Preview 07 archive](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/tree/1b83fcb483afb5ff7d70c56e309f04d1245de007)
+[Project layout and checks](docs/structure.md) · [Edit preview](docs/edit-preview.md) · [Develop branch](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/tree/develop) · [Preview 07 archive](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/tree/1b83fcb483afb5ff7d70c56e309f04d1245de007)

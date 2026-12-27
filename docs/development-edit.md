@@ -1,4 +1,8 @@
-# Development/edit — vector rendering and import
+# Earlier development/edit checkpoint · vector rendering and import
+
+[Current Edit preview and known issues](edit-preview.md) · [Sprout walkthrough](../examples/Sprout/README.md)
+
+The following results describe the earlier rendering checkpoint. For current gradient and format support, see [Open artwork](open-artwork.md).
 
 This is a development branch based on Beta 2. It contains only the Atelier addon plus neutral test code and documentation. No game-specific scenes, private artwork, or raw references.
 
