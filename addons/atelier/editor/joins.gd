@@ -23,6 +23,7 @@ var cancel_button=Button.new()
 var stage=0
 var hover={}
 var preview=false
+var gesture_version=-1
 var cursor=0
 var consume_release=false
 
@@ -226,7 +227,7 @@ func spin(r,p,text,limit):
 	p.max_value=limit
 	p.custom_minimum_size.x=140 if p==priority or p==travel else 105
 	r.add_child(p)
-	p.value_changed.connect(func(_v):host.redraw_atelier())
+	p.value_changed.connect(draft_changed)
 
 func setup(plugin):
 	host=plugin
@@ -238,7 +239,7 @@ func setup(plugin):
 	enabled.text=L10n.t("Включён")
 	a.add_child(enabled)
 	flip.text=L10n.t("Развернуть")
-	flip.toggled.connect(func(_value):host.redraw_atelier())
+	flip.toggled.connect(draft_changed)
 	a.add_child(flip)
 	var b=row()
 	for text in [L10n.t("От"),L10n.t("До"),L10n.t("Путь от"),L10n.t("До")]:
@@ -261,12 +262,13 @@ func setup(plugin):
 	cancel_button.text=L10n.pair("Отмена","Cancel")
 	cancel_button.pressed.connect(cancel_preview)
 	c.add_child(cancel_button)
-	enabled.toggled.connect(func(_on):host.redraw_atelier())
+	enabled.toggled.connect(draft_changed)
 	pick.text=L10n.t("Выбрать 4 точки")
 	pick.toggle_mode=true
 	pick.toggled.connect(func(on):
 		if on:
 			clear_edges()
+			gesture_version=scene_version()
 			advanced.button_pressed=true
 			status.text=L10n.pair("Начало участка формы · Esc для выхода","Start of shape span · Esc cancels")
 		cursor=0
@@ -312,8 +314,18 @@ func writable():
 func pair(i):
 	return sources.get_item_metadata(sources.selected) if i==0 else guides.get_item_metadata(guides.selected)
 
+func scene_version():
+	var manager=host.get_undo_redo()
+	var id=manager.get_object_history_id(EditorInterface.get_edited_scene_root())
+	return manager.get_history_undo_redo(id).get_version() if id>=0 else -1
+
 func sync():
 	if not is_visible_in_tree():return
+	# EditorSelection can deliver a deferred second notification after focus().
+	# Never clear a live edge pick or preview on that same selection. A history
+	# change, lock, detached guide or another selection still invalidates it.
+	if (edge_pick.button_pressed or pick.button_pressed or preview) and writable() and gesture_version>=0 and scene_version()==gesture_version:
+		if edge_pick.button_pressed or valid():return
 	clear_edges()
 	edge_pick.disabled=true
 	pick.button_pressed=false
@@ -444,11 +456,23 @@ func preview_error(data):
 	if failed:return L10n.pair("Края не совмещаются. Проверьте направление и выбранные участки.","The edges do not match. Check Reverse and the selected spans.")
 	return ""
 
+# The last rendered contour can be unrelated to the selected stitch.
+# Validate just its source on a UI change, not during every canvas draw.
+func draft_changed(_value=null):
+	if preview_ready():
+		var data=draft()
+		if data:
+			var problem=preview_error(data) if enabled.button_pressed else ""
+			if problem!="":status.text=problem
+			elif host.edit_screen.active:status.text=L10n.pair("Проверьте направление · Готово применяет стык, Отмена снимает предпросмотр.","Check direction · Done applies the stitch, Cancel discards the preview.")
+			else:status.text=L10n.t("Проверьте направление и нажмите «Сохранить стык».")
+	host.redraw_atelier()
+
 func save()->bool:
 	if edge_pick.button_pressed or pick.button_pressed:return false
 	var data=draft()
 	if not data:return false
-	if preview and data.rules[data.index].enabled:
+	if data.rules[data.index].enabled:
 		var problem=preview_error(data)
 		if problem!="":
 			status.text=problem
@@ -486,6 +510,7 @@ func commit(next,nodes):
 	for p in [["seam_rules",next]]:
 		h.add_do_property(art,p[0],p[1])
 		h.add_undo_property(art,p[0],art.get(p[0]))
+	clear_edges()
 	h.commit_action()
 	sync()
 	return true
@@ -510,8 +535,6 @@ func draw(overlay):
 		if hover:Giz.path(overlay,hover.path,Giz.A if stage==0 else Giz.B,4.0)
 		return
 	if not valid():return
-	if preview:
-		status.text=L10n.pair("Проверьте направление · Готово применяет стык, Отмена снимает предпросмотр.","Check direction · Done applies the stitch, Cancel discards the preview.") if art.seam_warning=="" else L10n.pair("Края не совмещаются. Проверьте направление и выбранные участки.","The edges do not match. Check Reverse and the selected spans.")
 	if host.edit_screen.active and not preview and not pick.button_pressed and rules.selected==0:return
 	var spans=[]
 	var u=Giz.scale_ui()
@@ -600,11 +623,13 @@ func input(e):
 				preview=true
 				consume_release=true
 				pick.button_pressed=false
-				status.text=L10n.t("Проверьте направление и нажмите «Сохранить стык».")
+				draft_changed()
 			else:status.text=["",L10n.t("Конец формы"),L10n.t("Начало направляющей"),L10n.t("Конец направляющей")][cursor]
 	return true
 
 func clear_edges():
+	if preview and is_instance_valid(art) and art.seam_rules.is_empty():art.seam_warning=""
+	gesture_version=-1
 	cancel_branch()
 	edge_pick.set_pressed_no_signal(false)
 	hover={}
@@ -626,6 +651,7 @@ func begin_edges(on):
 		cancel_preview()
 		return
 	pick.button_pressed=false
+	gesture_version=scene_version()
 	preview=false
 	stage=0
 	hover={}
@@ -691,6 +717,7 @@ func edge_input(e):
 		edge_pick.set_pressed_no_signal(false)
 		pick.disabled=not valid()
 		preview=true
-		status.text=L10n.pair("Предпросмотр · проверьте стрелки. Сохраните стык или нажмите Esc.","Preview · check the arrows. Save the stitch or press Esc.")
+		draft_changed()
+		return true
 	host.redraw_atelier()
 	return true
