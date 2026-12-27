@@ -49,15 +49,24 @@ static func check(h):
 	EditorInterface.set_main_screen_editor("Edit")
 	await frames(tree,40)
 	assert(w.active and c.rendered_ids.has(art.get_instance_id()))
-	assert(w.palette_buttons.size()==33 and w.palette_scroll.get_parent()==w.body and c.get_parent()==w.body)
+	var persistent=["pick","frame","marquee","lasso","nodes","width","pen","pencil","erase_path","rectangle","ellipse","bucket","dropper","hand","zoom","fill"]
+	var expected=persistent+["fit","create_figure","bones","chain","joint","bind","pose","warp","weights","fx","joins","patch","surface","keys","group_keys","motors","clips","xy"]
+	assert(w.palette_buttons.size()==34 and w.palette_buttons.size()==expected.size() and w.palette_buttons.keys().all(func(id):return id in expected))
+	assert(w.palette_scroll.get_parent()==w.body and c.get_parent()==w.body)
+	assert(not w.palette_buttons.fit.visible and w.commands.fit==w.palette_buttons.fit and w.width_tool==w.palette_buttons.width)
+	var unique={}
+	for b in w.palette_buttons.values():unique[b.get_instance_id()]=true
+	assert(unique.size()==expected.size())
 	assert(w.palette_scroll.get_global_rect().end.x<=c.get_global_rect().position.x)
 	for id in w.palette_buttons:
 		var b=w.palette_buttons[id]
 		assert(b.icon!=null and b.text.is_empty() and not b.accessibility_name.is_empty() and not b.tooltip_text.is_empty(),"Missing icon/label: "+id)
 		assert(w.palette_stack.is_ancestor_of(b) or w.family_tools.is_ancestor_of(b))
-	for id in ["pick","marquee","lasso","frame"]:assert(w.modes[id].is_visible_in_tree() and w.persistent_tools.is_ancestor_of(w.modes[id]))
+	for id in persistent:
+		assert(w.palette_buttons[id].is_visible_in_tree() and w.persistent_tools.is_ancestor_of(w.palette_buttons[id]),"Missing persistent tool: "+id)
+	print("TOOLS Edit20: ",w.palette_buttons.keys()," / ",w.palette_buttons.values().map(func(b):return b.accessibility_name))
 	assert(w.mode_caption.is_visible_in_tree() and undo.get_version()==version)
-	print("PASS Edit20: one real vertical mode palette, all 33 labelled icons, persistent selection and independent status")
+	print("PASS Edit20: one real vertical mode palette, 34 labelled icons including command-only Fit, 16 persistent tools and independent status")
 	w.build_command_menu()
 	assert(w.commands.size()==w.modes.size()+9 and w.commands.pen==w.modes.pen)
 	var prior_layout=EditorInterface.distraction_free_mode
@@ -68,16 +77,33 @@ static func check(h):
 	await frames(tree,16)
 	assert(EditorInterface.distraction_free_mode==prior_layout and undo.get_version()==version)
 	c.fit()
+	var fitted=c.camera()
+	var command_popup=w.command_menu.get_popup()
+	var fit_index=-1
+	for i in command_popup.item_count:
+		if command_popup.get_item_metadata(i)=="fit":fit_index=i
+	assert(fit_index>=0 and not command_popup.is_item_disabled(fit_index))
+	c.offset+=Vector2(80,40)
+	command_popup.id_pressed.emit(command_popup.get_item_id(fit_index))
+	assert(c.camera().is_equal_approx(fitted))
+	c.offset+=Vector2(-30,60)
+	var fit_key=InputEventKey.new()
+	fit_key.keycode=KEY_F
+	fit_key.pressed=true
+	c._gui_input(fit_key)
+	assert(c.camera().is_equal_approx(fitted))
 	I.select_and_compare(h,c,art)
 	await click_button(tree,w.category_buttons.rig)
 	assert(w.category=="rig" and w.mode=="pick" and h.chosen==art)
-	for tool in [w.modes.nodes,w.modes.pen,w.draw_buttons.pencil,w.draw_buttons.erase_path,w.draw_buttons.rectangle,w.draw_buttons.ellipse]:
-		assert(tool.is_visible_in_tree() and w.persistent_tools.is_ancestor_of(tool))
+	for id in persistent:
+		assert(w.palette_buttons[id].is_visible_in_tree() and w.persistent_tools.is_ancestor_of(w.palette_buttons[id]),"Missing persistent tool in Rig: "+id)
 	await click_button(tree,w.category_buttons.draw)
 	await click_button(tree,w.modes.nodes,w.palette_scroll)
-	assert(w.mode=="nodes" and h.nodes.art==art and w.mode_caption.text.contains(LocaleText.t("Узлы")))
+	assert(w.mode=="nodes" and h.nodes.art==art and w.mode_caption.text==w.modes.nodes.accessibility_name)
 	await click_button(tree,w.category_buttons.deform)
 	assert(w.category=="deform" and w.mode=="nodes" and h.chosen==art and w.node_tools.visible)
+	for id in persistent:
+		assert(w.palette_buttons[id].is_visible_in_tree() and w.persistent_tools.is_ancestor_of(w.palette_buttons[id]),"Missing persistent tool in Deform: "+id)
 	var key=InputEventKey.new()
 	key.alt_pressed=false
 	key.pressed=true
@@ -166,6 +192,8 @@ static func check(h):
 	await click_button(tree,w.category_buttons.motion)
 	await click_button(tree,w.modes.motors,w.family_scroll)
 	assert(w.motion_visible() and w.locked and w.end_motion_button.is_visible_in_tree() and w.exit_scroll.visible)
+	for id in persistent:
+		assert(w.palette_buttons[id].is_visible_in_tree() and w.persistent_tools.is_ancestor_of(w.palette_buttons[id]),"Missing persistent tool in Motion: "+id)
 	await click_button(tree,w.category_buttons.draw)
 	assert(w.category=="draw" and w.mode=="motors" and w.modes.nodes.disabled and l.edit_new.disabled and l.edit_folder.disabled)
 	await click_button(tree,w.end_motion_button,w.exit_scroll)
