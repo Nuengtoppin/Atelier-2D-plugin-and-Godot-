@@ -56,6 +56,15 @@ static func check(h):
 	assert(w.mode=="surface" and surf.is_visible_in_tree() and surf.leader==art and surf.shape==source and surf.decals.selected<0)
 	UI.press(surf,LocaleText.t("Создать"))
 	assert(not art.relief.is_empty() and art.relief.height==0.0 and art.relief.enabled)
+	assert(surf.mesh.button_pressed and art.surface_field().prepare(art))
+	assert(art.surface_field().field.triangles.size()>0)
+	surf.pick_decal.button_pressed=true
+	var line=h.canvas_for(decal)*ds.matrix*decal.contour(ds)
+	I.click(c,line[line.size()/2])
+	assert(surf.decal==decal and not surf.pick_decal.button_pressed and not decal.has_surface())
+	surf.decals.select(-1)
+	surf.select_decal(-1)
+	print("PASS height mesh and explicit canvas decal selection without implicit attachment")
 	var v=undo.get_version()
 	UI.press(surf,LocaleText.t("Наложить"))
 	assert(undo.get_version()==v and not decal.has_surface() and not other.has_surface())
@@ -88,11 +97,43 @@ static func check(h):
 	assert(decal.surface_x==13 and decal.surface_y==-7 and decal.contour(ds)!=rotated)
 	surf.lighting.button_pressed=false
 	assert(not art.relief.light)
+	var dark_path=decal.contour(ds)
+	surf.view.value=-35
+	assert(decal.contour(ds)!=dark_path)
+	surf.view.value=35
+	assert(decal.contour(ds)==dark_path and surf.binding.text.contains(str(decal.name)))
 	surf.lighting.button_pressed=true
 	assert(art.relief.light)
 	assert(art.surface_field().prepare(art) and art.surface_field().light.size()>0)
 	assert(art.document==base_art and decal.document==base_decal and source.point_ids==ids)
 	print("PASS Edit14: group context explicit decal, height, existing view, offsets and light change geometry without source modifications")
+	# Attach a fresh open stroke. Disable lighting to check projected geometry alone.
+	w.choose("pick")
+	h.focus(fig)
+	w.draw_buttons.line.pressed.emit()
+	var ink=h.chosen
+	for q_local in [Vector2(205,125),Vector2(210,175),Vector2(219,245)]:
+		I.click(c,h.canvas_for(art)*q_local)
+	w.pen_finish.pressed.emit()
+	var line_shape=ink.document.shapes[0]
+	assert(not line_shape.closed)
+	w.choose("pick")
+	h.focus(art)
+	w.choose("surface")
+	surf.pick_decal.button_pressed=true
+	I.click(c,h.canvas_for(ink)*line_shape.matrix*ink.contour(line_shape)[0])
+	assert(surf.decal==ink)
+	UI.press(surf,LocaleText.t("Наложить"))
+	assert(ink.surface_target==art)
+	surf.lighting.button_pressed=false
+	var line_before=ink.contour(line_shape)
+	surf.view.value=-35
+	assert(ink.contour(line_shape)!=line_before)
+	surf.view.value=35
+	assert(ink.contour(line_shape)==line_before)
+	surf.lighting.button_pressed=true
+	UI.choose(surf.decals,find_decal(surf,decal))
+	print("PASS open Ink attached to relief follows rotation with lighting disabled")
 	var surface_before=art.relief.duplicate(true)
 	var decal_before=decal.contour(ds)
 	surf.brush.button_pressed=true
@@ -106,7 +147,7 @@ static func check(h):
 	assert(art.relief.stamps.size()>0 and art.relief!=surface_before and art.relief_preview.is_empty())
 	var raised=art.relief.duplicate(true)
 	var raised_path=decal.contour(ds)
-	assert(raised_path!=decal_before)
+	assert(raised_path!=decal_before and ink.contour(line_shape)!=line_before)
 	EditorInterface.set_main_screen_editor("2D")
 	for i in 6:await tree.process_frame
 	NativeHistory.native(w)

@@ -40,20 +40,21 @@ func setup(ui):
 	ui.btn(row,L10n.t("Сброс позы"),func():reset(ui))
 
 func apply(ui):
-	if not ui.writable() or ui.host.edit_screen.active:return
+	if not ui.writable():return
 	release()
 	var settings=ui.art.soft_settings.duplicate(true)
 	settings[ui.shape.svg_id]={"enabled":active.button_pressed,"elastic":elastic.value*0.01,
 		"damping":damping.value,"gravity":gravity.value,"area":area.value*0.01}
 	ui.host.change(ui.art,"soft_settings",ui.art.soft_settings,settings,L10n.t("Материал контура"))
 	refresh(ui)
+	ui.host.redraw_atelier()
 
 func refresh(ui):
 	syncing=true
 	var data=ui.art.soft_settings.get(ui.shape.svg_id,{}) if ui.ready() else {}
 	var rigid=ui.has_slide() and ui.art.effects.slide.enabled and ui.art.effects.slide.mode==2
-	active.disabled=not ui.ready() or rigid or ui.host.edit_screen.active
-	active.tooltip_text=L10n.t("Мягкий контур: проверка пока в обычном 2D.") if ui.host.edit_screen.active else ""
+	active.disabled=not ui.ready() or rigid
+	active.tooltip_text=L10n.pair("Отключите жёсткое скольжение.","Disable rigid sliding first.") if rigid else L10n.pair("Тяните свободный край. Шов останется на месте.","Drag a free edge. The seam stays pinned.")
 	active.set_pressed_no_signal(data.get("enabled",false))
 	grab.disabled=active.disabled or not active.button_pressed
 	if grab.disabled:stop()
@@ -61,8 +62,8 @@ func refresh(ui):
 	damping.set_value_no_signal(data.get("damping",5))
 	gravity.set_value_no_signal(data.get("gravity",0))
 	area.set_value_no_signal(100*data.get("area",0.95))
-	for control in [elastic,damping,gravity]:control.editable=not ui.host.edit_screen.active
-	area.editable=ui.ready() and ui.shape.closed and not ui.host.edit_screen.active
+	for control in [elastic,damping,gravity]:control.editable=not active.disabled
+	area.editable=not active.disabled and ui.shape.closed
 	syncing=false
 
 func release():
@@ -77,20 +78,24 @@ func stop():
 
 func reset(ui):
 	release()
-	if not ui.writable() or ui.host.edit_screen.active:return
+	if not ui.writable():return
 	var body=ui.art.body_for(ui.shape)
 	if body:
 		body.reset()
 		ui.art.motion_version+=1
 		ui.art.queue_redraw()
-		ui.host.update_overlays()
+		ui.host.redraw_atelier()
 
 func input(ui,e):
-	if not ui.writable() or ui.host.edit_screen.active:
+	if not ui.writable():
 		release()
 		return false
 	if is_instance_valid(held_art):
-		held_art.pull(held_shape,e)
+		if e is InputEventMouseMotion and not (e.button_mask&MOUSE_BUTTON_MASK_LEFT):
+			release()
+			return true
+		held_art.pull(held_shape,e,ui.host.canvas_for(held_art))
+		ui.host.redraw_atelier()
 		if (e is InputEventMouseButton and (not e.pressed or e.button_index==2)) or (e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE):release()
 		return true
 	if e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE:
@@ -99,10 +104,10 @@ func input(ui,e):
 	if not e is InputEventMouseButton or e.button_index!=1 or not e.pressed:return false
 	var candidates=[ui.art]
 	for n in ui.host.rig.root.find_children("*","Node2D",true,false):
-		if n!=ui.art and n.has_method("pull") and n.figure==ui.art.figure and not n.soft_settings.is_empty() and not ui.host.workspace.layers.protected(n):candidates.append(n)
+		if not ui.host.edit_screen.active and n!=ui.art and n.has_method("pull") and n.figure==ui.art.figure and not n.soft_settings.is_empty() and not ui.host.workspace.layers.protected(n):candidates.append(n)
 	for n in candidates:
-		for s in n.document.get("shapes",[]):
-			if n.pull(s,e):
+		for s in ([ui.shape] if ui.host.edit_screen.active else n.document.get("shapes",[])):
+			if n.pull(s,e,ui.host.canvas_for(n)):
 				held_art=n
 				held_shape=s
 				return true
@@ -121,4 +126,3 @@ func draw(ui,overlay):
 		for j in m.pins:
 			overlay.draw_circle(g.samples[j],6,Color("19304a"))
 			overlay.draw_circle(g.samples[j],4,Color.WHITE)
-

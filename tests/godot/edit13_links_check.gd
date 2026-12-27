@@ -113,8 +113,48 @@ static func check(h):
 	assert(desk.fx_mode==1 and desk.part[1].button_pressed and f.travel.is_visible_in_tree() and f.travel.editable,str([desk.fx_mode,f.travel.is_visible_in_tree(),f.travel.editable]))
 	assert(f.shape==s and f.token==FX.SEAM and thread.effects==rule)
 	print("PASS Edit13: Link properties opens Seam with visible Travel on the selected anchor")
-	assert(f.soft.active.disabled and f.soft.grab.disabled)
+	assert(not f.soft.active.disabled and f.soft.grab.disabled)
+	desk.change_part(3)
+	f.soft.active.button_pressed=true
+	assert(f.soft.grab.button_pressed and thread.dynamic(s))
+	f.soft.elastic.value=44
+	f.soft.damping.value=7
+	f.soft.gravity.value=15
+	var body=thread.body_for(s)
+	assert(body and body.config.damping==7 and body.config.gravity==15)
+	var pin=body.mobility.find(0.0)
+	var free=body.mobility.find(Array(body.mobility).max())
+	assert(pin>=0 and free>=0 and free!=pin)
+	var pin_at=body.p[pin]
+	var before_pull=body.p[free]
+	var grab_at=f.xf()*before_pull
+	I.mouse(c,grab_at,1,true)
+	assert(body.held>=0)
+	I.motion(c,grab_at+Vector2(28,25),1)
+	for frame in 8:await tree.process_frame
+	assert(body.p[free].distance_to(before_pull)>0.01 and body.p[pin].is_equal_approx(pin_at))
+	I.mouse(c,grab_at+Vector2(28,25),1,false)
+	assert(body.held==-1 and f.soft.held_art==null)
+	var soft_scene=PackedScene.new()
+	assert(soft_scene.pack(root)==OK and ResourceSaver.save(soft_scene,"res://tests/proof/SoftEdit.tscn")==OK)
+	f.soft.active.button_pressed=false
+	for step in 5:NativeHistory.run(w)
+	assert(thread.soft_settings.is_empty())
+	desk.change_part(1)
+	print("PASS Edit Soft path, transformed pointer, live solver, fixed seam, release and undo")
 	var old_travel=thread.slide_position
+	var anchor=f.xf()*thread.anchors(s)[1]
+	var raw_path=thread.contour(s)
+	I.mouse(c,anchor,1,true)
+	assert(f.dragging)
+	var travel_path=h.viewport_for(thread)*FX.solve(thread,s,1).path
+	var toward=travel_path[travel_path.size()/3]
+	I.motion(c,toward,1)
+	assert(f.dragging and thread.contour(s)!=raw_path)
+	I.mouse(c,toward,1,false)
+	NativeHistory.run(w)
+	assert(is_equal_approx(thread.slide_position,old_travel))
+	print("PASS live seam node moves the actual contour before release")
 	f.travel.value=clampf(old_travel+20,0,100)
 	assert(thread.slide_position!=old_travel)
 	NativeHistory.run(w)
@@ -259,7 +299,7 @@ static func check(h):
 	w.choose("pick")
 	h.focus(thread)
 	w.choose("physics")
-	assert(f.heat.channel=="physics" and f.heat.button.button_pressed and f.soft.active.disabled)
+	assert(f.heat.channel=="physics" and f.heat.button.button_pressed and not f.soft.active.disabled)
 	f.heat.mode.select(0)
 	p=f.xf()*thread.contour(s)[thread.contour(s).size()/2]
 	drag(c,p,p+Vector2(1,2))
@@ -321,3 +361,73 @@ static func check(h):
 	assert(copy_thread.effects==thread.effects and copy_thread.patch_rule==mask_rule and copy_silk.seam_rules==seam)
 	copy.free()
 	print("PASS Edit13: explicit AutoPatch mask brush, Undo/Redo, save/reopen links, stitch and mask")
+	# Two independent new rectangles, only the selected edges should be joined.
+	h.focus(fig)
+	w.choose("rectangle")
+	drag(c,Vector2(90,95),Vector2(180,195))
+	var left=h.chosen
+	h.focus(fig)
+	w.choose("rectangle")
+	drag(c,Vector2(200,95),Vector2(290,195))
+	var right=h.chosen
+	w.choose("pick")
+	h.focus(left)
+	w.choose("joins")
+	assert(j.art==left and not j.edge_pick.disabled)
+	var unstitched=left.contour(left.document.shapes[0])
+	for pass_index in 2:
+		j.edge_pick.button_pressed=true
+		I.motion(c,Vector2(180,142),0)
+		assert(not j.hover.is_empty())
+		I.click(c,Vector2(180,142))
+		assert(j.stage==1)
+		I.click(c,Vector2(200,142))
+		assert(j.preview_ready() and j.pair(1)[0]==right)
+		var opacity=h.workspace.layers.opacity
+		opacity.sync(left)
+		assert(opacity.slider.editable and opacity.writable())
+		opacity.slider.drag_started.emit()
+		opacity.slider.value=55
+		assert(is_equal_approx(left.modulate.a,0.55) and j.preview_ready())
+		opacity.cancel()
+		assert(is_equal_approx(left.modulate.a,1.0))
+		assert(left.seam_rules.is_empty() and not right.has_meta(j.Art.JOIN_ID))
+		left.seam_preview=j.draft()
+		var preview_path=left.contour(left.document.shapes[0])
+		left.seam_preview={}
+		assert(preview_path!=unstitched and left.seam_warning=="",str(left.seam_warning))
+		if pass_index==0:
+			j.cancel_button.pressed.emit()
+			assert(not j.preview and left.contour(left.document.shapes[0])==unstitched)
+		else:
+			UI.press(j,LocaleText.t("Сохранить стык"))
+			assert(left.contour(left.document.shapes[0])==preview_path and left.seam_guides[0]==right)
+			NativeHistory.run(w)
+			assert(left.seam_rules.is_empty() and left.contour(left.document.shapes[0])==unstitched)
+	print("PASS two edges, direction, live stitch preview, cancel, apply and Undo")
+	w.choose("pick")
+	h.focus(fig)
+	w.choose("ellipse")
+	drag(c,Vector2(90,240),Vector2(190,340))
+	var oval=h.chosen
+	h.focus(fig)
+	w.draw_buttons.line.pressed.emit()
+	var strand=h.chosen
+	for q in [Vector2(100,360),Vector2(140,345),Vector2(215,360)]:I.click(c,q)
+	w.pen_finish.pressed.emit()
+	w.modes.nodes.pressed.emit()
+	point_menu(h,1,31)
+	var oval_path=candidate(n,oval).path
+	var ink=strand.document.shapes[0]
+	drag(c,n.matrix()*ink.curve.get_point_position(1),oval_path[oval_path.size()/8])
+	assert(strand.slide_guide==oval)
+	point_menu(h,1,33)
+	assert(f.art==strand and f.travel.editable)
+	var initial=strand.contour(ink)
+	f.travel.drag_started.emit()
+	f.travel.value=65 if f.travel.value<50 else 25
+	assert(strand.contour(ink)!=initial)
+	f.travel.drag_ended.emit(true)
+	NativeHistory.run(w)
+	assert(strand.contour(ink)==initial)
+	print("PASS Ink on Ellipse via Nodes context, live Travel before release and Undo")

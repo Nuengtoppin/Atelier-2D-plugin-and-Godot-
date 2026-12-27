@@ -55,12 +55,13 @@ func body_for(s):
 	contour(s)
 	return bodies.get(s.svg_id)
 
-func pull(s,e):
+func pull(s,e,canvas=null):
 	if not dynamic(s) or not is_visible_in_tree():return false
 	var body=bodies.get(s.svg_id)
 	if body==null or (e is InputEventMouseButton and e.pressed and e.button_index==1):body=body_for(s)
 	if body==null:return false
-	if not body.pointer(e,get_viewport_transform()*global_transform*s.matrix):return false
+	var screen=canvas if canvas!=null else get_viewport_transform()*global_transform
+	if not body.pointer(e,screen*s.matrix):return false
 	motion_version+=1
 	queue_redraw()
 	return true
@@ -201,6 +202,7 @@ var seam_guides:Array[Node2D]:
 		seam_stamp=null
 		if is_inside_tree():rebase()
 		queue_redraw()
+var seam_preview={} # Only set for the duration of an Edit canvas draw.
 var seam_stamp=null
 var seam_warning=""
 var clip_warning=""
@@ -427,15 +429,16 @@ func base_anchors(shape):
 	return result
 
 func contour(shape,marks=null,override_delta=null):
-	if override_delta!=null or seam_rules.is_empty():return free_contour(shape,marks,override_delta)
+	var bindings=seam_preview.get("rules",seam_rules)
+	if override_delta!=null or bindings.is_empty():return free_contour(shape,marks,override_delta)
 	var material=[]
 	var path=free_contour(shape,material)
 	var rules=[]
 	var guides={}
 	seam_warning=""
-	var refs=seam_guides
-	for i in seam_rules.size():
-		var r=seam_rules[i]
+	var refs=seam_preview.guides if seam_preview else seam_guides
+	for i in bindings.size():
+		var r=bindings[i]
 		if not r.enabled or r.source!=shape.svg_id:continue
 		var g=refs[i] if i<refs.size() else null
 		var xf=global_transform*shape.matrix
@@ -773,7 +776,7 @@ func emit_stroke(sink,shape,path,marks,shape_index,record_overlay):
 # continue to use their existing material path and anchor IDs.
 func can_refine(shape)->bool:
 	if not shape.curve or shape.curve.point_count<2:return false
-	if skin_owner()!=null or has_surface() or has_warp() or dynamic(shape) or not seam_rules.is_empty() or patch_rule.get("enabled",false) or not effects.is_empty() or FX.has_contact(self) or not shape.curve_smoothing.is_empty() or not relief.is_empty():return false
+	if skin_owner()!=null or has_surface() or has_warp() or dynamic(shape) or not seam_preview.is_empty() or not seam_rules.is_empty() or patch_rule.get("enabled",false) or not effects.is_empty() or FX.has_contact(self) or not shape.curve_smoothing.is_empty() or not relief.is_empty():return false
 	if is_instance_valid(figure):
 		for n in figure.find_children("*","Node2D",true,false):
 			if n==self or not n.has_method("contour"):continue

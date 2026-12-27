@@ -17,6 +17,12 @@ var travel=SpinBox.new()
 var status=Label.new()
 var nums=[]
 var pick=Button.new()
+var advanced=CheckBox.new()
+var edge_pick=Button.new()
+var cancel_button=Button.new()
+var stage=0
+var hover={}
+var preview=false
 var cursor=0
 var consume_release=false
 
@@ -57,9 +63,26 @@ func setup(plugin):
 	spin(b,priority,L10n.t("Приоритет"),100)
 	spin(b,travel,L10n.t("Ход %"),100)
 	var c=row()
+	advanced.text=L10n.pair("Номера узлов","Point indices")
+	advanced.toggled.connect(func(on):
+		for field in nums:field.visible=on)
+	for field in nums:field.hide()
+	b.add_child(advanced)
+	edge_pick.text=L10n.pair("Выбрать два края","Pick two edges")
+	edge_pick.toggle_mode=true
+	edge_pick.toggled.connect(begin_edges)
+	c.add_child(edge_pick)
+	cancel_button.text=L10n.pair("Отмена","Cancel")
+	cancel_button.pressed.connect(cancel_preview)
+	c.add_child(cancel_button)
+	enabled.toggled.connect(func(_on):host.redraw_atelier())
 	pick.text=L10n.t("Выбрать 4 точки")
 	pick.toggle_mode=true
-	pick.toggled.connect(func(_v):
+	pick.toggled.connect(func(on):
+		if on:
+			clear_edges()
+			advanced.button_pressed=true
+			status.text=L10n.pair("Начало участка формы · Esc для выхода","Start of shape span · Esc cancels")
 		cursor=0
 		host.redraw_atelier())
 	c.add_child(pick)
@@ -73,14 +96,15 @@ func setup(plugin):
 	rules.item_selected.connect(func(idx):
 		if host.edit_screen.active and idx==0:guides.select(-1)
 		choose(idx))
-	sources.item_selected.connect(func(_i):limits())
-	guides.item_selected.connect(func(_i):limits())
+	sources.item_selected.connect(func(_i):clear_edges();limits())
+	guides.item_selected.connect(func(_i):clear_edges();limits())
 	host.workspace.add_page(self,L10n.t("Стыки"))
 	visibility_changed.connect(func():
 		if is_visible_in_tree():
 			host.workspace.stop()
 			sync()
 		else:
+			clear_edges()
 			pick.button_pressed=false
 			consume_release=false
 		host.redraw_atelier())
@@ -93,6 +117,7 @@ func valid():
 	if not is_instance_valid(art) or not art.is_inside_tree() or art.owner!=EditorInterface.get_edited_scene_root() or sources.selected<0 or guides.selected<0:return false
 	var source=pair(0)
 	var guide=pair(1)
+	if not is_instance_valid(guide[0]):return false
 	return (not host.edit_screen.active or not host.workspace.layers.protected(guide[0])) and source[0]==art and source[1] in art.document.get("shapes",[]) and source[1].closed and source[1].curve and source[1].point_ids.size()==source[1].curve.point_count and is_instance_valid(guide[0]) and guide[0].is_inside_tree() and guide[0].figure==art.figure and guide[1] in guide[0].document.get("shapes",[]) and guide[1].curve and guide[1].point_ids.size()==guide[1].curve.point_count
 
 func writable():
@@ -103,6 +128,8 @@ func pair(i):
 
 func sync():
 	if not is_visible_in_tree():return
+	clear_edges()
+	edge_pick.disabled=true
 	pick.button_pressed=false
 	for p in [sources,guides,rules]:p.clear()
 	art=host.chosen if host.chosen is Art else null
@@ -118,6 +145,7 @@ func sync():
 			p.add_item((L10n.t("Форма · ") if node==art else L10n.t("Путь · "))+str(node.name)+" / "+s.svg_id)
 			p.set_item_metadata(p.item_count-1,[node,s])
 			p.set_item_tooltip(p.item_count-1,str(art.figure.get_path_to(node)))
+	edge_pick.disabled=sources.item_count==0 or guides.item_count==0
 	rules.add_item(L10n.t("+ Новый стык"))
 	for r in art.seam_rules:rules.add_item(str(rules.item_count)+" · "+r.source+" → "+r.shape)
 	if host.edit_screen.active:
@@ -141,6 +169,7 @@ func limits():
 	host.redraw_atelier()
 
 func choose(idx):
+	clear_edges()
 	pick.button_pressed=false
 	enabled.button_pressed=true
 	priority.value=50
@@ -149,7 +178,7 @@ func choose(idx):
 	if idx==0:
 		pick.disabled=not valid()
 		if not valid():
-			status.text=L10n.t("Выберите явную направляющую в списке.")
+			status.text=L10n.pair("Выберите два края на холсте или укажите путь для четырёх точек.","Pick two edges on canvas or choose a guide for four-point mode.")
 			return
 		limits()
 		status.text=L10n.t("Сначала начало и конец участка формы, затем начало и конец пути. Одинаковые номера формы дают точечный шов.")
@@ -179,8 +208,8 @@ func choose(idx):
 	art.contour(s)
 	status.text=art.seam_warning if art.seam_warning!="" else L10n.t("Общая граница после Warp. При пересечении участков выигрывает больший приоритет.")
 
-func save():
-	if not writable() or not valid():return
+func draft():
+	if not writable() or not valid():return {}
 	var s=pair(0)[1]
 	var t=pair(1)[1]
 	var guide=pair(1)[0]
@@ -189,14 +218,14 @@ func save():
 		var duplicates=art.figure.find_children("*","Node2D",true,false).filter(func(n):return n is Art and n.figure==art.figure and n.get_meta(Art.JOIN_ID,null)==tag)
 		if duplicates.size()!=1:
 			status.text=L10n.t("Идентификатор направляющей дублируется. Удалите повреждённую связь или выберите другую.")
-			return
+			return {}
 	var a=int(nums[0].value)-1
 	var b=int(nums[1].value)-1
 	var c=int(nums[2].value)-1
 	var d=int(nums[3].value)-1
 	if a>b or c>=d or a==Heat.count(s) or (a==0 and b==Heat.count(s)):
 		status.text=L10n.t("Укажите участок по порядку узлов. Для встречного направления включите «Развернуть».")
-		return
+		return {}
 	var next=art.seam_rules.duplicate(true)
 	var nodes=art.seam_guides.duplicate()
 	var rule={"source":s.svg_id,"shape":t.svg_id,"a":s.point_ids[a],"b":s.point_ids[b%s.point_ids.size()],
@@ -211,7 +240,14 @@ func save():
 	else:
 		next[idx]=rule
 		nodes[idx]=pair(1)[0]
-	if not commit(next,nodes):return
+	return {"rules":next,"guides":nodes,"index":idx}
+
+func save():
+	if edge_pick.button_pressed or pick.button_pressed:return
+	var data=draft()
+	if not data:return
+	var idx=data.index
+	if not commit(data.rules,data.guides):return
 	rules.select(idx+1)
 	choose(idx+1)
 
@@ -256,7 +292,14 @@ func points(side):
 	return result
 
 func draw(overlay):
-	if not is_visible_in_tree() or not valid():return
+	if not is_visible_in_tree():return
+	if edge_pick.button_pressed:
+		if stage==1:Giz.path(overlay,edge_path(pair(0),int(nums[0].value)-1),Giz.A,3.0)
+		if hover:Giz.path(overlay,hover.path,Giz.A if stage==0 else Giz.B,4.0)
+		return
+	if not valid():return
+	if preview and art.seam_warning!="":status.text=art.seam_warning
+	if host.edit_screen.active and not preview and not pick.button_pressed and rules.selected==0:return
 	var spans=[]
 	var u=Giz.scale_ui()
 	for side in 2:
@@ -287,19 +330,19 @@ func draw(overlay):
 			var chosen=i in [lo,hi]
 			var near=pts[i].distance_to(overlay.get_local_mouse_position())<12*u
 			Giz.knob(overlay,pts[i],Color.WHITE if near else color,side==0,not chosen,chosen)
-			if not chosen and not near:continue
+			if not pick.button_pressed or (not chosen and not near):continue
 			var label=Vector2(12,24) if side==0 else Vector2(-26,-13)
 			var text=("A" if side==0 else "B")+str(i+1)
 			overlay.draw_string_outline(get_theme_default_font(),pts[i]+label*u,text,HORIZONTAL_ALIGNMENT_LEFT,-1,int(14*u),4,Giz.INK)
 			overlay.draw_string(get_theme_default_font(),pts[i]+label*u,text,HORIZONTAL_ALIGNMENT_LEFT,-1,int(14*u),color)
-	if spans[0].size() and spans[1].size():
+	if not host.edit_screen.active and spans[0].size() and spans[1].size():
 		for f in [0.0,0.5,1.0]:
 			var a=sample_at(spans[0],f)
 			var b=sample_at(spans[1],f)
 			if a.distance_to(b)>5*u:overlay.draw_dashed_line(a,b,Giz.LINK,1.5*u,6*u)
 
 	if host.edit_screen.active:
-		Giz.legend(overlay,[[Giz.A,"A · "+str(pair(0)[0].name),true],[Giz.B,"B · "+str(pair(1)[0].name),false],[Giz.LINK,L10n.t("Встречный") if flip.button_pressed else L10n.t("Прямой"),false]])
+		Giz.legend(overlay,[[Giz.A,L10n.pair("Край · ","Edge · ")+str(pair(0)[0].name),true],[Giz.B,L10n.pair("Путь · ","Guide · ")+str(pair(1)[0].name),false],[Giz.LINK,L10n.t("Встречный") if flip.button_pressed else L10n.t("Прямой"),false]])
 
 static func sample_at(path,f):
 	if path.size()<2:return path[0]
@@ -316,6 +359,11 @@ func input(e):
 	if consume_release and e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT and not e.pressed:
 		consume_release=false
 		return true
+	if edge_pick.button_pressed or preview or pick.button_pressed:
+		if (e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE) or (e is InputEventMouseButton and e.pressed and e.button_index==2):
+			cancel_preview()
+			return true
+	if edge_pick.button_pressed:return edge_input(e)
 	if not writable() or not valid() or not pick.button_pressed:return false
 	if e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE:
 		pick.button_pressed=false
@@ -334,9 +382,98 @@ func input(e):
 			nums[cursor].value=idx+1
 			cursor+=1
 			if cursor==4:
+				preview=true
 				consume_release=true
 				pick.button_pressed=false
 				status.text=L10n.t("Проверьте направление и нажмите «Сохранить стык».")
 			else:status.text=["",L10n.t("Конец формы"),L10n.t("Начало направляющей"),L10n.t("Конец направляющей")][cursor]
 	return true
 
+func clear_edges():
+	edge_pick.set_pressed_no_signal(false)
+	hover={}
+	stage=0
+	preview=false
+
+func cancel_preview():
+	clear_edges()
+	pick.button_pressed=false
+	consume_release=false
+	if rules.selected>=0:
+		if rules.selected==0:guides.select(-1)
+		choose(rules.selected)
+	host.redraw_atelier()
+
+func begin_edges(on):
+	if not on or not writable():
+		cancel_preview()
+		return
+	pick.button_pressed=false
+	preview=false
+	stage=0
+	hover={}
+	status.text=L10n.pair("1/2 · Нажмите на край выбранной формы. Esc — отмена.","1/2 · Click an edge of the selected shape. Esc cancels.")
+	host.redraw_atelier()
+
+func preview_ready():
+	return preview and valid() and writable()
+
+func edge_path(item,index):
+	var marks=[]
+	var path=host.canvas_for(item[0])*item[1].matrix*item[0].free_contour(item[1],marks)
+	var result=PackedVector2Array()
+	for k in mini(marks.size(),path.size()):
+		if marks[k]>=index-0.00001 and marks[k]<=index+1.00001:result.append(path[k])
+	return result
+
+func closest_edge(pos):
+	var options=sources if stage==0 else guides
+	var distance=14.0*Giz.scale_ui()
+	var hit={}
+	for i in options.item_count:
+		var item=options.get_item_metadata(i)
+		if not is_instance_valid(item[0]) or host.workspace.layers.protected(item[0]) or item[1] not in item[0].document.get("shapes",[]):continue
+		var marks=[]
+		var path=host.canvas_for(item[0])*item[1].matrix*item[0].free_contour(item[1],marks)
+		for k in range(1,mini(path.size(),marks.size())):
+			var d=Geometry2D.get_closest_point_to_segment(pos,path[k-1],path[k]).distance_to(pos)
+			if d>=distance:continue
+			distance=d
+			hit={"i":i,"segment":floori((marks[k-1]+marks[k])*0.5)}
+	if hit:hit.path=edge_path(options.get_item_metadata(hit.i),hit.segment)
+	return hit
+
+func edge_input(e):
+	if not writable():
+		clear_edges()
+		return false
+	if not e is InputEventMouse:return false
+	if e is InputEventMouseMotion:
+		hover=closest_edge(e.position)
+		host.redraw_atelier()
+		return true
+	if not e is InputEventMouseButton or e.button_index!=1:return false
+	if not e.pressed:return true
+	var hit=closest_edge(e.position)
+	if not hit:return true
+	var options=sources if stage==0 else guides
+	options.select(hit.i)
+	for j in 2:
+		var field=nums[stage*2+j]
+		field.max_value=Heat.count(pair(stage)[1])+1
+		field.value=hit.segment+j+1
+	hover={}
+	if stage==0:
+		stage=1
+		status.text=L10n.pair("2/2 · Нажмите на край другого рисунка. Esc — отмена.","2/2 · Click an edge on another drawing. Esc cancels.")
+	else:
+		var first=edge_path(pair(0),int(nums[0].value)-1)
+		if first.size()>1 and hit.path.size()>1:
+			flip.button_pressed=(first[-1]-first[0]).dot(hit.path[-1]-hit.path[0])<0
+		consume_release=true
+		edge_pick.set_pressed_no_signal(false)
+		pick.disabled=not valid()
+		preview=true
+		status.text=L10n.pair("Предпросмотр · проверьте стрелки. Сохраните стык или нажмите Esc.","Preview · check the arrows. Save the stitch or press Esc.")
+	host.redraw_atelier()
+	return true
