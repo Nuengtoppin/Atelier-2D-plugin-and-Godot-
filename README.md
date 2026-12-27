@@ -1,6 +1,6 @@
 # Atelier 2D for Godot
 
-**Local C01–C06 candidate** · [Руководство по линиям, материалам и анимации](docs/live-ink.md) · [Willow](examples/Willow/Studio.tscn) · Godot 4.7.2. Open the scene and press **F6**. The download links below refer to published builds.
+**Willow for Windows** · [Проверки и ограничения](docs/windows-acceptance.md) · [Рисование и анимация](docs/live-ink.md) · [Willow](examples/Willow/Studio.tscn) · [Wave](examples/Wave/Pair.tscn) · [Два экземпляра Wave](docs/q09-wave.md). Open the scene in Godot 4.7.2 and press **F6**. The download links below refer to previously published builds.
 
 **[Download the Edit preview · ZIP](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/archive/refs/heads/development/edit.zip)** · [Changes and known issues](docs/edit-preview.md) · [Что сделано и что осталось](docs/edit-preview.md#что-изменилось) · [Русский](#русский)
 
