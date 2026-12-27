@@ -72,6 +72,7 @@ static func check(h):
 	await UI.frames(tree,5)
 	await Buttons.click(tree,ctx.effects.edit)
 	assert(f.shape==line and f.soft.active.button_pressed and f.writable())
+	await check_layers_retarget(h,scene,silk,line,leaf,undo)
 	var bar=f.soft.level
 	assert(bar.is_visible_in_tree() and not bar.whole.button_pressed)
 	assert(silk.effects==initial)
@@ -272,3 +273,62 @@ static func check(h):
 	copy.free()
 	print("PASS edited line drag, node remap, scene save and independent reopen without simulation state")
 	tree.quit()
+
+static func click_path(tree,l,a,s):
+	var item=l.ink_rows.paths[a][s.svg_id]
+	item.get_parent().collapsed=false
+	l.list.scroll_to_item(item)
+	await UI.frames(tree,5)
+	var rect=l.list.get_item_area_rect(item,0)
+	assert(rect.has_area(), "Path row must be visible")
+	UI.click(tree,l.list.get_global_rect().position+rect.get_center())
+	await UI.frames(tree,8)
+
+static func check_layers_retarget(h,scene,silk,line,leaf,undo):
+	var tree=h.get_tree()
+	var f=h.influences
+	var w=h.edit_screen
+	var l=h.workspace.layers
+	var old=silk.soft_settings.duplicate(true)
+	var version=undo.get_version()
+	# Exercise cancellation of the old transient capture independently of
+	# the mouse release that a Tree click would normally deliver.
+	var body=silk.body_for(line)
+	body.held=body.p.size()-1
+	f.soft.held_art=silk
+	f.soft.held_shape=line
+	await click_path(tree,l,silk,leaf)
+	assert(body.held==-1 and not is_instance_valid(f.soft.held_art))
+	assert(w.mode=="fx" and h.workspace.desk.fx_mode==3 and f.panel.is_visible_in_tree() and f.art==silk and f.shape==leaf and h.nodes.active==1)
+	assert(f.shapes.get_item_metadata(f.shapes.selected)[1]==leaf)
+	assert(silk.soft_settings==old and undo.get_version()==version)
+	f.soft.gravity.value=old[leaf.svg_id].gravity+11
+	await UI.frames(tree,5)
+	assert(silk.soft_settings[line.svg_id]==old[line.svg_id] and silk.soft_settings[leaf.svg_id].gravity==old[leaf.svg_id].gravity+11)
+	assert(History.native(w))
+	await UI.frames(tree,6)
+	assert(silk.soft_settings==old)
+	var no_edit_version=undo.get_version()
+	# A retained/old rig pose transaction must not retarget a contour.
+	h.rig.preview_base=h.rig.capture_pose()
+	assert(h.rig.has_preview())
+	await click_path(tree,l,silk,line)
+	assert(f.art==silk and f.shape==leaf and h.nodes.active==1)
+	h.rig.preview_base={}
+	var other=scene.get_node("Figure/Willow")
+	var target=other.document.shapes[1]
+	other.set_meta("_edit_lock_",true)
+	l.schedule()
+	await UI.frames(tree,5)
+	await click_path(tree,l,other,target)
+	assert(f.art==silk and f.shape==leaf and f.writable())
+	other.remove_meta("_edit_lock_")
+	l.schedule()
+	await UI.frames(tree,5)
+	await click_path(tree,l,other,target)
+	assert(w.mode=="fx" and h.workspace.desk.fx_mode==3 and f.art==other and f.shape==target and h.nodes.active==1)
+	assert(f.shapes.get_item_metadata(f.shapes.selected)[1]==target)
+	await click_path(tree,l,silk,line)
+	assert(w.mode=="fx" and h.workspace.desk.fx_mode==3 and f.art==silk and f.shape==line and h.nodes.active==0)
+	assert(silk.soft_settings==old and undo.get_version()==no_edit_version)
+	print("PASS Layers paths retarget current Soft path, release old capture, lock and pose guards, independent settings and cross-Art")

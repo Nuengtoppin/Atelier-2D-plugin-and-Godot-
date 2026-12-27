@@ -78,13 +78,22 @@ func activate(layers,row,command=0):
 	if not is_instance_valid(a) or not selected(a,row):return
 	var id=row.get_metadata(1)
 	var h=layers.host
+	var keep_fx=h.edit_screen.active and h.edit_screen.mode=="fx" and h.influences.panel.is_visible_in_tree()
+	var i=a.document.shapes.find_custom(func(s):return s.svg_id==id)
+	if i<0:return
+	var s=a.document.shapes[i]
+	if keep_fx and command!=10:
+		if layers.protected(a) or not s.ink_visible or not s.curve or s.curve.point_count<2:
+			layers.schedule()
+			return
+		# A soft pull is transient. Release its OLD body before choosing the
+		# new path, but never bypass locks or cancel another tool's gesture.
+		if layers.pose_lock_reason()=="" and not h.rig.has_preview() and is_instance_valid(h.influences.soft.held_art):
+			h.influences.soft.stop()
 	if layers.pose_lock_reason()!="" or h.rig.has_preview() or h.edit_screen.gesture_active():
 		layers.status.text=L.pair("Заверши текущий жест или предпросмотр","Finish the current gesture or preview")
 		layers.schedule()
 		return
-	var i=a.document.shapes.find_custom(func(s):return s.svg_id==id)
-	if i<0:return
-	var s=a.document.shapes[i]
 	if command==10:
 		if layers.protected(a):return
 		var copy=Contour.copy_shape(s)
@@ -94,8 +103,12 @@ func activate(layers,row,command=0):
 		return
 	if h.chosen!=a:h.picking.select_nodes([a])
 	if not layers.protected(a):
-		if not h.nodes.toggle.button_pressed:h.workspace.run("nodes")
+		# In an active Influences panel the Nodes picker still owns the
+		# canonical path. Changing that selection must not activate Nodes.
+		if not keep_fx and not h.nodes.toggle.button_pressed:h.workspace.run("nodes")
 		h.picking.select_shape([a,i])
+		if keep_fx and h.nodes.art==a and h.nodes.active==i:
+			h.influences.sync(true)
 		h.edit_screen.refresh()
 	focus_effects(h,a,s,command==11)
 	layers.schedule()
