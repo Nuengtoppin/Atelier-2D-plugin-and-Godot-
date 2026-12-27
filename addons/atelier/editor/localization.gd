@@ -18,7 +18,7 @@ const EN = {
 	"\nУзел в позе · ": "\nNode in pose · ",
 	"\n↶ К ключу — продолжить. В основу — закончить режим.": "\n↶ Back to key to resume. Back to base to exit.",
 	"     Слева — сцена, справа — SVG": "     Scene on the left, SVG on the right",
-	"   Shift — пропорции / 15°   Ctrl — опора   Alt — от края": "   Shift — proportions / 15°   Ctrl — pivot   Alt — from edge",
+	"   Shift — пропорции / 15°   Ctrl — опора   Alt — от опоры": "   Shift — proportions / 15°   Ctrl — pivot   Alt — from pivot",
 	"   ·   Для коррекции выберите ненулевую позу": "   ·   Select a nonzero pose to make a correction",
 	"   Одновременно можно управлять двумя осями одного поля.": "   You can control both axes of one field at once.",
 	"  ·  Автопатч ": "  ·  AutoPatch ",

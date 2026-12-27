@@ -15,6 +15,12 @@ Use the **Frame** tool on an image to move, rotate, scale or change the pivot. U
 
 Images support rigid bone binding, weighted mesh and shared Warp through a textured grid. On an image, a silhouette mesh follows the rectangular extent. Vector anchors, stroke editing and shape keys require vector artwork. A reference has its own visibility, transform lock, scale, position and opacity. Its row appears below the layers when loaded. Clicking its name fits the camera.
 
+## Check scale and registration
+
+`samples/figure-scale-guide.svg` is a neutral 960 × 640 guide. Its cyan square is 100 × 100 units. The cross at (480, 400) marks the centre of the base. Open it through **Reference…** with a scale of 100% and centre X = 480, Y = 320. Toggle **Lock** before drawing. The guide stays behind artwork and is editor-only.
+
+Before confirming a partial import, review the destination, stage dimensions and listed omissions. The final **Report** identifies the scene that holds the new resources.
+
 ## Format boundaries
 
 A normal import batch is limited to 128 MiB of source files and 192 MiB of decoded images. PNG/JPEG files are limited to 64 MiB, 24 megapixels and 16384 pixels per side. [SVG rendering limits](svg-raster.md) are checked separately. For nontrivial SVG images or references install Inkscape 1.x locally. A higher rendering resolution preserves canvas units. For unsupported effects export the full **Drawing** as transparent PNG in the source application.

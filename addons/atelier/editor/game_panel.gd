@@ -4,6 +4,8 @@ const L10n = preload("localization.gd")
 
 const API=preload("../runtime/motion/actions.gd")
 const Builder=preload("actor_builder.gd")
+const Publisher=preload("publish_animations.gd")
+const Channels=preload("../runtime/motion/channels.gd")
 var ui
 var bound
 var bank=""
@@ -12,11 +14,14 @@ var alias_box=LineEdit.new()
 var fields=[]
 var choices=VBoxContainer.new()
 var feedback=Label.new()
+var behavior_panel=preload("behavior_panel.gd").new()
 var cursor=HSlider.new()
 var meter=Label.new()
 var destination=EditorFileDialog.new()
 var publish_button=Button.new()
 var publish_result=AcceptDialog.new()
+var export_report=AcceptDialog.new()
+var report_text=TextEdit.new()
 var current_id=""
 var rate=24.0
 
@@ -73,16 +78,26 @@ func setup(panel):
 	ui.button(row,L10n.t("Пуск"),start.bind(false))
 	ui.button(row,L10n.t("Цикл"),start.bind(true))
 	ui.button(row,L10n.t("Отпустить"),release)
-	publish_button.text=L10n.pair("Опубликовать / обновить анимации","Publish / Update animations")
+	publish_button.text=L10n.pair("Опубликовать Native clips","Publish Native clips")
 	publish_button.tooltip_text=L10n.pair("Сохранить Figure и опубликовать общие параметры текущего клипа в единицах художника.","Save Figure and publish this clip’s shared parameters in artist units.")
 	publish_button.pressed.connect(publish)
-	v.add_child(publish_button)
+	row=line(v)
+	row.add_child(publish_button)
+	ui.button(row,L10n.pair("Отчёт перед экспортом…","Export report…"),show_report)
+	ui.button(row,L10n.pair("Поведение…","Behaviors…"),behavior_panel.show_panel)
+	behavior_panel.setup(self)
+	export_report.title=L10n.pair("Отчёт об экспорте","Export report")
+	add_child(export_report)
+	report_text.editable=false
+	report_text.wrap_mode=TextEdit.LINE_WRAPPING_BOUNDARY
+	report_text.custom_minimum_size=Vector2(500,300)*EditorInterface.get_editor_scale()
+	export_report.add_child(report_text)
 	publish_result.title=L10n.pair("Анимации Godot","Godot animations")
 	panel.add_child(publish_result)
 	feedback.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	feedback.custom_minimum_size=Vector2(470,50)
 	v.add_child(feedback)
-	add_button(L10n.t("Сохранить Figure и создать сцену…"),true,"build")
+	add_button(L10n.pair("Создать Live Actor…","Create Live Actor…"),true,"build")
 	custom_action.connect(func(_a):request_build())
 	existing.item_selected.connect(select_action)
 	cursor.value_changed.connect(scrub)
@@ -221,6 +236,59 @@ func _process(_dt):
 		meter.text=str(snappedf(v,0.01))
 		ui.host.redraw_atelier()
 
+func show_report():
+	if not valid():
+		return
+	var fig=ui.figure
+	var clip=bound.clips[bank]
+	var native=Publisher.plan(fig,clip)
+	var lines=PackedStringArray([
+		bank+" · "+L10n.pair("%.2f с · %.2f кадр/с","%.2f s · %.2f fps")%[clip.duration,clip.get("fps",24.0)],
+		L10n.pair("Источник Figure  ","Figure source  ")+fig.scene_file_path,
+		"",
+		"Native clips · AnimationPlayer / AnimationTree",
+		L10n.pair("Значения в исходных единицах параметров. Нужен runtime Atelier.","Values use the parameter's units. Requires Atelier runtime."),
+	])
+	lines.append_array(native.included)
+	if native.included.is_empty():
+		lines.append(L10n.pair("Нет дорожек общих параметров с ключами.","No keyed SharedParameter tracks."))
+	for reason in native.skipped:
+		lines.append(L10n.pair("Пропуск · ","Skipped · ")+reason)
+	for preset in bound.behavior_presets:
+		if preset and preset.enabled:
+			lines.append(L10n.pair("Пропуск пресета · ","Skipped preset · ")+preset.id)
+	lines.append_array(native.errors)
+	lines.append("")
+	lines.append("Live Actor · "+L10n.pair("ссылка на сохранённую Figure","links to the saved Figure"))
+	lines.append(L10n.pair("Нужен runtime Atelier. Диапазон действия задаётся отдельно от параметра.","Requires Atelier runtime. Action range and parameter range are independent."))
+	var errors=API.validate(clip,clip.get("actions",{}))
+	errors.append_array(API.check_targets(fig,clip))
+	var preview=bound.Behavior.new()
+	preview.configure(fig,bound.behavior_presets,clip.get("actions",{}),0,{})
+	errors.append_array(preview.scheduler.errors)
+	if clip.get("actions",{}).is_empty() and preview.scheduler.slots.is_empty():
+		errors.append(L10n.pair("Для Live Actor запишите действие или включите пресет.","Record an action or enable a preset to build a Live Actor."))
+	for preset in bound.behavior_presets:
+		if preset:
+			lines.append(L10n.pair("Пресет · ","Preset · ")+preset.id+" → "+preset.target_id+("" if preset.enabled else L10n.pair(" (выкл.)"," (disabled)")))
+	for id in clip.get("actions",{}):
+		var spec=clip.actions[id]
+		lines.append("%s · %s … %s"%[id,spec.lo,spec.hi])
+	for key in clip.get("tracks",{}):
+		var track=clip.tracks[key]
+		lines.append("%s · %s"%[track.get("label",key),track.get("source","time")])
+	for row in clip.get("cels",[]):
+		lines.append(str(row.get("label",""))+" · "+L10n.pair("кадры рисунка","drawing cels"))
+	for channel in clip.get("channels",[]):
+		var node=fig.get_node_or_null(channel.path)
+		var name="%s · %s"%[channel.get("label",channel.path),channel.kind]
+		if not is_instance_valid(node) or not Channels.compatible(node,channel.kind):
+			name+=L10n.pair(" · пропуск, нет совместимой цели"," · skipped, missing compatible target")
+		lines.append(name)
+	lines.append_array(errors)
+	report_text.text="\n".join(lines)
+	export_report.popup_centered_clamped()
+
 func publish():
 	if not valid():return
 	var root=EditorInterface.get_edited_scene_root()
@@ -234,7 +302,7 @@ func publish():
 	elif EditorInterface.save_scene()!=OK:
 		feedback.text=L10n.t("Сохраните изменения Ctrl+S и повторите.")
 		return
-	feedback.text=preload("publish_animations.gd").publish(root,id,bound.clips[id])
+	feedback.text=Publisher.publish(root,id,bound.clips[id])
 	ui.status.text=feedback.text
 	# Saving the scene can exit Motion and close this window.
 	hide()

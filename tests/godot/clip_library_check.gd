@@ -47,6 +47,13 @@ static func check(h):
 	await activate(tree,lib.buttons.new)
 	assert(c.selected=="Slow" and not ch.clip().has("channels"))
 	assert(ch.paths[ch.target.selected]=="GazeX")
+	c.strip.track_types.show_popup()
+	await UI.frames(tree,5)
+	var types=c.strip.track_types.get_popup()
+	assert(types.visible and types.item_count==Types.NAMES.size()+3)
+	types.id_pressed.emit(Types.NAMES.keys().find("parameter"))
+	types.hide()
+	assert(c.strip.current=="channel" and ch.paths[ch.target.selected]=="GazeX")
 	print("PASS Animate offers existing uses and a blank clip")
 	for t in [0.0,1.0,1.5]:
 		c.seek(t)

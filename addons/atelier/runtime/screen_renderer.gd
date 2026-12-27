@@ -152,21 +152,34 @@ func paint_polygon(points:PackedVector2Array,color:Color,paint:Resource,bounds:R
 func paint_line(path:PackedVector2Array,color:Color,width:float,paint:Resource,bounds:Rect2):
 	var sides=affine_stroke_sides(path,width)
 	if sides.is_empty():return
-	var n:int=sides.left.size()
+	paint_strip(strip_mesh(sides),sides,color,paint,bounds,1.0)
+
+static func strip_mesh(sides:Dictionary):
+	var count=sides.left.size()
 	var vertices=PackedVector2Array()
 	var indices=PackedInt32Array()
-	for i in n:
+	for i in count:
 		vertices.append(sides.left[i])
 		vertices.append(sides.right[i])
-		if i==n-1 and not sides.closed:break
+	for i in count:
+		if i+1==count and not sides.closed:break
 		var a=2*i
-		var b=2*((i+1)%n)
-		indices.append_array([a,a+1,b,b,b+1,a+1])
-	paint_mesh({"points":vertices,"indices":indices},color,paint,bounds)
+		var b=2*((i+1)%count)
+		for tri in [[a,a+1,b],[b,b+1,a+1]]:
+			for j in 3:
+				var k=tri[j]
+				if k>=2 and vertices[k]==vertices[k-2]:tri[j]=k-2
+			if tri[0]!=tri[2] and tri[1]!=tri[2] and tri[0]!=tri[1]:indices.append_array(tri)
+	return {"points":vertices,"indices":indices}
+
+# Keep the two sides of a closed strip distinct: the inner fringe faces
+# into the hole, including after a negative scale or a world-space offset.
+func paint_strip(ink,sides,color,paint,bounds,orientation):
+	paint_mesh(ink,color,paint,bounds)
 	if not aa or not can_screen():return
 	var xf=to_screen*active
 	if absf(xf.determinant())<0.00000001:return
-	var winding=signf(xf.determinant())
+	var winding=orientation*signf(xf.determinant())
 	if sides.closed:
 		line_fringe(sides.left,xf,color,paint,bounds,winding)
 		line_fringe(sides.right,xf,color,paint,bounds,-winding)

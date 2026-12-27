@@ -73,7 +73,8 @@ func prepare(leader):
 	var marks=[]
 	var path=s.matrix*leader.contour(s,marks)
 	preparing=false
-	var key=hash([data,path,marks,leader.parameter_value("view",data.view)])
+	var pitch=clampf(leader.parameter_value("pitch",data.get("pitch",0.0)),-100.0,100.0)*0.01
+	var key=hash([data,path,marks,leader.parameter_value("view",data.view),pitch])
 	if key==signature:return true
 	var rest_key=hash([data.loop,data.controls,data.resolution])
 	if binding!=rest_key:
@@ -87,6 +88,7 @@ func prepare(leader):
 	var extent=minf(field.bounds.size.x,field.bounds.size.y)
 	var height=data.height*0.01
 	var view=leader.parameter_value("view",data.view)*0.01
+	# Preserve the original horizontal projection, including the legacy lift.
 	field.paint(data.stamps)
 	for i in field.rest.size():
 		var p=field.rest[i]
@@ -94,7 +96,7 @@ func prepare(leader):
 		for j in links[i].size():move+=shifts[j]*links[i][j]
 		z[i]=extent*0.26*height*profile[i]*(0.7+0.65*field.heat[i])
 		var dome=(p-center)*(1.55/extent)
-		delta.append(move+z[i]*(dome+Vector2(view,0.22*absf(view))))
+		delta.append(move+z[i]*(dome+Vector2(view,0.22*absf(view)+pitch)))
 	gain=1.0
 	warning=""
 	for attempt in 14:

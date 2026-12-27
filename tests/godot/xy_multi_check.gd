@@ -75,7 +75,7 @@ static func check(h):
 	var old=first.position
 	UI.click(tree,first.global_position+first.square.end)
 	assert(art.driven.warp==70 and silk.driven.warp==70)
-	UI.click(tree,d.field_widgets[B].get_global_rect().get_center())
+	await preload("motion_exit_check.gd").click(tree,d.field_widgets[B])
 	await UI.frames(tree)
 	assert(d.xy_pins.size()==2 and d.field_widgets[A].button_pressed and d.field_widgets[B].button_pressed)
 	var second=d.xy_pins[B]

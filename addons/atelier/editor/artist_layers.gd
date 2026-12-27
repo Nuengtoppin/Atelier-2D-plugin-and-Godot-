@@ -6,7 +6,7 @@ const SceneLink=preload("scene_link.gd")
 const Art=preload("../runtime/art.gd")
 const ImageLayer=preload("../runtime/image_layer.gd")
 const Layer=preload("../runtime/layer.gd")
-const VECTOR_TOOLS=["pen","nodes","fill","fx","slide","joins","patch","seam","linewarp","linebone","physics","surface","keys","group_keys"]
+const VECTOR_TOOLS=["pencil","erase_path","pen","nodes","fill","fx","slide","joins","patch","seam","linewarp","linebone","physics","surface","keys","group_keys"]
 var host
 var files
 var dock=EditorDock.new()
@@ -61,6 +61,11 @@ var primitive_start=Vector2.ZERO
 var primitive_end=Vector2.ZERO
 var primitive_scene
 var primitive_parent
+var samples=PackedVector2Array()
+var ink_owner
+var ink_color:Color
+var ink_width:float
+var ink_frame:Transform2D
 
 const RenamePlan=preload("layer_rename.gd")
 const RENAME=901
@@ -1229,11 +1234,11 @@ func guard(id):
 		status.text=host.group_keys.lock_reason()
 		return false
 	var reason=pose_lock_reason()
-	if id in ["rectangle","ellipse","line","outline","form","fill","new","group","folder","svg","warp","pen","nodes","joins","surface","import","patch","weights","mesh","fx","slide","seam","linewarp","linebone","physics","chain","joint","bind","pose","frame","document","clips","motors","xy","group_keys"] and not reason.is_empty():
+	if id in ["pencil","erase_path","rectangle","ellipse","line","outline","form","fill","new","group","folder","svg","warp","pen","nodes","joins","surface","import","patch","weights","mesh","fx","slide","seam","linewarp","linebone","physics","chain","joint","bind","pose","frame","document","clips","motors","xy","group_keys"] and not reason.is_empty():
 		status.text=reason
 		host.label.text=L10n.t("  Правка основы заблокирована")
 		return false
-	if id in ["rectangle","ellipse","line","outline","form","fill","new","folder","svg","warp","pen","nodes","joins","surface","import","patch","weights","mesh","fx","slide","seam","linewarp","linebone","physics","chain","joint","bind","pose","frame","document","clips","motors","xy","keys"]:
+	if id in ["pencil","erase_path","rectangle","ellipse","line","outline","form","fill","new","folder","svg","warp","pen","nodes","joins","surface","import","patch","weights","mesh","fx","slide","seam","linewarp","linebone","physics","chain","joint","bind","pose","frame","document","clips","motors","xy","keys"]:
 		if id=="clips" and is_instance_valid(host.rig.root) and host.rig.root.has_meta("animate_stage"):
 			return not protected(host.rig.root)
 		var collective=id in ["warp","frame","chain","joint","pose","weights","mesh","import","document","clips","motors","xy"]
@@ -1258,7 +1263,7 @@ func run(id):
 		return
 	if not guard(id):return
 	status.text=""
-	if id in ["rectangle","ellipse"]:
+	if id in ["pencil","rectangle","ellipse"]:
 		begin_primitive(id)
 		return
 	if id=="fill":
@@ -1279,10 +1284,15 @@ func begin_primitive(id):
 	primitive_scene=EditorInterface.get_edited_scene_root()
 	primitive_parent=host.destination()
 	host.pen.style_sync()
+	if id=="pencil":
+		status.text=L10n.pair("Рисуйте ЛКМ · Esc отменяет штрих","Drag to draw · Esc cancels the stroke")
+		return
 	status.text=(L10n.t("Прямоугольник") if id=="rectangle" else L10n.t("Эллипс"))+L10n.t(" · протяните рамку ЛКМ на холсте; Esc — отменить.")
 	host.update_overlays()
 
 func cancel_primitive():
+	samples.clear()
+	ink_owner=null
 	host.snap.clear()
 	primitive_mode=""
 	primitive_drawn=false
@@ -1299,6 +1309,8 @@ func primitive_input(e):
 		cancel_primitive()
 		status.text=L10n.t("Создание фигуры отменено.")
 		return true
+	if primitive_mode=="pencil" and (e is InputEventMouseMotion or (e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT)):
+		return pencil_input(e)
 	if e is InputEventMouseButton:
 		if e.button_index==MOUSE_BUTTON_RIGHT and e.pressed:
 			cancel_primitive()
@@ -1328,6 +1340,17 @@ func primitive_input(e):
 
 func draw_primitive(overlay):
 	if not primitive_drag or primitive_mode=="":return false
+	if primitive_mode=="pencil":
+		var view=overlay.gesture_view() if overlay.has_method("gesture_view") else Transform2D.IDENTITY
+		var frame=ink_frame
+		if is_instance_valid(ink_owner) and ink_owner.preserve_stroke_width:
+			frame=ink_frame*ink_owner.global_transform.affine_inverse()
+		var local=frame.affine_inverse()*samples
+		overlay.draw_set_transform_matrix(view*frame)
+		if local.size()>1:overlay.draw_polyline(local,ink_color,ink_width,true)
+		else:overlay.draw_circle(local[0],ink_width*0.5,ink_color)
+		overlay.draw_set_transform_matrix(Transform2D.IDENTITY)
+		return true
 	var rect=Rect2(primitive_start,primitive_end-primitive_start).abs()
 	if overlay.has_method("gesture_view"):rect=overlay.gesture_view()*rect
 	if primitive_mode=="rectangle":
@@ -1339,6 +1362,139 @@ func draw_primitive(overlay):
 			pts.append(rect.get_center()+Vector2(cos(t),sin(t))*rect.size*0.5)
 		overlay.draw_polyline(pts,Color("69dfc4"),1.5,true)
 	return true
+
+# Gesture coordinates stay in the press camera while the shared canvas pans or zooms.
+func pencil_input(e):
+	if e is InputEventMouseButton and e.pressed:
+		ink_owner=host.chosen if host.chosen is Art else null
+		if EditorInterface.get_selection().get_selected_nodes().size()>1 or (ink_owner and ink_owner.symbol):
+			status.text=L10n.pair("Выберите один независимый рисунок","Select one independent drawing")
+			return true
+		primitive_parent=host.destination()
+		var base=ink_owner if ink_owner else (primitive_parent if primitive_parent else primitive_scene)
+		if not is_instance_valid(base) or not base is Node2D:return true
+		ink_frame=host.canvas_for(base)
+		ink_color=host.pen.stroke.color
+		ink_width=host.pen.width.value
+		if ink_color.a==0 or ink_width<=0 or is_zero_approx(ink_frame.determinant()):
+			status.text=L10n.pair("Проверьте цвет, толщину штриха и масштаб","Check stroke color, width and scale")
+			return true
+		samples=PackedVector2Array([e.position])
+		primitive_drag=true
+		return true
+	if not primitive_drag:return false
+	if e is InputEventMouseMotion:
+		if samples[-1].distance_squared_to(e.position)>=1.0:samples.append(e.position)
+		return true
+	primitive_drag=false
+	if samples[-1]!=e.position:samples.append(e.position)
+	if samples.size()>1 and (samples.size()>2 or samples[0].distance_to(samples[-1])>=1):
+		finish_pencil()
+	samples.clear()
+	ink_owner=null
+	return true
+
+# Iterative Douglas-Peucker in press pixels. Always keep both endpoints.
+func simplify_ink():
+	var keep=PackedByteArray()
+	keep.resize(samples.size())
+	keep[0]=1
+	keep[-1]=1
+	var spans=[Vector2i(0,samples.size()-1)]
+	while not spans.is_empty():
+		var span=spans.pop_back()
+		var a=samples[span.x]
+		var b=samples[span.y]
+		var best=0.75*0.75
+		var split=-1
+		for i in range(span.x+1,span.y):
+			var q=a if a==b else Geometry2D.get_closest_point_to_segment(samples[i],a,b)
+			var d=samples[i].distance_squared_to(q)
+			if d>best:
+				split=i
+				best=d
+		if split>=0:
+			keep[split]=1
+			spans.append(Vector2i(span.x,split))
+			spans.append(Vector2i(split,span.y))
+	var points=PackedVector2Array()
+	for i in samples.size():
+		if keep[i]:points.append(samples[i])
+	return points
+
+func finish_pencil():
+	if ink_owner!=null:
+		if not is_instance_valid(ink_owner) or ink_owner!=host.chosen or ink_owner.symbol or protected(ink_owner):return
+	elif primitive_parent!=host.destination() or host.chosen is Art:return
+	var contour=preload("contour.gd")
+	var shape=contour.fresh(ink_owner.document if ink_owner else {})
+	shape.fill=Color.TRANSPARENT
+	shape.stroke=ink_color
+	shape.width=ink_width
+	var inverse=ink_frame.affine_inverse()
+	var points=simplify_ink()
+	if points.size()==2 and points[0]==points[1]:return
+	for point in points:shape.curve.add_point(inverse*point)
+	shape.ensure_ids()
+	var title=L10n.pair("Нарисовать штрих","Draw stroke")
+	if ink_owner:
+		var error=preload("topology.gd").new().commit(host,ink_owner,shape,title)
+		if error!="":
+			status.text=error
+			return
+	else:
+		ink_owner=host.item("Ink",null,true)
+		ink_owner.document=contour.replace({},shape)
+		if is_instance_valid(primitive_parent):host.add_tree(primitive_parent,ink_owner,title)
+		else:
+			# A blank Workshop needs a Figure, but only one native history entry.
+			var group=host.make_figure()
+			group.add_child(ink_owner)
+			host.add_tree(primitive_scene,group,title)
+		host.focus(ink_owner)
+	host.pen.path_owner=ink_owner
+	host.pen.path_id=shape.svg_id
+	status.text=L10n.pair("Штрих · ","Stroke · ")+shape.svg_id
+
+func erase_target():
+	var art=host.pen.style_owner()
+	if not is_instance_valid(art):return null
+	if primitive_mode=="pencil" and art==host.pen.path_owner:
+		for shape in art.document.get("shapes",[]):
+			if shape.svg_id==host.pen.path_id:return shape
+		return null
+	return host.pen.style_target()
+
+func erase_reason():
+	var art=host.pen.style_owner()
+	var shape=erase_target()
+	if not is_instance_valid(scene) or scene!=EditorInterface.get_edited_scene_root() or not shape or not shape.curve or not shape.png.is_empty():return L10n.pair("Выберите один векторный контур","Select one vector path")
+	if protected(art) or SceneLink.root(art,scene) or art.symbol or shape.compound_owner!="" or shape.compound_curves or art.document.get("source","")!="" or art.svg_source:
+		return L10n.pair("Защищённый, составной или связанный контур","Locked, compound or linked path")
+	if art.parameters or art.effects or art.soft_settings or art.seam_rules or art.patch_rule or art.relief or art.skin_data or art.driver or art.warp or art.warp_space or art.document.get("bindings",{}) or art.slide_guide or art.patch_mask or art.surface_target:
+		return L10n.pair("Сначала снимите привязки рисунка","Remove drawing bindings first")
+	return ""
+
+func erase_path():
+	if not guard("erase_path") or erase_reason()!="":return
+	var art=host.pen.style_owner()
+	var shape=erase_target()
+	for node in scene.find_children("*","Node2D",true,false):
+		if node is Art and (node.slide_guide==art or node.patch_mask==art or node.surface_target==art or art in node.seam_guides):
+			status.text=L10n.pair("Рисунок служит опорой","Another drawing uses this guide")
+			return
+	# Keep the drawing layer, including when its last contour is erased.
+	var next=art.document.duplicate()
+	next.shapes=art.document.shapes.duplicate()
+	next.shapes.erase(shape)
+	var h=host.get_undo_redo()
+	h.create_action(L10n.pair("Удалить контур","Erase path"),UndoRedo.MERGE_DISABLE,art)
+	h.add_do_property(art,"document",next)
+	h.add_undo_property(art,"document",art.document)
+	h.commit_action()
+	host.pen.path_id=""
+	host.pen.style_sync()
+	host.redraw_atelier()
 
 func create_primitive(mode,rect):
 	if not guard(mode):return

@@ -63,7 +63,7 @@ static func check(h):
 	assert(d.field_widgets.keys()==[ID] and d.field_widgets[ID].is_visible_in_tree())
 	if not d.is_pinned(shared):d.toggle_pin(shared)
 	await frames(tree)
-	click(tree,d.field_widgets[ID].get_global_rect().get_center())
+	await load("res://tests/godot/motion_exit_check.gd").click(tree,d.field_widgets[ID])
 	await frames(tree)
 	pin=d.xy_pins[ID]
 	assert(pin.is_visible_in_tree() and pin.editable and d.field_widgets[ID].button_pressed)

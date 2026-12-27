@@ -3,6 +3,7 @@ extends RefCounted
 const L10n = preload("localization.gd")
 const Actor=preload("../runtime/actor.gd")
 const Actions=preload("../runtime/motion/actions.gd")
+const Behavior=preload("../runtime/motion/behavior_layer.gd")
 
 # Build only from a saved root Figure. Keep its PackedScene instance linked.
 static func build(source,id,destination):
@@ -19,9 +20,12 @@ static func build(source,id,destination):
 	var defs=clip.get("actions",{})
 	var errors=Actions.validate(clip,defs)
 	errors.append_array(Actions.check_targets(figure,clip))
-	if not defs or errors:
+	var behaviors=Behavior.new()
+	behaviors.configure(figure,driver.behavior_presets,defs,0,{})
+	errors.append_array(behaviors.scheduler.errors)
+	if (not defs and behaviors.scheduler.slots.is_empty()) or errors:
 		figure.free()
-		return L10n.t("Сначала сохраните действия") if not errors else errors[0]
+		return L10n.pair("Сохраните действие или включите пресет.","Record an action or enable a preset.") if not errors else errors[0]
 	var actor=Actor.new()
 	actor.name="Actor"
 	actor.clip_name=id

@@ -56,12 +56,13 @@ func place(id,value):
 	for link in p.links:times[link]=t
 	return true
 
-func play(id,speed,loop):
+func play(id,speed,loop,release_seconds=0.0):
 	if not definitions.has(id) or not is_finite(speed) or speed==0:return false
 	var p=definitions[id]
 	place(id,p.lo if speed>0 else p.hi)
 	active[id].speed=speed
 	active[id].loop=loop
+	active[id].release_seconds=release_seconds
 	return true
 
 func release(id):
@@ -83,7 +84,9 @@ func step(dt):
 		a.t+=dt*a.speed
 		if a.loop:a.t=p.start+fposmod(a.t-p.start,p.end-p.start)
 		elif a.t>=p.end or a.t<=p.start:
-			a.t=clampf(a.t,p.start,p.end)
+			var endpoint=clampf(a.t,p.start,p.end)
+			a.overshoot=absf((a.t-endpoint)/a.speed)
+			a.t=endpoint
 			a.speed=0.0
 			done.append(id)
 		for link in p.links:times[link]=a.t

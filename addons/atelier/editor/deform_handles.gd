@@ -7,6 +7,11 @@ enum { DETAIL, BROAD, FRAME }
 enum { MOVE, SCALE, ROTATE }
 var bar=HBoxContainer.new()
 var level=OptionButton.new()
+var strength=SpinBox.new()
+var falloff=OptionButton.new()
+var dx=SpinBox.new()
+var dy=SpinBox.new()
+var move_button=Button.new()
 var radius=SpinBox.new()
 var selected=[]
 var available=[]
@@ -30,6 +35,23 @@ func setup(panel,host):
 	radius.max_value=150
 	radius.tooltip_text=L.pair("Влияние соседей в % длинной стороны. 0 — только выделение.","Falloff as % of longest side. 0 moves only selected points.")
 	bar.add_child(radius)
+	strength.prefix=L.pair("Сила ","Strength ")
+	strength.suffix="%"
+	strength.value=100
+	strength.tooltip_text=L.pair("Сила влияния на соседей. Выбранные узлы идут за рукой.","Strength on neighbours. Selected handles always follow the pointer.")
+	bar.add_child(strength)
+	for name in [L.pair("Плавно","Smooth"),L.pair("Линейно","Linear"),L.pair("Мягкий край","Soft edge")]:falloff.add_item(name)
+	bar.add_child(falloff)
+	for field in [dx,dy]:
+		field.prefix="ΔX " if field==dx else "ΔY "
+		field.min_value=-10000
+		field.max_value=10000
+		field.step=0.1
+		field.custom_minimum_size.x=96
+		bar.add_child(field)
+	move_button.text=L.pair("Сдвинуть","Move")
+	move_button.tooltip_text=L.pair("Сдвиг выделения в координатах решётки, в пределах безопасного изгиба.","Move selected points in grid coordinates within the safe bend limit.")
+	bar.add_child(move_button)
 	level.tooltip_text=L.pair("Уровень ручек. Узлы, треугольники и веса сохраняются.","Handle level. Keeps all nodes, triangles and weights.")
 	var label=Label.new()
 	label.text=L.pair("Shift + узел / рамка · угол — масштаб · верх — поворот","Shift + node / box · corner scales · top rotates")
@@ -41,6 +63,8 @@ func setup(panel,host):
 		selected.clear()
 		layout=[]
 		radius.editable=i!=FRAME
+		strength.editable=i!=FRAME
+		falloff.disabled=i==FRAME
 		radius.value=55 if i==BROAD else 0
 		host.redraw_atelier())
 
@@ -120,6 +144,18 @@ func press(e,pts:PackedVector2Array,blocked:Array,hit:int):
 			if not e.shift_pressed:selected.clear()
 			selected.append(hit)
 	if selected.is_empty():return -1
+	weights_for(pts,blocked)
+	return hit
+
+func numeric(pts,blocked):
+	if boxing or selected.is_empty() or (dx.value==0 and dy.value==0):return false
+	start=Vector2.ZERO
+	mode=MOVE
+	base=pts
+	weights_for(pts,blocked)
+	return true
+
+func weights_for(pts,blocked):
 	var area=Rect2(pts[0],Vector2.ZERO)
 	for p in pts:area=area.expand(p)
 	var r=radius.value*maxf(area.size.x,area.size.y)*0.01
@@ -131,8 +167,10 @@ func press(e,pts:PackedVector2Array,blocked:Array,hit:int):
 		elif r>0:
 			var distance=r
 			for j in selected:distance=minf(distance,pts[i].distance_to(pts[j]))
-			influence[i]=1.0-smoothstep(0.0,r,distance)
-	return hit
+			var weight=1.0-smoothstep(0.0,r,distance)
+			if falloff.selected==1:weight=1.0-distance/r
+			elif falloff.selected==2:weight*=weight
+			influence[i]=weight*strength.value*0.01
 
 func box_event(e):
 	if not boxing:return false

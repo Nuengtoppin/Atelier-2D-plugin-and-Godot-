@@ -292,6 +292,7 @@ func points(side):
 	return result
 
 func draw(overlay):
+	if not host.effect_context.overlay_visible():return
 	if not is_visible_in_tree():return
 	if edge_pick.button_pressed:
 		if stage==1:Giz.path(overlay,edge_path(pair(0),int(nums[0].value)-1),Giz.A,3.0)
@@ -356,6 +357,7 @@ static func sample_at(path,f):
 	return path[-1]
 
 func input(e):
+	if e is InputEventMouse and not host.effect_context.overlay_visible():return false
 	if consume_release and e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT and not e.pressed:
 		consume_release=false
 		return true

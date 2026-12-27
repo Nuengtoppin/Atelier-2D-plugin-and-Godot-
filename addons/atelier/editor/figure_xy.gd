@@ -192,7 +192,8 @@ func start(id):
 		c.pause()
 		if c.motor.current!=c.selected:c.seek(c.seconds.value)
 	var axes=items[id].axes
-	drag={"id":id,"axes":axes,"before":value(axes),"timeline":timeline,"frame":c.seconds.value,"clip":c.selected}
+	drag={"id":id,"axes":axes,"before":value(axes),"timeline":timeline,"frame":c.seconds.value,"clip":c.selected,
+		"auto_key":timeline and c.strip.auto_key_xy.button_pressed}
 
 func adjust(p,id):
 	if not drag or drag.id!=id:return
@@ -232,7 +233,12 @@ func finish(id):
 		return
 	var done=drag
 	drag={}
-	if done.timeline or not done.has("last") or done.last==done.before:return
+	if not done.has("last") or done.last==done.before:return
+	if done.timeline:
+		var clips=host.clips
+		if done.auto_key and clips.strip.auto_key_xy.button_pressed:
+			clips.channels.write_parameters(done.axes)
+		return
 	var h=host.get_undo_redo()
 	h.create_action(L10n.pair("Поза XY · ","XY pose · ")+items[id].title,UndoRedo.MERGE_DISABLE,root)
 	for i in 2:

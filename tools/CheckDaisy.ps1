@@ -35,8 +35,11 @@ function Test-DaisyStage([string]$name,[int]$minimum,[string[]]$flags){
         throw "Failed $name. Check $log"
     }
 }
+. (Join-Path $PSScriptRoot 'AtelierQAProfile.ps1')
+$qaProfile = Enter-AtelierQAProfile
+try {
 Set-DaisyMainScene 'Blank.tscn'
-Test-DaisyStage Import 0 @('--editor','res://Blank.tscn','--quit-after','300')
+Test-DaisyStage Import 0 @('--import')
 Test-DaisyStage Author 4 @('--editor','res://Blank.tscn','--quit-after','650','--','--workshop','--daisy-check')
 Copy-Item "$source/examples/Daisy/playground.gd","$source/examples/Daisy/playground.gd.uid","$source/examples/Daisy/Playground.tscn" "$qa/examples/Daisy"
 Set-DaisyMainScene 'examples/Daisy/Playground.tscn'
@@ -58,3 +61,6 @@ Test-DaisyStage After 1 ($track + '--revised')
 Test-DaisyStage RevisedMain 0 @('--fixed-fps','60','--quit-after','130')
 if (Compare-Object $before (Get-FileHash $linked).Hash) { throw 'Actor or Pair changed during Studio revision' }
 Write-Host 'PASS Actor and Pair unchanged across Studio revision'
+} finally {
+    Restore-AtelierQAProfile $qaProfile
+}

@@ -1,0 +1,13 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://addons/atelier/runtime/motion/behavior_preset.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = "blink_slow"
+target_id = "blink"
+trigger = 0
+playback = 1
+duration = 1.2
+interval = Vector2(1.6, 1.6)
+transition = "ease"

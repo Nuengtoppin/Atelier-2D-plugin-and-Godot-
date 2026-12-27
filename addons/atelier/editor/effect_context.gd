@@ -57,6 +57,16 @@ var row_epoch=0
 var widgets=[]
 var actions={}
 var assignment_toggle=Button.new()
+var effects=preload("effect_tree.gd").new()
+
+func finish_context(cancel:bool)->bool:
+	return effects.finish(cancel)
+
+func overlay_visible()->bool:
+	if not alive or not host.edit_screen.active:return true
+	if not effects.overlay.button_pressed and effects.hidden_mode!=host.edit_screen.mode:
+		effects.overlay.set_pressed_no_signal(true)
+	return effects.overlay.button_pressed
 
 func setup(plugin):
 	host=plugin
@@ -79,6 +89,7 @@ func setup(plugin):
 	scope_label.clip_text=true
 	scope_label.modulate=DIM
 	box.add_child(scope_label)
+	effects.setup(self)
 	for p in [art_pick,shape_pick]:
 		p.fit_to_longest_item=false
 		p.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -140,7 +151,7 @@ func setup(plugin):
 	assignment_toggle.toggled.connect(func(on):
 		assignment_toggle.text=L10n.t("Добавить / открыть эффект  ")+("▾" if on else "▸")
 		tools.visible=on)
-	for pair in [["mesh",L10n.t("Сетка")],["keys",L10n.t("Ключ формы")],["slide",L10n.t("Точечный шов")],["joins",L10n.t("Стык участка")],["seam",L10n.t("Темп. шва")],["warp","Warp"],["linewarp",L10n.t("Темп. Warp")],["linebone",L10n.t("Темп. кости")],["surface",L10n.t("Поверхность")],["patch",L10n.t("Автопатч")]]:
+	for pair in [["soft",L10n.t("Мягкий контур")],["physics",L10n.pair("Температура · физика","Temperature · physics")],["mesh",L10n.t("Сетка")],["keys",L10n.t("Ключ формы")],["slide",L10n.t("Точечный шов")],["joins",L10n.t("Стык участка")],["seam",L10n.t("Темп. шва")],["warp","Warp"],["linewarp",L10n.t("Темп. Warp")],["linebone",L10n.t("Темп. кости")],["surface",L10n.t("Поверхность")],["patch",L10n.t("Автопатч")]]:
 		var b=make_button(tools,pair[1],open_tool.bind(pair[0]))
 		b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		b.clip_text=true
@@ -443,7 +454,8 @@ func slide_status(rule,id_ok):
 	if rule.strength<=0:return [QUIET,L10n.t("Сила 0%. Увеличьте силу, чтобы шов влиял.")]
 	if not id_ok:return [WARN,L10n.t("Исходный узел изменился. Снимите и назначьте связь заново.")]
 	var problem=solution.get("warning","")
-	if problem!="":return [LIMITED if solution.get("blocked",false) else WARN,problem]
+	if problem!="":return [LIMITED if solution.get("blocked",false) or solution.get("warp_fallback",false) else WARN,problem]
+	if solution.has("warp_end"):return [ACTIVE,L10n.pair("Цель пересчитана с учётом Warp обоих рисунков.","Target accounts for both drawings’ Warp fields.")]
 	if not solution.has("path"):
 		if absf((art.global_transform*shape.matrix).determinant())<0.000001:return [WARN,L10n.t("Нулевой масштаб. Восстановите масштаб рисунка.")]
 		return [WARN,L10n.t("Направляющая недоступна. Проверьте её контур и назначение.")]
@@ -553,6 +565,9 @@ func inspect_data():
 				details+=L10n.t(" · парная зона · податливость %.0f/%.0f%%")%[slide.get("source_mobility",100.0),slide.get("target_mobility",100.0)]
 			else:details+=L10n.t(" · внутри свободно, направляющая неподвижна")
 		if slide.mode in [1,2]:details+=channel_status("slide")
+		var target=art.slide_guide
+		if status[0]==ACTIVE and not solution.has("warp_end") and is_instance_valid(target) and (art.has_warp() or target.has_warp()) and (art.warp!=target.warp or art.warp_space!=target.warp_space):
+			status=[LIMITED,L10n.pair("Связь вычисляется до разных Warp. Концы могут разойтись. Используйте общую решётку или стык рёбер.","Link solved before separate Warps. Ends may separate. Use a shared grid or edge stitches.")]
 		add("2 · "+[L10n.t("Точечный шов"),L10n.t("Скользящий шов"),L10n.t("Контакт целых форм"),L10n.t("Узел → узел"),L10n.t("Свободная зона"),L10n.t("Крепление внутри сетки")][clampi(slide.mode,0,5)],details,"slide",{},status[0],status[1])
 	var pair=FX.contact_plan(art) if FX.has_contact(art) else {}
 	if pair.get("target")==art and pair.get("target_id")==shape.svg_id:
@@ -569,12 +584,20 @@ func inspect_data():
 		var body=art.bodies.get(shape.svg_id)
 		var status=(ACTIVE if body!=null and not body.sleeping else READY) if dynamic else (WARN if soft.get("enabled",false) else OFF)
 		var why=(L10n.t("Мягкий контур не сочетается с контактом целых форм.") if soft.get("enabled",false) and not dynamic else (L10n.t("Готов к перетягиванию.") if status==READY else ""))
+		if dynamic and soft.get("cold_rigid",false):
+			if shape.closed:
+				status=LIMITED
+				why=L10n.pair("Жёсткие участки доступны только на открытой линии.","Rigid spans require an open path.")
+			elif body and body.rods:
+				why=L10n.pair("Жёстких участков до Warp: %d. Крепления и шов удерживают свои точки.","Rigid spans before Warp: %d. Pins and links hold their points.")%body.rods.size()
+			else:why=L10n.pair("Охладите участок карты физики до 5% или ниже.","Cool a span of the physics map to 5% or less.")
 		add(L10n.t("3 · Мягкий контур"),L10n.t("%s · упругость %d%% · затухание %.1f")%[L10n.t("вкл") if dynamic else L10n.t("выкл"),roundi(soft.get("elastic",0.0)*100),soft.get("damping",0.0)],"soft",{},status,why)
 	add_heat("physics",i,art.dynamic(shape),"physics",L10n.t("3 · Температура мягкого контура"))
 	if art.warp:
 		var grid=art.warp.grid
 		var text=L10n.t("Опора: ")+(str(art.warp_space.name) if is_instance_valid(art.warp_space) else L10n.t("потеряна"))
-		if not grid.is_empty():text+=" · %d × %d"%[grid.x.size(),grid.y.size()]
+		if grid.has("bezier_v1"):text+=" · Bézier 4 + 8 → 64 × 64"
+		elif not grid.is_empty():text+=" · %d × %d"%[grid.x.size(),grid.y.size()]
 		var amount=channel_value("warp",100.0)
 		var state=ACTIVE
 		var why=""
@@ -662,7 +685,7 @@ func state_color(state):
 
 func route_supported(action):
 	var route="fx" if action=="soft" else ("group_keys" if action=="parameter" else action)
-	return not host.edit_screen.active or (action!="soft" and host.edit_screen.supports(route))
+	return not host.edit_screen.active or host.edit_screen.supports(route)
 
 func refresh_rows():
 	if not alive:return
@@ -753,6 +776,7 @@ func refresh_rows():
 		if not parts.is_empty():trace.text=L10n.t("Вклад узла до Warp: ")+", ".join(parts)
 		if solution.get("warning","")!="":trace.text+=("\n" if trace.text!="" else "")+solution.warning
 	trace.visible=not trace.text.is_empty()
+	effects.sync(self)
 	preview.disabled=not read_ready()
 	update_preview_hint()
 
@@ -795,6 +819,10 @@ func open_tool(action,extra={},epoch=-1):
 		return
 	var route="fx" if action=="soft" else ("group_keys" if action=="parameter" else action)
 	if not host.workspace.layers.guard(route):return
+	effects.overlay.button_pressed=true
+	if host.edit_screen.active and route=="warp" and art.warp and host.warp_tool.drawings().all(func(a):return a.warp==art.warp):
+		host.workspace.run("warp")
+		return
 	# Explicit card click can focus a member of an inspected group. Merely
 	# selecting from the scope list above never changes the scene selection.
 	if host.edit_screen.active and route=="bind":
@@ -831,7 +859,9 @@ func open_tool(action,extra={},epoch=-1):
 		if match_pair(f.shapes,n,id)<0:return
 		f.select_shape()
 		f.index=i
-		if route=="slide" and is_instance_valid(other):match_pair(f.guide,other)
+		if route=="slide":
+			if f.has_slide():f.focus_travel()
+			elif is_instance_valid(other):match_pair(f.guide,other)
 		if route=="fx" and extra.has("token"):
 			for j in f.row.item_count:
 				if f.row.get_item_metadata(j)==extra.token:

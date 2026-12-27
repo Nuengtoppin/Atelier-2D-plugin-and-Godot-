@@ -73,6 +73,10 @@ static func extra(h):
 	assert(ui.lane.page()>=7)
 	var strip=ui.strip
 	await Click.click_button(tree,strip.tabs.channel)
+	var popup=strip.track_types.get_popup()
+	assert(popup.visible)
+	popup.id_pressed.emit(ui.channels.kinds.selected)
+	popup.hide()
 	assert(strip.current=="channel" and ui.channels.is_visible_in_tree() and not ui.title.is_visible_in_tree())
 	await snap(h,"Track")
 	await Click.click_button(tree,strip.tabs.clip)

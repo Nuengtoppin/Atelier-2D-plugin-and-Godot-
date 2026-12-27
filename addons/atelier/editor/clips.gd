@@ -177,7 +177,13 @@ func setup(plugin):
 	lane.timed=true
 	add_child(lane)
 	lane.picked.connect(pick_row)
+	lane.ruler_seek.connect(func(at):
+		pause()
+		seek(at))
 	lane.moved.connect(move_key)
+	lane.key_command.connect(func(command,row_index,selected_times,destination):
+		channels.edit_keys(command,row_index-extra_start(),selected_times,destination))
+	lane.group_key_command.connect(channels.edit_group_keys)
 	lane.motor.connect(func(i):
 		pick_row(i,null)
 		host.motors.request=[figure,"axis_x"] if track().get("source","")=="xy" else [entries[i].node,entries[i].kind]
@@ -236,9 +242,53 @@ func setup(plugin):
 		if is_visible_in_tree():
 			host.workspace.stop()
 			sync()
-		else:stop()
+			if timeline_bookmark.get("figure")==figure and timeline_bookmark.get("clip")==selected:
+				restore_cursor(timeline_bookmark.time)
+			timeline_bookmark.clear()
+		else:
+			var position=seconds.value
+			stop()
+			restore_cursor(position)
 		host.redraw_atelier())
 	host.workspace.add_page(self,L10n.t("Клипы"))
+
+# Called on an explicit workspace category change. There is only one
+# clip editor; Motion hosts the same Timeline that opens from a parameter.
+var timeline_bookmark={}
+
+func open_timeline() -> bool:
+	if not host.edit_screen.active or host.keys.editing() or host.workspace.key_held() or host.group_keys.active:
+		return false
+	if host.edit_screen.motion_protected("clips"):
+		return false
+	host.workspace.run("clips")
+	if not is_visible_in_tree():
+		return false
+	if selected.is_empty() and list.item_count > 0:
+		list.select(0)
+		list.item_selected.emit(0)
+	return true
+
+# Restores the source pose while preserving the editing cursor. Call
+# before hiding the bottom panel or calling the legacy leave_motion().
+func suspend_timeline():
+	if not is_visible_in_tree():
+		return
+	timeline_bookmark={"figure":figure,"clip":selected,"time":seconds.value}
+	stop()
+	restore_cursor(timeline_bookmark.time)
+
+func exit_timeline():
+	suspend_timeline()
+	host.edit_screen.leave_motion()
+
+func restore_cursor(position:float):
+	seconds.set_value_no_signal(position)
+	timeline.set_value_no_signal(position)
+	if cel_clip():
+		frame_box.set_value_no_signal(roundi(position*cel_clip().fps)+1)
+	update_sheet()
+	strip.update_readout()
 
 func close():
 	if is_instance_valid(strip.nav):strip.nav.show()
@@ -558,6 +608,7 @@ func update_sheet():
 	channels.append_rows(rows)
 	lane.duration=maxf(0.000001,timeline.max_value)
 	lane.playhead=seconds.value
+	lane.preview_range=strip.active_range()
 	var idx=entries.size()+cel_row if clip and cel_row>=0 else targets.selected
 	if channels.active>=0:idx=extra_start()+channels.active
 	lane.set_tracks(rows,idx)
@@ -735,6 +786,15 @@ func clear_preview():
 func play(direction):
 	if selected=="" or not is_instance_valid(motor) or protect_clock():return
 	clear_preview()
+	if not motor.open(selected):
+		status.text=motor.message
+		return
+	var clock=motor.player.clocks.main
+	var span=strip.active_range()
+	if span.y>0:clock.preview_range=span
+	else:
+		clock.erase("preview_range")
+		clock.erase("preview_wrapped")
 	motor.play_clip(selected,rate.value*direction,loop.button_pressed)
 	if motor.message!="":status.text=motor.message
 

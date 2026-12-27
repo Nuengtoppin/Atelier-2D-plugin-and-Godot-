@@ -3,7 +3,7 @@ extends RefCounted
 const UI=preload("xy_pin_check.gd")
 const History=preload("native_history_check_helper.gd")
 
-static func send(tree,at,kind,shift=false):
+static func send(tree,at,kind,shift=false,alt=false):
 	var event
 	if kind=="motion":
 		event=InputEventMouseMotion.new()
@@ -14,6 +14,7 @@ static func send(tree,at,kind,shift=false):
 	event.position=at
 	event.global_position=at
 	event.button_mask=0 if kind=="release" else MOUSE_BUTTON_MASK_LEFT
+	event.alt_pressed=alt
 	event.shift_pressed=shift
 	tree.root.push_input(event,true)
 
@@ -108,10 +109,39 @@ static func check(h):
 			assert(History.native(w) and first.global_transform.is_equal_approx(before))
 			var corner=c.global_position+data.pts[4]
 			send(tree,corner,"press")
-			send(tree,pivot+(corner-pivot)*1.25,"release")
+			var opposite=c.global_position+data.pts[0]
+			send(tree,opposite+(corner-opposite)*1.25,"release")
+			assert((first.global_transform*before.affine_inverse()*(c.camera().affine_inverse()*(opposite-c.global_position))).distance_to(c.camera().affine_inverse()*(opposite-c.global_position))<0.01)
 			assert(first.global_transform.get_scale().distance_to(before.get_scale()*1.25)<0.001)
 			assert(History.native(w) and first.global_transform.is_equal_approx(before))
+			for k in 8:
+				var grab=c.global_position+data.pts[k]
+				var anchor=c.global_position+data.pts[(k+4)%8]
+				for center_mode in [false,true]:
+					var hold=pivot if center_mode else anchor
+					var point=c.camera().affine_inverse()*(hold-c.global_position)
+					send(tree,grab,"press",true,center_mode)
+					send(tree,grab+(grab-hold)*0.12,"release",true,center_mode)
+					assert((first.global_transform*before.affine_inverse()*point).distance_to(point)<0.01)
+					assert(first.global_transform.get_scale().distance_to(before.get_scale()*1.12)<0.001)
+					assert(History.native(w) and first.global_transform.is_equal_approx(before))
 		print("PASS rotation: zoom ",zoom,", single and multi, sparse/release-only, Shift, move and scale")
+	for selection in [[fig],[other,art]]:
+		h.picking.select_nodes(selection)
+		w.modes.pick.pressed.emit()
+		await UI.frames(tree,3)
+		var old=selection[0].global_transform
+		w.transform_button.pressed.emit()
+		assert(w.measurements.visible)
+		w.uniform.button_pressed=true
+		w.fields[2].value=w.measured[2]*1.4
+		w.fields[4].value=w.measured[4]+45
+		w.measurements.confirmed.emit()
+		w.measurements.hide()
+		var current=selection[0].global_transform
+		assert(absf(current.get_rotation()-old.get_rotation()-PI/4)<0.001)
+		assert(current.get_scale().distance_to(old.get_scale()*1.4)<0.001)
+		assert(History.native(w) and selection[0].global_transform.is_equal_approx(old))
 	# Non-uniform ancestor with skew. The handle must remain on the cursor ray.
 	fig.transform=Transform2D(0.38,Vector2(1.45,0.83),0.12,Vector2(42,-17))
 	h.focus(art)

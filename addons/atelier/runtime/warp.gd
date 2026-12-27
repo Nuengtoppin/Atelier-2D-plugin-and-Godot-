@@ -3,6 +3,7 @@ extends Resource
 
 const Cage=preload("cage.gd")
 const Field=preload("skin_field.gd")
+const Bezier=preload("bezier_cage.gd")
 const Smooth=preload("smooth_field.gd")
 var limited=false
 var field=Field.new()
@@ -19,6 +20,7 @@ var committed:Dictionary={}
 		active=false
 		limited=false
 		if not grid.is_empty():
+			active=grid.has(Bezier.KEY)
 			for d in grid.delta:
 				if not d.is_zero_approx():active=true
 			if active:
@@ -35,7 +37,7 @@ var committed:Dictionary={}
 # Editor trial. Failed smooth candidates must never be made observable
 # as a linear pose. Smooth.build publishes posed points only on success.
 func try_grid(candidate:Dictionary)->bool:
-	if Cage.failure(candidate)>=0:return false
+	if Cage.failure(candidate)>=0 or not Bezier.valid(candidate) or (limited and candidate.has(Bezier.KEY)):return false
 	if not candidate.get("smooth",false) or limited:
 		grid=candidate
 		return true
@@ -43,7 +45,7 @@ func try_grid(candidate:Dictionary)->bool:
 		field.setup(candidate.box,Vector2i(64,64))
 	if not Smooth.build(candidate,field):return false
 	committed=candidate
-	active=false
+	active=candidate.has(Bezier.KEY)
 	for d in candidate.delta:
 		if not d.is_zero_approx():
 			active=true
@@ -51,19 +53,25 @@ func try_grid(candidate:Dictionary)->bool:
 	emit_changed()
 	return true
 
+static func map_smooth(p:Vector2,box:Rect2,size:Vector2i,posed:PackedVector2Array)->Vector2:
+	var count:=Vector2(size)
+	var stride:=size.x+1
+	var cell:=((p-box.position)/box.size).clamp(Vector2.ZERO,Vector2.ONE)*count
+	var ij:=Vector2i(cell).min(size-Vector2i.ONE)
+	var u:=cell-Vector2(ij)
+	var i:=ij.x+ij.y*stride
+	var j:=i+stride
+	var q:Vector2
+	if u.x+u.y<=1.0:
+		q=posed[i]*(1-u.x-u.y)+posed[i+1]*u.x+posed[j]*u.y
+	else:
+		q=posed[j+1]*(u.x+u.y-1)+posed[i+1]*(1-u.y)+posed[j]*(1-u.x)
+	return q+(p-p.clamp(box.position,box.end))
+
 func map(p):
 	if not active:return p
 	if grid.get("smooth",false) and not limited:
-		var cell:Vector2=((p-field.bounds.position)/field.bounds.size).clamp(Vector2.ZERO,Vector2.ONE)*Vector2(field.cells)
-		var ij:=Vector2i(cell).min(field.cells-Vector2i.ONE)
-		var u:=cell-Vector2(ij)
-		var i:int=ij.x+ij.y*(field.cells.x+1)
-		var j:int=i+field.cells.x+1
-		var mapped:Vector2
-		if u.x+u.y<=1.0:
-			mapped=field.posed[i]*(1-u.x-u.y)+field.posed[i+1]*u.x+field.posed[j]*u.y
-		else:mapped=field.posed[j+1]*(u.x+u.y-1)+field.posed[i+1]*(1-u.y)+field.posed[j]*(1-u.x)
-		return mapped+(p-p.clamp(field.bounds.position,field.bounds.end))
+		return map_smooth(p,field.bounds,field.cells,field.posed)
 	# Continue boundary displacement outside the cage for later poses.
 	if not field.bounds.has_point(p):return p+Cage.sample(grid,p)
 	return field.map(p)
@@ -71,9 +79,40 @@ func map(p):
 # Adapted from Release01/folder.gd. Split on both axes and every triangle
 # diagonal before mapping. Opposite traversals use the same material edges.
 const Heat=preload("line_heat.gd")
+# Cache only the material subdivision of a repeated contour. Grid deltas,
+# gain and vertex positions remain live. Paths with marks, masks or a legacy
+# grid always use the general path below. The single entry is scene-local.
+var last_input:=PackedVector2Array()
+var last_bounds:=Rect2()
+var last_cells:=Vector2i()
+var split:=PackedVector2Array()
+
+func mapped_split(gain:float)->PackedVector2Array:
+	var out:=PackedVector2Array()
+	var posed:PackedVector2Array=field.posed
+	var box:Rect2=field.bounds
+	var size:Vector2i=field.cells
+	for k in split.size():
+		var p:=split[k]
+		var q:=map_smooth(p,box,size,posed)
+		if gain!=1.0:q=p.lerp(q,gain)
+		if k==split.size()-1:
+			if out.size()>1 and out[-1].distance_squared_to(q)<0.00000001:out.resize(out.size()-1)
+		elif not out.is_empty() and out[-1].distance_squared_to(q)<0.00000001:continue
+		out.append(q)
+	return out
+
 func deform(path,marks,xf:Transform2D,mask={},gain=1.0):
 	if not active or path.size()<2 or absf(xf.determinant())<0.000001:return path
-	var world=xf*path
+	var world:PackedVector2Array=xf*path
+	var cacheable=marks==null and not mask and grid.get("smooth",false) and not limited and world.size()<=4096
+	if cacheable:
+		if world==last_input and field.cells==last_cells and field.bounds==last_bounds and not split.is_empty():
+			return xf.affine_inverse()*mapped_split(gain)
+		last_input=world
+		last_cells=field.cells
+		last_bounds=field.bounds
+		split.clear()
 	var out=PackedVector2Array()
 	var ids=[]
 	var keep=marks!=null and marks.size()==path.size()
@@ -90,11 +129,13 @@ func deform(path,marks,xf:Transform2D,mask={},gain=1.0):
 		cuts.sort()
 		for t in cuts:
 			var p=world[i-1].lerp(world[i],t)
+			if cacheable:split.append(p)
 			var q=map(p)
 			if gain!=1.0 or mask:q=p.lerp(q,gain*(Heat.weight(mask,lerpf(marks[i-1],marks[i],t)) if mask and keep else 1.0))
 			if not out.is_empty() and out[-1].distance_squared_to(q)<0.00000001:continue
 			out.append(q)
 			if keep:ids.append(lerpf(marks[i-1],marks[i],t))
+	if cacheable:split.append(world[-1])
 	var last=map(world[-1])
 	if gain!=1.0 or mask:last=world[-1].lerp(last,gain*(Heat.weight(mask,marks[-1]) if mask and keep else 1.0))
 	if out.size()>1 and out[-1].distance_squared_to(last)<0.00000001:

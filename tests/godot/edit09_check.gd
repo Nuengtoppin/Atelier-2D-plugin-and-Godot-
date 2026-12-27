@@ -140,6 +140,19 @@ static func check(host):
 	for q in polygon.slice(1):motion(c,q,MOUSE_BUTTON_MASK_LEFT)
 	mouse(c,lo,MOUSE_BUTTON_LEFT,false)
 	assert(host.picking.roots.has(original) and host.picking.roots.has(copy) and host.picking.mode=="lasso")
+	var selected=host.picking.roots.duplicate()
+	mouse(c,lo,MOUSE_BUTTON_LEFT,true)
+	motion(c,hi,MOUSE_BUTTON_MASK_LEFT)
+	var escape=InputEventKey.new()
+	escape.keycode=KEY_ESCAPE
+	escape.pressed=true
+	c._gui_input(escape)
+	assert(host.picking.trace.is_empty() and host.picking.roots==selected)
+	mouse(c,hi,MOUSE_BUTTON_LEFT,false)
+	mouse(c,lo,MOUSE_BUTTON_LEFT,true)
+	motion(c,hi,MOUSE_BUTTON_MASK_LEFT)
+	motion(c,hi,0)
+	assert(host.picking.trace.is_empty() and host.picking.roots==selected)
 	assert(undo.get_version()==version)
 	print("PASS Edit09: hidden Art is not drawn or picked; locked Art remains drawn but excluded from hit test; original rectangle and lasso select both Figures without edits")
 

@@ -62,7 +62,10 @@ static func prepare(path:String,intent:String)->Dictionary:
 			# Only offer a raster route if this exact document could be rendered.
 			plan.pixels=SvgRaster.rasterize(path)
 			if plan.pixels.has("error"):
-				if plan.get("doc",{}).is_empty():return {"error":"\n".join(plan.warnings)+"\n"+plan.pixels.error}
+				if plan.get("doc",{}).is_empty():
+					var errors=plan.warnings.duplicate()
+					errors.append(plan.pixels.error)
+					return {"error":"\n".join(errors)}
 				plan.warnings.append(plan.pixels.error)
 			else:
 				plan.scale=1.0
@@ -80,10 +83,16 @@ static func prepare(path:String,intent:String)->Dictionary:
 		if not plan.has_stage:
 			if plan.symbols.is_empty():return {"error":L10n.pair("В сценах и библиотеке Animate нет поддерживаемой графики.","No supported artwork in the Animate stage or library.")}
 			plan.warnings.insert(0,L10n.pair("На сцене нет рисунка. Выберите символ из библиотеки Animate.","No artwork on stage. Choose an Animate library symbol."))
-		plan.choice=not plan.warnings.is_empty() or not plan.symbols.is_empty()
+		# Show the conversion report even when the file has no omitted features.
+		plan.choice=true
 		plan.mode="animate"
 		plan.summary=L10n.pair("Сцен %d · символов %d · %.2f кадр/с","%d scenes · %d symbols · %.2f fps")%[plan.scenes.size(),job.library.size(),job.fps]
+		plan.summary+="\n"+L10n.pair("Кадр %s px · начало (0, 0)","Stage %s px · origin (0, 0)")%job.dimensions
 		if job.markers:plan.warnings.append(L10n.pair("Пустые символы точек привязки перенесены в Marker2D.","Empty anchor symbols converted to Marker2D."))
+	elif intent=="auto" and path.get_extension().to_lower() in ["psd","psb"]:
+		return {"error":L10n.pair("Многослойный Photoshop пока не поддерживается. Экспортируйте отдельные детали в прозрачные PNG.","Layered Photoshop files are unsupported. Export individual parts as transparent PNGs.")}
+	elif intent=="auto" and path.get_extension().to_lower()=="swf":
+		return {"error":L10n.pair("Импорт SWF недоступен. Из исходного проекта экспортируйте рисунок или сохраните документ как XFL.","SWF import is unavailable. Export artwork from the source project or save the document as XFL.")}
 	elif intent=="auto" and path.get_extension().to_lower() in ["fla","xfl"]:
 		return {"error":L10n.pair("Нужен FLA в формате ZIP или распакованный XFL. В Animate сохраните копию как XFL и выберите DOMDocument.xml.","Expected a ZIP-based FLA or unpacked XFL. In Animate save a copy as XFL and choose DOMDocument.xml.")}
 	else:

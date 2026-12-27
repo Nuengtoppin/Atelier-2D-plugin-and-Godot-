@@ -17,6 +17,13 @@ var strength=SpinBox.new()
 var brush=Button.new()
 const Contour=preload("contour.gd")
 var ink=Button.new()
+var closed_ink=CheckBox.new()
+var fill_ink=CheckBox.new()
+var ink_color=ColorPickerButton.new()
+var pitch=SpinBox.new()
+var markers=CheckBox.new()
+var rebind_bar=HBoxContainer.new()
+var accept=Button.new()
 var mesh=CheckBox.new()
 var pick_decal=Button.new()
 var binding=Label.new()
@@ -69,10 +76,11 @@ func setup(plugin):
 	b.add_child(lighting)
 	spin(b,amount,L10n.t("Высота"),0,100,0)
 	spin(b,view,L10n.t("Поворот"),-100,100,0)
+	spin(b,pitch,L10n.pair("Наклон Y","Tilt Y"),-100,100,0)
 	spin(b,sx,L10n.t("Сдвиг X"),-100,100,0)
 	spin(b,sy,L10n.t("Сдвиг Y"),-100,100,0)
 	for p in [enabled,lighting]:p.toggled.connect(config)
-	for p in [amount,view]:p.value_changed.connect(config)
+	for p in [amount,view,pitch]:p.value_changed.connect(config)
 	sx.value_changed.connect(move.bind("surface_x"))
 	sy.value_changed.connect(move.bind("surface_y"))
 	var c=row()
@@ -85,9 +93,40 @@ func setup(plugin):
 	ink.tooltip_text=L10n.pair("Ведите ЛКМ внутри поверхности. Esc — выход.","Drag inside the surface. Esc exits.")
 	a.add_child(ink)
 	a.move_child(ink,1)
+	closed_ink.text=L10n.pair("Замкнуть","Close stroke")
+	closed_ink.toggled.connect(func(_on):cancel())
+	a.add_child(closed_ink)
+	a.move_child(closed_ink,2)
+	fill_ink.text=L10n.pair("Заливка","Fill")
+	fill_ink.toggled.connect(func(on):
+		ink_color.disabled=not on
+		if drag.has("screen"):cancel())
+	ink_color.color=Color("168fcb")
+	ink_color.edit_alpha=false
+	ink_color.custom_minimum_size.x=42
+	ink_color.disabled=true
+	ink_color.tooltip_text=L10n.pair("Цвет замкнутого штриха","Closed stroke fill color")
+	a.add_child(fill_ink)
+	a.move_child(fill_ink,3)
+	a.add_child(ink_color)
+	a.move_child(ink_color,4)
+	closed_ink.toggled.connect(func(on):
+		fill_ink.visible=on and closed_ink.visible
+		ink_color.visible=fill_ink.visible)
 	mesh.text=L10n.pair("Карта высоты","Height mesh")
 	mesh.toggled.connect(func(_on):host.redraw_atelier())
 	c.add_child(mesh)
+	markers.text=L10n.pair("Высоты","Heights")
+	markers.tooltip_text=L10n.pair("От синего к оранжевому — рассчитанная высота с учётом ограничения изгиба. Не меняет свет.","Blue to orange shows effective height after bend limiting. Does not affect lighting.")
+	markers.button_pressed=true
+	markers.toggled.connect(func(_on):host.redraw_atelier())
+	c.add_child(markers)
+	add_child(rebind_bar)
+	accept.text=L10n.pair("Применить перепривязку","Apply rebind")
+	accept.pressed.connect(apply_rebind)
+	rebind_bar.add_child(accept)
+	button(rebind_bar,L10n.pair("Отмена","Cancel"),func():cancel();refresh())
+	rebind_bar.hide()
 	pick_decal.text=L10n.pair("Выбрать на холсте","Pick on canvas")
 	pick_decal.toggle_mode=true
 	pick_decal.toggled.connect(func(on):
@@ -112,6 +151,11 @@ func setup(plugin):
 	spin(c,strength,L10n.t("Сила %"),1,100,25)
 	button(c,L10n.t("Сброс высоты"),reset)
 	button(c,L10n.t("Перепривязать контур"),rebind)
+	var review=Button.new()
+	review.text=L10n.pair("Проверить привязку","Preview rebind")
+	review.pressed.connect(rebind.bind(true))
+	b.add_child(review)
+	visibility_changed.connect(func():review.visible=host.edit_screen.active)
 	status.clip_text=true
 	add_child(status)
 	host.workspace.add_page(self,L10n.t("Объём"))
@@ -130,6 +174,7 @@ func close():
 	queue_free()
 
 func cancel():
+	rebind_bar.hide()
 	pick_decal.set_pressed_no_signal(false)
 	if drag.has("data") and is_instance_valid(drag.node):drag.node.relief_preview={}
 	drag={}
@@ -141,6 +186,7 @@ func sync():
 	# A deferred selection refresh can arrive one frame after entering Surface.
 	# Preserve only a live stroke on the same editable relief. sample_ink
 	# still validates the field, its stamp and the transform at each sample.
+	if drag.has("rebind") and preview_valid():return
 	if drag.has("screen") and host.edit_screen.active and host.edit_screen.mode=="surface" and ink.button_pressed:
 		if edit_scene==EditorInterface.get_edited_scene_root() and edit_choice==host.chosen and drag.node==leader and leader_writable():
 			return
@@ -234,16 +280,25 @@ func refresh():
 	enabled.disabled=data.is_empty() or (host.edit_screen.active and not leader_writable())
 	lighting.disabled=enabled.disabled
 	mesh.disabled=enabled.disabled
+	markers.disabled=enabled.disabled
 	pick_decal.disabled=enabled.disabled
 	brush.disabled=enabled.disabled or not data.get("enabled",false)
 	ink.visible=host.edit_screen.active
 	ink.disabled=brush.disabled
 	if ink.disabled:ink.set_pressed_no_signal(false)
+	closed_ink.visible=ink.button_pressed and ink.visible
+	fill_ink.visible=closed_ink.visible and closed_ink.button_pressed
+	ink_color.visible=fill_ink.visible
 	if brush.disabled:brush.button_pressed=false
 	enabled.set_pressed_no_signal(data.get("enabled",false))
 	lighting.set_pressed_no_signal(data.get("light",true))
 	amount.editable=not enabled.disabled
-	view.editable=amount.editable
+	for kind in ["view","pitch"]:
+		var box=view if kind=="view" else pitch
+		var keyed=not data.is_empty() and has_tilt_keys(kind)
+		box.editable=amount.editable and not keyed
+		box.tooltip_text=L10n.pair("Основное значение. Наклоном управляет параметр.","Base value. A parameter controls this tilt.") if keyed else ""
+	pitch.set_value_no_signal(data.get("pitch",0.0))
 	amount.set_value_no_signal(data.get("height",0))
 	view.set_value_no_signal(data.get("view",0))
 	var linked=is_instance_valid(decal) and is_instance_valid(leader) and decal.surface_target==leader
@@ -269,6 +324,8 @@ func refresh():
 		if not is_instance_valid(leader):status.text=L10n.t("Выберите явную замкнутую заливку в списке «Основа».")
 		elif not leader_writable():status.text=L10n.t("Опора или связанный рисунок защищён. Снимите замок или откройте видимость для правки.")
 		elif data and not linked and leader.surface_field().warning.is_empty():status.text=L10n.t("Выберите явный рисунок для наложения; высота и поворот меняют существующую поверхность.")
+	if drag.has("rebind"):
+		status.text=L10n.pair("Новая основа изменит проекцию всех наложений. Проверьте результат. Esc — отмена.","New rest changes all attachments. Review the projection. Esc cancels.")
 	if ink.button_pressed:status.text=L10n.pair("Ведите ЛКМ по поверхности. Отпустите для привязки. Esc — выход.","Drag on the surface. Release to attach. Esc exits.")
 	busy=false
 	host.redraw_atelier()
@@ -294,16 +351,44 @@ func create():
 	host.change(leader,"relief",leader.relief,data,L10n.t("Создать поверхность"))
 	sync()
 
-func rebind():
+func rebind(preview=false):
 	if not leader_writable() or not leader.relief:return
+	if drag:return
 	var data=Art.Relief.create(leader,shape)
-	if not data:return
+	if not data:
+		status.text=L10n.pair("Проверьте замыкание и пересечения контура.","Check closure and contour intersections.")
+		return
 	for k in ["height","view","light","enabled","stamps"]:data[k]=leader.relief[k]
-	host.change(leader,"relief",leader.relief,data,L10n.t("Перепривязать поверхность"))
+	if leader.relief.has("pitch"):data.pitch=leader.relief.pitch
+	if host.edit_screen.active and (preview or data.shape!=leader.relief.shape or data.ids!=leader.relief.ids):
+		ink.button_pressed=false
+		brush.button_pressed=false
+		cancel()
+		drag={"node":leader,"data":data,"rebind":leader.relief.duplicate(true)}
+		leader.relief_preview=data
+		rebind_bar.show()
+		refresh()
+	else:host.change(leader,"relief",leader.relief,data,L10n.t("Перепривязать поверхность"))
+
+func preview_valid():
+	return drag.has("rebind") and host.edit_screen.active and host.edit_screen.mode=="surface" and edit_scene==EditorInterface.get_edited_scene_root() and edit_choice==host.chosen and leader_writable() and drag.node==leader and leader.relief==drag.rebind and leader.relief_preview==drag.data and shape.point_ids==drag.data.ids
+
+func apply_rebind():
+	var data=drag.get("data",{})
+	var ok=preview_valid()
+	cancel()
+	if ok:host.change(leader,"relief",leader.relief,data,L10n.t("Перепривязать поверхность"))
+	refresh()
+
+func has_tilt_keys(kind):
+	return leader.parameters.values().any(func(rule):return rule.get("channels",{}).has(kind))
 
 func remove():
 	if not is_visible_in_tree() or not host.workspace.layers.pose_lock_reason().is_empty():return
 	if not leader_writable() or not leader.relief:return
+	if has_tilt_keys("view") or has_tilt_keys("pitch"):
+		status.text=L10n.pair("Сначала снимите ключи поворота и наклона опоры.","Remove the surface turn and tilt keys first.")
+		return
 	if leader.figure.find_children("*","Node2D",true,false).any(func(n):return n is Art and n.surface_target==leader and host.workspace.layers.protected(n)):return
 	var h=host.get_undo_redo()
 	h.create_action(L10n.t("Снять поверхность"),UndoRedo.MERGE_DISABLE,leader)
@@ -327,7 +412,8 @@ func config(_v):
 	if busy or not leader_writable() or not leader.relief:return
 	var data=leader.relief.duplicate(true)
 	data.height=amount.value
-	data.view=view.value
+	if view.editable:data.view=view.value
+	if pitch.editable and (pitch.value or data.has("pitch")):data.pitch=pitch.value
 	data.light=lighting.button_pressed
 	data.enabled=enabled.button_pressed
 	host.change(leader,"relief",leader.relief,data,L10n.t("Параметры поверхности"))
@@ -413,6 +499,7 @@ func ink_input(e):
 		if color.a<=0:color.a=1
 		var width=host.pen.brush[2]
 		drag={"node":leader,"field":f,"stamp":f.stamp,"xf":xf(),"color":color,"width":width if width>0 else 4.0,
+			"fill":ink_color.color if closed_ink.button_pressed and fill_ink.button_pressed else Color.TRANSPARENT,
 			"points":PackedVector2Array(),"screen":PackedVector2Array(),"end":false}
 		sample_ink(e.position)
 	elif drag:
@@ -420,12 +507,19 @@ func ink_input(e):
 		if drag and drag.points.size()>1:
 			var stroke=drag
 			cancel()
+			if closed_ink.button_pressed:
+				if stroke.points[0].is_equal_approx(stroke.points[-1]):stroke.points.resize(stroke.points.size()-1)
+				if stroke.end or not can_close(stroke.points):
+					status.text=L10n.pair("Нужен простой контур целиком внутри опоры. Штрих не добавлен.","Draw a simple loop inside the surface. Stroke not added.")
+					return true
+				stroke.points.append(stroke.points[0])
 			var layer=host.item("Ink",null,true)
 			layer.transform=leader.transform
 			layer.z_index=leader.z_index
 			layer.surface_target=leader
 			var path=Contour.fresh({})
-			path.fill=Color.TRANSPARENT
+			path.closed=closed_ink.button_pressed
+			path.fill=stroke.fill
 			path.stroke=stroke.color
 			path.width=stroke.width
 			for p in stroke.points:path.curve.add_point(p)
@@ -436,6 +530,13 @@ func ink_input(e):
 			sync()
 		else:cancel()
 	return true
+
+func can_close(points:PackedVector2Array)->bool:
+	if points.size()<3 or not Art.Relief.simple(points):return false
+	if Geometry2D.triangulate_polygon(points).is_empty():return false
+	var loop=points.duplicate()
+	loop.append(points[0])
+	return Geometry2D.clip_polyline_with_polygon(loop,leader.relief.loop).is_empty()
 
 # Sample in the posed mesh, store in the original silhouette. Stop at the
 # first exit so a stroke cannot bridge a gap in a concave shape.
@@ -463,6 +564,13 @@ func sample_ink(pos,finish=false):
 	host.redraw_atelier()
 
 func input(e):
+	if drag.has("rebind"):
+		if not preview_valid() or (e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE) or (e is InputEventMouseButton and e.pressed and e.button_index==2):
+			cancel()
+			refresh()
+			return true
+		return e is InputEventMouse
+	if e is InputEventMouse and not host.effect_context.overlay_visible():return false
 	if ink.button_pressed:return ink_input(e)
 	if pick_decal.button_pressed:
 		if (e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE) or not leader_writable():
@@ -502,9 +610,11 @@ func input(e):
 	return false
 
 func draw(overlay):
+	if not host.effect_context.overlay_visible():return
 	if ink.button_pressed and drag.has("screen") and drag.screen.size()>1:
 		# Ink samples use the camera at press. Display them in the live view.
 		var view=overlay.gesture_view() if overlay.has_method("gesture_view") else Transform2D.IDENTITY
+		if closed_ink.button_pressed:overlay.draw_dashed_line(view*drag.screen[-1],view*drag.screen[0],drag.color,1.5,5)
 		overlay.draw_polyline(view*drag.screen,drag.color,maxf(1,drag.width*(view*drag.xf).x.length()),true)
 	if host.edit_screen.active and is_visible_in_tree() and is_instance_valid(leader) and leader.is_visible_in_tree() and not host.workspace.layers.protected(leader) and is_instance_valid(shape) and leader.document.get("shapes",[]).has(shape):
 		var path=host.canvas_for(leader)*shape.matrix*leader.contour(shape)
@@ -514,7 +624,7 @@ func draw(overlay):
 				if not s.curve:continue
 				path=host.canvas_for(decal)*s.matrix*decal.contour(s)
 				if path.size()>1:overlay.draw_polyline(path,Color("fdb95d",0.7),1.5,true)
-	if not active() and not (mesh.button_pressed and leader_writable() and leader.relief):return
+	if not active() and not ((mesh.button_pressed or markers.button_pressed) and leader_writable() and leader.relief):return
 	var f=leader.surface_field()
 	if not f.prepare(leader):return
 	var transform=xf()
@@ -533,9 +643,12 @@ func draw(overlay):
 				lines.append(transform*f.field.posed[a])
 				lines.append(transform*f.field.posed[b])
 		if lines.size():overlay.draw_multiline(lines,Color("62dcea",0.32),1.0,true)
-	for i in f.field.rest.size():
-		if f.profile[i]>0:
-			overlay.draw_circle(transform*f.field.posed[i],2.7,Color("3ad6f8").lerp(Color("ff7e35"),f.field.heat[i]))
+	if markers.button_pressed:
+		var extent=maxf(0.001,minf(f.field.bounds.size.x,f.field.bounds.size.y)*0.26)
+		for i in f.field.rest.size():
+			if f.profile[i]>0:
+				var height=clampf(f.z[i]*f.gain/extent,0,1)
+				overlay.draw_circle(transform*f.field.posed[i],2.7,Color("3ad6f8").lerp(Color("ff7e35"),height))
 	if cursor.is_finite():overlay.draw_arc(cursor,radius.value,0,TAU,48,Color.WHITE,1.3,true)
 
 func pick_at(pos):

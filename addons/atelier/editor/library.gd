@@ -41,6 +41,14 @@ var pending=false
 var generation=0
 var fallback
 var thumbnails={}
+# Scene artwork only. Do not keep documents or source nodes alive via the cache.
+const MAX_ICONS=96
+var icon_cache={}
+var icon_view:SubViewport
+var icon_art
+var icon_busy=false
+var icon_timer=Timer.new()
+
 var symbol_button=Button.new()
 var detach=Button.new()
 var copy_template=Button.new()
@@ -171,6 +179,12 @@ func setup(plugin,ui):
 	drop.hide()
 	fallback=ui.icon("Curve2D")
 	host.add_dock(dock)
+	if DisplayServer.get_name()!="headless":
+		icon_timer.wait_time=0.18
+		icon_timer.timeout.connect(update_icons)
+		dock.add_child(icon_timer)
+		icon_timer.start()
+	else:icon_timer.free()
 	EditorInterface.get_resource_filesystem().filesystem_changed.connect(scan)
 	scan()
 	
@@ -218,7 +232,7 @@ func collect(dir):
 
 func rebuild():
 	pending=false
-	if not is_instance_valid(list):return
+	if not is_instance_valid(host) or not is_instance_valid(list):return
 	var previous=list.get_item_metadata(list.get_selected_items()[0]) if list.is_anything_selected() else null
 	generation+=1
 	list.clear()
@@ -243,7 +257,6 @@ func rebuild():
 		if scene:
 			for n in scene.find_children("*","Node2D",true,false):
 				if n is Art and n.owner==scene and not SceneLink.root(n,scene) and (source.selected==1 or (n.symbol and n.symbol_master)):items.append(n)
-	var keep={}
 	for entry in items:
 		var file=entry is String
 		var path=entry if file else str(scene.get_path_to(entry))
@@ -265,17 +278,12 @@ func rebuild():
 			elif not row.get("preview",""):path+=" · "+L10n.pair("нет видимой графики в первом кадре","no visible artwork on frame one")
 		elif entry is ImageLayer:
 			if entry.source and entry.source.texture:list.set_item_icon(i,entry.source.texture)
-		elif not file:
-			var key=[]
-			for shape in entry.document.shapes:key.append(shape.get_instance_id())
-			if not thumbnails.has(key):thumbnails[key]=thumbnail(entry)
-			keep[key]=thumbnails[key]
-			list.set_item_icon(i,keep[key])
 		list.set_item_tooltip(i,path)
 		list.set_item_metadata(i,entry)
 		if file and source.selected in [0,3] and DisplayServer.get_name()!="headless":EditorInterface.get_resource_previewer().queue_resource_preview(path,self,"preview",[generation,i])
 		if is_same(entry,previous):list.select(i)
-	thumbnails=keep
+	thumbnails.clear()
+	if DisplayServer.get_name()!="headless":update_icons.call_deferred()
 	if not list.is_anything_selected() and list.item_count:list.select(0)
 	info.text=(L10n.t("%d объектов") % list.item_count) if list.item_count else (L10n.t("Нет совпадений") if search.text else L10n.t("Папка пуста"))
 	explain.text=[
@@ -295,25 +303,66 @@ func rebuild():
 	explain.tooltip_text=explain.text
 	update_state()
 
-func thumbnail(art):
-	var box=null
-	var paths=""
+func thumbnail_key(art):
+	var revision=[art.preserve_stroke_width,art.edge_smoothing]
 	for s in art.document.shapes:
-		if not s.curve or s.curve.point_count<2:continue
-		var coords=PackedStringArray()
-		for p in s.curve.get_baked_points():
-			var q=s.matrix*p
-			box=Rect2(q,Vector2.ZERO) if box==null else box.expand(q)
-			coords.append("%f,%f"%[q.x,q.y])
-		var d="M"+" L".join(coords)+(" Z" if s.closed else "")
-		paths+='<path d="%s" fill="#%s" fill-opacity="%f" stroke="#%s" stroke-opacity="%f" stroke-width="%f"/>'%[d,s.fill.to_html(false),s.fill.a,s.stroke.to_html(false),s.stroke.a,s.width]
-	if box==null:return fallback
-	var edge=maxf(1, maxf(box.size.x,box.size.y)*1.2)
-	var p=box.get_center()-Vector2.ONE*edge*0.5
-	var svg='<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="%f %f %f %f">%s</svg>'%[p.x,p.y,edge,edge,paths]
-	var img=Image.new()
-	if img.load_svg_from_string(svg)!=OK:return fallback
-	return ImageTexture.create_from_image(img)
+		revision.append([s.svg_id,s.matrix,s.closed,s.fill,s.stroke,s.width,s.width_profile,s.point_ids,s.curve_smoothing,s.compound_owner,s.compound_closed,s.even_odd,hash(s.png)])
+		for paint in [s.fill_gradient,s.stroke_gradient]:
+			revision.append(paint.signature() if paint else null)
+		for curve in [s.curve]+Array(s.compound_curves):
+			if curve:revision.append(curve.get("_data"))
+	return Vector2i(art.get_instance_id() & 0x7fffffff,hash(revision))
+
+func update_icons():
+	if icon_busy or not is_instance_valid(host) or not is_instance_valid(list) or not list.is_visible_in_tree() or source.selected not in [1,2]:return
+	var visible_rect=Rect2(Vector2.ZERO,list.size)
+	for i in list.item_count:
+		var entry=list.get_item_metadata(i)
+		if typeof(entry)!=TYPE_OBJECT or not is_instance_valid(entry) or not entry is Art or entry is ImageLayer:continue
+		var rect=list.get_item_rect(i)
+		rect.position.y-=list.get_v_scroll_bar().value
+		if not rect.intersects(visible_rect):
+			if list.get_item_icon(i)!=fallback:list.set_item_icon(i,fallback)
+			continue
+		var key=thumbnail_key(entry)
+		if icon_cache.has(key):
+			if list.get_item_icon(i)!=icon_cache[key]:list.set_item_icon(i,icon_cache[key])
+			continue
+		var box=host.frame.geometry_bounds(entry,false,true)
+		if box==null:continue
+		# Serialize requests through one isolated, transparent 96px viewport.
+		# A transient Art renders rest geometry using the same native draw path.
+		if not is_instance_valid(icon_view):
+			icon_view=SubViewport.new()
+			icon_view.size=Vector2i(96,96)
+			icon_view.transparent_bg=true
+			icon_view.disable_3d=true
+			icon_view.gui_disable_input=true
+			icon_view.render_target_update_mode=SubViewport.UPDATE_DISABLED
+			dock.add_child(icon_view)
+			icon_art=Art.new()
+			icon_view.add_child(icon_art)
+		var scale_factor=84.0/maxf(1.0,maxf(box.size.x,box.size.y))
+		icon_view.canvas_transform=Transform2D(0,Vector2.ONE*scale_factor,0,Vector2(48,48)-box.get_center()*scale_factor)
+		icon_art.preserve_stroke_width=entry.preserve_stroke_width
+		icon_art.edge_smoothing=entry.edge_smoothing
+		icon_art.document={"shapes":entry.document.shapes.map(func(s):return s.duplicate())}
+		icon_view.render_target_update_mode=SubViewport.UPDATE_ONCE
+		icon_busy=true
+		RenderingServer.frame_post_draw.connect(icon_ready.bind(key,i,generation),CONNECT_ONE_SHOT)
+		return
+
+func icon_ready(key,index,version):
+	icon_busy=false
+	if not is_instance_valid(host) or not is_instance_valid(icon_view) or not is_instance_valid(list):return
+	var img=icon_view.get_texture().get_image()
+	icon_art.document={"shapes":[]}
+	if not img or img.is_empty():return
+	preload("artwork_output.gd").straight_alpha(img)
+	if icon_cache.size()>=MAX_ICONS:icon_cache.erase(icon_cache.keys()[0])
+	icon_cache[key]=ImageTexture.create_from_image(img)
+	if generation==version and index<list.item_count:list.set_item_icon(index,icon_cache[key])
+	update_icons.call_deferred()
 
 func preview(path,texture,_small,data):
 	if is_instance_valid(list) and texture and generation==data[0] and list.get_item_metadata(data[1])==path:
@@ -436,6 +485,7 @@ func update_state():
 	context.tooltip_text=L10n.pair("Выделение · ","Selection · ")+str(art.name) if context.visible else ""
 
 func sync():
+	if not is_instance_valid(host):return
 	if refresh_catalog():
 		rebuild()
 		return
@@ -597,6 +647,8 @@ func close():
 	drop.queue_free()
 	EditorInterface.get_resource_filesystem().filesystem_changed.disconnect(scan)
 	host.remove_dock(dock)
+	host=null
+	generation+=1
 	dock.queue_free()
 
 

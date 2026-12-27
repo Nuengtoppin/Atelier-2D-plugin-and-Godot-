@@ -41,6 +41,9 @@ $Godot=(Get-Command $Godot -ErrorAction Stop).Source
 $logDir=Join-Path $ProjectDir 'tests\proof\qa07'
 New-Item -ItemType Directory -Path $logDir -Force | Out-Null
 $results=[System.Collections.Generic.List[object]]::new()
+. (Join-Path $PSScriptRoot 'AtelierQAProfile.ps1')
+$qaProfile = Enter-AtelierQAProfile
+try {
 function Check([string]$Name,[string[]]$Arguments,[int]$Minimum=1,[int]$ExpectedSkips=0){
   $file=Join-Path $logDir ($Name+'.log')
   # The editor writes test scenes/fixtures to tests/proof/; run this on a test copy.
@@ -172,9 +175,30 @@ Editor 'Sleeve07' '--sleeve07-check' 13 1200 0 'res://Workshop.tscn' $false
 Runtime 'SleeveRuntime07' 'sleeve07_runtime_check.gd' 4 1000
 Editor 'Edit09' '--edit09-check' 10 1400 0 'res://examples/Sleeve/SleeveStudio07.tscn' $false
 Editor 'Edit10Rig' '--edit10-rig-check' 8 1400 0 'res://Workshop.tscn' $false
+Editor 'RevisionEffectsRig' '--revision-b-check' 16 1400 0 'res://Workshop.tscn' $false
+Runtime 'WarpLinksB2' 'warp_links_b2_runtime.gd' 1
+Editor 'BezierWarp' '--bezier-warp-check' 3 460 0 'res://Workshop.tscn' $false
+Runtime 'BezierWarpRuntime' 'bezier_warp_runtime.gd' 3
+Editor 'TemperatureB2' '--temperature-b2-check' 2 1400 0 'res://Workshop.tscn' $false
+Runtime 'TemperatureB2Runtime' 'temperature_b2_runtime.gd' 4 600
+Editor 'RevisionMotionReport' '--revision-c-motion-report-check' 5 1200 0 'res://examples/Look/Studio.tscn' $false
+Editor 'BehaviorPresetEditor' '--behavior-preset-editor-check' 2 1400 0 'res://examples/Look/Studio.tscn' $false
+Runtime 'BehaviorPresetRuntime' 'behavior_preset_runtime_check.gd' 10 1200
+Editor 'TimelineFinish' '--timeline-finish-check' 4 1400 0 'res://examples/Look/Studio.tscn' $false
+Runtime 'TimelineFinishRuntime' 'timeline_finish_runtime_check.gd' 2 300
+Editor 'TimelineMultiTrack' '--timeline-multi-track-check' 1 1400 0 'res://examples/Look/Studio.tscn' $false
+Editor 'TimelineGroupClipboard' '--timeline-group-clipboard-check' 4 1400 0 'res://examples/Look/Studio.tscn' $false
+Runtime 'TimelineGroupClipboardRuntime' 'timeline_group_clipboard_runtime_check.gd' 1 300
+Editor 'XYAutoKey' '--xy-auto-key-editor-check' 1 1200 0 'res://examples/Look/Studio.tscn' $false
+Editor 'RevisionImportReport' '--revision-c-import-report-check' 5 1400 0 'res://Workshop.tscn' $false
+Runtime 'RevisionMixedImportRuntime' 'revision_c_import_runtime_check.gd' 1 300
+Editor 'RevisionWorkspace' '--revision-qa-workspace-check' 3 1200 0 'res://Workshop.tscn' $false
 Editor 'CanvasNavigation' '--canvas-navigation-check' 5 1200 0 'res://Workshop.tscn' $false
 Editor 'DrawingHierarchy' '--drawing-hierarchy-check' 6 1200 0 'res://Workshop.tscn' $false
 Check 'DrawingPrefs' @('--editor','res://Workshop.tscn','--quit-after','650','--','--drawing-hierarchy-check','--reopen') 1
+Editor 'CommonTools' '--common-tools-check' 6 1600 0 'res://Workshop.tscn' $false
+Editor 'Pencil' '--pencil-check' 6 1200 0 'res://Workshop.tscn' $false
+Runtime 'PencilRuntime' 'pencil_runtime.gd' 1
 Editor 'CurveUX' '--curve-ux-check' 8 1000 0 'res://Workshop.tscn' $false
 Runtime 'CurveUXRuntime' 'curve_ux_runtime.gd' 3
 Editor 'Edit11Curves' '--edit11-curve-check' 7 1400 0 'res://Workshop.tscn'
@@ -184,6 +208,8 @@ Editor 'Edit12Deform' '--edit12-deform-check' 6 1400 0 'res://Workshop.tscn'
 Editor 'Edit13Links' '--edit13-links-check' 14 1400 0 'res://Workshop.tscn'
 Editor 'Edit14Surface' '--edit14-surface-check' 9 1400 0 'res://Workshop.tscn'
 Runtime 'SeamSurfaceRuntime' 'seam_surface_runtime.gd' 3
+Editor 'SurfaceXYFill' '--surface-xy-fill-check' 3 350 0 'res://Workshop.tscn' $false
+Runtime 'SurfaceXYFillRuntime' 'surface_xy_fill_runtime.gd' 1
 Editor 'Edit14Globe' '--edit14-globe-check' 2 1400 0 'res://examples/Studies/GlobeXY.tscn'
 Editor 'Edit15Keys' '--edit15-keys-check' 6 1600 0 'res://Workshop.tscn'
 Runtime 'Edit15Runtime' 'edit15_keys_runtime_check.gd' 4
@@ -229,3 +255,6 @@ if(!$SkipPython){
   } else {Write-Host 'SKIP Python bridge tests (optional Python executable or tests missing)'}
 }
 if($results|Where-Object {!$_.OK}){throw 'One or more Godot suites failed — see Summary.json and suite logs.'}
+} finally {
+    Restore-AtelierQAProfile $qaProfile
+}

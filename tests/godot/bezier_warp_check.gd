@@ -1,0 +1,190 @@
+@tool
+extends RefCounted
+const UI=preload("edit20_palette_check.gd")
+const I=preload("edit09_check.gd")
+const R=preload("edit10_rig_check.gd")
+const D=preload("edit12_deform_check.gd")
+const Links=preload("edit13_links_check.gd")
+const Pick=preload("effect_context_check.gd")
+const B=preload("revision_b_check.gd")
+const Probe=preload("bezier_warp_runtime.gd")
+
+static func check(h):
+	var tree=h.get_tree()
+	for i in 300:
+		await tree.process_frame
+		if EditorInterface.get_edited_scene_root()!=null:break
+	await UI.frames(tree,60)
+	var root=EditorInterface.get_edited_scene_root()
+	assert(root.scene_file_path=="res://Workshop.tscn" and not root.get_child_count())
+	tree.root.size=Vector2i(1920,1080)
+	EditorInterface.set_main_screen_editor("Edit")
+	await UI.frames(tree,22)
+	var w=h.edit_screen
+	var canvas=w.canvas
+	var ctx=h.effect_context
+	var undo=h.get_undo_redo().get_history_undo_redo(h.get_undo_redo().get_object_history_id(root))
+	w.create_figure.pressed.emit()
+	var fig=h.rig.root
+	var xf=h.canvas_for(fig)
+	w.draw_buttons.rectangle.pressed.emit()
+	D.drag(canvas,xf*Vector2(240,210),xf*Vector2(610,410))
+	var a=h.chosen
+	w.choose("pick")
+	h.focus(fig)
+	w.draw_buttons.ellipse.pressed.emit()
+	D.drag(canvas,xf*Vector2(350,211),xf*Vector2(430,285))
+	var b=h.chosen
+	var s=a.document.shapes[0]
+	var e=b.document.shapes[0]
+	var ids=[s.point_ids.duplicate(),e.point_ids.duplicate()]
+	w.choose("nodes")
+	await UI.frames(tree)
+	Links.point_menu(h,3,31)
+	var edge=Links.candidate(h.nodes,a)
+	var dest=edge.path[0].lerp(edge.path[1],0.4)
+	Links.drag(canvas,h.nodes.matrix()*e.curve.get_point_position(3),dest)
+	assert(b.slide_guide==a and b.effects.slide.index==3)
+	var link=b.effects.duplicate(true)
+	w.choose("pick")
+	h.picking.select_nodes([a,b])
+	w.modes.warp.pressed.emit()
+	await UI.frames(tree)
+	var wt=h.warp_tool
+	var warp=a.warp
+	assert(warp and b.warp==warp)
+	var p=wt.points()[4]
+	D.drag(canvas,p,p+Vector2(2,1))
+	var base=warp.grid.duplicate(true)
+	w.choose("pick")
+	h.picking.select_nodes([a,b])
+	w.choose("group_keys")
+	var g=h.group_keys
+	Pick.choose(g.source,g.source.item_count-1)
+	g.title.text="Bend"
+	g.begin_button.pressed.emit()
+	assert(g.active)
+	var control=g.bone
+	g.pose_slider.value=100
+	for art in [a,b]:
+		for i in g.channel_target.item_count:
+			if g.channel_target.get_item_metadata(i)==art:Pick.choose(g.channel_target,i);break
+		for i in g.channel_kind.item_count:
+			if g.channel_kind.get_item_metadata(i)=="warp":Pick.choose(g.channel_kind,i);break
+		g.channel_value.value=20
+		g.channel_apply.pressed.emit()
+		assert(g.channel_drafts[art].warp==20)
+	g.commit_button.pressed.emit()
+	g.finish_button.pressed.emit()
+	var keys=a.parameters.duplicate(true)
+	control.value=0
+	w.choose("pick")
+	h.picking.select_nodes([a,b])
+	w.modes.warp.pressed.emit()
+	await UI.frames(tree)
+	assert(warp.grid==base and not wt.cubic.disabled)
+	await UI.click_button(tree,wt.cubic)
+	assert(wt.cubic.button_pressed and warp.grid==base)
+	var original=a.contour(s)
+	var ellipse=b.contour(e)
+	var pts=wt.cubic_points()
+	p=pts[1]
+	var q=p+Vector2(10,-87)
+	D.mouse(canvas,p,true)
+	I.motion(canvas,q,1)
+	assert(wt.index==1 and warp.grid.has("bezier_v1") and a.contour(s)!=original)
+	assert(wt.cubic_points()[0]==pts[0] and wt.cubic_points()[11]==pts[11])
+	assert(ctx.finish_context(true) and warp.grid==base)
+	w.modes.warp.pressed.emit()
+	await UI.frames(tree)
+	if not wt.cubic.button_pressed:await UI.click_button(tree,wt.cubic)
+	p=wt.cubic_points()[1]
+	D.mouse(canvas,p,true)
+	var times=[]
+	var frames=[]
+	var last=0
+	for i in range(1,25):
+		var start=Time.get_ticks_usec()
+		I.motion(canvas,p.lerp(q,i/24.0),1)
+		times.append(Time.get_ticks_usec()-start)
+		if DisplayServer.get_name()!="headless":
+			await RenderingServer.frame_post_draw
+			var now=Time.get_ticks_usec()
+			if i>4:frames.append(now-last)
+			last=now
+	if frames:
+		frames.sort()
+		print("PROFILE Bezier drag frame us median/p95 ",frames[9],"/",frames[18])
+		tree.root.get_texture().get_image().save_png("res://tests/proof/BezierDrag.png")
+	D.mouse(canvas,q,false)
+	times.sort()
+	print("PROFILE Bezier input us median/p95 ",times[11],"/",times[22])
+	var grid=warp.grid.duplicate(true)
+	assert(grid.delta==base.delta and grid.bezier_v1.size()==12 and warp.field.cells==Vector2i(64,64))
+	assert(not warp.limited and a.contour(s)!=original and b.contour(e)!=ellipse)
+	assert(wt.cubic_points()[0]==pts[0] and wt.cubic_points()[11]==pts[11])
+	assert(wt.cubic_points()[1].distance_to(q)<0.01)
+	var mid=grid.box.position+Vector2(grid.box.size.x/2,0)
+	assert(warp.map(mid).distance_to(mid+grid.bezier_v1[1]*0.375)<0.001)
+	for i in 257:
+		var u=i/256.0
+		var edge_point=grid.box.position+Vector2(grid.box.size.x*u,0)
+		var expected=edge_point+grid.bezier_v1[1]*(3*u*(1-u)*(1-u))
+		assert(warp.map(edge_point).distance_to(expected)<0.045)
+	assert(ctx.finish_context(false))
+	undo.undo()
+	assert(warp.grid==base)
+	undo.redo()
+	assert(warp.grid==grid)
+	print("PASS Bezier real control, independent tangent, live path, Cancel, Done, Undo and Redo")
+	ctx.show()
+	await UI.frames(tree)
+	ctx.refresh()
+	B.find(ctx,"warp").select(0)
+	ctx.effects.tree.item_activated.emit()
+	await UI.frames(tree)
+	assert(w.mode=="warp" and wt.cubic.button_pressed)
+	p=wt.cubic_points()[0]
+	var adjacent=wt.cubic_points()[1]
+	D.drag(canvas,p,p+Vector2(11,5))
+	assert(wt.cubic_points()[1].distance_to(adjacent+Vector2(11,5))<0.01)
+	undo.undo()
+	assert(warp.grid==grid)
+	p=wt.cubic_points()[1]
+	D.mouse(canvas,p,true)
+	I.motion(canvas,p+Vector2(0,2200),1)
+	assert(not warp.limited and wt.cubic_points()[1].distance_to(p)<2100)
+	R.key(canvas,KEY_ESCAPE)
+	assert(warp.grid==grid)
+	await UI.click_button(tree,wt.clear_cubic)
+	assert(warp.grid==base and a.contour(s)==original)
+	undo.undo()
+	assert(warp.grid==grid and wt.cubic.button_pressed)
+	assert(ids==[s.point_ids,e.point_ids] and b.effects==link and a.parameters==keys)
+	print("PASS Bezier reopen from Effects, anchor carries tangents, fold guard, Escape, remove preserving base and key")
+	w.choose("pick")
+	var proof={"a":root.get_path_to(a),"b":root.get_path_to(b),"control":root.get_path_to(control),"ids":ids,"cases":{}}
+	for value in [0,50,100]:
+		control.value=value
+		await UI.frames(tree,4)
+		a.refresh_values()
+		b.refresh_values()
+		assert(absf(a.parameter_value("warp",100)-(100-value*0.8))<0.001)
+		assert(Probe.gap(b)<0.01,str([value,Probe.gap(b)]))
+		proof.cases[value]=[a.contour(s),b.contour(e)]
+		if value:
+			var pack=PackedScene.new()
+			assert(pack.pack(root)==OK)
+			assert(ResourceSaver.save(pack,"res://tests/proof/Bezier%d.tscn"%value)==OK)
+	control.value=0
+	EditorInterface.save_scene_as(Probe.FILE,false)
+	var file=FileAccess.open(Probe.DATA,FileAccess.WRITE)
+	file.store_var(proof)
+	file.close()
+	var inst=ResourceLoader.load(Probe.FILE,"PackedScene",ResourceLoader.CACHE_MODE_IGNORE).instantiate()
+	tree.root.add_child(inst)
+	assert(inst.get_node(proof.a).warp!=warp)
+	assert(inst.get_node(proof.a).warp==inst.get_node(proof.b).warp)
+	assert(inst.get_node(proof.a).warp.grid.has("bezier_v1"))
+	inst.free()
+	print("PASS Bezier save, reload shared field, material IDs, link and existing Warp property key")

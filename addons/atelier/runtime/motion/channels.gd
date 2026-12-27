@@ -9,6 +9,7 @@ const Layer=preload("../layer.gd")
 const Art=preload("../art.gd")
 static var NAMES={"drawing":L10n.t("Рисунок"),"rotation":L10n.t("Поворот °"),"x":"X","y":"Y","sx":L10n.t("Масштаб X"),"sy":L10n.t("Масштаб Y"),"visible":L10n.t("Видимость"),"alpha":L10n.t("Альфа %"),"color":L10n.t("Цвет"),"parameter":L10n.t("Параметр"),"event":L10n.t("Событие"),"audio":L10n.t("Звук")}
 const DISCRETE=["drawing","visible","event","audio"]
+const CONTINUOUS=["parameter","x","y","sx","sy","rotation","alpha","color"]
 var rest={}
 var masked={}
 var bindings=[]
@@ -43,8 +44,8 @@ static func sample(track,t):
 	if i==times.size() or track.kind in DISCRETE:return keys[a]
 	var u=clampf(inverse_lerp(a,times[i],t),0,1)
 	u=fraction(track.get("transitions",{}).get(a,"linear"),u)
-	# Hand-authored parameter tracks may mix integral endpoints and a fractional rest.
-	if track.kind=="parameter":return lerpf(float(keys[a]),float(keys[times[i]]),u)
+	# Imported and hand-authored numeric keys may mix integers and floats.
+	if track.kind in CONTINUOUS and track.kind!="color":return lerpf(float(keys[a]),float(keys[times[i]]),u)
 	return lerp(keys[a],keys[times[i]],u)
 
 func remember(n):
@@ -117,14 +118,36 @@ func sound(pair,t,clock):
 		p.stop()
 		pair[1]=null
 		return
-	if pair[1]==offset and previous<=clock.time and p.pitch_scale==clock.speed:return
+	if pair[1]==offset and previous<=clock.time and not clock.get("preview_wrapped",false) and p.pitch_scale==clock.speed:return
 	p.stop()
 	pair[1]=offset
 	p.stream=t["keys"][offset]
 	p.pitch_scale=clock.speed
 	if clock.time-offset<p.stream.get_length():p.play(clock.time-offset)
 
-func apply_clock(clock,advance=false,local_times={}):
+func parameter_sample(node, time: float, local_times: Dictionary):
+	for index in range(bindings.size()-1,-1,-1):
+		var pair=bindings[index]
+		if pair[0]==node and pair[1].kind=="parameter":
+			var track=pair[1]
+			return value_at(node,track,local_times.get(Actions.channel_id(track),time))
+	return null
+
+func value_at(node, track, at):
+	var value=sample(track,at)
+	if value!=null:return value
+	match track.kind:
+		"parameter":return rest[node][0]
+		"x":return rest[node][0].origin.x
+		"y":return rest[node][0].origin.y
+		"sx":return rest[node][0].get_scale().x
+		"sy":return rest[node][0].get_scale().y
+		"rotation":return rad_to_deg(rest[node][0].get_rotation())
+		"alpha":return rest[node][1].a*100.0
+		"color":return rest[node][1]
+	return null
+
+func apply_clock(clock,advance=false,local_times={},parameter_values={},channel_returns={}):
 	var signals=[]
 	var hidden=[]
 	unmask()
@@ -139,25 +162,37 @@ func apply_clock(clock,advance=false,local_times={}):
 			if advance and clock.speed>0:
 				var times=t["keys"].keys()
 				times.sort()
-				for k in times:
-					if (previous<k and k<=clock.time) or (clock.time<previous and (k>previous or k<=clock.time)):
-						signals.append(t["keys"][k])
+				if clock.has("preview_range"):
+					var bounds: Vector2=clock.preview_range
+					if clock.get("preview_wrapped",false):
+						for k in times:
+							if k>=bounds.x and k>previous and k<bounds.y:signals.append(t["keys"][k])
+					var from=previous if not clock.get("preview_wrapped",false) else -1.0
+					for k in times:
+						if k>=bounds.x and k>from and k<=clock.time and (k<bounds.y or not clock.loop):
+							signals.append(t["keys"][k])
+				else:
+					for k in times:
+						if (previous<k and k<=clock.time) or (clock.time<previous and (k>previous or k<=clock.time)):
+							signals.append(t["keys"][k])
 			continue
-		var v=sample(t,local_times.get(Actions.channel_id(t),clock.time))
-		if t.kind=="parameter":
-			n.value=rest[n][0] if v==null else v
+		if t.kind=="parameter" and parameter_values.has(n):
+			n.value=parameter_values[n]
 			continue
-		var base=rest[n][0] if rest.has(n) else Transform2D.IDENTITY
+		var id=Actions.channel_id(t)
+		var v=value_at(n,t,local_times.get(id,clock.time))
+		if channel_returns.has(id):
+			var transition=channel_returns[id]
+			v=lerp(transition[0],v,transition[1]) if v is Color else lerpf(transition[0],v,transition[1])
 		match t.kind:
-			"x":n.position.x=base.origin.x if v==null else v
-			"y":n.position.y=base.origin.y if v==null else v
-			"sx":n.scale.x=base.get_scale().x if v==null else v
-			"sy":n.scale.y=base.get_scale().y if v==null else v
-			"rotation":n.rotation=base.get_rotation() if v==null else deg_to_rad(v)
-			"alpha":n.modulate.a=rest[n][1].a if v==null else v*0.01
-			"color":
-				var c=rest[n][1] if v==null else v
-				n.modulate=Color(c,n.modulate.a)
+			"parameter":n.value=v
+			"x":n.position.x=v
+			"y":n.position.y=v
+			"sx":n.scale.x=v
+			"sy":n.scale.y=v
+			"rotation":n.rotation=deg_to_rad(v)
+			"alpha":n.modulate.a=v*0.01
+			"color":n.modulate=Color(v,n.modulate.a)
 			"visible":
 				if v==false:hidden.append(n)
 			"drawing":

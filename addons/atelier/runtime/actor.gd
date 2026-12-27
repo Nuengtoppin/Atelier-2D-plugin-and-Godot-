@@ -12,6 +12,10 @@ signal marker_reached(label)
 @export var repeat_base:bool=true
 @export_storage var initial:Dictionary={}
 const Param=preload("parameter.gd")
+const Preset=preload("motion/behavior_preset.gd")
+@export var use_figure_behaviors=true
+@export var behavior_presets:Array[Preset]=[]
+@export var behavior_seed_offset: int=0
 @export_storage var native_parameters=false
 var motion
 var last_error=""
@@ -34,6 +38,13 @@ func _ready():
 		push_warning(last_error)
 		return
 	last_error=motion.message
+	var selected_presets=motion.behavior_presets if use_figure_behaviors else behavior_presets
+	if not selected_presets.is_empty():
+		motion.configure_behaviors(selected_presets,behavior_seed_offset)
+		for issue in motion.behavior.scheduler.errors:
+			last_error+="\n"+issue
+	if motion.auto_motors and not motion.motors.is_empty():
+		motion.run_motors(true)
 	if last_error!="":push_warning(last_error)
 	for id in initial:
 		if initial[id].get("play_on_start",false):play_action(id)
@@ -49,13 +60,31 @@ func set_parameter(id:String,value:float)->bool:
 	return is_instance_valid(motion) and motion.set_parameter(id,value)
 
 func get_parameter(id:String):
-	return motion.actions.value(id) if is_instance_valid(motion) else null
+	if not is_instance_valid(motion):return null
+	if motion.actions.definitions.has(id):return motion.actions.value(id)
+	var node=motion.shared_target(id)
+	return node.value if is_instance_valid(node) else null
 
-func release_parameter(id:String)->bool:
-	return is_instance_valid(motion) and motion.release_parameter(id)
+func play_behavior(id:String) -> bool:
+	return is_instance_valid(motion) and motion.play_behavior(id)
 
-func play_action(id:String,rate:float=1.0,loop:bool=false)->bool:
-	return is_instance_valid(motion) and motion.play_action(id,rate,loop)
+func release_behavior(id:String, seconds: float=0.0) -> bool:
+	return is_instance_valid(motion) and motion.release_behavior(id,seconds)
+
+func trigger_behavior(event:String) -> bool:
+	return is_instance_valid(motion) and motion.trigger_behavior(event)
+
+func behavior_status() -> Dictionary:
+	return motion.behavior_status() if is_instance_valid(motion) else {}
+
+func parameter_owner(id:String) -> String:
+	return motion.parameter_owner(id) if is_instance_valid(motion) else ""
+
+func release_parameter(id:String, seconds: float=0.0)->bool:
+	return is_instance_valid(motion) and motion.release_parameter(id,seconds)
+
+func play_action(id:String,rate:float=1.0,loop:bool=false,release_seconds:float=0.0)->bool:
+	return is_instance_valid(motion) and motion.play_action(id,rate,loop,release_seconds)
 
 func _get_property_list() -> Array[Dictionary]:
 	var props:Array[Dictionary]=[]

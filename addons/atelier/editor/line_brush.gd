@@ -274,6 +274,13 @@ func draw(ui,overlay):
 		var v=Heat.weight(m,t,idx)
 		colors.append(Color("2866ed").lerp(Color("53ead4"),v*2) if v<0.5 else Color("53ead4").lerp(Color("ff7031"),v*2-1))
 	overlay.draw_polyline_colors(g.pts,colors,5,true)
+	if channel=="physics" and ui.art.dynamic(ui.shape):
+		var body=ui.art.bodies.get(ui.shape.svg_id)
+		if body:
+			for span in body.rods:
+				for index in [span.x,span.y]:
+					var at=m.knots.bsearch(body.coordinates[index])
+					if at<g.samples.size():overlay.draw_arc(g.samples[at],7,0,TAU,20,Color("ffda75"),2,true)
 	for j in m.pins:
 		overlay.draw_circle(g.samples[j],6,Color("19304a"))
 		overlay.draw_circle(g.samples[j],4,Color.WHITE)

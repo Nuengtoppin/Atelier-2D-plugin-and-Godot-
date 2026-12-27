@@ -1,5 +1,6 @@
 @tool
 extends RefCounted
+const Bezier=preload("bezier_cage.gd")
 
 # Cubic Hermite interpolation of *displacement*, not of the artist's
 # contours. Zero slope at a reversal avoids ringing between control points.
@@ -58,6 +59,9 @@ static func build(g:Dictionary,field)->bool:
 	var count:int=field.cells.x
 	if count%(nx-1) or count%(ny-1):return false
 	var delta:=dense(g.delta,nx,ny,count)
+	if g.has(Bezier.KEY):
+		if not Bezier.valid(g):return false
+		Bezier.add_patch(delta,g[Bezier.KEY],count)
 	var points:PackedVector2Array=field.rest.duplicate()
 	for i in points.size():points[i]+=delta[i]
 	# Convex coarse cells alone do not guarantee a valid cubic patch.

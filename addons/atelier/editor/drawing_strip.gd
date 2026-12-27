@@ -6,6 +6,7 @@ const Paint=preload("../runtime/svg_paint.gd")
 const PREF="atelier_canvas"
 var screen
 var pen
+var width_policy=OptionButton.new()
 var canvas
 var bg=ColorPickerButton.new()
 var grid=CheckButton.new()
@@ -84,6 +85,16 @@ func setup(w):
 	channel.add_item(L.t("Штрих"))
 	channel.item_selected.connect(func(_i):stop_index=0;sync())
 	add_child(kind)
+	width_policy.add_item(L.pair("Масштабировать штрих","Scale stroke"))
+	width_policy.add_item(L.pair("Сохранять толщину","Preserve width"))
+	width_policy.tooltip_text=L.pair("Толщина всех контуров рисунка при трансформации. Масштаб холста не влияет на выбор.","All strokes in this drawing. Preserve width uses scene units, independent of canvas zoom.")
+	width_policy.item_selected.connect(func(i):
+		var owner=pen.style_owner()
+		if owner and not width_policy.disabled:
+			screen.host.change(owner,"preserve_stroke_width",owner.preserve_stroke_width,i==1,width_policy.get_item_text(i))
+			canvas.queue_redraw()
+			sync())
+	add_child(width_policy)
 	add_child(tiles)
 	tiles.add_theme_constant_override("h_separation",2)
 	tiles.add_theme_constant_override("v_separation",2)
@@ -105,6 +116,9 @@ func setup(w):
 		tile.pressed.connect(func():swatch(color))
 		colors.append(tile)
 		tiles.add_child(tile)
+	# Keep the paint channel and all swatches within reach before optional
+	# layer and paper settings when the editor has both docks open.
+	for control in [kind,tiles,channel]:move_child(control,0)
 	resize_palette()
 	for text in [L.pair("Цвет","Solid"),L.pair("Линейный","Linear"),L.pair("Радиальный","Radial")]:kind.add_item(text)
 	kind.tooltip_text=L.pair("Градиент выбранного пути","Selected path gradient")
@@ -198,9 +212,14 @@ func sync():
 	if not layers.item_count or (owner and not [owner.get_instance_id(),str(owner.name)] in last):refresh_layers()
 	else:select_current()
 	layers.disabled=screen.locked or screen.gesture_active()
-	if shape and not shape.closed and channel.selected==0:channel.select(1)
+	channel.disabled=screen.mode=="pencil" or screen.color_tools.active=="bucket"
+	if screen.color_tools.active=="bucket":channel.select(0)
+	elif channel.disabled or (shape and not shape.closed and channel.selected==0):channel.select(1)
 	var disabled=not screen.style_slot.visible or not pen.style_row.visible or (pen.fill.disabled if channel.selected==0 else pen.stroke.disabled)
 	for tile in colors:tile.disabled=disabled
+	width_policy.visible=shape!=null and channel.selected==1
+	width_policy.disabled=disabled or not owner or screen.gesture_active()
+	if width_policy.visible and owner:width_policy.select(int(owner.preserve_stroke_width))
 	kind.disabled=disabled or not shape
 	var g=paint(shape)
 	kind.select(1+g.kind if g else 0)

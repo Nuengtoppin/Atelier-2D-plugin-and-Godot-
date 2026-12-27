@@ -55,6 +55,29 @@ static func representation(s,path,marks):
 		if width(s,t)>=0.00001:return {"kind":"line"}
 	return {"kind":"none"}
 
+# Offset the posed centerline in world units. Return to material coordinates
+# for gradient UVs, the native renderer, Edit, picking and transparent export.
+static func scene_width(s,path,marks,world:Transform2D):
+	world.origin=Vector2.ZERO
+	if absf(world.determinant())<0.00000001:return {"kind":"none"}
+	var points=world*path
+	var result=representation(s,points,marks)
+	if result.kind=="none":return result
+	if result.kind=="line":
+		var sides=preload("screen_renderer.gd").affine_stroke_sides(points,s.width)
+		if sides.is_empty():return {"kind":"none"}
+		var inv=world.affine_inverse()
+		sides.left=inv*sides.left
+		sides.right=inv*sides.right
+		var ink=preload("screen_renderer.gd").strip_mesh(sides)
+		var colors=PackedColorArray()
+		colors.resize(ink.points.size())
+		colors.fill(s.stroke)
+		ink.colors=colors
+		return {"kind":"mesh","ink":ink,"sides":sides,"orientation":signf(world.determinant())}
+	result.ink.points=world.affine_inverse()*result.ink.points
+	return result
+
 static func draw(sink,s,path,marks):
 	var r=representation(s,path,marks)
 	if r.kind=="mesh":

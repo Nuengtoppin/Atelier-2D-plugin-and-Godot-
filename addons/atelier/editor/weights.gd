@@ -108,6 +108,7 @@ func setup(plugin):
 		host.redraw_atelier())
 	tools.add_child(cage_pose.button)
 	cage_pose.handles.setup(panel,host)
+	cage_pose.handles.move_button.pressed.connect(cage_pose.numeric_move.bind(self))
 	cage_pose.handles.bar.hide()
 	cage_pose.button.toggled.connect(func(_on):cage_pose.handles.bar.visible=cage_pose.button.button_pressed)
 	cage_pose.reset.text=L10n.t("Сброс изгиба")
@@ -466,6 +467,7 @@ func dab(p,blur):
 		a[i]=value
 
 func input(e):
+	if e is InputEventMouse and not host.effect_context.overlay_visible():return false
 	if cage_pose.button.button_pressed:
 		if not available() or not target.field:stop()
 		else:return cage_pose.input(self,e)
@@ -517,6 +519,7 @@ func input(e):
 	return true
 
 func draw(overlay):
+	if not host.effect_context.overlay_visible():return
 	if not available() or not target.field:return
 	var m=target.field
 	if not editing() and (not panel.is_visible_in_tree() or m.maps.size()>1):return

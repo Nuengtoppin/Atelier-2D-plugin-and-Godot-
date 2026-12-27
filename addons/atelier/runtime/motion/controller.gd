@@ -7,7 +7,8 @@ signal action_finished(id)
 const Actions=preload("actions.gd")
 var actions=Actions.new()
 var managed=false
-var channels=preload("channels.gd").new()
+const Channels=preload("channels.gd")
+var channels=Channels.new()
 const Cels=preload("cels.gd")
 const Field=preload("pose_field.gd")
 const Graph=preload("graph.gd")
@@ -45,6 +46,12 @@ var field_players={}
 var bindings={}
 var message=""
 var overrides={}
+const Behavior=preload("behavior_layer.gd")
+const Preset=preload("behavior_preset.gd")
+@export var behavior_presets:Array[Preset]=[]
+var behavior=Behavior.new()
+var manual_shared={}
+var behavior_configured=false
 
 # Channel targets are relative to the Figure. The Godot scene dock resolves
 # NodePath values relative to the controller itself on rename and reparent.
@@ -146,6 +153,9 @@ func _exit_tree():
 	stop()
 
 func stop():
+	behavior.clear()
+	manual_shared.clear()
+	behavior_configured=false
 	actions.clear()
 	var shared_changed=not shared_motor_nodes.is_empty()
 	for n in shared_motor_nodes:
@@ -290,12 +300,122 @@ func set_axes(point:Vector2):
 	axes=point
 	apply_axes()
 
+func configure_behaviors(specs, seed_offset: int=0):
+	if not player:
+		return
+	behavior.clear()
+	behavior.configure(get_parent(),specs,actions.definitions,seed_offset,channels.rest)
+	behavior_configured=not behavior.scheduler.slots.is_empty()
+	apply()
+
+func play_behavior(id: String) -> bool:
+	if not player or not behavior.scheduler.start(id):
+		return false
+	apply()
+	return true
+
+func action_return_tracks(id) -> Array:
+	var links=actions.definitions.get(id,{}).get("links",[])
+	return channels.bindings.filter(func(pair):
+		return is_instance_valid(pair[0]) and pair[1].kind in Channels.CONTINUOUS and Actions.channel_id(pair[1]) in links)
+
+func begin_action_return(tracks: Array, owner_id: String, at: float, seconds: float, elapsed: float=0.0):
+	for pair in tracks:
+		var node=pair[0]
+		var track=pair[1]
+		var shared=track.kind=="parameter"
+		var key=Behavior.parameter_key(node) if shared else Actions.channel_id(track)
+		if behavior.owned.get(key)!=owner_id:continue
+		var value=channels.value_at(node,track,at)
+		if shared:value=clampf(value,node.domain[0],node.domain[2])
+		behavior.begin_return(node if shared else key,value,seconds,elapsed)
+
+func begin_behavior_return(slot, phase: float, seconds: float, elapsed: float=0.0):
+	var spec=slot.preset
+	var owner_id="behavior:"+spec.id
+	var progress=behavior.scheduler.fraction_at(spec,phase)
+	var value=spec.from_value.lerp(spec.to_value,progress)
+	if spec.target==Behavior.Preset.Target.ACTION:
+		var port=actions.definitions[spec.target_id]
+		begin_action_return(action_return_tracks(spec.target_id),owner_id,lerpf(port.start,port.end,value.x),seconds,elapsed)
+		return
+	for index in slot.targets.size():
+		var node=slot.targets[index]
+		if not is_instance_valid(node) or behavior.owned.get(Behavior.parameter_key(node))!=owner_id:continue
+		var from=node.value if elapsed==0 and slot.state in ["play","hold"] else clampf(value[index],node.domain[0],node.domain[2])
+		behavior.begin_return(node,from,seconds,elapsed)
+
+func release_behavior(id: String, seconds: float=0.0) -> bool:
+	if not player or not is_finite(seconds) or seconds<0:
+		return false
+	var slot=behavior.scheduler.slots.get(id)
+	if slot==null or slot.state=="idle" or (seconds>0 and not managed):
+		return false
+	if seconds>0 and slot.preset.target==Behavior.Preset.Target.ACTION and action_return_tracks(slot.preset.target_id).is_empty():
+		return false
+	if seconds>0:begin_behavior_return(slot,slot.phase,seconds)
+	behavior.scheduler.release(id)
+	apply()
+	return true
+
+func trigger_behavior(event: String) -> bool:
+	if not player or not behavior.scheduler.trigger(event):
+		return false
+	apply()
+	return true
+
+func behavior_status() -> Dictionary:
+	var states={}
+	for id in behavior.scheduler.slots:
+		states[id]=behavior.scheduler.slots[id].state
+	return {"states":states,"owners":behavior.owned.duplicate(),"issues":behavior.scheduler.errors.duplicate()}
+
+func parameter_owner(id: String) -> String:
+	if not player:
+		return ""
+	id=id.trim_prefix("parameters/")
+	var key="parameter:"+id
+	if behavior.owned.has(key):
+		return behavior.owned[key]
+	for action in actions.active:
+		if key in Behavior.action_claims(get_parent(),actions.definitions[action]):
+			return "action:"+action
+	for pair in channels.bindings:
+		if pair[1].kind=="parameter" and is_instance_valid(pair[0]) and Behavior.parameter_key(pair[0])==key:
+			return "clip:"+current
+	return "rest" if Art.Param.find_source(get_parent(),id) is Art.Param.Shared else ""
+
+func shared_target(id):
+	var node=Art.Param.find_source(get_parent(),id.trim_prefix("parameters/"))
+	return node if node is Art.Param.Shared else null
+
 func apply(xy_only=false,advance=false):
-	var events=channels.apply_clock(player.clocks.main,advance,actions.times) if player else []
+	var values={}
+	var channel_returns={}
+	var times=actions.times
+	if player and (behavior_configured or actions.active or manual_shared or behavior.owned or behavior.returns or (managed and active_motors)):
+		var motor_inputs={}
+		if managed:
+			for n in shared_motor_nodes:
+				if is_instance_valid(n) and motor_values.has(shared_motor_nodes[n].key):
+					motor_inputs[n]=motor_values[shared_motor_nodes[n].key]
+		var frame=behavior.tick(get_parent(),actions,manual_shared,motor_inputs)
+		values=frame.parameters
+		times=frame.times
+		if behavior.returns:
+			channel_returns=behavior.resolve_returns(channels,player.clocks.main.time,times,values)
+	if player and not is_same(player.local_times,times):
+		player.local_times=times
+		player.evaluate()
+	var events=channels.apply_clock(player.clocks.main,advance,times,values,channel_returns) if player else []
+	if player and (values or behavior.written):
+		behavior.apply_unbound(values,channels.rest)
 	if player and clips.has(current):Cels.set_frame(get_parent(),clips[current],player.clocks.main.time)
 	drive_tracks(xy_only)
 	if not Engine.is_editor_hint():
-		for label in events:marker_reached.emit(label)
+		for label in events:
+			behavior.scheduler.trigger(label)
+			marker_reached.emit(label)
 
 # Art.drive replaces its whole transient state. Merge per drawing AND channel
 # before a single write, including empty states for the last released owner.
@@ -314,23 +434,55 @@ func drive_tracks(xy_only=false,released=[]):
 				var key=bindings[node][kind]
 				if xy_only and clips[current].tracks[key].source!="xy":continue
 				states[node][kind]=overrides.get(key,player.values[key])
+	if managed:
+		for node in motor_nodes:
+			if not states.has(node):
+				states[node]={}
+			for kind in motor_nodes[node]:
+				var track_key=bindings.get(node,{}).get(kind,"")
+				if player and player.local_times.has("track:"+track_key):
+					continue
+				var motor_key=motor_nodes[node][kind]
+				if motor_values.has(motor_key):
+					states[node][kind]=motor_values[motor_key]
 	for node in states:
 		if is_instance_valid(node) and node.is_inside_tree():node.drive(states[node])
 
 func set_parameter(id,value):
-	if not player or active_motors or not actions.place(id,value):return false
+	if not player or not is_finite(value):return false
+	if actions.definitions.has(id):
+		if not actions.place(id,value):return false
+	else:
+		var node=shared_target(id)
+		if not is_instance_valid(node):return false
+		manual_shared[node]=clampf(value,node.domain[0],node.domain[2])
 	player.evaluate()
 	apply()
 	return true
 
-func play_action(id,rate=1.0,loop=false):
-	if not player or active_motors or not actions.play(id,rate,loop):return false
+func play_action(id,rate=1.0,loop=false,release_seconds: float=0.0):
+	if not player or not is_finite(release_seconds) or release_seconds<0:return false
+	if release_seconds>0 and (not managed or action_return_tracks(id).is_empty()):return false
+	if not actions.play(id,rate,loop,release_seconds):return false
 	player.evaluate()
 	apply()
 	return true
 
-func release_parameter(id):
-	if not player or not actions.release(id):return false
+func release_parameter(id, seconds: float=0.0):
+	if not player or not is_finite(seconds) or seconds<0:return false
+	if actions.definitions.has(id):
+		var active=actions.active.get(id)
+		if active==null:return false
+		if seconds>0:
+			var tracks=action_return_tracks(id)
+			if not managed or tracks.is_empty():return false
+			begin_action_return(tracks,"action:"+id,active.t,seconds)
+		actions.release(id)
+	else:
+		if seconds>0 and not managed:return false
+		var node=shared_target(id)
+		if not manual_shared.erase(node):return false
+		behavior.begin_return(node,node.value,seconds)
 	player.evaluate()
 	apply()
 	return true
@@ -339,7 +491,8 @@ func play_clip(name,rate=1.0,loop=true):
 	if not open(name):return false
 	player.play("main",float(rate),loop)
 	channels.halt_audio()
-	var start=player.clocks.main.time==0.0 and rate>0
+	var clock=player.clocks.main
+	var start=clock.time==clock.get("preview_range",Vector2.ZERO).x and rate>0
 	if start:channels.previous=-1.0
 	apply(false,start)
 	return true
@@ -355,8 +508,15 @@ func pause():
 	if player:player.clocks.main.playing=false
 
 # The same bank is used by the editor preview and standalone instances.
-func setup_motors(configs,targets):
-	stop()
+func setup_motors(configs,targets,keep_clip=false):
+	if not keep_clip:
+		stop()
+	else:
+		bank.states.clear()
+		for n in motor_nodes:
+			if is_instance_valid(n):
+				n.drive({})
+		motor_nodes.clear()
 	var clip=""
 	var shared={ }
 	# Shared drivers own one scalar for every affected drawing. Capture the
@@ -370,7 +530,7 @@ func setup_motors(configs,targets):
 		if configs[key].kind in ["axis_x","axis_y"]:
 			clip=configs[key].clip
 			break
-	if clip!="" and clips.has(clip):open(clip)
+	if not keep_clip and clip!="" and clips.has(clip):open(clip)
 	shared_motor_nodes=shared
 	active_motors=configs.duplicate(true)
 	for key in configs:
@@ -381,7 +541,7 @@ func setup_motors(configs,targets):
 	set_process(true)
 	evaluate_motors()
 
-func run_motors():
+func run_motors(keep_clip=false):
 	var targets={}
 	var root=get_parent()
 	var nodes=root.find_children("*","Node2D",true,false)
@@ -394,11 +554,18 @@ func run_motors():
 		if config.kind=="warp":
 			targets[key]=nodes.filter(func(n):return n is Art and n.warp and n.warp_space==found[0])
 		elif found[0] is Art or (config.kind=="shared" and found[0] is Art.Param.Shared):targets[key]=found
-	setup_motors(motors,targets)
-	for key in motors:bank.start(key)
+	var compatible_motors=motors
+	if keep_clip:
+		compatible_motors=motors.duplicate()
+		for key in motors:
+			var config=motors[key]
+			if config.kind in ["axis_x","axis_y"] and config.get("clip","")!=current:
+				compatible_motors.erase(key)
+	setup_motors(compatible_motors,targets,keep_clip)
+	for key in compatible_motors:bank.start(key)
 	evaluate_motors()
 
-func evaluate_motors():
+func sample_motors() -> Dictionary:
 	motor_values.clear()
 	var use_xy=preview_axes
 	var point=axes
@@ -410,6 +577,19 @@ func evaluate_motors():
 		if setting.kind in ["axis_x","axis_y"]:use_xy=true
 		if setting.kind=="axis_x":point.x=v
 		if setting.kind=="axis_y":point.y=v
+	return {"point":point,"use_xy":use_xy}
+
+func evaluate_motors():
+	var pose=sample_motors()
+	var point=pose.point
+	var use_xy=pose.use_xy
+	if managed and player:
+		if use_xy:
+			if clips[current].has("axes"):point=Field.clamp_point(clips[current].axes,point)
+			player.manual.x=point.x
+			player.manual.y=point.y
+		apply()
+		return
 	if player and not use_xy:
 		for n in bindings:
 			if is_instance_valid(n):n.drive({})
@@ -437,20 +617,37 @@ func evaluate_motors():
 
 func _process(dt):
 	if Engine.is_editor_hint() and get_tree().edited_scene_root!=owner:return
-	if active_motors:
+	if active_motors and (not managed or not player):
 		if bank.advance(active_motors,dt):evaluate_motors()
 		return
 	if not player:return
+	var motors_changed=bank.advance(active_motors,dt) if active_motors else false
+	var returning=behavior.advance_returns(dt)
+	for finished in behavior.scheduler.step(dt):
+		var slot=finished[0]
+		var spec=slot.preset
+		var phase=0.0 if spec.playback==Behavior.Preset.Playback.SWING else 1.0
+		begin_behavior_return(slot,phase,spec.release_seconds,finished[1])
+	if motors_changed:
+		var pose=sample_motors()
+		if pose.use_xy:
+			var point=Field.clamp_point(Field.bounds(clips[current]),pose.point)
+			player.manual.x=point.x
+			player.manual.y=point.y
 	var ticking=player.clocks.main.playing
 	var moving=actions.active.values().any(func(a):return a.speed!=0)
 	var done=actions.step(dt) if moving else []
+	for id in done:
+		var active=actions.active[id]
+		if active.release_seconds>0:
+			begin_action_return(action_return_tracks(id),"action:"+id,active.t,active.release_seconds,active.overshoot)
+			actions.release(id)
 	if ticking:player.advance(dt)
 	elif moving:player.evaluate()
-	if ticking or moving:apply(false,ticking)
+	if ticking or moving or motors_changed or behavior_configured or returning:apply(false,ticking)
 	for id in done:action_finished.emit(id)
 	if not player:return
-	if is_instance_valid(axis_x) or is_instance_valid(axis_y):
+	if active_motors.is_empty() and (is_instance_valid(axis_x) or is_instance_valid(axis_y)):
 		var x=Art.Param.angle(axis_x) if is_instance_valid(axis_x) else axes.x
 		var y=Art.Param.angle(axis_y) if is_instance_valid(axis_y) else axes.y
 		if player.manual.x!=x or player.manual.y!=y:apply_axes()
-

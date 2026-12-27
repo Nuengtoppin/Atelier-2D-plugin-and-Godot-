@@ -11,4 +11,8 @@ static func root(n,scene):
 	return null
 
 static func selected(scene):
-	return EditorInterface.get_selection().get_selected_nodes().any(func(n):return root(n,scene)!=null)
+	# Editor selection can refresh between freeing the old scene and opening its replacement.
+	if not is_instance_valid(scene):return false
+	for node in EditorInterface.get_selection().get_selected_nodes():
+		if root(node,scene)!=null:return true
+	return false

@@ -5,6 +5,12 @@ const L10n = preload("localization.gd")
 const ScreenRenderer=preload("screen_renderer.gd")
 const RenderCurve=preload("render_curve.gd")
 const Shape = preload("shape.gd")
+## Off retains the original affine stroke of existing artwork.
+@export var preserve_stroke_width:=false:
+	set(value):
+		preserve_stroke_width=value
+		motion_version+=1
+		queue_redraw()
 @export_enum("Auto","Off") var edge_smoothing:int=0:
 	set(value):
 		edge_smoothing=value
@@ -36,7 +42,7 @@ func warp_changed():
 	queue_redraw()
 
 func has_warp():
-	return warp and warp.active and is_instance_valid(warp_space) and warp_space.is_inside_tree() and absf(warp_space.global_transform.determinant())>0.000001
+	return warp and warp.active and is_instance_valid(warp_space) and warp_space.is_inside_tree() and warp.basis.is_finite() and absf((warp_space.global_transform*warp.basis).determinant())>0.000001
 var bodies={}
 var motion_version=0
 @export_storage var soft_settings:Dictionary={}:
@@ -91,6 +97,7 @@ func _notification(what):
 		effects=value
 		if is_inside_tree():rebase()
 		queue_redraw()
+var guide_warp_stamp=[]
 var guide_cache=PackedVector2Array()
 @export_storage var parameters:Dictionary={}:
 	set(value):
@@ -278,8 +285,13 @@ func _process(delta):
 	if FX.paired_rule(effects.get("slide",{})):FX.contact_plan(self)
 	if effects.has("slide"):
 		var path=FX.guide_path(self)
-		if path!=guide_cache:
+		var state=[]
+		if not path.is_empty() and is_instance_valid(slide_guide) and slide_guide.has_warp():
+			state=[slide_guide.motion_version,slide_guide.warp_space.global_transform,slide_guide.parameter_value("warp",100.0),global_transform]
+		if path!=guide_cache or state!=guide_warp_stamp:
+			guide_warp_stamp=state
 			guide_cache=path
+			motion_version+=1
 			queue_redraw()
 	for body in bodies.values():
 		if not body.sleeping:
@@ -755,12 +767,19 @@ func draw_compound(sink,shape:Shape,points:PackedVector2Array,more:Array,shape_i
 		for path in more:
 			if path.size()>1:emit_stroke(sink,shape,path,null,shape_index,record_overlay)
 
+func stroke_representation(shape,path,marks):
+	if preserve_stroke_width:
+		return VariableStroke.scene_width(shape,path,marks,global_transform*shape.matrix)
+	return VariableStroke.representation(shape,path,marks)
+
 func emit_stroke(sink,shape,path,marks,shape_index,record_overlay):
-	var r=VariableStroke.representation(shape,path,marks)
+	var r=stroke_representation(shape,path,marks)
 	if r.kind=="none":return
 	if r.kind=="mesh":
-		var ink_outline=VariableStroke.editor_ink(r.ink)
-		if shape.stroke_gradient and sink.has_method("paint_gradient_ink"):sink.paint_gradient_ink(r.ink,ink_outline.outlines,shape.stroke,shape.stroke_gradient,paint_bounds(path))
+		var strip=r.has("sides") and sink.has_method("paint_strip")
+		var ink_outline=VariableStroke.editor_ink(r.ink) if record_overlay or not strip else {}
+		if strip:sink.paint_strip(r.ink,r.sides,shape.stroke,shape.stroke_gradient,paint_bounds(path),r.orientation)
+		elif shape.stroke_gradient and sink.has_method("paint_gradient_ink"):sink.paint_gradient_ink(r.ink,ink_outline.outlines,shape.stroke,shape.stroke_gradient,paint_bounds(path))
 		elif shape.stroke_gradient and sink.has_method("paint_mesh"):sink.paint_mesh(r.ink,shape.stroke,shape.stroke_gradient,paint_bounds(path))
 		elif sink.has_method("shade_ink"):sink.shade_ink(r.ink,ink_outline.outlines)
 		else:sink.shade_triangles(r.ink.indices,r.ink.points,r.ink.colors)

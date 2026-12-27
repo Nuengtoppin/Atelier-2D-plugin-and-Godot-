@@ -6,6 +6,8 @@ extends RefCounted
 const Heat=preload("line_heat.gd")
 const STEP=1.0/120.0
 const PASSES=5
+const COLD=0.050001 # Include 5% after PackedFloat32Array rounding.
+var rods:Array[Vector2i]=[]
 var closed=false
 var rest=PackedVector2Array()
 var p=PackedVector2Array()
@@ -92,6 +94,9 @@ func prepare(art,s,path,marks,settings):
 	rest=next
 	coordinates=coords
 	mobility=weights
+	rods.clear()
+	if settings.get("cold_rigid",false) and (art.effects.get("line_physics",{}).has(s.svg_id) or (art.line_preview.get("channel")=="physics" and art.line_preview.get("shape")==s.svg_id)):
+		find_rods(m)
 	velocity.resize(rest.size())
 	gradients.resize(rest.size())
 	lengths.clear()
@@ -112,7 +117,59 @@ func prepare(art,s,path,marks,settings):
 				velocity[i]=Vector2.ZERO
 				if held==i:held=-1
 			else:p[i]+=rest[i]-old[i]
+		if rods:project_rods()
 		wake()
+
+# Optional open-line shape matching. Heat still controls mobility. A cold
+# interval may translate and rotate, unless the artist pins it to the rest.
+# Use raw painted temperatures, never the falloff around a pin or seam.
+func find_rods(m:Dictionary):
+	if closed:return
+	var first=-1
+	var i=0
+	for j in coordinates.size():
+		var gap=false
+		while i<m.knots.size() and m.knots[i]<coordinates[j]:
+			if m.weights[i]>COLD:gap=true
+			i+=1
+		var cold=i<m.knots.size() and m.weights[i]<=COLD
+		if first>=0 and (not cold or gap):
+			if j-first>=2:rods.append(Vector2i(first,j-1))
+			first=-1
+		if cold and first<0:first=j
+	if first>=0 and coordinates.size()-first>=2:rods.append(Vector2i(first,coordinates.size()-1))
+
+func fit_rod(span:Vector2i)->Transform2D:
+	var origin:=Vector2.ZERO
+	var center:=Vector2.ZERO
+	var pin=-1
+	for i in range(span.x,span.y+1):
+		if mobility[i]==0:
+			if pin>=0:return Transform2D.IDENTITY
+			pin=i
+		origin+=rest[i]
+		center+=p[i]
+	if pin>=0:
+		origin=rest[pin]
+		center=origin
+	else:
+		origin/=span.y-span.x+1
+		center/=span.y-span.x+1
+	var dot:=0.0
+	var cross:=0.0
+	for i in range(span.x,span.y+1):
+		var u:Vector2=rest[i]-origin
+		var v:Vector2=p[i]-center
+		dot+=u.dot(v)
+		cross+=u.cross(v)
+	var angle:=atan2(cross,dot) if absf(dot)+absf(cross)>0.000001 else 0.0
+	return Transform2D(angle,center-origin.rotated(angle))
+
+func project_rods():
+	for span in rods:
+		var xf:=fit_rod(span)
+		for i in range(span.x,span.y+1):
+			if mobility[i]>0:p[i]=xf*rest[i]
 
 func offset(t):
 	if rest.is_empty():return Vector2.ZERO
@@ -130,7 +187,21 @@ func offset(t):
 
 func deform(path,marks):
 	var result=Heat.expand(path,marks,material,Vector2.ZERO,-1,[])
-	for i in result.path.size():result.path[i]+=offset(result.marks[i])
+	# Match every visible sample, even knots between simulation particles.
+	var span=0
+	var frame=Transform2D.IDENTITY
+	var entered=false
+	for i in result.path.size():
+		var t=result.marks[i]
+		while span<rods.size() and t>coordinates[rods[span].y]:
+			span+=1
+			entered=false
+		if span<rods.size() and t>=coordinates[rods[span].x]:
+			if not entered:
+				frame=fit_rod(rods[span])
+				entered=true
+			result.path[i]=frame*result.path[i]
+		else:result.path[i]+=offset(t)
 	if closed:
 		result.path[-1]=result.path[0]
 		if not sleeping and Geometry2D.triangulate_polygon(result.path.slice(0,result.path.size()-1)).is_empty():
@@ -217,6 +288,7 @@ func step():
 				p[i-1]-=correction*mobility[i-1]
 				p[j]-=correction*mobility[j]
 		project_area()
+		if rods:project_rods()
 	if closed and (area(p)*area0<=0 or Geometry2D.triangulate_polygon(p).is_empty() or (config.area==1.0 and absf(area(p)/area0-1.0)>0.025)):
 		p=previous
 		velocity.fill(Vector2.ZERO)

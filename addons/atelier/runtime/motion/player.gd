@@ -37,8 +37,12 @@ func play(id,speed := 1.0,loop := true):
 	m.speed = speed
 	m.loop = loop
 	m.playing = speed != 0
-	if speed < 0 and m.time <= 0: m.time = graph.clips[m.clip]
-	elif speed > 0 and m.time >= graph.clips[m.clip]: m.time = 0.0
+	var preview=m.get("preview_range")
+	var start: float=0.0 if preview==null else preview.x
+	var end: float=graph.clips[m.clip] if preview==null else preview.y
+	if preview!=null:m.preview_wrapped=false
+	if speed<0 and (m.time<=start or m.time>end):m.time=end
+	elif speed>0 and (m.time<start or m.time>=end):m.time=start
 	evaluate()
 
 func advance(delta: float):
@@ -46,13 +50,16 @@ func advance(delta: float):
 	for m in clocks.values():
 		if not m.playing: continue
 		changed = true
-		var length: float = graph.clips[m.clip]
-		var next: float = m.time + delta*m.speed
+		var preview=m.get("preview_range")
+		var start: float=0.0 if preview==null else preview.x
+		var end: float=graph.clips[m.clip] if preview==null else preview.y
+		var next: float=m.time+delta*m.speed
+		if preview!=null:m.preview_wrapped=m.loop and (next<start or next>=end)
 		if m.loop:
-			m.time = fposmod(next,length)
+			m.time=start+fposmod(next-start,end-start)
 		else:
-			m.time = clampf(next,0,length)
-			if (next <= 0 and m.speed < 0) or (next >= length and m.speed > 0): m.playing = false
+			m.time=clampf(next,start,end)
+			if (next<=start and m.speed<0) or (next>=end and m.speed>0):m.playing=false
 	if changed: evaluate()
 
 func evaluate():

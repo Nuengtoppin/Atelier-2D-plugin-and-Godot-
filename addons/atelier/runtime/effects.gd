@@ -9,6 +9,7 @@ const SEAM="@slide"
 const POINT=3
 const ZONE=4
 const MESH=5
+const WarpLink=preload("warp_link.gd")
 const MeshAnchor=preload("mesh_anchor.gd")
 const ZonePair=preload("zone_pair.gd")
 # Ephemeral opt-in registry per Figure; no serialized metadata.
@@ -30,9 +31,10 @@ static func guide_data(owner):
 	for s in target.document.get("shapes",[]):
 		if s.svg_id==rule.guide and s.curve and (rule.mode not in [2,ZONE] or s.closed):
 			target.refresh_values()
+			if absf((target.global_transform*s.matrix).determinant())<0.000001:return {}
 			var marks=[]
 			var path=target.global_transform*s.matrix*target.before_warp(s,marks if rule.mode==POINT else null)
-			var data={"path":path}
+			var data={"path":path,"shape":s}
 			if rule.mode==POINT:
 				var idx=s.point_ids.find(rule.get("target_id",""))
 				if idx<0 or s.point_ids.size()!=s.curve.point_count or s.point_ids.count(rule.get("target_id",""))!=1 or marks.size()!=path.size():return {}
@@ -440,6 +442,21 @@ static func solve(owner,s,watch=-1,before_slide=false):
 			return info
 		var sample=project(path,from,-1 if rule.mode==0 else travel)
 		shift=sample.point-from
+	if rule.mode in [0,1,POINT] and (WarpLink.active(owner) or WarpLink.active(owner.slide_guide)):
+		var source=WarpLink.new()
+		var target=WarpLink.new()
+		var corrected=Vector2.INF
+		if source.prepare(owner,s) and target.prepare(owner.slide_guide,guide.shape):
+			var destination=target.forward(from+shift)
+			if destination.is_finite():corrected=source.preimage(destination,from+shift)
+			if corrected.is_finite():
+				shift=corrected-from
+				info.warp_end=destination
+				info.warp_target=target
+				info.warp_source=source
+		if not corrected.is_finite():
+			info.warp_fallback=true
+			info.warning=L10n.pair("Связь оставлена до Warp. Проверьте сетку, маску влияния, поверхность и стыки.","Link kept before Warp. Check the grid, influence mask, surface and stitches.")
 	info.path=path
 	info.start=from
 	info.end=from+pair.source_shift if paired else from+shift

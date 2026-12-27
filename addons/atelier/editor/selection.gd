@@ -199,9 +199,9 @@ func depth(n):
 func screen_ink(xf,ink):
 	return {"points":xf*ink.points,"indices":ink.indices,"outlines":ink.outlines}
 
-func stroke_geometry(s,run,marks,xf,index):
+func stroke_geometry(art,s,run,marks,xf,index):
 	if run.size()<2:return []
-	var r=Art.VariableStroke.representation(s,run,marks)
+	var r=art.stroke_representation(s,run,marks)
 	if r.kind=="none":return []
 	if r.kind=="mesh":
 		return [xf*run,false,0.0,index,screen_ink(xf,Art.VariableStroke.editor_ink(r.ink))]
@@ -211,7 +211,7 @@ func art_canvas(art)->Transform2D:
 	# The selector also serves standalone renderer/performance consumers.
 	return host.canvas_for(art) if is_instance_valid(host) else art.get_global_transform_with_canvas()
 
-func geometry(art):
+func geometry(art,include_unfilled=false):
 	var paths=[]
 	art.refresh_values()
 	if art.has_method("image_outline"):
@@ -229,14 +229,14 @@ func geometry(art):
 		if points.size()<2:continue
 		if s.compound_owner!="" or not s.compound_curves.is_empty():
 			var more=art.subpaths(s)
-			if s.fill.a>0:
+			if s.fill.a>0 or (include_unfilled and s.closed):
 				var ink=art.compound_ink(s,points,more)
 				if not ink.is_empty():paths.append([xf*points,true,0.0,i,screen_ink(xf,ink)])
 			if s.stroke.a>0 and s.width>0:
 				for run in more:
-					var item=stroke_geometry(s,run,null,xf,i)
+					var item=stroke_geometry(art,s,run,null,xf,i)
 					if not item.is_empty():paths.append(item)
-		elif s.fill.a>0 and points.size()>=3:
+		elif (s.fill.a>0 or (include_unfilled and s.closed)) and points.size()>=3:
 			var polygon=points.duplicate()
 			if polygon[0]==polygon[-1]:polygon.resize(polygon.size()-1)
 			if polygon.size()>=3 and not Geometry2D.triangulate_polygon(polygon).is_empty():
@@ -268,7 +268,7 @@ func geometry(art):
 					runs=result.runs
 					run_marks=result.run_marks
 		for ri in runs.size():
-			var path=stroke_geometry(s,runs[ri],run_marks[ri],xf,i)
+			var path=stroke_geometry(art,s,runs[ri],run_marks[ri],xf,i)
 			if not path.is_empty():paths.append(path)
 	return paths
 
@@ -545,7 +545,7 @@ func active_frame():
 func subject():
 	return multi.proxy if roots.size()>1 else roots[0]
 
-func paint(overlay):
+func paint(overlay,include_area_trace=true):
 	var watched=[]
 	if scope and valid(scope):
 		for n in artwork():
@@ -586,11 +586,15 @@ func paint(overlay):
 		if handles or combined:active_frame().paint(overlay,subject(),handles,selection_color())
 	paint_overlap(overlay,watched)
 	watch_drawings(watched)
-	if trace.size()>1:
-		var poly=region().duplicate()
-		if overlay.has_method("gesture_view"):poly=overlay.gesture_view()*poly
-		poly.append(poly[0])
-		Giz.path(overlay,poly,Color("78f5df"),1.25)
+	if include_area_trace or not area_mode():
+		var view=overlay.gesture_view() if overlay.has_method("gesture_view") else Transform2D.IDENTITY
+		paint_trace(overlay,view)
+
+func paint_trace(overlay,view:Transform2D):
+	if trace.size()<2:return
+	var poly=view*region()
+	poly.append(poly[0])
+	Giz.path(overlay,poly,Color("78f5df"),1.25)
 
 func frame_allowed():
 	return host.workspace.layers.pose_lock_reason().is_empty() and not roots.is_empty() and roots.all(func(n):return allowed(n) and not host.workspace.layers.protected(n,true))
@@ -730,13 +734,13 @@ func handle(e):
 				select_shape(picked_detail)
 			elif scope:leave()
 			return true
-		if mode=="pick" and target_kind in [0,4] and frame_allowed() and not e.ctrl_pressed and not e.alt_pressed:
+		if mode=="pick" and target_kind in [0,4] and frame_allowed() and not e.ctrl_pressed:
 			var f=active_frame()
 			var data=f.layout(subject())
 			var kind=f.hit(data,start)
 			# Shift may already be down when the rotation handle is grabbed.
-			if kind==f.ROTATE:return hold_frame()
-			if not e.shift_pressed and (kind!=f.MOVE or (clicked and roots.any(func(n):return n==clicked or n.is_ancestor_of(clicked)))):
+			if kind in range(9):return hold_frame()
+			if not e.alt_pressed and not e.shift_pressed and (kind!=f.MOVE or (clicked and roots.any(func(n):return n==clicked or n.is_ancestor_of(clicked)))):
 				return hold_frame()
 		trace.append(start)
 	elif not trace.is_empty():

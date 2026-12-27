@@ -30,6 +30,13 @@ static func check(h):
 	h.focus(art)
 	d.show_dock()
 	await UI.frames(tree,18)
+	w.choose("pick")
+	var prior=fig.get_node("AtelierMotion").clips.duplicate(true)
+	await click(tree,w.category_buttons.motion)
+	await UI.frames(tree,12)
+	assert(w.opened_timeline and c.is_visible_in_tree() and w.mode=="clips" and h.chosen==art)
+	await click(tree,w.category_buttons.draw)
+	assert(not w.motion_visible() and w.mode=="pick" and h.chosen==art and c.motor.clips==prior)
 	await click(tree,d.create_control)
 	g.title.text="321"
 	await click(tree,g.begin_button)
@@ -70,6 +77,9 @@ static func check(h):
 	assert(w.motion_visible() and w.locked and c.parameter_preview.is_empty() and c.motor.player==null)
 	assert(fig.get_node("HeadX").value==0 and is_equal_approx(fig.get_node("GazeX").value,0.4))
 	print("PASS Stop clears temporary XY values and keeps the clip open")
+	# The exit itself must fit without scrolling the categories to reveal it.
+	assert(w.get_global_rect().encloses(w.end_motion_button.get_global_rect()))
+	assert(not w.category_scroll.get_global_rect().intersects(w.end_motion_button.get_global_rect()))
 	await click(tree,w.end_motion_button)
 	assert(not w.locked and not w.motion_visible() and d.shared_ok(src) and w.mode=="pick")
 	assert(h.chosen==art and not w.modes.nodes.disabled and not w.modes.group_keys.disabled)

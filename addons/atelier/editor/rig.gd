@@ -289,6 +289,7 @@ func snap_marker(point:Vector2)->Vector2:
 	return result
 
 func draw_tools(overlay,passive=false):
+	if not host.effect_context.overlay_visible():return
 	# Remember the visibility preference, but only show passive bones in Rig.
 	if passive and host.edit_screen.active and host.edit_screen.category!="rig":return false
 	if not is_instance_valid(root) or (mode.selected==OFF and not passive):return false
@@ -657,6 +658,7 @@ func cancel(reset_pose=true):
 	if reset_pose:reset_preview()
 
 func input(e):
+	if e is InputEventMouse and not host.effect_context.overlay_visible():return false
 	if host.group_keys.active or not is_instance_valid(root) or not root.is_inside_tree() or absf(canvas().determinant())<0.000001:return false
 	if mode.selected!=BIND and host.workspace.layers.protected(root,true):
 		cancel()

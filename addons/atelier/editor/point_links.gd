@@ -48,9 +48,20 @@ func valid_targets(mode,a):
 			var xf=host.canvas_for(n)*s.matrix
 			if absf(xf.determinant())<0.000001:continue
 			var marks=[]
-			var path=xf*n.before_warp(s,marks if mode==FX.POINT else null)
-			if path.size()<2:continue
-			var data={"node":n,"shape":s,"path":path}
+			var local=n.before_warp(s,marks if mode==FX.POINT else null)
+			if local.size()<2:continue
+			var path=xf*local
+			var data={"node":n,"shape":s}
+			var field=FX.WarpLink.new()
+			if mode in [1,FX.POINT] and FX.WarpLink.active(n) and field.prepare(n,s):
+				var world=n.global_transform*s.matrix*local
+				var camera=host.viewport_for(n)
+				if mode==1:
+					var track=field.track(world)
+					path=camera*track.points
+					data.travel_marks=track.marks
+				else:path=camera*field.display(world,marks)
+			data.path=path
 			if mode==FX.POINT:
 				var pts=[]
 				for i in marks.size():
@@ -119,7 +130,8 @@ func target_at(pos):
 					best=d
 					result={"node":n,"shape":s,"point":mark.point,"id":mark.id}
 		elif mode==1:
-			var hit=FX.project(candidate.path,pos,-1)
+			var hit=FX.WarpLink.pick(candidate.path,candidate.travel_marks,pos) if candidate.has("travel_marks") else FX.project(candidate.path,pos,-1)
+			if hit.is_empty():continue
 			var d=hit.point.distance_to(pos)
 			if d<best:
 				best=d
@@ -244,5 +256,5 @@ func draw(overlay,shape,transform):
 	var data=FX.solve(nodes.art,shape,r.index)
 	Giz.ring(overlay,a,Giz.BAD if data.warning!="" else Giz.LINK if r.enabled and not data.blocked else Giz.IDLE)
 	if data.has("end"):
-		var b=host.viewport_for(nodes.art)*data.end
+		var b=host.viewport_for(nodes.art)*data.get("warp_end",data.end)
 		Giz.ring(overlay,b,Giz.LINK,7)

@@ -157,6 +157,20 @@ func input(w,e):
 	if at<0:
 		w.host.redraw_atelier()
 		return true
+	begin(w,m,at,e.position)
+	return true
+
+func numeric_move(w):
+	if not button.button_pressed or not button.is_visible_in_tree() or active() or not w.available() or not w.host.effect_context.overlay_visible() or not w.host.workspace.layers.pose_lock_reason().is_empty():return
+	var m=w.target.field
+	if not m or not m.valid or m.rings.is_empty() or m.safety<0.99999:return
+	handles.prepare(w.target,m.rest,[])
+	if not handles.numeric(w.xf()*m.posed,[]):return
+	begin(w,m,handles.selected[0],Vector2.ZERO)
+	drag(w,w.xf().basis_xform(Vector2(handles.dx.value,handles.dy.value)))
+	finish(w)
+
+func begin(w,m,at,pos):
 	index=at
 	owner=w.target
 	mesh=m
@@ -164,8 +178,7 @@ func input(w,e):
 	offsets=m.pose_offsets.duplicate()
 	accepted=offsets.duplicate()
 	origin=m.posed.duplicate()
-	last_cursor=e.position
-	return true
+	last_cursor=pos
 
 func draw(w,overlay,pts):
 	var m=w.target.field

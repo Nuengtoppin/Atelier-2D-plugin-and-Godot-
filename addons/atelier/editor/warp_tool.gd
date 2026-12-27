@@ -7,6 +7,10 @@ const SceneLink=preload("scene_link.gd")
 const Art=preload("../runtime/art.gd")
 const Warp=preload("../runtime/warp.gd")
 const Cage=Warp.Cage
+const Bezier=Warp.Bezier
+var cubic=Button.new()
+var clear_cubic=Button.new()
+var draft_owner
 var host
 var panel=VBoxContainer.new()
 var bar=HBoxContainer.new()
@@ -38,6 +42,16 @@ func setup(plugin):
 	host=plugin
 	panel.add_child(bar)
 	handles.setup(panel,host)
+	cubic.text="Bézier"
+	cubic.toggle_mode=true
+	cubic.toggled.connect(toggle_cubic)
+	clear_cubic.text=L10n.pair("Снять Bézier","Remove Bézier")
+	clear_cubic.pressed.connect(remove_cubic)
+	handles.bar.add_child(cubic)
+	handles.bar.move_child(cubic,0)
+	handles.bar.add_child(clear_cubic)
+	handles.bar.move_child(clear_cubic,1)
+	handles.move_button.pressed.connect(numeric_move)
 	create=button(L10n.t("Создать Warp"),attach)
 	for n in [3,5,9]:
 		var density_button=button("%d × %d"%[n,n],density.bind(n))
@@ -63,7 +77,82 @@ func setup(plugin):
 			sync()
 		else:stop())
 
+func cubic_allowed():
+	return valid() and not warp.limited and warp.grid.get("smooth",false) and not warp.grid.get("pins",[])
+
+func toggle_cubic(on):
+	cancel()
+	draft_owner=warp if on and cubic_allowed() else null
+	refresh_cubic()
+	if valid():status()
+	host.redraw_atelier()
+
+func refresh_cubic():
+	var stored=valid() and warp.grid.has(Bezier.KEY)
+	var allowed=cubic_allowed()
+	var on=allowed and (stored or draft_owner==warp)
+	cubic.set_pressed_no_signal(on)
+	cubic.disabled=not allowed or stored
+	cubic.tooltip_text=L10n.pair("Четыре опоры и восемь ручек. Включите плавный Warp и снимите закрепления.","Four anchors and eight handles. Enable smooth Warp and remove pins first.")
+	clear_cubic.visible=stored
+	for child in handles.bar.get_children():
+		if child!=cubic and child!=clear_cubic:child.visible=not on
+	for i in 3:controls[i].disabled=not valid() or on or stored
+	smooth.disabled=not valid() or on or stored
+	lock.visible=not on
+	lock.disabled=not valid() or on
+	controls[3].disabled=not valid() or stored
+
+func remove_cubic():
+	if not active or not valid() or index>=0 or not warp.grid.has(Bezier.KEY):return
+	var next=warp.grid.duplicate(true)
+	next.erase(Bezier.KEY)
+	draft_owner=null
+	apply(next,L10n.pair("Снять Bézier","Remove Bézier"))
+
+func cubic_points():
+	return matrix()*Bezier.controls(warp.grid)
+
+func draw_cubic(overlay):
+	var xf=matrix()
+	var box=warp.grid.box
+	for j in [0,16,32,48,64]:
+		for vertical in [true,false]:
+			var path=PackedVector2Array()
+			for i in 65:
+				var v=Vector2(j,i) if vertical else Vector2(i,j)
+				path.append(xf*warp.map(box.position+box.size*v/64.0))
+			Giz.path(overlay,path,Color("53e5de") if j in [0,64] else Color("53e5de77"),1.5)
+	var pts=cubic_points()
+	var size=Giz.scale_ui()
+	for j in [0,3,6,9]:
+		for k in [j-1,j+1]:
+			overlay.draw_line(pts[j],pts[k],Color("ffce83"),1.8*size,true)
+			overlay.draw_circle(pts[k],6*size,Color("17263b"),true,-1,true)
+			overlay.draw_circle(pts[k],4*size,Color.WHITE if index==posmod(k,12) else Color("ffce83"),true,-1,true)
+		overlay.draw_rect(Rect2(pts[j]-Vector2.ONE*7*size,Vector2.ONE*14*size),Color("17263b"))
+		overlay.draw_rect(Rect2(pts[j]-Vector2.ONE*5*size,Vector2.ONE*10*size),Color.WHITE if index==j else Color("53e5de"))
+
+func press_cubic(pos):
+	if not cubic_allowed() or absf(matrix().determinant())<0.000001:return
+	var pts=cubic_points()
+	var best=11.0*Giz.scale_ui()
+	index=-1
+	for i in pts.size():
+		var d=pts[i].distance_to(pos)
+		if d<best:
+			best=d
+			index=i
+	if index<0:return
+	prior=warp.grid
+	handles.start=pos
+	handles.mode=handles.MOVE
+	last_safe=Vector2.ZERO
+	limited_dir=Vector2.ZERO
+	from_rest=false
+
 func stop():
+	draft_owner=null
 	cancel()
 	unwatch()
 	active=false
@@ -113,7 +202,7 @@ func sync():
 		members=EditorInterface.get_edited_scene_root().find_children("*","Node2D",true,false).filter(func(n):return n is Art and n.warp==warp)
 	for b in controls:b.disabled=not warp
 	lock.disabled=not warp
-	smooth.disabled=not valid()
+	refresh_cubic()
 	smooth.set_pressed_no_signal(valid() and warp.grid.get("smooth",false))
 	if conflict:hint.text=L10n.t("Выделены разные решётки или свободные рисунки. Выберите один рисунок нужной решётки.")
 	elif members.is_empty():hint.text=L10n.t("Выберите рисунки или папку в дереве.")
@@ -130,11 +219,15 @@ func unwatch():
 
 func grid_changed():
 	if not active or not valid() or index>=0:return
+	refresh_cubic()
 	smooth.set_pressed_no_signal(warp.grid.get("smooth",false))
 	status()
 	host.redraw_atelier()
 
 func status():
+	if cubic.button_pressed:
+		hint.text=L10n.pair("Bézier · квадрат двигает опору с ручками, круг меняет изгиб. Бирюзовая сетка при силе 100%.","Bézier · drag a square to move its anchor and handles, a circle to bend. Cyan shows the field at 100%.")
+		return
 	if warp.limited:
 		hint.text=L10n.t("Плавный изгиб складывает поверхность. Временно используется линейный режим.")
 		return
@@ -199,7 +292,7 @@ func apply(grid,title):
 	sync()
 
 func density(n):
-	if not valid():return
+	if not valid() or warp.grid.has(Bezier.KEY):return
 	var g=Cage.density(warp.grid,n)
 	var old=warp.grid.x.size()
 	var pins=[]
@@ -219,13 +312,13 @@ func density(n):
 	apply(g,L10n.t("Плотность Warp"))
 
 func set_smooth(on):
-	if not valid():return
+	if not valid() or warp.grid.has(Bezier.KEY):return
 	var g=warp.grid.duplicate(true)
 	g.smooth=on
 	apply(g,L10n.t("Плавность Warp"))
 
 func reset():
-	if not valid():return
+	if not valid() or warp.grid.has(Bezier.KEY):return
 	var g=Cage.grid(warp.grid.box,warp.grid.x.size())
 	g.smooth=warp.grid.get("smooth",false)
 	if warp.grid.has("pins"):g.pins=warp.grid.pins.duplicate()
@@ -253,7 +346,11 @@ func prepare_handles():
 	handles.prepare(warp,rest,blocked)
 
 func paint(overlay):
+	if not host.effect_context.overlay_visible():return
 	if not active or not valid():return
+	if cubic.button_pressed:
+		draw_cubic(overlay)
+		return
 	var pts=points()
 	prepare_handles()
 	var xf=matrix()
@@ -291,6 +388,7 @@ func cancel():
 	prior={}
 
 func input(e):
+	if e is InputEventMouse and not host.effect_context.overlay_visible():return false
 	if host.group_keys.active:return false
 	if not active or not valid():
 		cancel()
@@ -309,6 +407,9 @@ func input(e):
 		return true
 	if e is InputEventMouseButton and e.button_index==1:
 		if e.pressed:
+			if cubic.button_pressed:
+				press_cubic(e.position)
+				return true
 			var pts=points()
 			prepare_handles()
 			var best=11.0*Giz.scale_ui()
@@ -359,8 +460,31 @@ func input(e):
 		return true
 	return false
 
+func numeric_move():
+	if cubic.button_pressed:return
+	if not active or not valid() or index>=0 or not host.effect_context.overlay_visible() or not panel.is_visible_in_tree():return
+	prepare_handles()
+	if not handles.numeric(points(),blocked):
+		hint.text=L10n.pair("Выберите узлы и задайте смещение ΔX или ΔY.","Select nodes and enter a ΔX or ΔY offset.")
+		return
+	index=handles.selected[0]
+	prior=warp.grid
+	from_rest=not warp.active and prior.get("smooth",false)
+	last_safe=Vector2.ZERO
+	limited_dir=Vector2.ZERO
+	drag(matrix().basis_xform(Vector2(handles.dx.value,handles.dy.value)))
+	var next=warp.grid
+	cancel()
+	if next!=warp.grid:apply(next,L10n.t("Изгиб общей решётки"))
+
 func trial(change:PackedVector2Array,amount:float):
 	var g=prior.duplicate()
+	if cubic.button_pressed:
+		var d=Bezier.offsets(prior)
+		d[index]+=change[0]*amount
+		if change[0].is_zero_approx() and not prior.has(Bezier.KEY):g.erase(Bezier.KEY)
+		else:g[Bezier.KEY]=d
+		return warp.try_grid(g)
 	var offsets:PackedVector2Array=prior.delta.duplicate()
 	for i in offsets.size():offsets[i]+=change[i]*amount
 	g.delta=offsets
@@ -372,7 +496,7 @@ func drag(motion:Vector2):
 	var translation=handles.mode==handles.MOVE
 	var direction=motion.normalized()
 	if translation and limited_dir!=Vector2.ZERO and motion.length()>=last_safe.length() and absf(motion.cross(limited_dir))<0.35 and motion.dot(limited_dir)>0:return
-	var change=handles.changes(handles.start+motion,matrix())
+	var change=PackedVector2Array([matrix().affine_inverse().basis_xform(motion)]) if cubic.button_pressed else handles.changes(handles.start+motion,matrix())
 	if trial(change,1.0):
 		last_safe=motion
 		limited_dir=Vector2.ZERO
@@ -396,4 +520,4 @@ func drag(motion:Vector2):
 	if lo>0:
 		last_safe=motion*lo
 		limited_dir=direction
-	hint.text=L10n.pair("Предел изгиба · увеличьте радиус или выберите соседние узлы.","Bend limit · increase radius or select adjacent nodes.")
+	hint.text=("%d%% · "%floori(100*lo))+L10n.pair("Предел изгиба · увеличьте радиус или выберите соседние узлы.","Bend limit · increase radius or select adjacent nodes.")

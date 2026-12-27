@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="640" viewBox="0 0 960 640">
+  <rect id="OriginX" x="0" y="0" width="22" height="2" fill="#31758b"/>
+  <rect id="OriginY" x="0" y="0" width="2" height="22" fill="#31758b"/>
+  <ellipse id="Head" cx="480" cy="175" rx="74" ry="76" fill="#8d7bb5" fill-opacity="0.24"/>
+  <ellipse id="Body" cx="480" cy="340" rx="74" ry="60" fill="#8d7bb5" fill-opacity="0.24"/>
+  <rect id="CentreAxis" x="479" y="65" width="2" height="399" fill="#31758b" fill-opacity="0.65"/>
+  <rect id="BaseLine" x="310" y="399" width="340" height="2" fill="#31758b"/>
+  <rect id="BaseCentre" x="467" y="398" width="26" height="4" fill="#31758b"/>
+  <rect id="BaseTick" x="478" y="387" width="4" height="26" fill="#31758b"/>
+  <rect id="Measure100" x="48" y="456" width="100" height="100" fill="#73cfdb" fill-opacity="0.55"/>
+</svg>

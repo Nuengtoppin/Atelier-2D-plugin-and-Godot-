@@ -322,12 +322,14 @@ func advance()->bool:
 	question.title=plan.path.get_file()
 	if opening!="":question.ok_button_text=L10n.pair("Выбрать папку…","Choose Folder…") if opening=="project" else L10n.pair("Открыть","Open")
 	var lines=plan.warnings.duplicate()
+	lines.insert(0,destination_summary())
 	mode.clear()
 	symbol.clear()
 	symbol.visible=plan.mode=="animate" and not plan.get("symbols",{}).is_empty()
 	mode.visible=not symbol.visible
 	if plan.mode=="animate":
 		lines.insert(0,plan.summary)
+		lines.insert(1,L10n.pair("Контуры, символы и выдержанные кадры. ActionScript, звук и полная интерполяция Animate недоступны.","Supported vectors, symbols and held frames. ActionScript, audio and full Animate tweening are unavailable."))
 		if opening!="" and not plan.library.is_empty():
 			lines.insert(1,L10n.pair("Выберите начальную композицию. Все символы сохранятся в Библиотека → Animate.","Choose the initial composition. All symbols will be available in Library → Animate."))
 		option(L10n.pair("Поддержанные слои и кадры Animate","Supported Animate layers and frames"),"animate")
@@ -339,6 +341,7 @@ func advance()->bool:
 			symbol.set_item_metadata(symbol.item_count-1,id)
 		symbol.select(0)
 	if not plan.get("doc",{}).is_empty():
+		lines.append(describe(plan))
 		option(L10n.pair("Редактируемые контуры с указанными потерями","Editable artwork with listed omissions") if plan.doc.partial else L10n.pair("Редактируемые контуры","Editable artwork"),"vector")
 		if not plan.doc.anchors.is_empty():
 			markers.text=L10n.pair("Метки в Marker2D · %d · скрыть контуры","Guide marks as Marker2D · %d · hide outlines")%plan.doc.anchors.size()
@@ -426,7 +429,9 @@ func commit()->bool:
 		if not ref.install(plan.path,data.image,data.size,plan.get("scale",1.0),data.warnings,data.get("origin",Vector2.ZERO)):
 			return fail(L10n.pair("Подложка заблокирована.","Reference locked."))
 		remember_reference(old)
-		message(L10n.pair("Подложка · ","Reference · ")+plan.path.get_file(),"\n".join(data.warnings))
+		var lines=PackedStringArray([L10n.pair("Размер %s · начало %s · только редактор","Size %s · origin %s · editor only")%[data.size,data.get("origin",Vector2.ZERO)]])
+		lines.append_array(data.warnings)
+		message(L10n.pair("Подложка · ","Reference · ")+plan.path.get_file(),"\n".join(lines))
 		cancel()
 		return true
 	if not _can_insert():return fail(L10n.pair("Цель больше недоступна.","Destination no longer available."))
@@ -460,6 +465,19 @@ func commit()->bool:
 	cancel()
 	return true
 
+func destination_summary()->String:
+	if opening=="tab":
+		return L10n.pair("Назначение · новый документ Atelier","Destination · new Atelier document")
+	if opening=="project":
+		return L10n.pair("Назначение · отдельный проект Godot","Destination · separate Godot project")
+	if intent=="reference":
+		return L10n.pair("Назначение · подложка редактора","Destination · editor reference")
+	if create_figure:
+		return L10n.pair("Назначение · новая Figure в текущей сцене","Destination · new Figure in this scene")
+	if is_instance_valid(parent):
+		return L10n.pair("Назначение · ","Destination · ")+str(scene.get_path_to(parent))
+	return ""
+
 func describe(plan:Dictionary)->String:
 	if plan.mode=="animate":return plan.summary+(" · "+plan.symbol if plan.get("symbol","")!="" else "")
 	if plan.mode=="image":
@@ -468,7 +486,11 @@ func describe(plan:Dictionary)->String:
 	var gradients=0
 	for shape in plan.doc.shapes:
 		if shape.fill_gradient or shape.stroke_gradient:gradients+=1
-	return L10n.pair("Редактируемый SVG · фигур %d · с градиентом %d","Editable SVG · %d shapes · %d with gradients")%[plan.doc.shapes.size(),gradients]
+	var result=L10n.pair("Редактируемый SVG · фигур %d · с градиентом %d","Editable SVG · %d shapes · %d with gradients")%[plan.doc.shapes.size(),gradients]
+	var page=plan.doc.get("page_size",Vector2.ZERO)
+	if page!=Vector2.ZERO:
+		result+="\n"+L10n.pair("Кадр %s · начало (0, 0) в координатах импорта","Viewport %s · origin (0, 0) in import coordinates")%page
+	return result
 
 func insert(nodes:Array):
 	var previous=EditorInterface.get_selection().get_selected_nodes()

@@ -166,5 +166,41 @@ func run():
 					imgs[i].convert(Image.FORMAT_RGBA8)
 					proof.blit_rect(imgs[i],Rect2i(0,0,W,H),Vector2i(i*W,0))
 				proof.save_png("user://atelier_qa_affine_%s.png"%spec[0])
+	# Independent scene units and viewport zoom, including a reflected parent.
+	bg.position=Vector2(-2000,-2000)
+	bg.size=Vector2(4000,4000)
+	art.preserve_stroke_width=true
+	for z in [0.5,1.0,3.0,8.0]:
+		live.canvas_transform=Transform2D(Vector2.RIGHT*z,Vector2.DOWN*z,Vector2(300,300))
+		for flip in [1,-1]:
+			fixture.transform=Transform2D(PI/4,Vector2(2*flip,0.5),0.0,Vector2.ZERO)
+			art.transform=Transform2D.IDENTITY
+			ed.xf=live.canvas_transform*art.global_transform
+			ed.queue_redraw()
+			await settle()
+			var native=live.get_texture().get_image()
+			var edit=preview.get_texture().get_image()
+			var diff=compare_images(native,edit)
+			check(diff.lsb<=1 and diff.count<=30,"Preserve native/Edit z=%s flip=%s diff=%s"%[z,flip,diff])
+			for j in 3:
+				var s=art.document.shapes[j]
+				var r=art.stroke_representation(s,paths[j],null)
+				var pts=ed.xf*r.ink.points
+				# At a bevel the first cross-section belongs to the incoming
+				# segment, the second to the outgoing one (shared inner point).
+				var k=0
+				for edge in paths[j].size()-1:
+					var center=ed.xf*paths[j][edge]
+					var axis=ed.xf.basis_xform(paths[j][edge+1]-paths[j][edge]).normalized()
+					if k+3<pts.size() and (pts[k]==pts[k+2] or pts[k+1]==pts[k+3]):k+=2
+					var next=(k+2)%pts.size()
+					var error=0.0
+					for pair in [k,next]:
+						error=maxf(error,absf(absf((pts[pair+1]-pts[pair]).cross(axis))-WIDTH*z))
+						for side in 2:
+							error=maxf(error,absf(absf((pts[pair+side]-center).cross(axis))-WIDTH*z*0.5))
+					check(error<0.001,"Preserve gauge %d edge %d z=%s flip=%s error=%s"%[j,edge,z,flip,error])
+					k=next
+			if flip==1:native.save_png("user://preserve_%s.png"%z)
 	print("RESULT %d checks, %d failed" % [checks,failures])
 	quit(1 if failures>0 else 0)

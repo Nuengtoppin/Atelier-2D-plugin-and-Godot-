@@ -80,4 +80,16 @@ func run():
 	assert(trace.curve.get_point_position(0)==saved)
 	scene.free()
 	print("PASS saved Surface Ink follows bending, relief turn and node rotation in material coordinates")
+	scene=load("res://tests/proof/SurfaceClosed.tscn").instantiate()
+	root.add_child(scene)
+	var ring=scene.find_children("*","Node2D",true,false).filter(func(n):return n.has_method("has_surface") and n.document.get("surface_local",false))[0]
+	var outline=ring.document.shapes[0]
+	var tilted=ring.contour(outline)
+	assert(ring.has_surface() and outline.closed and tilted[0].distance_to(tilted[-1])<0.01)
+	var rest=ring.surface_target.relief.duplicate(true)
+	assert(rest.pitch==45)
+	rest.erase("pitch")
+	ring.surface_target.relief=rest
+	assert(ring.contour(outline)!=tilted)
+	scene.free()
 	quit()

@@ -105,6 +105,37 @@ static func check(h):
 	h.focus(thread)
 	w.modes.nodes.pressed.emit()
 	var desk=h.workspace.desk
+	point_menu(h,1,36)
+	for i in 4:await tree.process_frame
+	var fx=h.influences
+	assert(fx.editing() and fx.index==1 and fx.travel.editable and fx.travel.is_visible_in_tree())
+	var initial_x=thread.slide_position
+	fx.travel.value=40.0 if initial_x<20 else 10.0
+	assert(thread.slide_position!=initial_x)
+	NativeHistory.run(w)
+	assert(is_equal_approx(thread.slide_position,initial_x))
+	var ctx=h.effect_context
+	assert(ctx.finish_context(false) and w.mode=="pick")
+	ctx.show()
+	for i in 4:await tree.process_frame
+	ctx.refresh()
+	var slide_index=ctx.data.find_custom(func(r):return r.action=="slide")
+	assert(slide_index>=0)
+	ctx.effects.entries[slide_index].select(0)
+	assert(not ctx.effects.remove.disabled)
+	thread.set_meta("_edit_lock_",true)
+	ctx.effects.remove.pressed.emit()
+	assert(thread.effects==rule)
+	thread.remove_meta("_edit_lock_")
+	ctx.effects.remove.pressed.emit()
+	assert(not thread.effects.has("slide") and thread.slide_guide==null)
+	NativeHistory.run(w)
+	assert(thread.effects==rule and thread.slide_guide==silk)
+	NativeHistory.run(w,true)
+	assert(thread.slide_guide==null)
+	NativeHistory.run(w)
+	assert(thread.effects==rule and thread.slide_guide==silk)
+	w.modes.nodes.pressed.emit()
 	desk.change_part(0)
 	point_menu(h,1,33)
 	var f=h.influences
@@ -353,6 +384,19 @@ static func check(h):
 	NativeHistory.run(w,true)
 	assert(thread.patch_rule==mask_rule)
 	w.choose("pick")
+	for action in ["patch","joins"]:
+		h.focus(thread if action=="patch" else silk)
+		for i in 3:await tree.process_frame
+		ctx.refresh()
+		var row_index=ctx.data.find_custom(func(r):return r.action==action)
+		assert(row_index>=0)
+		ctx.effects.entries[row_index].select(0)
+		assert(not ctx.effects.remove.disabled)
+		ctx.effects.remove.pressed.emit()
+		if action=="patch":assert(thread.patch_mask==null and not thread.patch_rule and silk.seam_rules==seam)
+		else:assert(not silk.seam_rules and thread.patch_rule==mask_rule)
+		NativeHistory.run(w)
+		assert(thread.patch_mask==silk and thread.patch_rule==mask_rule and silk.seam_rules==seam)
 	var saved=PackedScene.new()
 	assert(saved.pack(root)==OK and ResourceSaver.save(saved,"res://tests/proof/Edit13Links.tscn")==OK)
 	var copy=ResourceLoader.load("res://tests/proof/Edit13Links.tscn","PackedScene",ResourceLoader.CACHE_MODE_IGNORE).instantiate()

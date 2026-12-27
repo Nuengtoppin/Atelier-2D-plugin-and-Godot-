@@ -138,8 +138,13 @@ static func check(h):
 	await frames(tree,25)
 	var eye=EditorInterface.get_edited_scene_root()
 	assert(eye.scene_file_path==eye_path and not lib.place(data.item,true))
+	# Godot detects changes to linked scene dependencies at one-second resolution.
+	var saved_timestamp=FileAccess.get_modified_time(eye_path)
+	var wait_seconds=saved_timestamp+1.02-Time.get_unix_time_from_system()
+	if wait_seconds>0:await tree.create_timer(wait_seconds).timeout
 	eye.get_child(0).position+=Vector2(7,3)
 	EditorInterface.save_scene_as(eye_path,false)
+	assert(FileAccess.get_modified_time(eye_path)>saved_timestamp)
 	await frames(tree,15)
 	EditorInterface.open_scene_from_path(main)
 	await frames(tree,25)

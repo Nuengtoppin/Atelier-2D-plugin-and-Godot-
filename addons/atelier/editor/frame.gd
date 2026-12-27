@@ -42,7 +42,8 @@ func geometry_bounds(n:Node2D,world,rest):
 				box=Rect2(p,Vector2.ZERO) if box==null else box.expand(p)
 			if box==null:continue
 			if shape.stroke.a>0 and shape.width>0:
-				var pad:Vector2=Vector2(Vector2(xf.x.x,xf.y.x).length(),Vector2(xf.x.y,xf.y.y).length())*shape.width*0.5
+				var basis=inv if art.preserve_stroke_width else xf
+				var pad:Vector2=Vector2(Vector2(basis.x.x,basis.y.x).length(),Vector2(basis.x.y,basis.y.y).length())*shape.width*0.5
 				box=Rect2(box.position-pad,box.size+pad*2)
 			result=box if result==null else result.merge(box)
 	if result!=null:
@@ -181,7 +182,7 @@ func begin(host,n:Node2D,e):
 		drag.anchor=drag.inv*start
 		set_anchor(n,drag.anchor)
 	if kind>=0 and kind<8:
-		var fixed:Vector2=data.local[(kind+4)%8] if e.alt_pressed else anchor
+		var fixed:Vector2=anchor if e.alt_pressed else data.local[(kind+4)%8]
 		var distance:Vector2=data.local[kind]-fixed
 		if kind==1 or kind==5:distance.x=0
 		if kind==3 or kind==7:distance.y=0

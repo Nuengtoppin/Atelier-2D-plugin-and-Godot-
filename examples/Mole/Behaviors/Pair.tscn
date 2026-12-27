@@ -1,0 +1,58 @@
+[gd_scene load_steps=7 format=3]
+
+[ext_resource type="PackedScene" path="res://examples/Mole/Mole.tscn" id="1"]
+[ext_resource type="Script" path="res://addons/atelier/runtime/motion/behavior_preset.gd" id="2"]
+[ext_resource type="Resource" path="res://examples/Mole/Behaviors/BlinkNatural.tres" id="3"]
+[ext_resource type="Resource" path="res://examples/Mole/Behaviors/BlinkQuick.tres" id="4"]
+
+[sub_resource type="Resource" id="Tilt"]
+script = ExtResource("2")
+id = "idle_tilt"
+target_id = "tilt"
+trigger = 0
+playback = 2
+duration = 1.45
+transition = "ease"
+
+[sub_resource type="LabelSettings" id="Caption"]
+font_size = 21
+font_color = Color(0.87, 0.93, 0.96, 1)
+
+[node name="BehaviorPair" type="Node2D"]
+
+[node name="Natural" parent="." instance=ExtResource("1")]
+position = Vector2(-14, 127)
+scale = Vector2(0.82, 0.82)
+use_figure_behaviors = false
+behavior_presets = Array[ExtResource("2")]([ExtResource("3"), SubResource("Tilt")])
+
+[node name="Quick" parent="." instance=ExtResource("1")]
+position = Vector2(450, 127)
+scale = Vector2(0.82, 0.82)
+use_figure_behaviors = false
+behavior_presets = Array[ExtResource("2")]([ExtResource("4"), SubResource("Tilt")])
+
+[node name="NaturalCaption" type="Label" parent="."]
+offset_left = 42.0
+offset_top = 65.0
+offset_right = 460.0
+offset_bottom = 100.0
+text = "Natural blink · seeded interval"
+label_settings = SubResource("Caption")
+
+[node name="QuickCaption" type="Label" parent="."]
+offset_left = 506.0
+offset_top = 65.0
+offset_right = 922.0
+offset_bottom = 100.0
+text = "Quick blink · event"
+label_settings = SubResource("Caption")
+
+[node name="TriggerBlink" type="Button" parent="."]
+offset_left = 506.0
+offset_top = 493.0
+offset_right = 704.0
+offset_bottom = 533.0
+text = "Trigger blink"
+
+[connection signal="pressed" from="TriggerBlink" to="Quick" method="trigger_behavior" binds=["blink"]]

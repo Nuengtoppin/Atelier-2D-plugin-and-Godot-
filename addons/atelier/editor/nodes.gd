@@ -425,6 +425,7 @@ func point_menu(shape,transform,p):
 			if art.effects.has("slide"):
 				var r=art.effects.slide
 				if r.source==shape.svg_id and r.index==closest[0]:
+					if r.mode in [1,2]:node_menu.add_item(L10n.pair("Ход по контуру…","Travel along path…"),36)
 					node_menu.add_item(L10n.t("Связь · свойства…"),33)
 					node_menu.add_item(L10n.t("Снять связь"),34)
 			else:
@@ -467,11 +468,11 @@ func point_command(id):
 		segment_correction(id)
 	elif id in [9,10,11,12]:
 		point_width((id-9)*50.0)
-	elif id in [30,31,32,33,34,35]:
+	elif id in [30,31,32,33,34,35,36]:
 		if context_data.shape.point_ids.find(context_data.get("anchor_id",""))!=context_data.index or not links.current(art,context_data.shape) or not host.workspace.layers.pose_lock_reason().is_empty():return
 		if id in [30,31,32,35]:
 			links.start(art,context_data.shape,context_data.index,{30:3,31:1,32:4,35:5}[id])
-		elif id==33:
+		elif id in [33,36]:
 			var slide=art.effects.get("slide",{})
 			if slide.get("source")!=context_data.shape.svg_id or slide.get("index")!=context_data.index:return
 			if slide.has("anchor_id") and slide.anchor_id!=context_data.anchor_id:return
@@ -486,6 +487,7 @@ func point_command(id):
 					host.influences.index=index
 					# Reveal Seam and Travel without starting a brush or an edit gesture.
 					host.workspace.desk.change_part(1)
+					if id==36:host.influences.focus_travel()
 					break
 		elif id==34:
 			var r=art.effects.get("slide",{})

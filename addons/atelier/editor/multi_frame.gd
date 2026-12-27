@@ -33,6 +33,9 @@ func bounds(_node:Node2D,_world=false):
 	return result
 
 func begin(host,n:Node2D,e):
+	if prepare(host,n):super.begin(host,n,e)
+
+func prepare(host,n:Node2D):
 	if bounds(n)==null or members.any(func(member):return host.workspace.layers.protected(member,true)):return
 	initial.clear()
 	shared.clear()
@@ -50,7 +53,14 @@ func begin(host,n:Node2D,e):
 		if groups[grid].all(covers):
 			var xf=anchor.global_transform
 			if absf(xf.determinant())>0.000001:shared.append([grid,grid.basis,xf,xf.affine_inverse()])
-	super.begin(host,n,e)
+	return true
+
+func numeric(host,xf):
+	if not prepare(host,proxy):return
+	drag={"kind":MOVE}
+	proxy.transform=xf
+	apply_motion(host)
+	finish(host)
 
 func covers(node):
 	return members.any(func(root):return root==node or root.is_ancestor_of(node))

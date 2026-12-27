@@ -52,6 +52,36 @@ static func bake(anim,index,channel,node):
 		refine(anim,index,channel,left,end,tolerance)
 	return true
 
+# Use the same preflight for the report and the AnimationLibrary writer.
+static func plan(figure,clip):
+	var result={"tracks":[],"included":PackedStringArray(),"skipped":PackedStringArray(),"errors":PackedStringArray()}
+	var sources=Param.source_map(figure)
+	var used={}
+	for key in clip.get("tracks",{}):
+		var track=clip.tracks[key]
+		var name=str(track.get("label",key))
+		var kind=L10n.pair("поле XY","XY field") if track.get("source")=="xy" else L10n.pair("дорожка формы","shape track")
+		result.skipped.append("%s · %s"%[name,kind])
+	for row in clip.get("cels",[]):
+		result.skipped.append(str(row.get("label",""))+" · "+L10n.pair("кадры рисунка","drawing cels"))
+	for channel in clip.get("channels",[]):
+		var label="%s · %s"%[channel.get("label",channel.path),channel.kind]
+		if channel["keys"].is_empty():
+			result.skipped.append(label+" · "+L10n.pair("нет ключей","no keys"))
+			continue
+		if channel.kind!="parameter":
+			result.skipped.append(label+" · "+L10n.pair("только Live Actor","Live Actor only"))
+			continue
+		var node=figure.get_node_or_null(channel.path)
+		var id=str(node.get_meta(Param.ID,"")) if node is Param.Shared else ""
+		if id=="" or sources.get(id)!=node or "/" in id or ":" in id or used.has(id):
+			result.errors.append(L10n.pair("Проверьте источник параметра: ","Check parameter source: ")+str(channel.path))
+			continue
+		used[id]=true
+		result.tracks.append({"channel":channel,"node":node,"path":NodePath(".:parameters/"+id)})
+		result.included.append("%s · %s [%s … %s]"%[node.parameter_title,id,node.domain[0],node.domain[2]])
+	return result
+
 # The companion scene is created once. Only the selected animation and RESET
 # change on subsequent exports, so game-side scene edits remain intact.
 static func publish(figure,bank,clip):
@@ -74,20 +104,13 @@ static func publish(figure,bank,clip):
 	animation.step=1.0/clip.get("fps",24.0)
 	animation.resource_name=bank
 	var sources=Param.source_map(figure)
-	var skipped=clip.get("tracks",{}).size()
-	for channel in clip.get("channels",[]):
-		if channel.kind!="parameter":
-			skipped+=1
-			continue
-		if channel["keys"].is_empty():continue
-		var node=figure.get_node_or_null(channel.path)
-		var id=str(node.get_meta(Param.ID,"")) if node is Param.Shared else ""
-		var path=NodePath(".:parameters/"+id)
-		if id=="" or sources.get(id)!=node or "/" in id or ":" in id or animation.find_track(path,Animation.TYPE_VALUE)!=-1:
-			return L10n.pair("Проверьте источник параметра: ","Check parameter source: ")+str(channel.path)
+	var preview=plan(figure,clip)
+	if preview.errors:return "\n".join(preview.errors)
+	var skipped=preview.skipped.size()
+	for entry in preview.tracks:
 		var track=animation.add_track(Animation.TYPE_VALUE)
-		animation.track_set_path(track,path)
-		if not bake(animation,track,channel,node):return error_string(ERR_INVALID_DATA)
+		animation.track_set_path(track,entry.path)
+		if not bake(animation,track,entry.channel,entry.node):return error_string(ERR_INVALID_DATA)
 	if not animation.get_track_count():
 		return L10n.pair("Нужны ключи общих параметров на временной шкале.","Add time keys for shared parameters first.")
 	if lib.has_animation(bank):lib.remove_animation(bank)

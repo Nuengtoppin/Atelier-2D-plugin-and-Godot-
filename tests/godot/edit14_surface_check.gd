@@ -258,6 +258,32 @@ static func check(h):
 	NativeHistory.run(w) # Undo turning
 	NativeHistory.run(w) # Undo Ink
 	assert(not direct.is_inside_tree())
+	# Draw a closed stroke in material space, then tilt it independently.
+	h.focus(art)
+	w.choose("surface")
+	surf.ink.button_pressed=true
+	assert(surf.closed_ink.is_visible_in_tree() and surf.pitch.is_visible_in_tree())
+	surf.closed_ink.button_pressed=true
+	assert(not surf.can_close(PackedVector2Array([Vector2(200,100),Vector2(220,130),Vector2(200,130),Vector2(220,100)])))
+	I.mouse(c,start,1,true)
+	I.motion(c,middle,1)
+	I.mouse(c,end,1,false)
+	var loop_layer=surf.decal
+	assert(loop_layer!=direct and loop_layer.surface_target==art)
+	var outline=loop_layer.document.shapes[0]
+	var contour_before=loop_layer.contour(outline)
+	assert(outline.closed and contour_before[0].distance_to(contour_before[-1])<0.01)
+	surf.pitch.value=45
+	assert(art.relief.pitch==45 and loop_layer.contour(outline)!=contour_before)
+	if DisplayServer.get_name()!="headless":
+		await RenderingServer.frame_post_draw
+		tree.root.get_texture().get_image().save_png("res://tests/proof/SurfaceTilt.png")
+	assert(proof.pack(root)==OK and ResourceSaver.save(proof,"res://tests/proof/SurfaceClosed.tscn")==OK)
+	NativeHistory.run(w)
+	assert(art.relief==raised)
+	NativeHistory.run(w)
+	assert(not loop_layer.is_inside_tree())
+	surf.closed_ink.button_pressed=false
 	# Saving during a draft must cancel it rather than serialize an unsaved stroke.
 	h.focus(art)
 	w.choose("surface")
@@ -277,4 +303,25 @@ static func check(h):
 	assert(cp_art.relief==raised and cp_decal.surface_target==cp_art and cp_decal.surface_x==13 and cp_decal.surface_y==-7)
 	assert(cp_art.document.shapes[0].point_ids==ids)
 	copy.free()
+	w.choose("pick")
+	h.focus(art)
+	var ctx=h.effect_context
+	ctx.show()
+	for i in 5:await tree.process_frame
+	ctx.refresh()
+	var surface_row=ctx.data.find_custom(func(r):return r.action=="surface")
+	assert(surface_row>=0)
+	ctx.effects.entries[surface_row].select(0)
+	assert(ctx.effects.remove.disabled)
+	h.focus(decal)
+	for i in 5:await tree.process_frame
+	ctx.refresh()
+	surface_row=ctx.data.find_custom(func(r):return r.action=="surface")
+	assert(surface_row>=0)
+	ctx.effects.entries[surface_row].select(0)
+	assert(not ctx.effects.remove.disabled)
+	ctx.effects.remove.pressed.emit()
+	assert(decal.surface_target==null and art.relief==raised)
+	NativeHistory.run(w)
+	assert(decal.surface_target==art and decal.surface_x==13 and decal.surface_y==-7)
 	print("PASS Edit14: real Save Scene As cancels uncommitted height stroke; reopen retains relief, attachment, offsets and source IDs")

@@ -3,6 +3,7 @@ extends RefCounted
 const L10n = preload("localization.gd")
 
 const Art=preload("../runtime/art.gd")
+const Seams=preload("../runtime/seams.gd")
 const Patch=preload("../runtime/autopatch.gd")
 var host
 var panel=VBoxContainer.new()
@@ -60,6 +61,10 @@ func setup(plugin):
 		if not valid():return
 		cancel()
 		var data=ink.patch_rule.duplicate(true) if linked() else data_for([])
+		if on and host.edit_screen.active and not valid_clip():
+			band.set_pressed_no_signal(false)
+			hint.text=L10n.pair("Отсечение создаёт отверстие или неверный контур. Измените перекрытие. Исходная заливка сохранена.","Clip creates a hole or invalid contour. Adjust the overlap. Original fill retained.")
+			return
 		data.band=on
 		save(data))
 	brush.toggled.connect(func(on):
@@ -203,6 +208,15 @@ func refresh():
 	else:hint.text=L10n.t("Ведите ЛКМ по штриху. Shift — оставить. Esc — отменить. Выключите разметку для чистого просмотра.")
 	host.redraw_atelier()
 
+func valid_clip():
+	for s in [shape,fill]:
+		if not s.closed or s.fill.a<=0 or s.compound_owner!="" or not s.compound_curves.is_empty():return false
+	var polygon=ink.contour(shape).duplicate()
+	if polygon.size()>1 and polygon[0]==polygon[-1]:polygon.resize(polygon.size()-1)
+	var boundary=Patch.mask_path(ink,shape,target,fill.svg_id)
+	if polygon.size()<3 or boundary.size()<3 or Geometry2D.triangulate_polygon(polygon).is_empty():return false
+	return Seams.clip_band(polygon,boundary).error==""
+
 func data_for(spans):
 	return {"source":shape.svg_id,"count":shape.curve.point_count,"closed":shape.closed,"mask":fill.svg_id,"enabled":true,"band":linked() and ink.patch_rule.get("band",false),"spans":spans}
 
@@ -237,6 +251,7 @@ func xf():
 	return host.canvas_for(ink)*shape.matrix
 
 func draw(overlay):
+	if not host.effect_context.overlay_visible():return
 	if not editing():return
 	var marks=[]
 	var path=ink.contour(shape,marks)
@@ -278,6 +293,7 @@ func dab(p):
 			drag.spans=Patch.paint(drag.spans,a,b,drag.mode)
 
 func input(e):
+	if e is InputEventMouse and not host.effect_context.overlay_visible():return false
 	if not writable():
 		cancel()
 		return false

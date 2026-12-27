@@ -239,6 +239,22 @@ func channel_notice(kind):
 	if channel_owners(kind).size()>1:msg+=L10n.t(" · конфликт нескольких назначений")
 	return msg
 
+func focus_travel():
+	if not writable() or not has_slide() or art.effects.slide.mode not in [1,2]:return
+	index=art.effects.slide.index
+	if index<0 or index>=shape.curve.point_count:return
+	host.effect_context.effects.overlay.button_pressed=true
+	heat.stop(self)
+	soft.stop()
+	edit.button_pressed=true
+	token=FX.SEAM
+	refresh()
+	inspect()
+	if travel.editable:
+		travel.grab_focus()
+		if art.effects.slide.mode==1 and art.effects.slide.enabled and not FX.solve(art,shape,index).blocked:
+			hint.text=L10n.pair("Ход · тяните отмеченный узел по направляющей или двигайте ползунок. Готово — выход.","Travel · drag the marked node along the guide or use the slider. Done exits.")
+
 func travel_value():
 	if not is_instance_valid(art):return 0.0
 	if art.has_method("parameter_value"):
@@ -369,6 +385,9 @@ func link(data,node):
 
 func bind_slide():
 	if not writable() or guide.selected<0:return
+	if host.edit_screen.active and art.effects.has("slide"):
+		hint.text=L10n.pair("Связь уже есть. Снимите её перед новым назначением или измените свойства.","A link already exists. Detach it first or edit its properties.")
+		return
 	if mode.selected in [FX.POINT,FX.ZONE,FX.MESH]:
 		hint.text=L10n.t("Для этого назначения: ПКМ по узлу → связь на холсте.")
 		return
@@ -487,7 +506,19 @@ func cancel_scrub():
 func xf():
 	return host.canvas_for(art)*shape.matrix
 
+func anchor_pixels():
+	var pts=xf()*art.anchors(shape)
+	if not art.has_warp():return pts
+	var field=FX.WarpLink.new()
+	if not field.prepare(art,shape):return pts
+	var camera=host.viewport_for(art)
+	if absf(camera.determinant())<0.000001:return pts
+	var inv=camera.affine_inverse()
+	for i in pts.size():pts[i]=camera*field.forward(inv*pts[i])
+	return pts
+
 func draw(overlay):
+	if not host.effect_context.overlay_visible():return
 	if not editing():return
 	if soft.grab.button_pressed:
 		soft.draw(self,overlay)
@@ -495,21 +526,25 @@ func draw(overlay):
 	var info=FX.solve(art,shape,index)
 	var canvas=host.viewport_for(art)
 	if info.has("path"):
-		overlay.draw_polyline(canvas*info.path,Color("f6ae45",0.46),1.5,true)
-		overlay.draw_circle(canvas*info.end,8,Color("f6ae45"),false,2,true)
+		var solved=xf()*art.contour(shape)
+		if solved.size()>1:overlay.draw_polyline(solved,Color("56e8cd99"),1.5,true)
+		var visible=info.warp_target.display(info.path) if info.has("warp_target") else info.path
+		overlay.draw_polyline(canvas*visible,Color("f6ae45",0.46),1.5,true)
+		overlay.draw_circle(canvas*info.get("warp_end",info.end),8,Color("f6ae45"),false,2,true)
 		if info.has("guide_end"):
 			overlay.draw_dashed_line(canvas*info.guide_start,canvas*info.guide_end,Color("ca95e8"),1.5,5)
 			overlay.draw_arc(canvas*info.guide_end,6,0,TAU,20,Color("ca95e8"),1.5,true)
 	if heat.button.button_pressed:
 		heat.draw(self,overlay)
 		return
-	var pts=xf()*art.anchors(shape)
+	var pts=anchor_pixels()
 	for i in pts.size():
 		overlay.draw_circle(pts[i],5,Color("132135"))
 		overlay.draw_circle(pts[i],3,Color("56e8cd"))
 	overlay.draw_circle(pts[index],6,Color.WHITE,false,2,true)
 
 func input(e):
+	if e is InputEventMouse and not host.effect_context.overlay_visible():return false
 	if not writable():
 		soft.release()
 		heat.cancel(self)
@@ -532,8 +567,13 @@ func input(e):
 		if e is InputEventMouseMotion or (e is InputEventMouseButton and not e.pressed and e.button_index==1):
 			var info=FX.solve(art,shape,index)
 			if info.has("path"):
-				var t=FX.project(host.viewport_for(art)*info.path,e.position,-1).fraction
-				travel.value=t*100
+				var camera=host.viewport_for(art)
+				var hit
+				if info.has("warp_target"):
+					var track=info.warp_target.track(info.path)
+					hit=FX.WarpLink.pick(camera*track.points,track.marks,e.position)
+				else:hit=FX.project(camera*info.path,e.position,-1)
+				if hit:travel.value=hit.fraction*100
 			if e is InputEventMouseButton:
 				dragging=false
 				finish()
@@ -544,7 +584,7 @@ func input(e):
 		return true
 	if not e is InputEventMouseButton or e.button_index!=1:return false
 	if not e.pressed:return true
-	var pts=xf()*art.anchors(shape)
+	var pts=anchor_pixels()
 	var best=11.0
 	for i in pts.size():
 		var d=e.position.distance_to(pts[i])

@@ -916,9 +916,9 @@ func eligible_channel(a,kind):
 	if kind in Art.DRAWING or kind=="drawing_frame":return true
 	if kind=="warp" and not a.has_warp():return false
 	if kind=="slide" and (not a.effects.get("slide",{}).get("enabled",false) or a.effects.get("slide",{}).get("mode",-1) not in [1,2]):return false
-	if kind=="view" and not a.relief:return false
+	if kind in ["view","pitch"] and not a.relief:return false
 	if kind in ["offset_x","offset_y"] and not a.has_surface():return false
-	if kind not in ["warp","slide","view","offset_x","offset_y"]:return false
+	if kind not in ["warp","slide","view","pitch","offset_x","offset_y"]:return false
 	for id in a.parameters:
 		if id!=token and a.parameters[id].get("channels",{}).has(kind):return false
 	return true
@@ -928,7 +928,7 @@ func channel_base(a,kind):
 	var base=100.0
 	match kind:
 		"slide":base=a.slide_position
-		"view":base=a.relief.get("view",0.0)
+		"view","pitch":base=a.relief.get(kind,0.0)
 		"offset_x":base=a.surface_x
 		"offset_y":base=a.surface_y
 	return float(a.parameters.get(token,{}).get("channels",{}).get(kind,{}).get("base",base))
@@ -937,7 +937,7 @@ func update_channel_targets():
 	channel_target.clear()
 	for m in members:
 		var a=m.art
-		if ["warp","slide","view","offset_x","offset_y"].any(func(kind):return eligible_channel(a,kind)):
+		if ["warp","slide","view","pitch","offset_x","offset_y"].any(func(kind):return eligible_channel(a,kind)):
 			channel_target.add_item(str(a.name))
 			channel_target.set_item_metadata(channel_target.item_count-1,a)
 	update_channel_kinds()
@@ -947,7 +947,8 @@ func update_channel_kinds():
 	if channel_target.selected>=0:
 		var a=channel_target.get_item_metadata(channel_target.selected)
 		for pair in [["warp",L10n.t("Сила Warp")],["slide",L10n.t("Ход шва")],
-				["view",L10n.t("Объём · поворот")],["offset_x",L10n.t("Рисунок X")],["offset_y",L10n.t("Рисунок Y")]]:
+				["view",L10n.t("Объём · поворот")+" X"],["pitch",L10n.pair("Объём · наклон Y","Surface · tilt Y")],
+				["offset_x",L10n.t("Рисунок X")],["offset_y",L10n.t("Рисунок Y")]]:
 			if eligible_channel(a,pair[0]):
 				channel_kind.add_item(pair[1])
 				channel_kind.set_item_metadata(channel_kind.item_count-1,pair[0])

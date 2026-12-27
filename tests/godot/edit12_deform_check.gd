@@ -112,7 +112,11 @@ static func check(h):
 	assert(silk.warp.grid==grid and M.art_state(owner)==initial)
 	NativeHistory.run(w)
 	assert(silk.warp.grid==changed)
-	w.choose("pick")
+	var retained=silk.warp
+	var history_before_done=undo.get_version()
+	await preload("motion_exit_check.gd").click(tree,w.done_button)
+	assert(w.mode=="pick" and not warp.active and silk.warp==retained and cap.warp==retained)
+	assert(silk.warp.grid==changed and undo.get_version()==history_before_done)
 	h.focus(silk)
 	h.effect_context.show()
 	h.effect_context.preview.select(3)

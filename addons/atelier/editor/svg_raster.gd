@@ -210,7 +210,9 @@ func _parse(bytes: PackedByteArray) -> bool:
 	if source.contains("<!DOCTYPE") or source.contains("<!ENTITY") or source.contains("<?xml-stylesheet"):
 		return _unsupported("DTD / XML stylesheet")
 	var xml := XMLParser.new()
-	if xml.open_buffer(bytes) != OK: return false
+	# XMLParser can report corrupt EOF after trailing whitespace in otherwise
+	# complete SVG files. Apply the same whitespace handling as editable SVG.
+	if xml.open_buffer(source.strip_edges().to_utf8_buffer()) != OK: return false
 	var stack := []
 	var skip := 0
 	var count := 0

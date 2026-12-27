@@ -15,7 +15,7 @@ static func alt(c,k):
 	c._gui_input(e)
 
 static func drag(c,p,q,kind):
-	I.mouse(c,p,MOUSE_BUTTON_LEFT,true)
+	I.mouse(c,p,MOUSE_BUTTON_LEFT,true,false,false,kind==4)
 	assert(c.host.frame.drag.kind==kind)
 	I.motion(c,q,MOUSE_BUTTON_MASK_LEFT)
 	I.mouse(c,q,MOUSE_BUTTON_LEFT,false)

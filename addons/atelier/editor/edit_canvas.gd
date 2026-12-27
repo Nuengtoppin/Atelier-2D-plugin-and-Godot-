@@ -27,6 +27,178 @@ var routing=false
 var paper=Color.WHITE
 var show_grid=false
 var spacing=32
+var guides={"frame":true,"rulers":true,"axes":false,"safe":false,"shade":false,"camera":false}
+var view_menu=MenuButton.new()
+const FRAME_KEY=&"atelier_document_frame"
+var frame_options=ConfirmationDialog.new()
+var frame_fields=[]
+var frame_scene
+var inherited_frame=CheckBox.new()
+
+func document_rect():
+	if is_instance_valid(scene):
+		var custom=scene.get_meta(FRAME_KEY,Rect2())
+		if custom is Rect2 and custom.is_finite() and custom.has_area():return custom
+		var extent=scene.get_meta("atelier_document_size",scene.get_meta("animate_stage",Vector2.ZERO))
+		if extent is Vector2 and extent.is_finite() and extent.x>0 and extent.y>0:return Rect2(Vector2.ZERO,extent)
+	return stage_rect()
+
+func configure_frame():
+	if not is_instance_valid(scene) or screen.gesture_active():return
+	frame_scene=scene
+	var rect=document_rect()
+	inherited_frame.button_pressed=not scene.has_meta(FRAME_KEY)
+	for i in frame_fields.size():
+		frame_fields[i].editable=not inherited_frame.button_pressed
+		frame_fields[i].value=[rect.position.x,rect.position.y,rect.size.x,rect.size.y][i]
+	frame_options.popup_centered()
+
+func save_frame():
+	if not is_instance_valid(scene) or scene!=frame_scene or scene!=EditorInterface.get_edited_scene_root():return
+	var old=scene.get_meta(FRAME_KEY) if scene.has_meta(FRAME_KEY) else null
+	var value=null if inherited_frame.button_pressed else Rect2(frame_fields[0].value,frame_fields[1].value,frame_fields[2].value,frame_fields[3].value)
+	if old==value:return
+	var history=host.get_undo_redo()
+	history.create_action(frame_options.title,UndoRedo.MERGE_DISABLE,scene)
+	history.add_do_method(scene,"set_meta",FRAME_KEY,value)
+	history.add_undo_method(scene,"set_meta",FRAME_KEY,old)
+	history.add_do_method(self,"queue_redraw")
+	history.add_undo_method(self,"queue_redraw")
+	history.commit_action()
+
+
+func stage_rect():
+	var width=ProjectSettings.get_setting("display/window/size/viewport_width",960)
+	var height=ProjectSettings.get_setting("display/window/size/viewport_height",640)
+	return Rect2(Vector2.ZERO,Vector2(width,height))
+
+func camera_outline():
+	if not is_instance_valid(scene):return PackedVector2Array()
+	var current=scene.get_viewport().get_camera_2d()
+	if not current or not scene.is_ancestor_of(current):
+		current=null
+		for node in scene.find_children("*","Camera2D",true,false):
+			if node.enabled:
+				if current:return PackedVector2Array()
+				current=node
+	if not current or current.zoom.x==0 or current.zoom.y==0:return PackedVector2Array()
+	var half=stage_rect().size*0.5/current.zoom
+	var center=current.global_position+current.offset
+	var xf=Transform2D(0.0 if current.ignore_rotation else current.global_rotation,center)
+	var start=Vector2.ZERO if current.anchor_mode==Camera2D.ANCHOR_MODE_FIXED_TOP_LEFT else -half
+	return xf*PackedVector2Array([start,start+Vector2(2*half.x,0),start+2*half,start+Vector2(0,2*half.y),start])
+
+func setup_view(parent):
+	parent.add_child(view_menu)
+	view_menu.text=L10n.pair("Вид","View")
+	var menu=view_menu.get_popup()
+	menu.hide_on_checkable_item_selection=false
+	var labels=[L10n.pair("Рамка сцены","Scene frame"),L10n.pair("Линейки (px)","Rulers (px)"),L10n.pair("Оси","Axes"),L10n.pair("Безопасная зона 90%","90% safe area"),L10n.pair("Затемнить снаружи","Shade outside"),L10n.pair("Рамка Camera2D (статическая)","Camera2D bounds (static)")]
+	var settings=EditorInterface.get_editor_settings()
+	for i in labels.size():
+		var key=guides.keys()[i]
+		guides[key]=settings.get_project_metadata("atelier_canvas",key,guides[key])
+		menu.add_check_item(labels[i],i)
+		menu.set_item_checked(i,guides[key])
+	menu.add_separator()
+	menu.add_item(L10n.pair("Вписать рисунки (F)","Fit artwork (F)"),10)
+	menu.add_item(L10n.pair("Вписать сцену","Fit scene"),11)
+	menu.add_item(L10n.pair("Вписать выделение","Fit selection"),12)
+	menu.add_item(L10n.pair("Вписать документ","Fit document"),13)
+	menu.add_item(L10n.pair("Рамка документа…","Document frame…"),14)
+	menu.add_separator()
+	menu.add_check_item(L10n.pair("Холст без доков","Distraction-free canvas"),15)
+	menu.about_to_popup.connect(func():menu.set_item_checked(menu.get_item_index(15),EditorInterface.distraction_free_mode))
+	menu.id_pressed.connect(view_command)
+	parent.add_child(frame_options)
+	frame_options.title=L10n.pair("Рамка документа","Document frame")
+	var box=VBoxContainer.new()
+	frame_options.add_child(box)
+	inherited_frame.text=L10n.pair("Использовать размер источника или проекта","Use source or project dimensions")
+	box.add_child(inherited_frame)
+	var grid=GridContainer.new()
+	grid.columns=2
+	box.add_child(grid)
+	for title in ["X","Y","W","H"]:
+		var field=SpinBox.new()
+		field.prefix=title
+		field.min_value=1 if title in ["W","H"] else -1000000
+		field.max_value=1000000
+		field.step=0.1
+		field.custom_minimum_size.x=165*EditorInterface.get_editor_scale()
+		grid.add_child(field)
+		frame_fields.append(field)
+	inherited_frame.toggled.connect(func(on):
+		for field in frame_fields:field.editable=not on)
+	var note=Label.new()
+	note.text=L10n.pair("Бирюзовая рамка хранится в сцене. Размер игры и экспорт не меняются.","The teal guide is saved in the scene. Game size and export stay unchanged.")
+	note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(note)
+	frame_options.confirmed.connect(save_frame)
+
+func view_command(id):
+	if id<guides.size():
+		var key=guides.keys()[id]
+		guides[key]=not guides[key]
+		view_menu.get_popup().set_item_checked(id,guides[key])
+		EditorInterface.get_editor_settings().set_project_metadata("atelier_canvas",key,guides[key])
+		queue_redraw()
+	elif not screen.gesture_active():
+		if id==10:fit()
+		if id==11:fit_rect(stage_rect())
+		if id==13:fit_rect(document_rect())
+		if id==14:configure_frame()
+		if id==15:EditorInterface.distraction_free_mode=not EditorInterface.distraction_free_mode
+		if id==12:
+			var box=null
+			for n in host.picking.roots:
+				if not is_instance_valid(n):continue
+				var rect=host.frame.bounds(n,true)
+				if rect:box=rect if box==null else box.merge(rect)
+			if box:fit_rect(box)
+
+func draw_guides(contrast):
+	var rect=camera()*stage_rect()
+	var ink=Color(contrast,0.55)
+	if guides.shade:
+		var a=rect.position.clamp(Vector2.ZERO,size)
+		var b=rect.end.clamp(Vector2.ZERO,size)
+		for part in [Rect2(0,0,size.x,a.y),Rect2(0,b.y,size.x,size.y-b.y),Rect2(0,a.y,a.x,b.y-a.y),Rect2(b.x,a.y,size.x-b.x,b.y-a.y)]:
+			if part.has_area():draw_rect(part,Color(0,0,0,0.12))
+	if guides.frame:
+		draw_rect(rect,ink,false,1)
+		var document=document_rect()
+		if document!=stage_rect():draw_rect(camera()*document,Color("008779"),false,1.5)
+	if guides.safe:draw_rect(Rect2(rect.position+rect.size*0.05,rect.size*0.9),Color("a036a3cf"),false,1)
+	if guides.axes:
+		draw_dashed_line(Vector2(offset.x,0),Vector2(offset.x,size.y),ink,1,5)
+		draw_dashed_line(Vector2(0,offset.y),Vector2(size.x,offset.y),ink,1,5)
+	var font=get_theme_default_font()
+	var px=roundi(11*EditorInterface.get_editor_scale())
+	if guides.camera:
+		var outline=camera_outline()
+		if outline.size()>0:draw_polyline(camera()*outline,Color("f79029"),1.5,true)
+		else:draw_string(font,Vector2(52,65),L10n.pair("Нет однозначной Camera2D","No unambiguous Camera2D"),HORIZONTAL_ALIGNMENT_LEFT,-1,px,contrast)
+	if not guides.rulers:return
+	var unit=1
+	while unit*zoom<px*6:
+		if unit*2*zoom>=px*6:unit*=2;break
+		if unit*5*zoom>=px*6:unit*=5;break
+		unit*=10
+	for axis in 2:
+		var thick=px*2 if axis==0 else px*4
+		draw_rect(Rect2(Vector2.ZERO,Vector2(size.x,thick) if axis==0 else Vector2(thick,size.y)),paper.lerp(contrast,0.09))
+		var first=floori(-offset[axis]/(zoom*unit))
+		var last=ceili((size[axis]-offset[axis])/(zoom*unit))
+		for i in range(first,last+1):
+			var at=roundf(offset[axis]+i*unit*zoom)
+			for j in 4:
+				var pos=at+roundf(j*unit*zoom/4)
+				var mark=Vector2(pos,thick) if axis==0 else Vector2(thick,pos)
+				draw_line(mark,mark-(Vector2.DOWN if axis==0 else Vector2.RIGHT)*px*(0.62 if j==0 else 0.3),ink,1)
+			if at>=px*(4 if axis==0 else 2):
+				draw_string(font,Vector2(at+2,px+2) if axis==0 else Vector2(2,at-2),str(i*unit),HORIZONTAL_ALIGNMENT_LEFT,-1,px,contrast)
+
 
 var last_pan=Vector2.ZERO
 var last_stamp=[]
@@ -34,6 +206,8 @@ var poll=0.0
 var draw_pass=0
 var rendered_ids=[]
 var observed=[]
+var area_trace_overlay=Node2D.new()
+var redraw_trace_only=false
 
 func setup(plugin,owner_screen):
 	host=plugin
@@ -41,6 +215,8 @@ func setup(plugin,owner_screen):
 	mouse_exited.connect(func():
 		if is_instance_valid(host):host.nodes.clear_hover()
 		queue_redraw())
+	area_trace_overlay.draw.connect(draw_area_trace)
+	add_child(area_trace_overlay)
 	clip_contents=true
 	mouse_filter=Control.MOUSE_FILTER_STOP
 	focus_mode=Control.FOCUS_ALL
@@ -126,7 +302,7 @@ func _process(delta):
 	poll=0.0
 	host.workspace.desk.refresh_pins()
 	var items=visible_art()
-	var stamp=[]
+	var stamp=[camera_outline()] if guides.camera else []
 	for a in items:stamp.append([a.get_instance_id(),a.motion_version,a.global_transform,tint_for(a),a.preview_layer,a.smoothing_enabled()])
 	if stamp!=last_stamp:
 		last_stamp=stamp
@@ -136,7 +312,8 @@ func _process(delta):
 
 func fit():
 	if not screen.active or not is_instance_valid(scene) or not scene is Node2D:return
-	fit_rect(host.frame.bounds(scene,true))
+	var box=host.frame.bounds(scene,true)
+	fit_rect(box if box else stage_rect())
 
 func fit_rect(box):
 	if box==null:
@@ -156,7 +333,19 @@ func zoom_at(pos:Vector2,factor:float):
 	screen.update_view_label()
 	queue_redraw()
 
+func draw_area_trace():
+	if is_instance_valid(screen) and screen.active and host.picking.area_mode() and host.picking.canvas_scene==scene:
+		host.picking.paint_trace(area_trace_overlay,gesture_view())
+
+func redraw_area_trace(event):
+	if not host.picking.area_mode() or host.picking.dragging_frame or host.picking.trace.is_empty():return false
+	if not event is InputEventMouseMotion or not (event.button_mask&MOUSE_BUTTON_MASK_LEFT):return false
+	redraw_trace_only=true
+	area_trace_overlay.queue_redraw()
+	return true
+
 func _draw():
+	area_trace_overlay.queue_redraw()
 	draw_rect(Rect2(Vector2.ZERO,size),paper)
 	var contrast=Color.BLACK if paper.get_luminance()>0.45 else Color.WHITE
 	if show_grid:
@@ -182,8 +371,9 @@ func _draw():
 		if preview:a.seam_preview={}
 		rendered_ids.append(a.get_instance_id())
 	draw_set_transform_matrix(Transform2D.IDENTITY)
+	draw_guides(contrast)
 	draw_pass+=1
-	if rendered_ids.is_empty() and not has_reference:draw_string(get_theme_default_font(),Vector2(22,38),L10n.pair("Файл → Открыть файл… или перетащите файл сюда","File → Open File… or drop a file here"),HORIZONTAL_ALIGNMENT_LEFT,-1,15,Color(contrast,0.68))
+	if rendered_ids.is_empty() and not has_reference:draw_string(get_theme_default_font(),Vector2(56,44),L10n.pair("Файл → Открыть файл… или перетащите файл сюда","File → Open File… or drop a file here"),HORIZONTAL_ALIGNMENT_LEFT,-1,15,Color(contrast,0.68))
 	if host.picking.canvas_scene==scene and is_instance_valid(scene):
 		var issue=selected_fill_issue()
 		if issue and issue.preview.size()>1:Giz.path(self,issue.preview,Giz.BAD)
@@ -191,6 +381,7 @@ func _draw():
 		elif host.keys.editing():host.keys.draw(self)
 		elif screen.motion_visible():pass
 		elif host.workspace.layers.draw_primitive(self):pass
+		elif host.effect_context.has_method("overlay_visible") and not host.effect_context.overlay_visible() and screen.mode in ["chain","joint","bind","pose","warp","weights","fx","joins","patch","surface"]:pass
 		elif host.warp_tool.active:host.warp_tool.paint(self)
 		elif screen.mode=="weights":host.weights.draw(self)
 		elif screen.mode=="fx":host.influences.draw(self)
@@ -201,7 +392,7 @@ func _draw():
 		elif host.pen.enabled.button_pressed and screen.mode=="pen":host.pen._forward_canvas_draw_over_viewport(self)
 		elif host.nodes.toggle.button_pressed and screen.mode=="nodes":host.nodes._forward_canvas_draw_over_viewport(self)
 		else:
-			host.picking.paint(self)
+			host.picking.paint(self,false)
 			if screen.bones_visible and screen.mode in ["pick","marquee","lasso","frame"]:host.rig.draw_tools(self,true)
 		host.snap.paint(self)
 		host.effect_context.draw(self)
@@ -305,6 +496,12 @@ func _gui_input(event):
 		accept_event()
 		return
 	if event is InputEventKey and event.pressed and event.keycode==KEY_ESCAPE:
+		if screen.hand_tool.button_pressed:
+			screen.hand_tool.set_pressed_no_signal(false)
+			panning=false
+			screen.toggle_hand()
+			accept_event()
+			return
 		held=false
 		panning=false
 		mouse_default_cursor_shape=CURSOR_ARROW
@@ -317,7 +514,7 @@ func _gui_input(event):
 		if not event.pressed and panning and pan_button==0 and event.button_index==MOUSE_BUTTON_LEFT:
 			offset+=event.position-last_pan
 			panning=false
-		if event.pressed and (event.button_index==MOUSE_BUTTON_MIDDLE or (event.button_index==MOUSE_BUTTON_LEFT and space_down)):
+		if event.pressed and (event.button_index==MOUSE_BUTTON_MIDDLE or (event.button_index==MOUSE_BUTTON_LEFT and (space_down or screen.hand_tool.button_pressed))):
 			panning=true
 			pan_button=event.button_index
 			last_pan=event.position
@@ -327,7 +524,7 @@ func _gui_input(event):
 		if not event.pressed and panning and event.button_index==pan_button:
 			offset+=event.position-last_pan
 			panning=false
-			mouse_default_cursor_shape=CURSOR_DRAG if space_down else CURSOR_ARROW
+			mouse_default_cursor_shape=CURSOR_DRAG if space_down or screen.hand_tool.button_pressed else CURSOR_ARROW
 			queue_redraw()
 			accept_event()
 			return
@@ -362,9 +559,10 @@ func _gui_input(event):
 		final_motion.button_mask=MOUSE_BUTTON_MASK_LEFT
 		final_motion.shift_pressed=event.shift_pressed
 		screen.route(final_motion)
+	redraw_trace_only=false
 	var consumed=screen.strip.input(input_event) or screen.route(input_event)
 	routing=false
 	if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT and not event.pressed:held=false
 	if event is InputEventMouseMotion and not event.button_mask&MOUSE_BUTTON_MASK_LEFT:held=false
 	if consumed:accept_event()
-	queue_redraw()
+	if not redraw_trace_only:queue_redraw()

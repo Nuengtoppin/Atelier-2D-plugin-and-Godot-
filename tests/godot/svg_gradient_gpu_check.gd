@@ -86,4 +86,14 @@ func run():
 	frame=runtime.get_texture().get_image()
 	mirror=edit.get_texture().get_image()
 	check(frame.get_pixel(10,48).g>0.40 and frame.get_data()==mirror.get_data(),"Stop edits redraw in both renderers")
+	for art in preview.objects:
+		art.preserve_stroke_width=true
+		art.scale=Vector2(0.5,0.8)
+	preview.queue_redraw()
+	for i in 5:await process_frame
+	frame=runtime.get_texture().get_image()
+	mirror=edit.get_texture().get_image()
+	check(frame.get_data()==mirror.get_data(),"Preserved stroke gradient agrees through Edit and runtime")
+	check(frame.get_pixel(81,40).g>0.95 and frame.get_pixel(118,40).r>0.9,"Preserved compound stroke extends two world units each side")
+	check(frame.get_pixel(100,40).a<0.01 and frame.get_pixel(89,40).g>0.95,"Preserved inner contour and clear compound hole")
 	quit(1 if failures>0 else 0)

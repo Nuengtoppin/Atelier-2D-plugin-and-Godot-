@@ -4,6 +4,20 @@ extends RefCounted
 ## recipient project. Normal EditorPlugin never imports this as a dependency.
 const Art=preload("res://addons/atelier/runtime/art.gd")
 const CHECKS={
+	"--common-tools-check":"res://tests/godot/common_tools_check.gd",
+	"--pencil-check":"res://tests/godot/pencil_check.gd",
+	"--timeline-group-clipboard-check":"res://tests/godot/timeline_group_clipboard_check.gd",
+	"--behavior-preset-editor-check":"res://tests/godot/behavior_preset_editor_check.gd",
+	"--timeline-finish-check":"res://tests/godot/timeline_finish_check.gd",
+	"--timeline-multi-track-check":"res://tests/godot/timeline_multi_track_check.gd",
+	"--xy-auto-key-editor-check":"res://tests/godot/xy_auto_key_editor_check.gd",
+	"--temperature-b2-check":"res://tests/godot/temperature_b2_check.gd",
+	"--revision-c-import-report-check":"res://tests/godot/revision_c_import_report_check.gd",
+	"--revision-b-check":"res://tests/godot/revision_b_check.gd",
+	"--bezier-warp-check":"res://tests/godot/bezier_warp_check.gd",
+	"--surface-xy-fill-check":"res://tests/godot/surface_xy_fill_check.gd",
+	"--revision-c-motion-report-check":"res://tests/godot/revision_c_motion_report_check.gd",
+	"--revision-qa-workspace-check":"res://tests/godot/revision_qa_workspace_check.gd",
 	"--deform-ux-check":"res://tests/godot/deform_ux_check.gd",
 	"--rig-workflow-check":"res://tests/godot/rig_workflow_check.gd",
 	"--canvas-navigation-check":"res://tests/godot/canvas_navigation_check.gd",

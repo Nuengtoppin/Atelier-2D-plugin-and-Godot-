@@ -486,14 +486,18 @@ func new_group():
 	if not workspace.layers.guard("group"):return
 	var scene=EditorInterface.get_edited_scene_root()
 	if not scene is Node2D:return
+	var group=make_figure()
+	add_tree(scene,group,L10n.t("Создать группу"))
+	focus(group)
+
+func make_figure():
 	var group=Node2D.new()
 	group.name="Figure"
 	group.set_meta("atelier_group",true)
 	var sk=Skeleton2D.new()
 	sk.name="Skeleton2D"
 	group.add_child(sk)
-	add_tree(scene,group,L10n.t("Создать группу"))
-	focus(group)
+	return group
 
 func destination():
 	if is_instance_valid(chosen) and chosen is Layer and not chosen is Art:return chosen
@@ -560,7 +564,7 @@ func moving():
 	rig.select(rig.OFF)
 	subject=chosen if chosen is Layer else rig.root
 	reset_button.show()
-	rig.hint.text=L10n.t("Рамка · ")+str(subject.name)+L10n.t("   Shift — пропорции / 15°   Ctrl — опора   Alt — от края")
+	rig.hint.text=L10n.t("Рамка · ")+str(subject.name)+L10n.t("   Shift — пропорции / 15°   Ctrl — опора   Alt — от опоры")
 	update_overlays()
 
 func change(node,key,prev,value,title):

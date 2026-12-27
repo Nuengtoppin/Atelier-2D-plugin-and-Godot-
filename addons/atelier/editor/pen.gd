@@ -90,6 +90,7 @@ func setup(plugin):
 	style_path.item_selected.connect(func(idx):
 		path_id=style_path.get_item_metadata(idx)
 		style_sync()
+		if host.edit_screen.active:host.edit_screen.refresh()
 		host.redraw_atelier())
 	style_row.add_child(style_path)
 	for field in [fill,stroke]:
@@ -346,7 +347,7 @@ func _set_style(s: Shape) -> void:
 
 func creating():
 	var layers=host.workspace.layers
-	return creation_kind!="" or (layers.primitive_mode!="" and not layers.primitive_drawn) or (enabled.button_pressed and active=="")
+	return host.edit_screen.color_tools.active=="bucket" or creation_kind!="" or (layers.primitive_mode!="" and not layers.primitive_drawn) or (enabled.button_pressed and active=="")
 
 func style_owner():
 	if EditorInterface.get_selection().get_selected_nodes().size()>1:return null
@@ -455,11 +456,12 @@ func style_sync():
 	if style_path.visible:style_path.select(choices.find(path_id)+1)
 	var s=style_target()
 	if preview and (owner!=preview.owner or s!=preview.source):finish_preview(false)
-	var signature=[owner,s.svg_id,s.fill,s.stroke,s.width] if s else [owner,creation_kind,w.layers.primitive_mode]
+	var signature=[owner,s.svg_id,s.fill,s.stroke,s.width] if s else [owner,creation_kind,w.layers.primitive_mode,host.edit_screen.color_tools.active=="bucket"]
 	if signature!=style_signature:
 		style_signature=signature
 		if s:load_style(s)
-		elif w.layers.primitive_mode!="":use_brush()
+		elif host.edit_screen.color_tools.active=="bucket":use_brush()
+		elif w.layers.primitive_mode!="":use_brush(w.layers.primitive_mode=="pencil")
 		else:
 			fill_switch.set_pressed_no_signal(fill.color.a>0)
 			stroke_switch.set_pressed_no_signal(stroke.color.a>0)
@@ -472,18 +474,22 @@ func style_sync():
 	var protected=reason!=""
 	style_title.text=reason if protected else (str(owner.name) if s else L10n.t("Новый контур"))
 	style_title.tooltip_text=reason if protected else (str(owner.name)+" / "+s.svg_id if s else L10n.pair("Цвета следующего пути","Colors for the next path"))
+	var bucket=host.edit_screen.color_tools.active=="bucket"
+	if bucket and not protected:
+		style_title.text=L10n.pair("Заливка","Bucket")
+		style_title.tooltip_text=L10n.pair("Цвет для закрытого контура под курсором","Fill color for the closed path under the pointer")
 	style_path.disabled=mixed or host.workspace.layers.protected(owner) or (owner!=null and owner.symbol!=null and not owner.symbol_master)
 	copy_defaults.visible=s!=null
 	copy_defaults.disabled=protected or not s or s.fill_gradient!=null or s.stroke_gradient!=null
 	fill_switch.text=L10n.pair("Тон заливки","Fill tint") if s and s.fill_gradient else L10n.t("Заливка")
 	stroke_switch.text=L10n.pair("Тон обводки","Stroke tint") if s and s.stroke_gradient else L10n.t("Штрих")
-	fill_switch.disabled=protected or creation_kind=="line" or (s!=null and not s.closed)
+	fill_switch.disabled=protected or w.layers.primitive_mode=="pencil" or creation_kind=="line" or (s!=null and not s.closed)
 	fill.disabled=fill_switch.disabled
-	stroke_switch.disabled=protected
-	stroke.disabled=protected
+	stroke_switch.disabled=protected or bucket
+	stroke.disabled=stroke_switch.disabled
 	fill_hex.editable=not fill.disabled
 	stroke_hex.editable=not stroke.disabled
-	width.editable=not protected
+	width.editable=not protected and not bucket
 	apply_style.disabled=protected or (s==null and creation_kind=="")
 	apply_style.text=L10n.t("Применить") if s or creation_kind!="" else L10n.t("Цвета")
 

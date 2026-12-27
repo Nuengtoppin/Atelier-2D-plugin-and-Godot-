@@ -8,6 +8,7 @@ var desk
 var host
 var root
 var browser=Tree.new()
+var figures=OptionButton.new()
 var search=LineEdit.new()
 var title=LineEdit.new()
 var move=OptionButton.new()
@@ -37,10 +38,14 @@ func setup(d):
 	d.box.move_child(state,d.info.get_index())
 	fold.toggle_mode=true
 	fold.clip_text=true
-	fold.text=L.pair("Figure · связи и папки","Figure · links and folders")
+	fold.text=L.pair("Параметры и папки","Parameters and folders")
 	fold.toggled.connect(func(on):
 		panel.visible=on
 		d.schedule())
+	figures.fit_to_longest_item=false
+	figures.clip_text=true
+	figures.item_selected.connect(select_figure)
+	add_child(figures)
 	add_child(fold)
 	add_child(panel)
 	panel.hide()
@@ -77,6 +82,37 @@ func setup(d):
 	panel.add_child(marks)
 	panel.add_child(commands)
 	host.get_undo_redo().history_changed.connect(d.schedule)
+
+func select_figure(index:int):
+	var target=figures.get_item_metadata(index)
+	if locked() or not is_instance_valid(target) or not target.is_inside_tree():
+		refresh_figures(desk.shared_current_figure())
+		return
+	host.picking.select_nodes([target])
+	desk.schedule()
+
+func refresh_figures(selected):
+	var scene=EditorInterface.get_edited_scene_root()
+	var roots:Array=[]
+	if is_instance_valid(scene):
+		roots.append(scene)
+		roots.append_array(scene.find_children("*","Node2D",true,false))
+		roots=roots.filter(func(node):return node.has_meta("atelier_group") and (node==scene or node.owner==scene))
+	var labels=[]
+	for figure in roots:
+		labels.append(str(scene.get_path_to(figure)) if figure!=scene else str(figure.name))
+	var signature=[roots,labels]
+	if figures.get_meta("figure_rows",[])!=signature:
+		figures.set_meta("figure_rows",signature)
+		figures.clear()
+		figures.add_item(L.pair("Выберите Figure","Choose a Figure"))
+		figures.set_item_disabled(0,true)
+		for index in roots.size():
+			figures.add_item(labels[index])
+			figures.set_item_metadata(index+1,roots[index])
+	figures.select(roots.find(selected)+1)
+	figures.visible=roots.size()>1 or (not roots.is_empty() and selected==null)
+	figures.disabled=roots.is_empty() or locked()
 
 func locked():
 	return host.group_keys.active or host.workspace.key_held() or host.keys.editing() or host.edit_screen.motion_visible() or not desk.shared_drag.is_empty() or not desk.pairs.drag.is_empty()
@@ -212,6 +248,28 @@ func open_clip(name):
 			c.list.item_selected.emit(i)
 			return
 
+func driver_caption(node):
+	var preview=host.motors.preview
+	if is_instance_valid(preview) and preview.shared_motor_nodes.has(node):
+		var key=preview.shared_motor_nodes[node].key
+		if preview.motor_values.has(key):
+			return L.pair("Мотор · ","Motor · ")+str(preview.active_motors.get(key,{}).get("label",node.parameter_title))
+	var clips=host.clips
+	if clips.parameter_preview.has(node):
+		return L.pair("Просмотр XY","XY preview")
+	var driver=clips.game.behavior_panel.preview_driver
+	if not is_instance_valid(driver):driver=clips.motor
+	if is_instance_valid(driver) and driver.is_inside_tree() and driver.get_parent().is_ancestor_of(node):
+		var owner=driver.parameter_owner(str(node.get_meta(Param.ID,"")))
+		match owner.get_slice(":",0):
+			"clip":return L.pair("Клип · ","Clip · ")+owner.substr(owner.find(":")+1)
+			"behavior":return L.pair("Поведение · ","Behavior · ")+owner.substr(owner.find(":")+1)
+			"action":return L.pair("Действие · ","Action · ")+owner.substr(owner.find(":")+1)
+			"motor":return L.pair("Мотор","Motor")
+	if host.group_keys.active and host.group_keys.bone==node:
+		return L.pair("Правка ключевой формы","Keyform editing")
+	return L.pair("Вручную","Manual")
+
 func update_state():
 	var editing=host.group_keys.active or host.workspace.key_held() or host.keys.editing()
 	state.text=L.pair("Правка ключа","Edit key") if editing else (L.pair("Просмотр клипа","Clip preview")+" · "+host.clips.selected if host.edit_screen.motion_visible() else L.pair("Основа","Base"))
@@ -220,6 +278,7 @@ func update_state():
 func refresh():
 	update_state()
 	var next=desk.shared_current_figure()
+	refresh_figures(next)
 	if next!=root or (not is_instance_valid(root) and related):
 		root=next
 		signature=""
@@ -303,6 +362,7 @@ func refresh():
 		for pair in desk.pairs.items.values():
 			if n in pair.axes:pair_name=" · "+pair.title+" XY"
 		details.text=n.parameter_title+" · 1D"+pair_name+"\nMin / "+L.pair("Нейтраль","Neutral")+" / Max   %s / %s / %s"%n.domain+"\n"+L.pair("Сейчас ","Now ")+n.caption()+"   ◆ "+str(marks.marks)
+		details.text+="\n"+driver_caption(n)
 	else:details.text=layout.get("folders",{}).get(selected_folder,"")
 
 func rebuild(layout,users,visible_ids,links):
@@ -312,14 +372,14 @@ func rebuild(layout,users,visible_ids,links):
 	var base=browser.create_item()
 	var artwork=line(base,L.pair("Рисунки","Artwork"),"",desk.MINT)
 	for a in host.workspace.layers.order:
-		if a.figure==root and (not current or a in related):line(artwork,str(a.name),a)
+		if is_instance_valid(a) and a.figure==root and (not current or a in related):line(artwork,str(a.name),a)
 	artwork.collapsed=true
 	var rig=line(base,"Rig","",desk.MINT)
 	for bone in root.find_children("*","Bone2D",true,false):
 		if Param.source_figure(bone)!=root:continue
 		var branch=line(rig,str(bone.name),bone)
 		for a in host.workspace.layers.order:
-			if links.links.get(a,{}).has(bone):line(branch,str(a.name),a)
+			if is_instance_valid(a) and links.links.get(a,{}).has(bone):line(branch,str(a.name),a)
 		for name in links.clips.get(bone,[]):line(branch,"▶ "+name,"clip:"+name)
 		branch.collapsed=true
 	rig.collapsed=true

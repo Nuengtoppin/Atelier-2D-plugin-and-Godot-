@@ -35,6 +35,24 @@ static func check(h):
 		print("PASS paper and grid preferences survive restarting the editor independently of artwork")
 		tree.quit()
 		return
+	assert(c.stage_rect()==Rect2(0,0,960,640))
+	assert(Rect2(Vector2.ZERO,c.size).encloses(c.camera()*c.stage_rect()))
+	var view=c.camera()
+	for i in c.guides.size():
+		var flag=c.guides.values()[i]
+		c.view_menu.get_popup().id_pressed.emit(i)
+		assert(c.guides.values()[i]!=flag)
+		c.view_menu.get_popup().id_pressed.emit(i)
+	assert(view==c.camera() and not root.find_children("*","Camera2D",true,false))
+	c.view_menu.get_popup().id_pressed.emit(14)
+	assert(c.frame_options.visible)
+	c.inherited_frame.button_pressed=false
+	for i in 4:c.frame_fields[i].value=[-45,35,720,450][i]
+	c.frame_options.confirmed.emit()
+	c.frame_options.hide()
+	assert(c.document_rect()==Rect2(-45,35,720,450) and c.stage_rect()==Rect2(0,0,960,640))
+	assert(History.native(w) and c.document_rect()==c.stage_rect())
+	assert(History.native(w,true) and c.document_rect().position==Vector2(-45,35))
 	assert(c.paper==Color.WHITE and not c.show_grid)
 	await buttons.click_button(tree,w.category_buttons.draw)
 	await buttons.click_button(tree,w.draw_buttons.rectangle,w.palette_scroll)
@@ -50,6 +68,12 @@ static func check(h):
 	var second=h.chosen
 	print("TARGET ",second.name," mode=",w.mode," title=",p.style_title.text," target=",p.style_target())
 	assert(second!=first and p.style_target()==second.document.shapes[0])
+	c.view_menu.get_popup().id_pressed.emit(12)
+	assert((c.camera()*h.frame.bounds(second,true).get_center()).distance_to(c.size*0.5)<0.01)
+	c.view_menu.get_popup().id_pressed.emit(11)
+	assert((c.camera()*Vector2(480,320)).distance_to(c.size*0.5)<0.01)
+	c.offset=Vector2(120,100)
+	c.zoom=1.0
 	var strip=w.strip
 	var defaults=p.brush.duplicate()
 	var original=first.document
@@ -71,6 +95,12 @@ static func check(h):
 	strip.channel.select(1)
 	strip.channel.item_selected.emit(1)
 	await buttons.click_button(tree,strip.colors[13])
+	assert(strip.width_policy.visible and not second.preserve_stroke_width)
+	strip.width_policy.select(1)
+	strip.width_policy.item_selected.emit(1)
+	assert(second.preserve_stroke_width and not first.preserve_stroke_width)
+	assert(History.native(w) and not second.preserve_stroke_width)
+	assert(History.native(w,true) and second.preserve_stroke_width)
 	p.width.value=8
 	assert(second.document.shapes[0].stroke==Color("3478df") and second.document.shapes[0].width==8)
 	print("PASS two consecutive rectangles, visible swatches, live color popup, one undo and width")
@@ -117,7 +147,7 @@ static func check(h):
 	await buttons.click_button(tree,w.pen_finish)
 	await buttons.click_button(tree,w.category_buttons.deform)
 	assert(w.category=="deform")
-	await buttons.click_button(tree,w.modes.joins,w.palette_scroll)
+	await buttons.click_button(tree,w.modes.joins,w.family_scroll)
 	assert(w.mode=="joins" and h.joins.is_visible_in_tree())
 	if not h.joins.pick.disabled:h.joins.pick.button_pressed=true
 	await buttons.click_button(tree,w.category_buttons.draw)
@@ -158,9 +188,29 @@ static func check(h):
 	var file="res://tests/proof/DrawingHierarchy.tscn"
 	assert(ResourceSaver.save(packed,file)==OK)
 	var copy=ResourceLoader.load(file,"",ResourceLoader.CACHE_MODE_IGNORE).instantiate()
+	assert(copy.get_meta(c.FRAME_KEY)==Rect2(-45,35,720,450))
+	assert(copy.get_node(root.get_path_to(second)).preserve_stroke_width)
 	assert(copy.get_node(root.get_path_to(second)).document.shapes[0].fill_gradient.kind==1)
 	assert(copy.get_node(root.get_path_to(ellipse)).document.shapes.size()==2)
 	copy.free()
+	var lib=h.workspace.library
+	var revision=lib.thumbnail_key(second)
+	var old_stop=second.document.shapes[0].fill_gradient.stops.get_color(0)
+	second.document.shapes[0].fill_gradient.stops.set_color(0,Color.LIME)
+	assert(lib.thumbnail_key(second)!=revision)
+	second.document.shapes[0].fill_gradient.stops.set_color(0,old_stop)
+	assert(lib.thumbnail_key(second)==revision)
+	if DisplayServer.get_name()!="headless":
+		lib.source.select(1)
+		lib.dock.make_visible()
+		lib.rebuild()
+		await UI.frames(tree,40)
+		assert(lib.icon_cache.has(revision))
+		var image=lib.icon_cache[revision].get_image()
+		assert(image.get_pixel(48,48).a>0.1 and image.get_pixel(48,48)!=image.get_pixel(20,22))
+		image.save_png("user://library_gradient.png")
+		tree.root.get_texture().get_image().save_png("user://studio.png")
+		print("PASS Library rest-pose gradient revision and GPU thumbnail")
 	var svg="user://HierarchyGradient.svg"
 	var source=FileAccess.open(svg,FileAccess.WRITE)
 	source.store_string('<svg width="200" height="140"><defs><linearGradient id="g" gradientTransform="translate(0.1 0)"><stop stop-color="blue"/><stop offset="1" stop-color="red"/></linearGradient><radialGradient id="r" href="#g" cx="0.5" cy="0.5" r="0.5"/></defs><rect id="Band" x="10" y="12" width="180" height="100" fill="url(#g)" stroke="url(#r)" stroke-width="2.375"/></svg>')
