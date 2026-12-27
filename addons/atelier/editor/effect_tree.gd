@@ -277,6 +277,10 @@ func finish(discard:bool)->bool:
 	if not discard and (h.surface.drag or h.influences.scrub):
 		report(L.pair("Завершите правку или нажмите «Отмена».","Finish editing or press Cancel."))
 		return false
+	if not discard and w.mode=="joins" and h.joins.preview and not w.gesture_active() and not h.rig.has_preview():
+		if not h.joins.save():
+			report(h.joins.status.text)
+			return false
 	if not discard and (h.rig.has_preview() or (w.mode=="joins" and h.joins.preview) or (w.gesture_active() and w.mode!="chain")):
 		report(L.pair("Сначала примените позу или стык, либо отмените текущий жест.","Apply the pose or stitch first, or cancel the current gesture."))
 		return false

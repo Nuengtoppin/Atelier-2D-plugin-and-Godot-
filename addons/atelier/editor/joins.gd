@@ -429,14 +429,35 @@ func draft():
 		nodes[idx]=pair(1)[0]
 	return {"rules":next,"guides":nodes,"index":idx}
 
-func save():
-	if edge_pick.button_pressed or pick.button_pressed:return
+# Never commit the solver's fallback as a successful stitch. Recheck
+# the draft here because Reverse and Done can arrive in the same frame.
+func preview_error(data):
+	if not data or not valid():return L10n.pair("Укажите обе стороны стыка.","Choose both sides of the stitch.")
+	var old=art.seam_preview
+	var previous=art.seam_warning
+	art.seam_preview=data
+	art.seam_warning=""
+	art.contour(pair(0)[1])
+	var failed=art.seam_warning!=""
+	art.seam_preview=old
+	art.seam_warning=previous
+	if failed:return L10n.pair("Края не совмещаются. Проверьте направление и выбранные участки.","The edges do not match. Check Reverse and the selected spans.")
+	return ""
+
+func save()->bool:
+	if edge_pick.button_pressed or pick.button_pressed:return false
 	var data=draft()
-	if not data:return
+	if not data:return false
+	if preview and data.rules[data.index].enabled:
+		var problem=preview_error(data)
+		if problem!="":
+			status.text=problem
+			return false
 	var idx=data.index
-	if not commit(data.rules,data.guides):return
+	if not commit(data.rules,data.guides):return false
 	rules.select(idx+1)
 	choose(idx+1)
+	return true
 
 func remove():
 	if not writable() or rules.selected<1:return
@@ -489,7 +510,8 @@ func draw(overlay):
 		if hover:Giz.path(overlay,hover.path,Giz.A if stage==0 else Giz.B,4.0)
 		return
 	if not valid():return
-	if preview and art.seam_warning!="":status.text=art.seam_warning
+	if preview:
+		status.text=L10n.pair("Проверьте направление · Готово применяет стык, Отмена снимает предпросмотр.","Check direction · Done applies the stitch, Cancel discards the preview.") if art.seam_warning=="" else L10n.pair("Края не совмещаются. Проверьте направление и выбранные участки.","The edges do not match. Check Reverse and the selected spans.")
 	if host.edit_screen.active and not preview and not pick.button_pressed and rules.selected==0:return
 	var spans=[]
 	var u=Giz.scale_ui()
