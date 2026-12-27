@@ -56,8 +56,14 @@ function Check([string]$Name,[string[]]$Arguments,[int]$Minimum=1,[int]$Expected
     if(!$process.WaitForExit(120000)){throw 'Timed out waiting for the SVG raster check.'}
     $code=$process.ExitCode
   } else {
-    & $Godot --headless --language $Language --path $ProjectDir @Arguments 2>&1 | ForEach-Object {"$_"} | Set-Content -LiteralPath $file -Encoding UTF8
-    $code=$LASTEXITCODE
+    # Windows PowerShell 5 treats native stderr as a terminating error under Stop.
+    # Capture the complete suite and let the existing error/exit/PASS checks decide.
+    $savedPreference=$ErrorActionPreference
+    try {
+      $ErrorActionPreference='Continue'
+      & $Godot --headless --language $Language --path $ProjectDir @Arguments 2>&1 | ForEach-Object {"$_"} | Set-Content -LiteralPath $file -Encoding UTF8
+      $code=$LASTEXITCODE
+    } finally {$ErrorActionPreference=$savedPreference}
   }
   $lines=Get-Content -LiteralPath $file
   $pass=@($lines|Where-Object {$_ -match '\bPASS\b'}).Count
@@ -119,6 +125,7 @@ Runtime 'PublishRuntime' 'publish_runtime.gd' 6
 Editor 'PoseCorrection' '--pose-correction-check' 8 760 0 'res://examples/Look/Studio.tscn' $false
 Editor 'PoseCorrectionReopen' '--pose-correction-check' 1 540 0 'res://tests/proof/PoseCorrections.tscn' $false
 Runtime 'PoseCorrectionRuntime' 'pose_correction_runtime.gd' 6 180
+Runtime 'ButlerPoseEffects' 'butler_pose_effects_runtime.gd' 6 900
 Editor 'Keyforms' '--keyforms-check' 9 1100 0 'res://examples/Look/Studio.tscn' $false
 Editor 'KeyformsReopen' '--keyforms-check' 1 650 0 'res://tests/proof/Keyforms.tscn' $false
 Runtime 'KeyformsRuntime' 'keyforms_runtime.gd' 6
@@ -182,7 +189,7 @@ Editor 'Edit09' '--edit09-check' 10 1400 0 'res://examples/Sleeve/SleeveStudio07
 Editor 'Edit10Rig' '--edit10-rig-check' 8 1400 0 'res://Workshop.tscn' $false
 Editor 'RevisionEffectsRig' '--revision-b-check' 16 1400 0 'res://Workshop.tscn' $false
 Runtime 'WarpLinksB2' 'warp_links_b2_runtime.gd' 1
-Editor 'BezierWarp' '--bezier-warp-check' 3 460 0 'res://Workshop.tscn' $false
+Editor 'BezierWarp' '--bezier-warp-check' 5 850 0 'res://Workshop.tscn' $false
 Runtime 'BezierWarpRuntime' 'bezier_warp_runtime.gd' 3
 Editor 'WholePath' '--whole-path-check' 8 1600 0 'res://examples/Willow/Studio.tscn' $false
 Runtime 'WholePathRuntime' 'whole_path_runtime.gd' 4 600
@@ -291,7 +298,7 @@ if(!$SkipPython){
   $python=Get-Command python -ErrorAction SilentlyContinue
   if($python -and (Test-Path -LiteralPath (Join-Path $ProjectDir 'tests\animate\test_xfl_static.py'))){
     Push-Location (Join-Path $ProjectDir 'tests\animate')
-    try {& $python.Source -B -m unittest -v test_xfl_static.py 2>&1 | ForEach-Object {"$_"} | Set-Content -LiteralPath (Join-Path $logDir 'Python.log') -Encoding UTF8; $pyCode=$LASTEXITCODE} finally {Pop-Location}
+    try {$savedPreference=$ErrorActionPreference; $ErrorActionPreference='Continue'; & $python.Source -B -m unittest -v test_xfl_static.py 2>&1 | ForEach-Object {"$_"} | Set-Content -LiteralPath (Join-Path $logDir 'Python.log') -Encoding UTF8; $pyCode=$LASTEXITCODE} finally {$ErrorActionPreference=$savedPreference; Pop-Location}
     if($pyCode -ne 0){throw 'Python bridge tests failed — see Python.log'}
     Write-Host 'PASS Python bridge tests (see Python.log)'
   } else {Write-Host 'SKIP Python bridge tests (optional Python executable or tests missing)'}

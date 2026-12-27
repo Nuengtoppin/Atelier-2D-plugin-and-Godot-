@@ -8,6 +8,63 @@ const Links=preload("edit13_links_check.gd")
 const Pick=preload("effect_context_check.gd")
 const B=preload("revision_b_check.gd")
 const Probe=preload("bezier_warp_runtime.gd")
+const NativeHistory=preload("native_history_check_helper.gd")
+
+# Use the actual canvas input router and held wheel, not direct trial() calls.
+static func check_all_bezier_controls(w,wt,warp,undo):
+	var c=w.canvas
+	var baseline=warp.grid.duplicate(true)
+	var version=undo.get_version()
+	var initial=wt.cubic_points()
+	assert(initial.size()==12)
+	for index in 12:
+		var p=initial[index]
+		assert(c.drawable_rect().has_point(p),str([index,p,c.drawable_rect()]))
+		D.mouse(c,p,true)
+		assert(wt.index==index,str([index,wt.index]))
+		for delta in [Vector2(7,-4),Vector2(-5,6),Vector2(2,1)]:
+			I.motion(c,p+delta,MOUSE_BUTTON_MASK_LEFT)
+			assert(wt.index==index and not warp.limited)
+			var now=wt.cubic_points()
+			assert(now[index].distance_to(p+delta)<0.02,str([index,delta,now[index]-p]))
+			var affected=[index,(index+1)%12,(index+11)%12] if index%3==0 else [index]
+			for j in 12:
+				var want=initial[j]+(delta if j in affected else Vector2.ZERO)
+				assert(now[j].distance_to(want)<0.02,str([index,j,now[j]-want]))
+		R.key(c,KEY_ESCAPE)
+		D.mouse(c,p,false)
+		assert(wt.index<0 and warp.grid==baseline and undo.get_version()==version)
+	print("PASS Willow §6.10 all four anchors and eight tangent handles reverse independently, Escape restores")
+
+	# Push one tangent beyond the permitted fold, then reverse to a simple
+	# legal point without releasing the capture. The contour must resume control.
+	var p=wt.cubic_points()[1]
+	D.mouse(c,p,true)
+	I.motion(c,p+Vector2(0,2400),MOUSE_BUTTON_MASK_LEFT)
+	assert(wt.index==1 and not warp.limited and wt.cubic_points()[1].distance_to(p)<2300)
+	var q=p+Vector2(4,-8)
+	I.motion(c,q,MOUSE_BUTTON_MASK_LEFT)
+	assert(wt.index==1 and wt.cubic_points()[1].distance_to(q)<0.02)
+	# Wheel at the held handle is cursor anchored. Resample after zoom and
+	# then release with an additional movement not previously delivered.
+	var zoom_before=c.zoom
+	I.mouse(c,q,MOUSE_BUTTON_WHEEL_UP,true)
+	assert(c.zoom>zoom_before and c.held and wt.index==1)
+	assert(wt.cubic_points()[1].distance_to(q)<0.02)
+	var r=q+Vector2(-3,4)
+	I.motion(c,r,MOUSE_BUTTON_MASK_LEFT)
+	assert(wt.cubic_points()[1].distance_to(r)<0.02)
+	I.mouse(c,r,MOUSE_BUTTON_WHEEL_DOWN,true)
+	assert(is_equal_approx(c.zoom,zoom_before) and wt.index==1 and wt.cubic_points()[1].distance_to(r)<0.02)
+	var final=r+Vector2(2,3)
+	D.mouse(c,final,false)
+	assert(wt.index<0 and not c.held and wt.cubic_points()[1].distance_to(final)<0.02)
+	var edited=warp.grid.duplicate(true)
+	assert(edited!=baseline and undo.get_version()==version+1)
+	assert(NativeHistory.native(w) and warp.grid==baseline)
+	assert(NativeHistory.native(w,true) and warp.grid==edited)
+	assert(NativeHistory.native(w) and warp.grid==baseline)
+	print("PASS Willow §6.10 fold bound reverses immediately, held wheel preserves handle, final sample commits one Undo/Redo")
 
 static func check(h):
 	var tree=h.get_tree()
@@ -89,7 +146,7 @@ static func check(h):
 	var ellipse=b.contour(e)
 	var pts=wt.cubic_points()
 	p=pts[1]
-	var q=p+Vector2(10,-87)
+	var q=p+wt.matrix().basis_xform(Vector2(10,-87)) # Fixed cage-local displacement, independent of fit/zoom.
 	D.mouse(canvas,p,true)
 	I.motion(canvas,q,1)
 	assert(wt.index==1 and warp.grid.has("bezier_v1") and a.contour(s)!=original)
@@ -126,11 +183,15 @@ static func check(h):
 	assert(wt.cubic_points()[1].distance_to(q)<0.01)
 	var mid=grid.box.position+Vector2(grid.box.size.x/2,0)
 	assert(warp.map(mid).distance_to(mid+grid.bezier_v1[1]*0.375)<0.001)
+	var boundary_max=0.0
 	for i in 257:
 		var u=i/256.0
 		var edge_point=grid.box.position+Vector2(grid.box.size.x*u,0)
 		var expected=edge_point+grid.bezier_v1[1]*(3*u*(1-u)*(1-u))
-		assert(warp.map(edge_point).distance_to(expected)<0.045)
+		var boundary_error=warp.map(edge_point).distance_to(expected)
+		boundary_max=maxf(boundary_max,boundary_error)
+		assert(boundary_error<0.045)
+	print("PROFILE Bezier analytic boundary largest error ",boundary_max," cage delta ",grid.bezier_v1[1])
 	assert(ctx.finish_context(false))
 	undo.undo()
 	assert(warp.grid==base)
@@ -162,6 +223,7 @@ static func check(h):
 	assert(warp.grid==grid and wt.cubic.button_pressed)
 	assert(ids==[s.point_ids,e.point_ids] and b.effects==link and a.parameters==keys)
 	print("PASS Bezier reopen from Effects, anchor carries tangents, fold guard, Escape, remove preserving base and key")
+	check_all_bezier_controls(w,wt,warp,undo)
 	w.choose("pick")
 	var proof={"a":root.get_path_to(a),"b":root.get_path_to(b),"control":root.get_path_to(control),"ids":ids,"cases":{}}
 	for value in [0,50,100]:
