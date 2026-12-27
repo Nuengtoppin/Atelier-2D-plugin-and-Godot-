@@ -33,6 +33,7 @@ var updating=false
 var locked=false
 var node_tools:HBoxContainer
 var pose_mode=OptionButton.new()
+var corrections=preload("pose_correction_bar.gd").new()
 var pose_driver=OptionButton.new()
 var pose_value=SpinBox.new()
 var rest_controls=[]
@@ -441,7 +442,8 @@ func setup(plugin):
 	var tools=HBoxContainer.new()
 	node_tools=tools
 	context_row(tools)
-	for caption in [L10n.t("Основа"),L10n.t("В позе · Основа"),L10n.t("В позе · Ключ")]:pose_mode.add_item(caption)
+	for caption in [L10n.t("Основа"),L10n.t("В позе · Основа"),L10n.t("В позе · Ключ"),host.nodes.pose.Correction.title()]:pose_mode.add_item(caption)
+	pose_mode.fit_to_longest_item=false
 	pose_mode.tooltip_text=L10n.t("Куда записать правку узлов и ручек Безье")
 	pose_mode.item_selected.connect(func(i):
 		host.nodes.cancel_drag()
@@ -528,6 +530,8 @@ func setup(plugin):
 	info.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	info.clip_text=true
 	tools.add_child(info)
+	context_row(corrections)
+	corrections.setup(self)
 	context_row(pen_tools)
 	pen_paths.custom_minimum_size.x=125
 	pen_paths.tooltip_text=host.pen.list.tooltip_text
@@ -1347,6 +1351,7 @@ func refresh():
 	node_tools.visible=mode=="nodes"
 	pose_mode.disabled=paths.disabled or node.drag!=null
 	pose_mode.select(node.pose.mode)
+	pose_mode.custom_minimum_size.x=(223 if node.pose.mode==node.pose.CORRECTION else 156)*EditorInterface.get_editor_scale()
 	var posing=node.in_pose() and node_tools.visible
 	for ctrl in rest_controls:ctrl.visible=not posing
 	pose_driver.visible=posing
@@ -1354,7 +1359,9 @@ func refresh():
 	if posing:
 		var a=node.art
 		var editor=node.pose
-		var drivers=editor.drivers(a)
+		var path=a.document.shapes[node.active] if node.active>=0 and node.active<a.document.get("shapes",[]).size() else null
+		var drivers=editor.drivers(a,path)
+		pose_value.tooltip_text=""
 		pose_driver.clear()
 		for token in drivers:
 			pose_driver.add_item(editor.source_name(a,token))
@@ -1367,13 +1374,26 @@ func refresh():
 			pose_value.set_value_no_signal(src.value)
 		else:
 			var limit=180 if src is Bone2D else 100
-			preload("parameter_slider.gd").limits(pose_value,-limit,limit,1)
+			if src is Bone2D and editor.mode==editor.CORRECTION and path:
+				var ticks=a.parameters[editor.token].tracks[path.svg_id].keys()
+				ticks.append(0)
+				var low=ticks.min()
+				var high=ticks.max()
+				var now=editor.value(a,editor.token)
+				# Keep a pre-existing out-of-range pose visible until the artist
+				# brings it back. Do not silently clamp the actual bone on entry.
+				preload("parameter_slider.gd").limits(pose_value,minf(low,now),maxf(high,now),0.1)
+				pose_value.tooltip_text=L10n.pair("Ключи этого контура · %s° … %s° от исходного угла","Keys on this path · %s° … %s° from rest")%[low,high]
+			else:preload("parameter_slider.gd").limits(pose_value,-limit,limit,1)
 			pose_value.suffix="°" if src is Bone2D else "%"
 			pose_value.set_value_no_signal(editor.value(a,editor.token))
-		pose_driver.disabled=pose_mode.disabled
-		pose_value.editable=not pose_mode.disabled
+		pose_driver.disabled=pose_mode.disabled or drivers.is_empty()
+		pose_value.editable=not pose_driver.disabled
+		pose_driver.visible=not drivers.is_empty()
+		pose_value.visible=pose_driver.visible
 		paths.disabled=pose_mode.disabled
 		tangent.disabled=paths.disabled
+	corrections.sync()
 	style_slot.visible=not posing and not locked and (color_tools.active=="bucket" or mode in ["nodes","pen","pencil","rectangle","ellipse"] or (mode in ["pick","frame","marquee","lasso"] and category=="draw" and (host.chosen is Art or host.picking.roots.size()>1)))
 	strip.visible=(category=="draw" or mode in ["pen","pencil","nodes","rectangle","ellipse"]) and not posing and not locked
 	if style_slot.visible or strip.visible:host.pen.style_sync()

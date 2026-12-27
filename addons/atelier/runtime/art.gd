@@ -118,12 +118,20 @@ var sources={}
 var values={}
 var preview_key={}
 const PoseTangents=preload("pose_tangents.gd")
+const Corrections=preload("pose_corrections.gd")
+@export_storage var pose_corrections:Dictionary={}:
+	set(next):
+		pose_corrections=next
+		motion_version+=1
+		queue_redraw()
+
 # Not exported. Neither a drag nor saving mid-drag changes the resource.
 var pose_draft={}
 
 func pose_curve(s):
 	if pose_draft.get("shape")==s:return pose_draft.curve
-	return PoseTangents.effective(self,s)
+	var curve=PoseTangents.effective(self,s)
+	return Corrections.handles(self,s,curve) if pose_corrections.has(s.svg_id) else curve
 # Transactional preview of effect-property keys; never serialized.
 var preview_channels={}
 var parameter_outputs={}
@@ -425,6 +433,7 @@ func offsets(shape):
 		for j in sum.size():sum[j]+=delta[j]
 	if preview_key.get("shape")==shape.svg_id:
 		for j in preview_key.delta:sum[j]+=preview_key.delta[j]
+	if pose_corrections.has(shape.svg_id):Corrections.displace(self,shape,sum)
 	return sum
 
 func project_path(shape,path,indices=null):
@@ -939,7 +948,7 @@ func rendered_contour(shape,marks,screen_xf:Transform2D)->PackedVector2Array:
 	var delta=offsets(shape)
 	if pose_draft.get("shape")==shape and not pose_draft.delta.is_empty():
 		delta=delta.duplicate()
-		for i in delta.size():delta[i]+=pose_draft.delta[i]
+		for i in pose_draft.delta:delta[i]+=pose_draft.delta[i]
 	c=drawing_curve(keyform_curve(shape,c,delta))
 	var out:=PackedVector2Array()
 	var n:int=c.point_count

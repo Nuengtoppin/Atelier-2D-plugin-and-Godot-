@@ -1502,7 +1502,7 @@ func erase_reason():
 		return L10n.pair("Защищённый, составной или связанный контур","Locked, compound or linked path")
 	if "branch_rules" in art and art.branch_rules.any(func(r):return shape.svg_id in [r.stem,r.limb]):
 		return L10n.pair("Сначала отсоедините ветвь от ствола.","Detach the branch from the stem first.")
-	if art.parameters or art.effects or art.soft_settings or art.seam_rules or art.patch_rule or art.relief or art.skin_data or art.driver or art.warp or art.warp_space or art.document.get("bindings",{}) or art.slide_guide or art.patch_mask or art.surface_target:
+	if art.parameters or art.pose_corrections or art.effects or art.soft_settings or art.seam_rules or art.patch_rule or art.relief or art.skin_data or art.driver or art.warp or art.warp_space or art.document.get("bindings",{}) or art.slide_guide or art.patch_mask or art.surface_target:
 		return L10n.pair("Сначала снимите привязки рисунка","Remove drawing bindings first")
 	return ""
 

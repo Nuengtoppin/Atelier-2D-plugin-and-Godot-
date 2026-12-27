@@ -10,7 +10,9 @@ const Tangents=preload("../runtime/pose_tangents.gd")
 const LineSkin=preload("../runtime/line_skin.gd")
 const Heat=preload("../runtime/line_heat.gd")
 
-enum { REST, BASE, KEY }
+const Correction=preload("pose_correction.gd")
+
+enum { REST, BASE, KEY, CORRECTION }
 var mode=REST
 var token=""
 var message=""
@@ -19,11 +21,18 @@ var held={}
 var hover=[]
 var ghost=PackedVector2Array()
 
-func drivers(a):
+func drivers(a,s=null):
 	var list=[]
-	for id in a.parameters:
-		if id!=Param.MANUAL and is_instance_valid(Param.find_source(a.figure,id)):list.append(id)
-	list.append(Param.MANUAL)
+	if mode==CORRECTION and s:
+		a.refresh_values()
+		list=Correction.capture(a,s).axes.keys()
+		if list.is_empty():
+			token=""
+			return list
+	else:
+		for id in a.parameters:
+			if id!=Param.MANUAL and is_instance_valid(Param.find_source(a.figure,id)):list.append(id)
+		list.append(Param.MANUAL)
 	if owner_id!=a.get_instance_id() or token not in list:
 		owner_id=a.get_instance_id()
 		token=list[0]
@@ -43,7 +52,7 @@ func source_name(a,id):
 
 func set_value(n,x):
 	var a=n.art
-	if not is_instance_valid(a) or n.drag or not n.usable() or n.host.workspace.layers.pose_lock_reason()!="":return
+	if token=="" or not is_instance_valid(a) or n.drag or not n.usable() or n.host.workspace.layers.pose_lock_reason()!="":return
 	var src=a if token==Param.MANUAL else Param.find_source(a.figure,token)
 	if not is_instance_valid(src) or (src is Node2D and n.host.workspace.layers.protected(src)):return
 	var prop="manual_value" if src==a else "rotation" if src is Bone2D else "value"
@@ -66,8 +75,15 @@ func reason(n,s):
 	for rule in a.seam_rules:
 		if rule.get("source")==s.svg_id and rule.get("enabled",true):return L10n.t("Стык управляет контуром · только просмотр")
 	if a.masked(s):return L10n.t("Маска · только просмотр")
+	if mode==CORRECTION and a.live_branches().any(func(rule):return rule.limb==s.svg_id):return L10n.pair("Развилка управляет концом · только просмотр","Fork controls the endpoint · preview only")
 	var skin=a.skin_owner()
 	if skin and (not skin.field or not skin.field.valid):return L10n.t("Сетка не готова")
+	if mode==CORRECTION:
+		var ids={}
+		for id in s.point_ids:
+			if id=="" or ids.has(id):return L10n.t("Проверьте ID и масштаб")
+			ids[id]=true
+		return Correction.blocker(Correction.capture(a,s))
 	if mode==KEY:
 		var x=value(a,token)
 		if is_zero_approx(x):return L10n.pair("Нейтраль защищена · выберите другую позу","Neutral is protected · choose another pose")
@@ -126,17 +142,20 @@ func draw(n,o,s):
 	var a=n.art
 	var g=geometry(n,s)
 	if held:G.path(o,ghost,Color(G.IDLE,0.65),1.0)
-	var tone=G.LINK if mode==KEY else G.OK
+	var tone=G.ACTIVE if mode==CORRECTION else G.LINK if mode==KEY else G.OK
 	G.path(o,g.path,tone,1.8)
 	G.draw_controls(o,g.items,n.selection,[],hover,not held.is_empty())
 	var label=L10n.t("В позе · ")+(L10n.t("Ключ") if mode==KEY else L10n.t("Основа"))
+	if mode==CORRECTION:label=L10n.pair("Поправка позы","Pose correction")
 	var entries=[[tone,label,true]]
-	if token!="":
+	var why=reason(n,s)
+	if mode==CORRECTION and why=="":
+		entries.append([G.HOT,L10n.pair("Тяните узел или ручку · Esc отменяет","Drag a point or handle · Esc cancels"),false])
+	elif mode!=CORRECTION and token!="":
 		var src=Param.find_source(a.figure,token)
 		var caption=src.caption() if src is Param.Shared else str(value(a,token))
 		entries.append([G.HOT,source_name(a,token)+" · "+caption,false])
 	if n.selection:entries.append([G.ACTIVE,L10n.t("Узел ")+str(n.selection[0]%C.count(s)+1),true])
-	var why=reason(n,s)
 	if why!="":entries.append([G.BAD,why,false])
 	elif message!="":entries.append([G.IDLE,message,false])
 	G.legend(o,entries)
@@ -144,7 +163,7 @@ func draw(n,o,s):
 func begin(n,s,e):
 	var a=n.art
 	a.refresh_values()
-	drivers(a)
+	drivers(a,s)
 	var g=geometry(n,s)
 	var hit=G.nearest(g.items,e.position)
 	if not hit:return false
@@ -164,6 +183,10 @@ func begin(n,s,e):
 	held={"a":a,"s":s,"i":i,"part":part,"curve":curve,"start":pos,"pos":pos,
 		"mouse":e.position,"handle":hit[2],"x":value(a,token),"token":token,
 		"xf":n.matrix(),"doc":a.document,"params":a.parameters,"valid":true}
+	if mode==CORRECTION:
+		held.capture=Correction.capture(a,s)
+		held.records=a.pose_corrections
+		held.radius=n.host.edit_screen.corrections.next_radius
 	n.drag=self
 	a.pose_draft={"shape":s,"curve":curve.duplicate(),"delta":{}}
 	return true
@@ -171,6 +194,9 @@ func begin(n,s,e):
 func current(n):
 	if not held or not is_instance_valid(held.a) or n.art!=held.a:return false
 	var a=held.a
+	if held.has("capture"):
+		a.refresh_values()
+		if mode!=CORRECTION or not is_same(a.pose_corrections,held.records) or held.capture!=Correction.capture(a,held.s):return false
 	return is_same(a.document,held.doc) and is_same(a.parameters,held.params) and n.active>=0 and n.active<a.document.shapes.size() and a.document.shapes[n.active]==held.s and token==held.token and is_equal_approx(value(a,token),held.x) and n.matrix().is_equal_approx(held.xf) and not n.host.workspace.layers.protected(a) and reason(n,held.s)==""
 
 func trial(n,p):
@@ -253,7 +279,9 @@ func finish(n):
 		if left!=Vector2.ZERO:extra[2*i]=left
 		if right!=Vector2.ZERO:extra[2*i+1]=right
 	cancel(n)
-	if mode==KEY:
+	if mode==CORRECTION:
+		message=Correction.commit(n,h,draft.delta,extra)
+	elif mode==KEY:
 		var data=Tangents.write(h.a,h.s,h.token,roundi(h.x),draft.delta,extra)
 		n.host.change(h.a,"parameters",h.a.parameters,data,L10n.t("Ключ Безье · ")+str(h.x))
 		message=L10n.t("Ключ записан")

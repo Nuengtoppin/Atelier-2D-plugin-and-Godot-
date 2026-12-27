@@ -194,6 +194,20 @@ func prepare(art,next):
 		if s.point_ids.size()!=n or next.point_ids.size()!=next.curve.point_count:return L10n.t("Несовместимые ID узлов.")
 		for anchor in s.point_ids:
 			if not next.point_ids.has(anchor) and art.references_anchor(s,anchor):return L10n.t("Узел закреплён в стыке. Сначала измените границы стыка.")
+		var correction_paths=art.pose_corrections.get(id,[])
+		if not correction_paths.is_empty():
+			# A correction stores stable point IDs, but offsets are blended over
+			# the *posed* segment arc and may also change its length via tangents.
+			# Without an exact transfer for both, preserve the saved result.
+			var affected=[]
+			if inserted>=0:
+				affected=[s.point_ids[source_a],s.point_ids[source_b]]
+			elif removed>=0:
+				affected=[s.point_ids[removed-1],s.point_ids[removed],s.point_ids[(removed+1)%n]]
+			else:return L10n.pair("Контур использует поправки позы. Сначала снимите их.","Path uses pose corrections. Remove them first.")
+			for record in correction_paths:
+				for point_id in record.points:
+					if point_id in affected or not next.point_ids.has(point_id):return L10n.pair("Этот участок используется в поправке позы. Сначала снимите поправку.","This segment is used in a pose correction. Remove that correction first.")
 		if "relief" in art and art.relief.get("shape")==id:
 			var surface=transfer_surface(art.relief,s,next)
 			if not surface:

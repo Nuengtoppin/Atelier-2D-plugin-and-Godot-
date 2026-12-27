@@ -36,6 +36,9 @@ static func plan(g,bounds,proportional):
 		var data=art.parameters.duplicate(true)
 		var entry=data[g.token]
 		if entry.get("xy_corners",{}):return {}
+		for records in art.pose_corrections.values():
+			for record in records:
+				if record.axes.has(g.token):return {}
 		var tables=entry.tracks.values()+entry.get("line_keys",{}).values()+entry.get("bezier",{}).values()+entry.get("cubic_keys",{}).values()+entry.get("bezier_centers",{}).values()
 		for channel in entry.get("channels",{}).values():tables.append(channel.samples)
 		for table in tables:
@@ -56,7 +59,7 @@ static func apply(g):
 	var bounds=g.range_fields.map(func(field):return field.value)
 	var plan_data=plan(g,bounds,g.policy.selected==1)
 	if not plan_data:
-		g.fail(L.pair("Проверьте границы, шаг и нейтраль. Нужны все участники без XY, клипов и моторов.","Check bounds, precision and neutral. Requires all members without XY, clip or motor links."))
+		g.fail(L.pair("Проверьте границы, шаг и нейтраль. Нужны все участники без поправок позы, XY, клипов и моторов.","Check bounds, precision and neutral. Requires all members without pose corrections, XY, clip or motor links."))
 		return
 	var h=g.host.get_undo_redo()
 	g.mutating=true

@@ -116,6 +116,9 @@ Runtime 'LookRuntime' 'look_runtime.gd' 2
 Runtime 'SproutRuntime' 'sprout_runtime_check.gd' 3 240
 Editor 'Publish' '--publish-check' 4 1100 0 'res://examples/Look/Studio.tscn' $false
 Runtime 'PublishRuntime' 'publish_runtime.gd' 6
+Editor 'PoseCorrection' '--pose-correction-check' 8 760 0 'res://examples/Look/Studio.tscn' $false
+Editor 'PoseCorrectionReopen' '--pose-correction-check' 1 540 0 'res://tests/proof/PoseCorrections.tscn' $false
+Runtime 'PoseCorrectionRuntime' 'pose_correction_runtime.gd' 6 180
 Editor 'Keyforms' '--keyforms-check' 9 1100 0 'res://examples/Look/Studio.tscn' $false
 Editor 'KeyformsReopen' '--keyforms-check' 1 650 0 'res://tests/proof/Keyforms.tscn' $false
 Runtime 'KeyformsRuntime' 'keyforms_runtime.gd' 6

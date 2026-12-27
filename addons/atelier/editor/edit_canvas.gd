@@ -323,7 +323,9 @@ func _process(delta):
 	for a in items:stamp.append([a.get_instance_id(),a.motion_version,a.global_transform,tint_for(a),a.preview_layer,a.smoothing_enabled()])
 	if stamp!=last_stamp:
 		last_stamp=stamp
-		if screen.mode=="nodes" and not host.nodes.drag:host.context_inspector.schedule()
+		if screen.mode=="nodes" and not host.nodes.drag:
+			host.context_inspector.schedule()
+			if screen.corrections.visible:screen.corrections.sync()
 		queue_redraw()
 	observe(items)
 
