@@ -146,11 +146,14 @@ static func check(h):
 	var d=h.workspace.desk
 	var pair=d.pairs
 	var clips=h.clips
-	if root.scene_file_path==OUT:
-		var figure=root.get_node("Figure")
-		var file=FileAccess.open(INDEX,FileAccess.READ)
-		assert(signature(figure)==file.get_var())
-		print("PASS Q09 fresh editor process restores shape ID, XY IDs, geometry, paint keys and action")
+	var example=root.scene_file_path=="res://examples/Wave/Figure.tscn"
+	if root.scene_file_path==OUT or example:
+		var figure=root if example else root.get_node("Figure")
+		var before=signature(figure)
+		if not example:
+			var file=FileAccess.open(INDEX,FileAccess.READ)
+			assert(before==file.get_var())
+			print("PASS Q09 fresh editor process restores shape ID, XY IDs, geometry, paint keys and action")
 		var drawing=figure.get_node("Wave")
 		h.focus(drawing)
 		await UI.frames(tree)
@@ -158,10 +161,17 @@ static func check(h):
 		await UI.frames(tree)
 		clips.seek(1.0)
 		assert_pose(drawing,1,1)
-		await shot(tree,"reopen")
+		await shot(tree,"pair-source" if example else "reopen")
 		clips.exit_timeline()
 		await UI.frames(tree)
 		assert_pose(drawing,0,0)
+		if example:
+			d.show_dock()
+			await UI.frames(tree)
+			assert(pair.items.size()==1 and signature(figure)==before)
+			print("PASS Q09 packaged Wave source opens in Edit with XY and Tide, peak and neutral intact")
+			tree.quit()
+			return
 		h.focus(figure)
 		await UI.frames(tree)
 		var library=h.workspace.library

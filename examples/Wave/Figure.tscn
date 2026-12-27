@@ -1,0 +1,129 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" uid="uid://y66ohtysqi8g" path="res://addons/atelier/runtime/art.gd" id="1_s2ms7"]
+[ext_resource type="Script" uid="uid://dutgv77ot30lm" path="res://addons/atelier/runtime/shape.gd" id="2_s1ucr"]
+[ext_resource type="Script" uid="uid://vs4h7yx5235h" path="res://addons/atelier/runtime/shared_parameter.gd" id="3_neg6w"]
+[ext_resource type="Script" uid="uid://3vf5o5vej8xg" path="res://addons/atelier/runtime/motion/controller.gd" id="4_dx3g1"]
+
+[sub_resource type="Curve2D" id="Curve2D_b57iy"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, 165, 360, -120, 15, 120, -15, 420, 230, 0, 0, 0, 0, 710, 328)
+}
+point_count = 3
+
+[sub_resource type="Resource" id="Resource_to5l7"]
+script = ExtResource("2_s1ucr")
+svg_id = "pen-1"
+point_ids = PackedStringArray("1g4ax", "yexng", "gnks3")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_b57iy")
+fill = Color(0.9411765, 0.5764706, 0.3254902, 0)
+stroke = Color(0, 0.54509807, 0.5647059, 1)
+width = 14.0
+metadata/_atelier_pen_close = {
+"fill": Color(0.9411765, 0.5764706, 0.3254902, 1)
+}
+metadata/_atelier_fill_alpha = 1.0
+
+[node name="Figure" type="Node2D" unique_id=959560895]
+metadata/atelier_group = true
+metadata/atelier_xy_controls = {
+"@xy/xesmo_2037743967201": {
+"order": 0,
+"title": "Wave",
+"x": "cc2op_2037743967201",
+"y": "qisuy_2037760744418"
+}
+}
+
+[node name="Skeleton2D" type="Skeleton2D" parent="." unique_id=722481067]
+
+[node name="Wave" type="Node2D" parent="." unique_id=2132728874]
+script = ExtResource("1_s2ms7")
+parameters = {
+"cc2op_2037743967201": {
+"title": "Wave X",
+"tracks": {
+"pen-1": {
+100000: PackedVector2Array(0, 0, 0, 0, 70, -85)
+}
+}
+},
+"qisuy_2037760744418": {
+&"line_keys": {
+"pen-1": {
+100000: {
+"fill": Color(0.9411765, 0.5764706, 0.3254902, 0),
+"fill_gradient": null,
+"ink_visible": true,
+"line_style": {},
+"stroke": Color(0, 0.54509807, 0.5647059, 0.4),
+"stroke_gradient": null,
+"width": 32.0,
+"width_profile": {}
+}
+}
+},
+"title": "Wave Y",
+"tracks": {}
+}
+}
+document = {
+&"bindings": {},
+&"missing": PackedStringArray(),
+"shapes": [SubResource("Resource_to5l7")],
+&"source": ""
+}
+metadata/artwork = true
+
+[node name="Wave X" type="Node" parent="." unique_id=1363712155]
+script = ExtResource("3_neg6w")
+parameter_title = "Wave X"
+domain = [0.0, 0.0, 100.0]
+metadata/atelier_bone_id = "cc2op_2037743967201"
+
+[node name="Wave Y" type="Node" parent="." unique_id=1789139505]
+script = ExtResource("3_neg6w")
+parameter_title = "Wave Y"
+domain = [0.0, 0.0, 100.0]
+metadata/atelier_bone_id = "qisuy_2037760744418"
+
+[node name="AtelierMotion" type="Node" parent="." unique_id=472091992]
+process_priority = -1
+script = ExtResource("4_dx3g1")
+clips = {
+"Tide": {
+&"actions": {
+"surge": {
+"end": 2.0,
+"hi": 100.0,
+"links": ["node:Wave X:parameter", "node:Wave Y:parameter"],
+"lo": 0.0,
+"start": 0.0
+}
+},
+&"channels": [{
+"keys": {
+0.0: 0.0,
+1.0: 100.0,
+1.9583333333333333: 0.0
+},
+"kind": "parameter",
+"label": "Wave X",
+"path": "Wave X"
+}, {
+"keys": {
+0.0: 0.0,
+1.0: 100.0,
+1.9583333333333333: 0.0
+},
+"kind": "parameter",
+"label": "Wave Y",
+"path": "Wave Y"
+}],
+"duration": 2.0,
+"fps": 24.0,
+"frames": 48,
+"tracks": {}
+}
+}

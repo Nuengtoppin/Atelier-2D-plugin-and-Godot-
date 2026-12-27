@@ -260,6 +260,8 @@ Runtime 'Q07Runtime' 'q07_runtime_check.gd' 2 400
 Editor 'Q09Wave' '--q09-editor-check' 5 1300 0 'res://Workshop.tscn' $false
 Editor 'Q09Reopen' '--q09-editor-check' 2 850 0 'res://tests/proof/Q09Wave.tscn' $false
 Runtime 'Q09Actors' 'q09_runtime_check.gd' 2
+Editor 'Q09Source' '--q09-editor-check' 1 800 0 'res://examples/Wave/Figure.tscn' $false
+Runtime 'Q09Pair' 'q09_pair_runtime.gd' 2 400
 Editor 'Q12Document' '--q12-editor-check' 2 1200 0 'res://Workshop.tscn' $false
 Editor 'Q12Reopen' '--q12-editor-check' 1 800 0 'res://tests/proof/Q12Document.tscn' $false
 Runtime 'Q12Runtime' 'q12_runtime_check.gd' 1

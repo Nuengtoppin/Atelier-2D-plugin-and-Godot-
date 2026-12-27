@@ -1,0 +1,15 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://examples/Wave/preview.gd" id="1_preview"]
+[ext_resource type="PackedScene" path="res://examples/Wave/Actor.tscn" id="2_actor"]
+
+[node name="WavePreview" type="Node2D"]
+script = ExtResource("1_preview")
+
+[node name="Left" parent="." instance=ExtResource("2_actor")]
+position = Vector2(-17, 66)
+scale = Vector2(0.57, 0.57)
+
+[node name="Right" parent="." instance=ExtResource("2_actor")]
+position = Vector2(439, 66)
+scale = Vector2(0.57, 0.57)
