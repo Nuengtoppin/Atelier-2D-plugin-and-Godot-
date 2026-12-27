@@ -670,6 +670,9 @@ func _save_style(s,next)->String:
 		return L10n.pair("Выбор контура изменился.","The selected path changed.")
 	else:
 		error=preload("topology.gd").new().commit(host,owner,next,L10n.t("Оформление контура"))
+		# A swatch, gradient stop or width edit replaces the Shape but keeps its ID.
+		# Refresh the open panel before its next click checks resource identity.
+		if error=="" and host.line_style.panel.visible:host.line_style.refresh()
 	if error!="":hint.text=error
 
 	style_signature=[]

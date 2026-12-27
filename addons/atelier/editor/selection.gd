@@ -503,11 +503,20 @@ func passive(e,keep_nodes=false):
 	if e.alt_pressed or target_kind==4:
 		var parents=ancestry(n)
 		if not parents.is_empty():n=parents[0]
+	var nodes=host.nodes
+	var switch_path=keep_nodes and host.edit_screen.active and e.get_modifiers_mask()==0 and n==nodes.art and hit[1]>=0 and hit[1]!=nodes.active
 	apply_click([n],e)
 	if keep_nodes and host.chosen is Art and not host.chosen.has_meta("atelier_image") and allowed(host.chosen):
 		host.workspace.show_page(host.pen.panel)
 		host.nodes.toggle.button_pressed=true
 	select_shape(hit)
+	# Clicking a visible anchor on another path in the current Ink should
+	# select the point as well as the path. Do not start a drag on hidden
+	# handles or reinterpret multi-selection and group gestures.
+	if switch_path and host.chosen==n and nodes.art==n and nodes.active==hit[1] and nodes.usable() and not nodes.in_pose():
+		var shape=n.document.shapes[nodes.active]
+		var point=Giz.nearest(nodes.Gesture.handles(shape,nodes.matrix()),e.position)
+		if point and point[1]==nodes.Part.ANCHOR:nodes.select_detail(true,point[0],e)
 	swallow_release=true
 	return true
 
