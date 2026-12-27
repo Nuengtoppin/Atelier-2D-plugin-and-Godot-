@@ -21,6 +21,7 @@ func test():
 	packed=load(SCENE)
 	if "--bench-willow" in OS.get_cmdline_user_args():
 		await benchmark()
+		print("PASS Willow 1, 4, 8 runtime benchmark")
 		quit()
 		return
 	var a=create()
@@ -125,6 +126,8 @@ func test():
 
 func benchmark():
 	root.size=Vector2i(1920,1080)
+	print("BENCH ",RenderingServer.get_video_adapter_name()," ",root.size," 40 warmup, 240 measured frames")
+	assert(root.size==Vector2i(1920,1080))
 	for count in [1,4,8]:
 		var actors=[]
 		for i in count:
@@ -135,16 +138,21 @@ func benchmark():
 			actor.position=Vector2((i%columns)*960,floorf(float(i)/columns)*640)*scale_factor
 			actor.scale=Vector2.ONE*scale_factor
 			actors.append(actor)
-		for _i in 30:await process_frame
+		for _i in 40:await RenderingServer.frame_post_draw
 		var samples=[]
 		var start=Time.get_ticks_usec()
-		for _i in 150:
+		for _i in 240:
 			await RenderingServer.frame_post_draw
 			var end=Time.get_ticks_usec()
 			samples.append((end-start)/1000.0)
 			start=end
+		var csv=FileAccess.open("res://tests/Willow-"+str(count)+".csv",FileAccess.WRITE)
+		assert(csv and samples.size()==240)
+		csv.store_line("frame,frame_ms")
+		for i in samples.size():csv.store_line("%d,%.3f"%[i,samples[i]])
+		csv.close()
 		samples.sort()
-		print("BENCH 1920x1080 Willow x",count," scale=",actors[0].scale.x," median=",samples[74]," p95=",samples[142]," max=",samples[-1]," ms")
+		print("BENCH 1920x1080 Willow x",count," scale=",actors[0].scale.x," median=",samples[119]," p95=",samples[227]," max=",samples[-1]," ms")
 		await photo("bench"+str(count))
 		for actor in actors:actor.queue_free()
 		await process_frame
