@@ -77,7 +77,7 @@ func setup(plugin):
 	paint.text=L10n.t("Кисть")
 	paint.toggle_mode=true
 	paint.toggled.connect(toggle)
-	points.button.text=L10n.t("Точки")
+	points.button.text=L10n.pair("Основа · узлы","Rest · nodes")
 	points.button.toggle_mode=true
 	points.button.disabled=true
 	points.button.toggled.connect(func(on):
@@ -93,7 +93,7 @@ func setup(plugin):
 		host.redraw_atelier())
 	points.button.tooltip_text=L10n.t("Топология основы: изменить/добавить/удалить вершину. Это не деформация рисунка.")
 	tools.add_child(points.button)
-	cage_pose.button.text=L10n.t("Гнуть сетку")
+	cage_pose.button.text=L10n.pair("Поза · изгиб","Pose · bend")
 	cage_pose.button.tooltip_text=L10n.t("Одна силуэтная сетка для всех рисунков группы: тяните вершины позы, не меняя основу, ключи или веса.")
 	cage_pose.button.toggle_mode=true
 	cage_pose.button.disabled=true
@@ -107,6 +107,9 @@ func setup(plugin):
 			report()
 		host.redraw_atelier())
 	tools.add_child(cage_pose.button)
+	cage_pose.handles.setup(panel,host)
+	cage_pose.handles.bar.hide()
+	cage_pose.button.toggled.connect(func(_on):cage_pose.handles.bar.visible=cage_pose.button.button_pressed)
 	cage_pose.reset.text=L10n.t("Сброс изгиба")
 	cage_pose.reset.tooltip_text=L10n.t("Сбрасывает только сдвиги вершин общей сетки, не кости, ключи, форму основы или карты весов.")
 	cage_pose.reset.disabled=true
@@ -149,6 +152,7 @@ func editing():
 func stop():
 	cage_pose.stop(self)
 	cage_pose.button.set_pressed_no_signal(false)
+	cage_pose.handles.bar.hide()
 	points.cancel()
 	points.button.set_pressed_no_signal(false)
 	cancel()
@@ -265,7 +269,7 @@ func report():
 	if m.safety<1.0:status+=L10n.t("Перегиб · влияние ограничено до %d%%. ") % roundi(m.safety*100)
 	if cage_pose.button.button_pressed:
 		hint.text=status+L10n.t("Позой сетки управляет один общий набор вершин. ЛКМ — тянуть, ПКМ/Esc — отменить; складки блокируются.")
-		if cage_pose.clipped:hint.text+=L10n.t(" Сетка складывается: уменьшите сдвиг.")
+		if cage_pose.clipped:hint.text+=L10n.pair(" Достигнут предел изгиба. Увеличьте радиус."," Bend limit reached. Increase radius.")
 		return
 	if points.button.button_pressed:
 		hint.text=status+L10n.t("ЛКМ внутри или на краю — добавить · тянуть — двигать · ПКМ — удалить · Esc — отменить")
@@ -408,6 +412,7 @@ func reset_pose():
 func toggle(on):
 	cage_pose.stop(self)
 	cage_pose.button.set_pressed_no_signal(false)
+	cage_pose.handles.bar.hide()
 	if not on:
 		stop()
 		return
@@ -530,11 +535,13 @@ func draw(overlay):
 			var c=idx[j+2]
 			overlay.draw_polygon(PackedVector2Array([pts[a],pts[b],pts[c]]),PackedColorArray([colors[a],colors[b],colors[c]]))
 	if grid.button_pressed:
-		for i in range(0,m.triangles.size(),3):
-			var a=pts[m.triangles[i]]
-			var b=pts[m.triangles[i+1]]
-			var c=pts[m.triangles[i+2]]
-			overlay.draw_polyline(PackedVector2Array([a,b,c,a]),Color(0.06,0.14,0.23,0.52),Giz.scale_ui(),true)
+		# One batched draw for unique mesh edges, including shared diagonals.
+		var lines=PackedVector2Array()
+		for edge in m.edges:
+			lines.append(pts[edge.x])
+			lines.append(pts[edge.y])
+		var sparse=cage_pose.button.button_pressed and cage_pose.handles.level.selected!=cage_pose.handles.DETAIL
+		if not lines.is_empty():overlay.draw_multiline(lines,Color(0.06,0.14,0.23,0.26 if sparse else 0.65),Giz.scale_ui(),true)
 	if cage_pose.button.button_pressed:
 		cage_pose.draw(self,overlay,pts)
 		return
@@ -548,4 +555,3 @@ func draw(overlay):
 		overlay.draw_line(x.origin,x*Vector2(b.get_length(),0),Color.WHITE,3,true)
 	if cursor.is_finite():
 		overlay.draw_arc(cursor,radius.value,0,TAU,48,Color.WHITE,1.5,true)
-
