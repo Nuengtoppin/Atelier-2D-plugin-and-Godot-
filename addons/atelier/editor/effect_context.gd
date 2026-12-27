@@ -380,7 +380,10 @@ func map_detail(channel,index):
 		return ", ".join(text)+L10n.t(" · креплений %d")%pins
 	var rule=art.effects.get("slide",{})
 	var at=rule.index if channel=="seam" and rule.get("source")==shape.svg_id and rule.get("count")==shape.curve.point_count and rule.get("index",-1)>=0 and rule.index<shape.curve.point_count else -1
-	return L10n.t("%d%% у узла · креплений %d")%[roundi(100*Heat.weight(m,index,at)),pins]
+	var local=L10n.t("%d%% у узла · креплений %d")%[roundi(100*Heat.weight(m,index,at)),pins]
+	if m.get("whole_path",false):
+		return L10n.pair("Весь контур %d%% · ","Whole path %d%% · ")%roundi(100*m.path_value)+local
+	return local
 
 func add_heat(channel,index,effective,action,name):
 	var detail=map_detail(channel,index)

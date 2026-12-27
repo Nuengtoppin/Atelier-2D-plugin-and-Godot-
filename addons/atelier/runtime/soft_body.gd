@@ -125,6 +125,9 @@ func prepare(art,s,path,marks,settings):
 # Use raw painted temperatures, never the falloff around a pin or seam.
 func find_rods(m:Dictionary):
 	if closed:return
+	if m.get("whole_path",false):
+		if m.path_value<=COLD and coordinates.size()>=2:rods.append(Vector2i(0,coordinates.size()-1))
+		return
 	var first=-1
 	var i=0
 	for j in coordinates.size():

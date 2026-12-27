@@ -366,6 +366,8 @@ func inspect():
 		elif not art.effects.slide.enabled:hint.text=L10n.t("Шов отключён. Включите его, чтобы увидеть влияние.")
 		elif info.warning!="":hint.text=info.warning
 		else:hint.text=L10n.t("Синий — не следует шву · оранжевый — следует шву · «Крепление» фиксирует точку на исходной форме.")
+		if m.get("whole_path",false):
+			hint.text=L10n.pair("Отключите «Весь контур», чтобы вернуть раскраску. Швы и крепления сохраняются.","Turn off Whole path to restore painting. Seams and pins stay in place.") if not heat.pin_only else L10n.pair("ЛКМ на линии — поставить или снять крепление.","Click the path to add or remove a pin.")
 	elif has_slide() and art.effects.slide.mode==2 and info.warning=="":hint.text=L10n.t("Выпуклая форма движется целиком. Температура доступна для точечных швов.")
 	elif not m.is_empty() and not heat.button.button_pressed and has_slide() and info.warning=="":hint.text=L10n.t("За влияние отвечает карта линии. «Сброс карты» вернёт настройку «Соседи».")
 	if has_slide() and art.effects.slide.mode in [1,2]:hint.text=L10n.t("Ход %.1f%%   ") % travel_value()+hint.text
@@ -625,6 +627,9 @@ func input(e):
 		if scrub:cancel_scrub()
 		dragging=false
 		return false
+	if heat.drag.has("level"):
+		if e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE:heat.cancel(self)
+		return true
 	if soft.grab.button_pressed:return soft.input(self,e)
 	if heat.button.button_pressed:return heat.input(self,e)
 	if dragging:

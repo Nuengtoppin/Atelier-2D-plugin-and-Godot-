@@ -84,7 +84,7 @@ def main():
                          ('Q02Reopen','Q02'),('Q02Runtime','Q02'),('Q05Reopen','Q05'),('Q05Runtime','Q05'),
                          ('Q07Reopen','Q07Ribbon'),('Q07Runtime','Q07Ribbon'),
                          ('Q12Reopen','Q12Document'),('Q12Runtime','Q12Document'),('Q12LibraryReopen','Q12Library'),
-                         ('C03Runtime','C03'),('CombinedRuntime','Tie'),('TieRuntime','Tie')]:
+                         ('WholePathRuntime','WholePath'),('C03Runtime','C03'),('CombinedRuntime','Tie'),('TieRuntime','Tie')]:
         if child in selected:selected.add(parent)
     for name,args,minimum,skips,reset in manifest:
         if name in ['Links','Edit09','Edit11Curves']:group+=1

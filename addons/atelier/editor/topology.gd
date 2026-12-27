@@ -110,6 +110,8 @@ func prepend(host,art,next,title):
 
 func transfer_map(m,next):
 	var out=Heat.create(next,{})
+	for key in ["path_value","whole_path"]:
+		if m.has(key):out[key]=m[key]
 	var old_end=m.starts.size()-1
 	for i in out.knots.size():
 		var u=clampf(material_position(out.knots[i],new_marks,old_marks),0,old_end)

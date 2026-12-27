@@ -6,6 +6,7 @@ var materials=MenuButton.new()
 var library=preload("soft_library.gd").new()
 var cold=CheckBox.new()
 var paint=Button.new()
+var level=preload("path_temperature.gd").new()
 var pin=Button.new()
 var active=CheckBox.new()
 var grab=Button.new()
@@ -33,7 +34,10 @@ func setup(ui):
 	cold.toggled.connect(func(_on):
 		if not syncing and not cold.disabled:apply(ui))
 	row.add_child(cold)
-	paint.text=L10n.pair("Температура","Temperature")
+	row.add_child(level)
+	level.setup(ui,true)
+	paint.text=L10n.pair("Кисть","Brush")
+	paint.tooltip_text=L10n.pair("Вернуть локальную температуру и открыть кисть. Общее значение запоминается.","Restore local values and open the brush. The whole path value is remembered.")
 	paint.pressed.connect(func():open_brush(ui,1 if cold.button_pressed else 0))
 	row.add_child(paint)
 	pin.text=L10n.pair("Крепление","Pin")
@@ -48,6 +52,8 @@ func setup(ui):
 	grab.text=L10n.t("Тянуть")
 	grab.toggle_mode=true
 	row.add_child(grab)
+	row.move_child(active,0)
+	row.move_child(grab,1)
 	grab.toggled.connect(func(on):
 		release()
 		if on:
@@ -66,10 +72,14 @@ func setup(ui):
 
 func open_brush(ui,mode):
 	if not ui.writable() or pin.disabled:return
+	if mode!=3 and ui.FX.Heat.get_map(ui.art,ui.shape,"physics").get("whole_path",false):
+		ui.heat.set_level(ui,level,level.slider.value,false)
 	ui.host.workspace.desk.change_part(2)
 	ui.heat.target.select(1)
 	ui.heat.choose(ui,1)
 	ui.heat.mode.select(mode)
+	ui.heat.pin_toggle.set_pressed_no_signal(mode==3)
+	ui.heat.refresh(ui)
 	ui.heat.button.button_pressed=true
 
 func preset(ui,id):
@@ -112,6 +122,7 @@ func refresh(ui):
 	active.tooltip_text=L10n.pair("Отключите жёсткое скольжение.","Disable rigid sliding first.") if rigid else L10n.pair("Тяните свободный край. Шов останется на месте.","Drag a free edge. The seam stays pinned.")
 	active.set_pressed_no_signal(data.get("enabled",false))
 	paint.disabled=pin.disabled
+	level.sync(ui,"physics",active.disabled or not ui.writable())
 	cold.disabled=active.disabled or not active.button_pressed or ui.shape.closed
 	cold.set_pressed_no_signal(data.get("cold_rigid",false))
 	grab.disabled=active.disabled or not active.button_pressed
@@ -173,7 +184,7 @@ func input(ui,e):
 	return true
 
 func draw(ui,overlay):
-	var m=ui.heat.profile(ui)
+	var m=ui.heat.profile(ui,"physics")
 	var pts=ui.xf()*ui.art.anchors(ui.shape)
 	var anchor=ui.heat.anchor(ui)
 	if anchor>=0:

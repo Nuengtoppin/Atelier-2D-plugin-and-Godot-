@@ -181,6 +181,8 @@ Editor 'RevisionEffectsRig' '--revision-b-check' 16 1400 0 'res://Workshop.tscn'
 Runtime 'WarpLinksB2' 'warp_links_b2_runtime.gd' 1
 Editor 'BezierWarp' '--bezier-warp-check' 3 460 0 'res://Workshop.tscn' $false
 Runtime 'BezierWarpRuntime' 'bezier_warp_runtime.gd' 3
+Editor 'WholePath' '--whole-path-check' 7 1600 0 'res://examples/Willow/Studio.tscn' $false
+Runtime 'WholePathRuntime' 'whole_path_runtime.gd' 3 600
 Editor 'TemperatureB2' '--temperature-b2-check' 2 1400 0 'res://Workshop.tscn' $false
 Runtime 'TemperatureB2Runtime' 'temperature_b2_runtime.gd' 4 600
 Editor 'RevisionMotionReport' '--revision-c-motion-report-check' 5 1200 0 'res://examples/Look/Studio.tscn' $false
