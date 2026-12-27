@@ -146,11 +146,11 @@ Editor 'Links' '--links-check' 6
 Runtime 'LinksRuntime' 'links_runtime_check.gd' 1
 Editor 'Contact' '--contact-check' 11 650 0 'res://Workshop.tscn' $false
 Runtime 'ContactRuntime' 'contact_runtime_check.gd' 2
-Editor 'Mesh' '--mesh-cage-check' 8
+Editor 'Mesh' '--mesh-cage-check' 9
 Runtime 'MeshRuntime' 'mesh_cage_runtime_check.gd' 1
 Editor 'MeshAnchor' '--mesh-anchor-check' 7
 Runtime 'MeshAnchorRuntime' 'mesh_anchor_runtime_check.gd' 1
-Editor 'Import' '--import06-check' 4
+Editor 'Import' '--import06-check' 5
 Runtime 'EditableSVG' 'svg_compound_check.gd' 24
 Runtime 'RasterSVG' 'svg_raster_check.gd' 4
 Editor 'OpenArtwork' '--artwork-entry-check' 3 900 0 'res://examples/Willow/Studio.tscn' $false
@@ -204,7 +204,7 @@ Editor 'ButlerCanvas' '--butler-canvas-check' 6 1200
 Editor 'CanvasNavigation' '--canvas-navigation-check' 5 1200 0 'res://Workshop.tscn' $false
 Editor 'DrawingHierarchy' '--drawing-hierarchy-check' 6 1200 0 'res://Workshop.tscn' $false
 Check 'DrawingPrefs' @('--editor','res://Workshop.tscn','--quit-after','650','--','--drawing-hierarchy-check','--reopen') 1
-Editor 'CommonTools' '--common-tools-check' 6 1600 0 'res://Workshop.tscn' $false
+Editor 'CommonTools' '--common-tools-check' 9 1600 0 'res://Workshop.tscn' $false
 Editor 'Pencil' '--pencil-check' 6 1200 0 'res://Workshop.tscn' $false
 Runtime 'PencilRuntime' 'pencil_runtime.gd' 1
 Editor 'CurveUX' '--curve-ux-check' 8 1000 0 'res://Workshop.tscn' $false
@@ -214,7 +214,7 @@ Editor 'DeformUX' '--deform-ux-check' 5 930 0 'res://Workshop.tscn' $false
 Runtime 'DeformUXRuntime' 'deform_ux_runtime.gd' 2
 Editor 'Edit12Deform' '--edit12-deform-check' 6 1400 0 'res://Workshop.tscn'
 Editor 'Edit13Links' '--edit13-links-check' 14 1400 0 'res://Workshop.tscn'
-Editor 'Edit14Surface' '--edit14-surface-check' 9 1400 0 'res://Workshop.tscn'
+Editor 'Edit14Surface' '--edit14-surface-check' 10 1400 0 'res://Workshop.tscn'
 Runtime 'SeamSurfaceRuntime' 'seam_surface_runtime.gd' 3
 Editor 'SurfaceXYFill' '--surface-xy-fill-check' 3 350 0 'res://Workshop.tscn' $false
 Runtime 'SurfaceXYFillRuntime' 'surface_xy_fill_runtime.gd' 1
@@ -249,10 +249,10 @@ Runtime 'AnimateFrames' 'animate_frames_check.gd' 3
 Runtime 'AnimateTemplates' 'animate_templates_check.gd' 5
 Editor 'StabilityEditor' '--stability-editor-check' 3 800 0 'res://examples/Mole/Studio.tscn' $false
 Editor 'C01' '--c01-editor-check' 8 1100
-Editor 'C02' '--c02-editor-check' 10 1100
+Editor 'C02' '--c02-editor-check' 11 1100
 Runtime 'LineStyle' 'line_style_runtime.gd' 10
-Editor 'C03' '--c03-editor-check' 8 1100 0 'res://examples/Sprout/Travel.tscn' $false
-Runtime 'C03Runtime' 'c03_runtime_check.gd' 2
+Editor 'C03' '--c03-editor-check' 11 1100 0 'res://examples/Sprout/Travel.tscn' $false
+Runtime 'C03Runtime' 'c03_runtime_check.gd' 4
 Editor 'C04Materials' '--c04-material-check' 3 1400 0 'res://Workshop.tscn' $false
 Editor 'AtelierGizmos' '--atelier-gizmos-check' 10 1500 0 'res://examples/Sleeve/SleeveStudio07.tscn' $false
 Editor 'Q02' '--q02-editor-check' 8 1500
@@ -271,7 +271,7 @@ Editor 'Q09Reopen' '--q09-editor-check' 2 850 0 'res://tests/proof/Q09Wave.tscn'
 Runtime 'Q09Actors' 'q09_runtime_check.gd' 2
 Editor 'Q09Source' '--q09-editor-check' 1 800 0 'res://examples/Wave/Figure.tscn' $false
 Runtime 'Q09Pair' 'q09_pair_runtime.gd' 2 400
-Editor 'Q12Document' '--q12-editor-check' 2 1200 0 'res://Workshop.tscn' $false
+Editor 'Q12Document' '--q12-editor-check' 3 1200 0 'res://Workshop.tscn' $false
 Editor 'Q12Reopen' '--q12-editor-check' 1 800 0 'res://tests/proof/Q12Document.tscn' $false
 Runtime 'Q12Runtime' 'q12_runtime_check.gd' 1
 Editor 'Q12Library' '--q12-library-check' 2 1500 0 'res://Workshop.tscn' $false

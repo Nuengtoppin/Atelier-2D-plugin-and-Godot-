@@ -81,20 +81,35 @@ static func needs_bevel(path:PackedVector2Array)->bool:
 		prev=d
 	return path.size()>2 and path[0].is_equal_approx(path[-1]) and first.dot(prev)<2.0/(MITER_LIMIT*MITER_LIMIT)-1
 
-static func append_join(left:PackedVector2Array,right:PackedVector2Array,p:Vector2,a:Vector2,b:Vector2,radius:float,room:float):
+static func append_join(left:PackedVector2Array,right:PackedVector2Array,p:Vector2,a:Vector2,b:Vector2,radius:float,room:float,continuous=true):
 	var m=(a+b).normalized()
-	var cosine=m.dot(b)
-	if cosine>=1.0/MITER_LIMIT:
-		var v=m*(radius/cosine)
+	var cosine=clampf(m.dot(b),0.0,1.0)
+	var threshold=1.0/MITER_LIMIT
+	if cosine>0.99999:
+		var v=m*radius
+		left.append(p+v)
+		right.append(p-v)
+		return
+	var weight=1.0 if cosine>=threshold else 0.0
+	if continuous:
+		var reach=radius*sqrt(maxf(0.0,1.0-cosine*cosine))/maxf(cosine,0.00001)
+		# Same transition as ProfileMesh, without sampling a material profile
+		# for an unstyled solid stroke. It remains continuous approaching the
+		# miter threshold from either direction and also with a short segment.
+		weight=smoothstep(threshold,minf(1.0,threshold+0.08),cosine)*(1.0 if reach<=0.00001 else smoothstep(1.0,1.15,room/reach))
+	if cosine>0.99999 or weight>=0.99999:
+		var v=m*(radius/maxf(cosine,0.00001))
 		left.append(p+v)
 		right.append(p-v)
 		return
 	var sign_side=1.0 if a.cross(b)>0 else -1.0
 	var outer=left if sign_side>0 else right
 	var inner=right if sign_side>0 else left
-	var corner=p-m*sign_side*minf(radius/maxf(cosine,0.00001),room)
+	var inner_limit=sqrt(radius*radius+room*room) if continuous else room
+	var corner=p-m*sign_side*minf(radius/maxf(cosine,0.00001),inner_limit)
+	var apex=p+m*sign_side*minf(radius/maxf(cosine,0.00001),radius*MITER_LIMIT)
 	for normal in [a,b]:
-		outer.append(p+normal*radius*sign_side)
+		outer.append((p+normal*radius*sign_side).lerp(apex,weight))
 		inner.append(corner)
 
 static func affine_stroke_sides(points:PackedVector2Array,width:float)->Dictionary:
@@ -117,7 +132,7 @@ static func affine_stroke_sides(points:PackedVector2Array,width:float)->Dictiona
 		var n0:=Vector2(incoming.y,-incoming.x)
 		var n1:=Vector2(outgoing.y,-outgoing.x)
 		var room=minf(p[i].distance_to(p[before]),p[i].distance_to(p[after]))
-		append_join(left,right,p[i],n0,n1,width*0.5,room)
+		append_join(left,right,p[i],n0,n1,width*0.5,room,not loop)
 	return {"left":left,"right":right,"closed":loop}
 
 func draw_affine_polyline(points:PackedVector2Array,c:Color,width:float,xf:Transform2D):

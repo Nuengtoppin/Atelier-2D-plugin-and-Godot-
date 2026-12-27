@@ -12,11 +12,10 @@ static func width(s,t):
 const ProfileMesh=preload("profile_mesh.gd")
 static func custom(s,run_style:Dictionary) -> bool:
 	if not s.line_style.is_empty():return true
-	# Ordinary open multi-node ink needs the same controlled join as styled
-	# ink; delegating its solid body to CanvasItem.draw_polyline creates an
-	# unrelated native miter cutoff. Keep two-point and closed legacy paths
-	# on their established fast path.
-	if not s.closed and s.curve and s.curve.point_count>=3 and s.point_ids.size()==s.curve.point_count:return true
+	# Ordinary opaque uniform open strokes use ScreenRenderer's continuous
+	# join strip. Preserve the full coverage-aware path for translucent or
+	# gradient ink whose overlap and material coordinates matter.
+	if not s.closed and s.curve and s.curve.point_count>=3 and (s.stroke.a<0.99999 or s.stroke_gradient):return true
 	for side in ["start","end"]:
 		var cap=run_style.get(side,{})
 		if cap.get("cap","butt")!="butt" or cap.get("alpha",false) or cap.has("tip"):return true

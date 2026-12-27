@@ -379,6 +379,13 @@ static func fork(h,w,c,fig,root):
 # Existing endpoint is held while the acute angle crosses the miter limit in
 # both directions. Use the actual Nodes gesture; test the evaluated stroke,
 # not the tool's selection overlay or just creation of the third point.
+static func actual_stroke(a,s):
+	var path=a.contour(s)
+	var result=a.stroke_representation(s,path,null)
+	if result.kind=="mesh":return result.ink
+	assert(result.kind=="line")
+	return Art.ScreenRenderer.strip_mesh(Art.ScreenRenderer.affine_stroke_sides(path,s.width))
+
 static func held_corner(h,w,c,fig):
 	var tree=h.get_tree()
 	w.choose("pick")
@@ -417,10 +424,7 @@ static func held_corner(h,w,c,fig):
 			I.motion(c,at,1)
 			await frames(tree,1)
 			assert(h.nodes.drag!=null and a.document.shapes[0].point_ids==ids)
-			var path=a.contour(a.document.shapes[0])
-			var result=a.stroke_representation(a.document.shapes[0],path,null)
-			assert(result.kind=="mesh")
-			last_mesh=result.ink
+			last_mesh=actual_stroke(a,a.document.shapes[0])
 			var area=0.0
 			for i in range(0,last_mesh.indices.size(),3):
 				var u=last_mesh.points[last_mesh.indices[i]]
@@ -436,7 +440,7 @@ static func held_corner(h,w,c,fig):
 		capture(tree,"held-acute-%d"%roundi(zoom*100))
 		I.mouse(c,at,1,false)
 		var final_shape=a.document.shapes[0]
-		var final_mesh=a.stroke_representation(final_shape,a.contour(final_shape),null).ink
+		var final_mesh=actual_stroke(a,final_shape)
 		assert(final_shape.point_ids==ids and final_mesh.points==last_mesh.points and final_mesh.indices==last_mesh.indices)
 		assert(H.native(w))
 		assert(a.document.shapes[0].curve.get_point_position(0).distance_to(first)<TOLERANCE)
