@@ -21,7 +21,11 @@ var space
 var members=[]
 var index=-1
 var prior={}
-var offset=Vector2.ZERO
+var handles=preload("deform_handles.gd").new()
+var last_safe=Vector2.ZERO
+var from_rest=false
+var limited_dir=Vector2.ZERO
+var blocked=[]
 
 func button(title,callback):
 	var b=Button.new()
@@ -33,13 +37,18 @@ func button(title,callback):
 func setup(plugin):
 	host=plugin
 	panel.add_child(bar)
+	handles.setup(panel,host)
 	create=button(L10n.t("Создать Warp"),attach)
-	for n in [3,5,9]:controls.append(button("%d × %d"%[n,n],density.bind(n)))
+	for n in [3,5,9]:
+		var density_button=button("%d × %d"%[n,n],density.bind(n))
+		density_button.tooltip_text=L10n.pair("Пересчитать решётку. Чтобы сохранить узлы, меняйте уровень ниже.","Resample grid. To preserve nodes, use the edit level below.")
+		controls.append(density_button)
 	smooth.text=L10n.t("Плавно")
 	smooth.tooltip_text=L10n.t("Плавный изгиб между узлами. Снимите флажок для линейной решётки 0.17.")
 	smooth.toggled.connect(set_smooth)
 	bar.add_child(smooth)
 	lock.text=L10n.t("Закрепить края")
+	lock.toggled.connect(func(_v):host.redraw_atelier())
 	bar.add_child(lock)
 	controls.append(button(L10n.t("Сбросить изгиб"),reset))
 	controls.append(button(L10n.t("Снять Warp"),remove))
@@ -235,22 +244,37 @@ func points():
 	for i in warp.grid.delta.size():out.append(xf*(Cage.rest(warp.grid,i)+warp.grid.delta[i]))
 	return out
 
+func prepare_handles():
+	blocked=warp.grid.get("pins",[]).duplicate()
+	var rest=PackedVector2Array()
+	for i in warp.grid.delta.size():
+		if lock.button_pressed and edge(i) and i not in blocked:blocked.append(i)
+		rest.append(Cage.rest(warp.grid,i))
+	handles.prepare(warp,rest,blocked)
+
 func paint(overlay):
 	if not active or not valid():return
 	var pts=points()
+	prepare_handles()
+	var xf=matrix()
 	var n=warp.grid.x.size()
 	for i in pts.size():
 		for j in [i+1 if i%n<n-1 else -1,i+n]:
 			if j<0 or j>=pts.size():continue
 			var line=PackedVector2Array([pts[i]])
 			if warp.active and warp.grid.get("smooth",false) and not warp.limited:
-				var a=Cage.rest(warp.grid,i)
-				var b=Cage.rest(warp.grid,j)
+				# Grid lines coincide with the validated dense material rows.
+				var stride=warp.field.cells.x+1
 				var steps=int(warp.field.cells.x/(n-1))
-				for k in range(1,steps):line.append(matrix()*warp.map(a.lerp(b,float(k)/steps)))
+				var first=(i%n+int(i/n)*stride)*steps
+				var step=1 if j==i+1 else stride
+				for k in range(1,steps):line.append(xf*warp.field.posed[first+k*step])
 			line.append(pts[j])
-			Giz.path(overlay,line,Color(Giz.HOT,0.72),1.0)
+			var row=int(i/n) if j==i+1 else i%n
+			var major=handles.level.selected==handles.DETAIL or row in [0,n-1] or (handles.level.selected==handles.BROAD and row==int(n/2))
+			Giz.path(overlay,line,Color(Giz.HOT,0.72 if major else 0.20),1.0)
 	for i in pts.size():
+		if i not in handles.available and i not in blocked:continue
 		var color=Color("8793a7") if lock.button_pressed and edge(i) else (Color.WHITE if i==index else Giz.IDLE)
 		var pinned=i in warp.grid.get("pins",[])
 		if pinned:color=Color("8ad3ff")
@@ -258,7 +282,10 @@ func paint(overlay):
 		if pinned:Giz.ring(overlay,pts[i],Giz.LINK,7.5)
 		if pinned:overlay.draw_circle(pts[i],1.6,Color("132235"),true,-1,true)
 
+	handles.draw(overlay,pts)
+
 func cancel():
+	handles.cancel()
 	if index>=0 and warp:warp.grid=prior
 	index=-1
 	prior={}
@@ -268,9 +295,12 @@ func input(e):
 	if not active or not valid():
 		cancel()
 		return false
+	if handles.box_event(e):
+		host.redraw_atelier()
+		return true
 	if e is InputEventKey and e.pressed:
 		if e.keycode==KEY_ESCAPE:
-			if index>=0:cancel()
+			if index>=0 or handles.boxing:cancel()
 			else:host.workspace.run("pick")
 			return true
 		if e.ctrl_pressed and e.keycode==KEY_Z:cancel()
@@ -280,13 +310,18 @@ func input(e):
 	if e is InputEventMouseButton and e.button_index==1:
 		if e.pressed:
 			var pts=points()
+			prepare_handles()
 			var best=11.0*Giz.scale_ui()
 			for i in pts.size():
+				if i not in handles.available and i not in blocked and not e.ctrl_pressed:continue
 				var d=pts[i].distance_to(e.position)
 				if d<best:
 					index=i
 					best=d
-			if index<0:return true
+			if not e.ctrl_pressed and index not in blocked:index=handles.press(e,pts,blocked,index)
+			if index<0:
+				host.redraw_atelier()
+				return true
 			if e.ctrl_pressed:
 				var g=warp.grid.duplicate(true)
 				var pins=g.get("pins",[])
@@ -305,7 +340,9 @@ func input(e):
 				hint.text=L10n.t("Край закреплён. Отключите «Закрепить края» для его правки.")
 				return true
 			prior=warp.grid
-			offset=pts[index]-e.position
+			from_rest=not warp.active and prior.get("smooth",false)
+			last_safe=Vector2.ZERO
+			limited_dir=Vector2.ZERO
 		elif index>=0:
 			var next=warp.grid
 			cancel()
@@ -316,14 +353,47 @@ func input(e):
 		if (e.button_mask&MOUSE_BUTTON_MASK_LEFT)==0:
 			cancel()
 			return true
-		var next=prior.duplicate(true)
-		var d=matrix().affine_inverse()*(e.position+offset)-Cage.rest(next,index)-prior.delta[index]
-		if e.shift_pressed:d[0 if absf(d.x)<absf(d.y) else 1]=0
-		next.delta[index]+=d
-		if Cage.failure(next)<0:
-			warp.grid=next
-			status()
-		else:hint.text=L10n.t("Ячейка перевернулась. Оставлена последняя допустимая форма.")
+		var motion=e.position-handles.start
+		if e.shift_pressed and handles.mode==handles.MOVE:motion[0 if absf(motion.x)<absf(motion.y) else 1]=0
+		drag(motion)
 		return true
 	return false
 
+func trial(change:PackedVector2Array,amount:float):
+	var g=prior.duplicate()
+	var offsets:PackedVector2Array=prior.delta.duplicate()
+	for i in offsets.size():offsets[i]+=change[i]*amount
+	g.delta=offsets
+	return warp.try_grid(g)
+
+func drag(motion:Vector2):
+	# A saturated translation need not recompute an identical surface for
+	# every event. A change of direction or inward movement resumes at once.
+	var translation=handles.mode==handles.MOVE
+	var direction=motion.normalized()
+	if translation and limited_dir!=Vector2.ZERO and motion.length()>=last_safe.length() and absf(motion.cross(limited_dir))<0.35 and motion.dot(limited_dir)>0:return
+	var change=handles.changes(handles.start+motion,matrix())
+	if trial(change,1.0):
+		last_safe=motion
+		limited_dir=Vector2.ZERO
+		status()
+		return
+	var lo=0.0
+	var hi=1.0
+	if translation and motion.dot(last_safe)>0 and absf(last_safe.cross(direction))<0.001:
+		lo=minf(1.0,last_safe.length()/maxf(motion.length(),0.001))
+	if from_rest and translation:
+		var estimate=Warp.Smooth.translation_limit(prior,change,64)
+		if estimate>lo and estimate<1.0 and trial(change,estimate):
+			lo=estimate
+			hi=lo
+	for j in 12:
+		if hi==lo:break
+		var mid=(lo+hi)*0.5
+		if trial(change,mid):lo=mid
+		else:hi=mid
+		if (hi-lo)*maxf(1.0,motion.length())<0.25:break
+	if lo>0:
+		last_safe=motion*lo
+		limited_dir=direction
+	hint.text=L10n.pair("Предел изгиба · увеличьте радиус или выберите соседние узлы.","Bend limit · increase radius or select adjacent nodes.")

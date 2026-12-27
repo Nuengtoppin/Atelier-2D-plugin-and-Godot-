@@ -11,9 +11,11 @@ var active=false
 	set(value):
 		basis=value
 		emit_changed()
-@export_storage var grid:Dictionary={}:
+var committed:Dictionary={}
+@export_storage var grid:Dictionary:
+	get:return committed
 	set(value):
-		grid=value
+		committed=value
 		active=false
 		limited=false
 		if not grid.is_empty():
@@ -29,6 +31,25 @@ var active=false
 						var p=field.rest[i]
 						field.posed[i]=p+Cage.sample(grid,p)
 		emit_changed()
+
+# Editor trial. Failed smooth candidates must never be made observable
+# as a linear pose. Smooth.build publishes posed points only on success.
+func try_grid(candidate:Dictionary)->bool:
+	if Cage.failure(candidate)>=0:return false
+	if not candidate.get("smooth",false) or limited:
+		grid=candidate
+		return true
+	if field.bounds!=candidate.box or field.cells.x!=64:
+		field.setup(candidate.box,Vector2i(64,64))
+	if not Smooth.build(candidate,field):return false
+	committed=candidate
+	active=false
+	for d in candidate.delta:
+		if not d.is_zero_approx():
+			active=true
+			break
+	emit_changed()
+	return true
 
 func map(p):
 	if not active:return p
@@ -84,4 +105,3 @@ func deform(path,marks,xf:Transform2D,mask={},gain=1.0):
 		ids.append(marks[-1])
 		marks.assign(ids)
 	return xf.affine_inverse()*out
-

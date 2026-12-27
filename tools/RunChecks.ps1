@@ -175,6 +175,8 @@ Editor 'Edit10Rig' '--edit10-rig-check' 8 1400 0 'res://Workshop.tscn' $false
 Editor 'CurveUX' '--curve-ux-check' 8 1000 0 'res://Workshop.tscn' $false
 Runtime 'CurveUXRuntime' 'curve_ux_runtime.gd' 3
 Editor 'Edit11Curves' '--edit11-curve-check' 7 1400 0 'res://Workshop.tscn'
+Editor 'DeformUX' '--deform-ux-check' 5 930 0 'res://Workshop.tscn' $false
+Runtime 'DeformUXRuntime' 'deform_ux_runtime.gd' 2
 Editor 'Edit12Deform' '--edit12-deform-check' 6 1400 0 'res://Workshop.tscn'
 Editor 'Edit13Links' '--edit13-links-check' 10 1400 0 'res://Workshop.tscn'
 Editor 'Edit14Surface' '--edit14-surface-check' 6 1400 0 'res://Workshop.tscn'

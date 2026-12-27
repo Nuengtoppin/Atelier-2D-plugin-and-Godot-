@@ -24,20 +24,42 @@ static func refine(row:PackedVector2Array,steps:int)->PackedVector2Array:
 	result.append(row[-1])
 	return result
 
+static func dense(delta:PackedVector2Array,nx:int,ny:int,count:int)->PackedVector2Array:
+	var rows:Array[PackedVector2Array]=[]
+	for j in ny:rows.append(refine(delta.slice(j*nx,(j+1)*nx),count/(nx-1)))
+	var column:=PackedVector2Array()
+	column.resize(ny)
+	var points:=PackedVector2Array()
+	points.resize((count+1)*(count+1))
+	for x in count+1:
+		for j in ny:column[j]=rows[j][x]
+		var values:=refine(column,count/(ny-1))
+		for y in count+1:points[x+y*(count+1)]=values[y]
+	return points
+
+# Estimate only, for parallel displacements starting from rest. Per triangle
+# the displacement gradient has rank one, so det(I + tD) = 1 + t trace(D).
+# The regular area and rim checks still decide whether to publish the pose.
+static func translation_limit(g:Dictionary,change:PackedVector2Array,count:int)->float:
+	var d:=dense(change,g.x.size(),g.y.size(),count)
+	var inv:=Vector2(count,count)/Vector2(g.box.size)
+	var slope:=0.0
+	for y in count:
+		for x in count:
+			var i:=x+y*(count+1)
+			var j:=i+count+1
+			slope=minf(slope,(d[i+1].x-d[i].x)*inv.x+(d[j].y-d[i].y)*inv.y)
+			slope=minf(slope,(d[j+1].x-d[j].x)*inv.x+(d[j+1].y-d[i+1].y)*inv.y)
+	return 0.998/-slope if slope < -0.998 else 1.0
+
 static func build(g:Dictionary,field)->bool:
 	var nx:int=g.x.size()
 	var ny:int=g.y.size()
 	var count:int=field.cells.x
 	if count%(nx-1) or count%(ny-1):return false
-	var rows:Array[PackedVector2Array]=[]
-	for j in ny:rows.append(refine(g.delta.slice(j*nx,(j+1)*nx),count/(nx-1)))
-	var column:=PackedVector2Array()
-	column.resize(ny)
+	var delta:=dense(g.delta,nx,ny,count)
 	var points:PackedVector2Array=field.rest.duplicate()
-	for x in count+1:
-		for j in ny:column[j]=rows[j][x]
-		var values:=refine(column,count/(ny-1))
-		for y in count+1:points[x+y*(count+1)]+=values[y]
+	for i in points.size():points[i]+=delta[i]
 	# Convex coarse cells alone do not guarantee a valid cubic patch.
 	var tri:PackedInt32Array=field.triangles
 	for i in range(0,tri.size(),3):

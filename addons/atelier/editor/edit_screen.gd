@@ -765,7 +765,7 @@ func leave_motion():
 func gesture_active():
 	if host.workspace.desk.pin_layout.moving!="":return true
 	if not host.workspace.layers.opacity.drag.is_empty():return true
-	return (motion_visible() and (host.clips.pad.drag!="" or not host.clips.lane.drag.is_empty())) or not host.group_keys.drag.is_empty() or host.group_keys.scrubbing or host.keys.moving>=0 or host.keys.scrub or not host.workspace.desk.pairs.drag.is_empty() or not host.workspace.desk.shared_drag.is_empty() or not host.surface.drag.is_empty() or host.influences.scrub or host.influences.dragging or not host.influences.heat.drag.is_empty() or not host.patch_tool.drag.is_empty() or host.joins.pick.button_pressed or host.warp_tool.index>=0 or host.weights.cage_pose.active() or host.weights.points.drag>=0 or not host.weights.before.is_empty() or host.pen.draft!=null or host.workspace.layers.primitive_drag or not host.nodes.links.pending.is_empty() or host.rig.moving!=null or host.rig.anchor!=null or host.nodes.drag!=null or host.picking.dragging_frame or not host.picking.pending_frame.is_empty() or not host.picking.trace.is_empty()
+	return (motion_visible() and (host.clips.pad.drag!="" or not host.clips.lane.drag.is_empty())) or not host.group_keys.drag.is_empty() or host.group_keys.scrubbing or host.keys.moving>=0 or host.keys.scrub or not host.workspace.desk.pairs.drag.is_empty() or not host.workspace.desk.shared_drag.is_empty() or not host.surface.drag.is_empty() or host.influences.scrub or host.influences.dragging or not host.influences.heat.drag.is_empty() or not host.patch_tool.drag.is_empty() or host.joins.pick.button_pressed or host.warp_tool.index>=0 or host.warp_tool.handles.boxing or host.weights.cage_pose.active() or host.weights.cage_pose.handles.boxing or host.weights.points.drag>=0 or not host.weights.before.is_empty() or host.pen.draft!=null or host.workspace.layers.primitive_drag or not host.nodes.links.pending.is_empty() or host.rig.moving!=null or host.rig.anchor!=null or host.nodes.drag!=null or host.picking.dragging_frame or not host.picking.pending_frame.is_empty() or not host.picking.trace.is_empty()
 
 func cancel_gestures(reset_pose=false):
 	reference.cancel_sample()
@@ -1157,7 +1157,9 @@ func route(e):
 		if e.is_command_or_control_pressed() and e.keycode in [KEY_Z,KEY_Y]:
 			return history(e.keycode==KEY_Y or e.shift_pressed)
 	if mode=="warp" and host.warp_tool.active:
-		if host.warp_tool.input(e):refresh();return true
+		if host.warp_tool.input(e):
+			if not e is InputEventMouseMotion:refresh()
+			return true
 		return false
 	if mode=="fx" and host.influences.panel.is_visible_in_tree():
 		if host.influences.editing() and host.influences.input(e):refresh();return true
@@ -1173,7 +1175,9 @@ func route(e):
 		if host.surface.input(e):refresh();return true
 		return false
 	if mode=="weights" and host.weights.panel.is_visible_in_tree():
-		if host.weights.editing() and host.weights.input(e):refresh();return true
+		if host.weights.editing() and host.weights.input(e):
+			if not (e is InputEventMouseMotion and host.weights.cage_pose.button.button_pressed):refresh()
+			return true
 		return false
 	if host.workspace.layers.primitive_mode!="":
 		if host.workspace.layers.primitive_drag and e is InputEventMouseMotion and (e.button_mask&MOUSE_BUTTON_MASK_LEFT)==0:

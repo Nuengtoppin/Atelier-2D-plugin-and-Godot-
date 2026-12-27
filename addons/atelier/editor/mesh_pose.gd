@@ -10,13 +10,16 @@ var mesh
 var before={}
 var offsets=PackedVector2Array()
 var accepted=PackedVector2Array()
-var start=Vector2.ZERO
+var handles=preload("deform_handles.gd").new()
+var origin:PackedVector2Array
+var last_cursor=Vector2.INF
 var clipped=false
 
 func active():
 	return index>=0 and is_instance_valid(owner) and owner.field==mesh
 
 func stop(w):
+	handles.cancel()
 	if active():
 		mesh.set_pose_offsets(offsets)
 		owner.update_skin(true)
@@ -30,25 +33,66 @@ func stop(w):
 func matches(w):
 	return active() and w.available() and w.target==owner and owner.skin_data==before
 
+# Validate only the candidate positions, before publishing a field. In
+# particular, never run the runtime fold recovery loop on rejected input.
+func positive(step:float,change:PackedVector2Array)->bool:
+	var faces:PackedInt32Array=mesh.triangles
+	for i in range(0,faces.size(),3):
+		var a:=faces[i]
+		var b:=faces[i+1]
+		var c:=faces[i+2]
+		var x:=origin[b]-origin[a]
+		var y:=origin[c]-origin[a]
+		var area:=(x+step*(change[b]-change[a])).cross(y+step*(change[c]-change[a]))
+		if area<=maxf(0.000002,x.cross(y)*0.01):return false
+	return true
+
+# All translations (including brush falloff) are parallel. Each triangle's
+# signed area is therefore affine in the drag fraction. Solve its limit once.
+func translation_limit(change:PackedVector2Array)->float:
+	var faces:PackedInt32Array=mesh.triangles
+	var amount=1.0
+	for i in range(0,faces.size(),3):
+		var a:=faces[i]
+		var b:=faces[i+1]
+		var c:=faces[i+2]
+		if change[a]==change[b] and change[a]==change[c]:continue
+		var x:=origin[b]-origin[a]
+		var y:=origin[c]-origin[a]
+		var area:=x.cross(y)
+		var slope:=(change[b]-change[a]).cross(y)+x.cross(change[c]-change[a])
+		if slope<0:amount=minf(amount,maxf(0.0,area-maxf(0.000004,area*0.015))/-slope)
+	return amount
+
 func drag(w,p):
 	if not matches(w):
 		stop(w)
 		return
 	var xf=w.xf()
-	if absf(xf.determinant())<0.000001:return
+	if absf(xf.determinant())<0.000001 or p==last_cursor:return
+	last_cursor=p
+	var change=handles.changes(p,xf)
+	var amount=translation_limit(change) if handles.mode==handles.MOVE else 1.0
+	clipped=amount<1
+	if not positive(amount,change):
+		clipped=true
+		var hi=amount
+		amount=0.0
+		for j in 15:
+			var mid=(amount+hi)*0.5
+			if positive(mid,change):amount=mid
+			else:hi=mid
 	var next=offsets.duplicate()
-	next[index]+=xf.affine_inverse().basis_xform(p-start)
-	if not mesh.set_pose_offsets(next):return
-	owner.update_skin(true)
-	# Do not leave a folded mesh or commit a displacement that was not reached.
-	# A smaller valid displacement can be painted by moving the pointer back.
-	clipped=not mesh.valid or mesh.safety<0.99999
-	if clipped:
-		mesh.set_pose_offsets(accepted)
+	for i in next.size():next[i]+=change[i]*amount
+	if next!=accepted and mesh.set_pose_offsets(next):
 		owner.update_skin(true)
-	else:accepted=next
+		if mesh.valid and mesh.safety>=0.99999:accepted=next
+		else:
+			mesh.set_pose_offsets(accepted)
+			owner.update_skin(true)
+			clipped=true
 	w.report()
-	w.host.redraw_atelier()
+	if not w.host.edit_screen.active:w.host.redraw_atelier()
 
 func finish(w):
 	if not matches(w):
@@ -56,6 +100,10 @@ func finish(w):
 		return
 	var target=owner
 	var old=before
+	if accepted==offsets:
+		stop(w)
+		w.report()
+		return
 	var next=before.duplicate(true)
 	var nonzero=false
 	for v in accepted:
@@ -67,9 +115,12 @@ func finish(w):
 	w.report()
 
 func input(w,e):
+	if handles.box_event(e):
+		w.host.redraw_atelier()
+		return true
 	if e is InputEventKey and e.pressed:
 		if e.keycode==KEY_ESCAPE:
-			if active():stop(w)
+			if active() or handles.boxing:stop(w)
 			else:w.stop()
 			return true
 		if e.is_command_or_control_pressed() and e.keycode==KEY_Z:stop(w)
@@ -80,7 +131,7 @@ func input(w,e):
 		return true
 	if not e is InputEventMouseButton:return false
 	if e.button_index==MOUSE_BUTTON_RIGHT and e.pressed:
-		if active():stop(w)
+		if active() or handles.boxing:stop(w)
 		else:w.stop()
 		return true
 	if e.button_index!=MOUSE_BUTTON_LEFT:return false
@@ -94,27 +145,34 @@ func input(w,e):
 	var m=w.target.field
 	if not m.valid or m.safety<0.99999:return true
 	var pts=w.xf()*m.posed
-	var best=8.0
+	var best=8.0*handles.Giz.scale_ui()
 	var at=-1
-	for i in pts.size():
+	handles.prepare(w.target,m.rest,[])
+	for i in handles.available:
 		var d=pts[i].distance_to(e.position)
 		if d<best:
 			best=d
 			at=i
-	if at<0:return true
+	at=handles.press(e,pts,[],at)
+	if at<0:
+		w.host.redraw_atelier()
+		return true
 	index=at
 	owner=w.target
 	mesh=m
 	before=owner.skin_data.duplicate(true)
 	offsets=m.pose_offsets.duplicate()
 	accepted=offsets.duplicate()
-	start=e.position
+	origin=m.posed.duplicate()
+	last_cursor=e.position
 	return true
 
 func draw(w,overlay,pts):
 	var m=w.target.field
 	for ring in m.rings:
 		for i in ring.size():overlay.draw_line(pts[ring[i-1]],pts[ring[i]],Color("78e8cc"),1.3,true)
-	for i in pts.size():
+	handles.prepare(w.target,m.rest,[])
+	for i in handles.available:
 		overlay.draw_circle(pts[i],3,Color("13243a"))
 		overlay.draw_circle(pts[i],2.1,Color("ffcb6b") if active() and i==index else Color("86e6cf"))
+	handles.draw(overlay,pts)

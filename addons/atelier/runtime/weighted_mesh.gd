@@ -19,10 +19,41 @@ var topology_signature:String=""
 var adjacent:Array=[]
 var edges:Array=[]
 var cache={}
+# Rest-space broad phase only. Triangle order and exact edge cuts matter for
+# material indices shared by the brush, seam solver and runtime contours.
+const ROWS=32
+var face_rows=[]
+var edge_rows=[]
+var row_scale=0.0
+
 # Optional persistent offsets in mesh-owner coordinates. They are applied to
 # the blended bone pose, not to the bind topology or per-bone weights.
 var pose_offsets=PackedVector2Array()
 var pose_active:=false
+
+func row(y:float)->int:
+	return clampi(floori((y-bounds.position.y)*row_scale),0,ROWS-1)
+
+func index_rest():
+	face_rows.clear()
+	edge_rows.clear()
+	if rings.is_empty():return
+	row_scale=ROWS/maxf(bounds.size.y,0.000001)
+	for i in ROWS:
+		face_rows.append([])
+		edge_rows.append([])
+	# Include a margin for the barycentric hit tolerance.
+	var pad=maxf(0.001,bounds.size.y*0.0001)
+	for i in range(0,triangles.size(),3):
+		var a:float=rest[triangles[i]].y
+		var b:float=rest[triangles[i+1]].y
+		var c:float=rest[triangles[i+2]].y
+		for k in range(row(minf(a,minf(b,c))-pad),row(maxf(a,maxf(b,c))+pad)+1):face_rows[k].append(i)
+	for edge in edges:
+		var a:float=rest[edge.x].y
+		var b:float=rest[edge.y].y
+		for k in range(row(minf(a,b)-pad),row(maxf(a,b)+pad)+1):edge_rows[k].append(edge)
+
 
 func set_pose_offsets(offsets)->bool:
 	if not offsets is PackedVector2Array or (not offsets.is_empty() and offsets.size()!=rest.size()):return false
@@ -77,6 +108,7 @@ func configure(data:Dictionary):
 			adjacent[a].append(b)
 			adjacent[b].append(a)
 			edges.append(Vector2i(a,b))
+	index_rest()
 	maps=data.maps
 	# Text scenes sort dictionary keys. Keep the same accumulation order
 	# and the same first bone for fold protection after a save/load.
@@ -198,8 +230,9 @@ func sampled(channel:PackedFloat32Array,p:Vector2)->float:
 	if u.x+u.y<=1.0:return channel[i]*(1-u.x-u.y)+channel[i+1]*u.x+channel[j]*u.y
 	return channel[j+1]*(u.x+u.y-1)+channel[i+1]*(1-u.y)+channel[j]*(1-u.x)
 
-func locate(p,points,nearest=true):
-	for i in range(0,triangles.size(),3):
+func locate(p:Vector2,points:PackedVector2Array,nearest=true):
+	var candidates=face_rows[row(p.y)] if not face_rows.is_empty() and is_same(points,rest) else range(0,triangles.size(),3)
+	for i in candidates:
 		var a=triangles[i]
 		var b=triangles[i+1]
 		var c=triangles[i+2]
@@ -243,7 +276,9 @@ func warp(path,indices=null):
 			var axis=b-a
 			if axis.length_squared()<0.0000001:continue
 			var cuts=[0.0]
-			for e in edges:
+			var line=row(a.y)
+			var candidates=edge_rows[line] if not edge_rows.is_empty() and line==row(b.y) else edges
+			for e in candidates:
 				var q=Geometry2D.segment_intersects_segment(a,b,rest[e.x],rest[e.y])
 				if q!=null:
 					var t=axis.dot(q-a)/axis.length_squared()
@@ -262,4 +297,3 @@ func warp(path,indices=null):
 		out.append(project(f[0],f[1]))
 		if indices!=null:indices.append(f[2])
 	return out
-
