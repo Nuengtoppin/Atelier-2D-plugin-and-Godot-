@@ -74,6 +74,10 @@ func build(s,path,material,cut:Dictionary) -> Dictionary:
 		_end_stops(at_end,true,distance)
 		if cut.has("start") and not s.closed:_end_stops(style.get("start",{}),false,distance,-offset)
 		if cut.has("end") and not s.closed:_end_stops(style.get("end",{}),true,distance,total-distance-offset)
+	var fork_width=style.get("fork_width",{})
+	if not loop and fork_width:
+		var reverse=bool(fork_width.get("reverse",false))
+		_end_stops(fork_width,reverse,distance,total-distance-offset if reverse else -offset)
 	stops.sort()
 	if dash<=EPS or gap<=EPS:
 		_strip(_slice(0.0,distance),loop,at_start,at_end)
@@ -148,6 +152,10 @@ func _sample(d:float) -> Dictionary:
 		if not source.closed:
 			if offset>EPS:fade*=Profile.transition(style.get("start",{}),d+offset)
 			if total>offset+distances[-1]+EPS:fade*=Profile.transition(style.get("end",{}),total-offset-d)
+	var fork_width=style.get("fork_width",{})
+	if not loop and fork_width:
+		var from_root=total-offset-d if fork_width.get("reverse",false) else offset+d
+		fade.x*=Profile.transition(fork_width,from_root).x
 	var radius=Profile.legacy_width(source,t)*0.5*fade.x
 	var color:Color=source.stroke
 	color.a*=clampf(fade.y*level.z,0,1)
@@ -255,12 +263,22 @@ func _corner(v,incoming:Vector2,outgoing:Vector2,room:float) -> Array:
 	var turn=a.angle_to(b)
 	var inward=v.r if turn>0 else v.l
 	var reach=inward*tan(absf(turn)*0.5)
-	if cosine>0.99999 or (v.join=="miter" and cosine>=1.0/limit and reach<=room+EPS):
+	# A hard miter/bevel switch changes the silhouette by a whole wedge at
+	# one angle or adjacent-length threshold. Collapse the bevel into a miter
+	# continuously within a narrow band, preserving the original miter limit.
+	var miter_weight=0.0
+	if v.join=="miter":
+		var threshold=1.0/limit
+		var angle_weight=smoothstep(threshold,minf(1.0,threshold+0.08),cosine) if threshold<0.99999 else 0.0
+		var room_weight=1.0 if reach<=EPS else smoothstep(1.0,1.15,room/reach)
+		miter_weight=angle_weight*room_weight
+	if cosine>0.99999 or miter_weight>=0.99999:
 		var normal=bisector/maxf(cosine,EPS)
 		var m=_pair(v.p+normal*v.l,v.p-normal*v.r,v.color)
 		return [m,m]
 	var sign_side=1.0 if turn>0 else -1.0
 	var outer=v.l if turn>0 else v.r
+	var apex=v.p+bisector*sign_side*minf(outer/maxf(cosine,EPS),outer*limit)
 	var anchor=v.p-bisector*sign_side*minf(inward/maxf(EPS,cosine),sqrt(inward*inward+room*room))
 	if reach>room+EPS or cosine<EPS:overlap=true
 	var common=_vertex(anchor,v.color)
@@ -269,7 +287,7 @@ func _corner(v,incoming:Vector2,outgoing:Vector2,room:float) -> Array:
 	var first:Vector2i
 	var previous:Vector2i
 	for j in steps+1:
-		var pos=v.p+a.rotated(turn*float(j)/steps)*sign_side*outer
+		var pos=(v.p+a.rotated(turn*float(j)/steps)*sign_side*outer).lerp(apex,miter_weight)
 		var tip=_vertex(pos,v.color)
 		var pair=Vector2i(tip,common) if turn>0 else Vector2i(common,tip)
 		if j==0:first=pair

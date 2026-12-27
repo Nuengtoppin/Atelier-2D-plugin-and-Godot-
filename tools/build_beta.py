@@ -62,6 +62,10 @@ def main() -> None:
             if path.is_file() and path.name.endswith((".gd", ".gd.uid", ".tres")):
                 key = path.relative_to(ROOT).as_posix()
                 addon[key] = data(key)
+    # The approved toolbar icons are embedded path geometry. Their upstream
+    # MIT attribution must be bundled with both plugin and example project.
+    tabler_notice = f"{ADDON}/editor/TABLER-LICENSE.txt"
+    addon[tabler_notice] = data(tabler_notice)
     for file in ("plugin.cfg", "plugin.gd", "plugin.gd.uid"):
         addon[f"{ADDON}/{file}"] = data(f"{ADDON}/{file}")
     for name in addon:

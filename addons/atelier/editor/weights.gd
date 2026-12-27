@@ -35,6 +35,10 @@ var brush_button:=0
 var active_id=""
 var last_key:=""
 var prepared:=false
+var draft_button:=Button.new()
+var draft:=PackedVector2Array()
+var draft_owner
+var draft_cursor:=Vector2.INF
 
 func button(row,title,cb):
 	var b=Button.new()
@@ -70,6 +74,12 @@ func setup(plugin):
 	spin(row,density,L10n.t("Плотность"),4,48,22)
 	button(row,L10n.t("Сетка"),func():build(false)).tooltip_text=L10n.t("Создать или перестроить с сохранением весов")
 	button(row,L10n.t("По контуру"),func():build(false,true)).tooltip_text=L10n.t("Построить заново по силуэту, перенести температуру. Ручные точки будут заменены.")
+	button(row,L10n.pair("4 угла","4 corners"),build_quad).tooltip_text=L10n.pair("Простая сетка вокруг рисунка: четыре вершины, два треугольника.","Start with four corners and two triangles around the artwork.")
+	draft_button.text=L10n.pair("Вручную","Manual")
+	draft_button.toggle_mode=true
+	draft_button.toggled.connect(toggle_draft)
+	draft_button.tooltip_text=L10n.pair("Расставьте границу на холсте. Enter или первый узел завершает; Esc отменяет.","Click boundary vertices on the canvas. Enter or first vertex finishes; Esc cancels.")
+	row.add_child(draft_button)
 	button(row,L10n.t("Автовеса"),func():build(true)).tooltip_text=L10n.t("Заново распределить веса по расстоянию до костей")
 	button(row,L10n.t("Снять"),clear_mesh)
 	button(row,L10n.t("Поза"),show_pose)
@@ -152,9 +162,10 @@ func selected_id():
 	return channel.get_item_metadata(channel.selected) if channel.selected>=0 else ""
 
 func editing():
-	return exact.mode.button_pressed or paint.button_pressed or points.button.button_pressed or cage_pose.button.button_pressed
+	return draft_button.button_pressed or exact.mode.button_pressed or paint.button_pressed or points.button.button_pressed or cage_pose.button.button_pressed
 
 func stop():
+	clear_draft()
 	exact.stop()
 	cage_pose.stop(self)
 	cage_pose.button.set_pressed_no_signal(false)
@@ -284,7 +295,7 @@ func report():
 		if cage_pose.clipped:hint.text+=L10n.pair(" Достигнут предел изгиба. Увеличьте радиус."," Bend limit reached. Increase radius.")
 		return
 	if points.button.button_pressed:
-		hint.text=status+L10n.t("ЛКМ внутри или на краю — добавить · тянуть — двигать · ПКМ — удалить · Esc — отменить")
+		hint.text=status+L10n.t("ЛКМ внутри или на краю — добавить · тянуть — двигать · ПКМ — удалить · Esc — отменить")+L10n.pair(" · Ctrl+ЛКМ — поменять внутреннее ребро"," · Ctrl+LMB flips a diagonal")
 		return
 	hint.text=status+(L10n.t("ЛКМ добавить · ПКМ стереть · Shift сгладить · Esc отменить") if m.maps.size()>1 else L10n.t("Для кисти назначьте ещё одну кость."))
 
@@ -297,7 +308,84 @@ func conflicts():
 		if c is Layer and (c.field or is_instance_valid(c.driver)):return true
 	return false
 
-func build(auto_weights,retrace=false):
+func clear_draft():
+	draft_button.set_pressed_no_signal(false)
+	draft.clear()
+	draft_owner=null
+	draft_cursor=Vector2.INF
+
+func can_start_manual():
+	if not available():return false
+	if target.field or not target.skin_data.is_empty():
+		hint.text=L10n.pair("Сетка уже существует. Правьте основу; для новой сетки сначала явно снимите старую.","A mesh already exists. Edit rest nodes, or explicitly remove the old mesh first.")
+		return false
+	if conflicts():
+		hint.text=L10n.t("Уберите жёсткую привязку или вложенную сетку перед назначением.")
+		return false
+	return true
+
+func build_quad():
+	stop()
+	if not can_start_manual():return
+	var box=host.frame.geometry_bounds(target,false,true)
+	if box==null:return
+	box=box.grow(maxf(maxf(box.size.x,box.size.y)*0.02,0.5))
+	build_manual(PackedVector2Array([box.position,Vector2(box.end.x,box.position.y),box.end,Vector2(box.position.x,box.end.y)]))
+
+func toggle_draft(on):
+	stop()
+	if not on or not can_start_manual():return
+	host.stop_drawing()
+	host.stop_move()
+	host.rig.select(host.rig.OFF)
+	draft_button.set_pressed_no_signal(true)
+	draft_owner=target
+	hint.text=L10n.pair("ЛКМ — граница, первый узел или Enter — завершить; ПКМ — убрать последний; Esc — отменить.","LMB places boundary nodes; first node or Enter finishes; RMB removes last; Esc cancels.")
+	host.redraw_atelier()
+
+func build_manual(poly:PackedVector2Array):
+	if not can_start_manual() or poly.size()<3:return false
+	var m=Silhouette.new()
+	m.vertices=poly.duplicate()
+	var ring=PackedInt32Array()
+	for i in poly.size():ring.append(i)
+	m.rings.append(ring)
+	if not m.triangulate():
+		hint.text=m.error
+		return false
+	build(false,false,m)
+	return true
+
+func draft_input(e):
+	if draft_owner!=target or not available():
+		stop()
+		return false
+	if e is InputEventKey and e.pressed:
+		if e.keycode==KEY_ESCAPE:stop();return true
+		if e.keycode==KEY_ENTER or e.keycode==KEY_KP_ENTER:build_manual(draft.duplicate());return true
+		if e.keycode==KEY_BACKSPACE:
+			if not draft.is_empty():draft.resize(draft.size()-1)
+			host.redraw_atelier()
+			return true
+	if e is InputEventMouseMotion:
+		draft_cursor=e.position
+		host.redraw_atelier()
+		return false
+	if not e is InputEventMouseButton or e.button_index not in [1,2]:return false
+	if not e.pressed:return true
+	if e.button_index==2:
+		if not draft.is_empty():draft.resize(draft.size()-1)
+	elif draft.size()>=3 and (xf()*draft[0]).distance_to(e.position)<9*Giz.scale_ui():
+		build_manual(draft.duplicate())
+	else:
+		var tr=xf()
+		if absf(tr.determinant())>0.000001:
+			var p=tr.affine_inverse()*e.position
+			if draft.is_empty() or (tr*draft[-1]).distance_to(e.position)>2:draft.append(p)
+	host.redraw_atelier()
+	return true
+
+func build(auto_weights,retrace=false,manual=null):
 	stop()
 	if not available():return
 	if conflicts():
@@ -321,7 +409,7 @@ func build(auto_weights,retrace=false):
 	var data={"bounds":box,"cells":cells,"maps":{}}
 	var mesh=Silhouette.new()
 	var old=target.field
-	var preserve=old and not old.rings.is_empty() and not retrace and maxi(old.cells.x,old.cells.y)==int(density.value)
+	var preserve=manual==null and old and not old.rings.is_empty() and not retrace and maxi(old.cells.x,old.cells.y)==int(density.value)
 	var protected=target.skin_data.get("protected_weights",{})
 	if old and protected:
 		var retained=selected.map(func(b):return b.get_meta(ID,""))
@@ -336,7 +424,11 @@ func build(auto_weights,retrace=false):
 		data.maps={}
 		data.erase("order")
 	else:
-		if not mesh.build(target,maximum/density.value):
+		if manual!=null:
+			mesh=manual
+			for v in mesh.vertices:box=box.expand(v)
+			data.bounds=box
+		elif not mesh.build(target,maximum/density.value):
 			hint.text=mesh.error
 			push_warning(mesh.error)
 			return
@@ -491,6 +583,7 @@ func dab(p,blur):
 
 func input(e):
 	if e is InputEventMouse and not host.effect_context.overlay_visible():return false
+	if draft_button.button_pressed:return draft_input(e)
 	if exact.mode.button_pressed:return exact.input(self,e)
 	if cage_pose.button.button_pressed:
 		if not available() or not target.field:stop()
@@ -544,6 +637,12 @@ func input(e):
 
 func draw(overlay):
 	if not host.effect_context.overlay_visible():return
+	if draft_button.button_pressed and draft_owner==target and available():
+		var pts=xf()*draft
+		if pts.size()>1:overlay.draw_polyline(pts,Color("ffe2a5"),1.5,true)
+		for v in pts:Giz.knob(overlay,v,Giz.HOT,false,false,true)
+		if pts.size()>0 and draft_cursor.is_finite():overlay.draw_dashed_line(pts[-1],draft_cursor,Color("ffe2a5"),1.5,4)
+		return
 	if not available() or not target.field:return
 	var m=target.field
 	if not editing() and (not panel.is_visible_in_tree() or m.maps.size()>1):return

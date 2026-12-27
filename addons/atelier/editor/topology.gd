@@ -6,6 +6,7 @@ const MaterialEdit=preload("material_edit.gd")
 const Heat=preload("../runtime/line_heat.gd")
 const Contour=preload("contour.gd")
 const Relief=preload("../runtime/relief.gd")
+const Art=preload("../runtime/art.gd")
 
 # Coordinates of corresponding material landmarks before and after the edit.
 var old_marks=[]
@@ -200,6 +201,21 @@ func prepare(art,next):
 			updates.relief=surface
 		var material_error=MaterialEdit.rest(self,s,next)
 		if material_error!="":return material_error
+		# Fractional fork anchors are material coordinates, not screen coordinates.
+		# Map through the same split/removal landmarks used for width profiles.
+		var forks=art.branch_rules.duplicate(true)
+		var fork_changed=false
+		for fork in forks:
+			if fork.stem!=id or not fork.has("anchor_fraction"):continue
+			if old_marks.is_empty():return L10n.pair("Сначала отсоедините развилку.","Detach fractional fork before replacing topology.")
+			var marker=Art.Branch.anchor_mark(s,fork)
+			if marker<0:return L10n.pair("Проверьте развилку.","Check the fork anchor.")
+			var u=clampf(material_position(marker,old_marks,new_marks),0,next.curve.point_count-1)
+			if absf(roundf(u)-u)<0.00001:u=roundf(u)
+			fork.anchor=next.point_ids[floori(u)]
+			fork.anchor_fraction=u-floorf(u)
+			fork_changed=true
+		if fork_changed:updates.branch_rules=forks
 		var params=art.parameters.duplicate(true)
 		var effects=art.effects.duplicate(true)
 		var patch=art.patch_rule.duplicate(true)

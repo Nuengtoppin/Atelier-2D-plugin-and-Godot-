@@ -23,6 +23,10 @@ static func apply(s,attrs,style)->String:
 			if not number.is_valid_float() or not is_finite(float(number)) or absf(float(number))>1.0e8:return "data-atelier-tails · "+s.svg_id
 		s.curve.set_point_in(0,Vector2(float(tips[0]),float(tips[1])))
 		s.curve.set_point_out(s.curve.point_count-1,Vector2(float(tips[2]),float(tips[3])))
+	return apply_stroke_style(s,style)
+
+# Used for ordinary SVG too; metadata parsing stays confined to Atelier exports.
+static func apply_stroke_style(s,style)->String:
 	if style.has("stroke-linecap") or style.has("stroke-linejoin") or style.has("stroke-miterlimit"):
 		var cap=style.get("stroke-linecap","butt")
 		var join=style.get("stroke-linejoin","miter")

@@ -4,6 +4,7 @@ extends RefCounted
 ## recipient project. Normal EditorPlugin never imports this as a dependency.
 const Art=preload("res://addons/atelier/runtime/art.gd")
 const CHECKS={
+	"--butler-canvas-check":"res://tests/godot/butler_canvas_check.gd",
 	"--whole-path-check":"res://tests/godot/whole_path_check.gd",
 	"--artwork-entry-check":"res://tests/godot/artwork_entry_check.gd",
 	"--q09-editor-check":"res://tests/godot/q09_editor_check.gd",

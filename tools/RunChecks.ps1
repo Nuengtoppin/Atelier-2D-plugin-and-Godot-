@@ -181,8 +181,8 @@ Editor 'RevisionEffectsRig' '--revision-b-check' 16 1400 0 'res://Workshop.tscn'
 Runtime 'WarpLinksB2' 'warp_links_b2_runtime.gd' 1
 Editor 'BezierWarp' '--bezier-warp-check' 3 460 0 'res://Workshop.tscn' $false
 Runtime 'BezierWarpRuntime' 'bezier_warp_runtime.gd' 3
-Editor 'WholePath' '--whole-path-check' 7 1600 0 'res://examples/Willow/Studio.tscn' $false
-Runtime 'WholePathRuntime' 'whole_path_runtime.gd' 3 600
+Editor 'WholePath' '--whole-path-check' 8 1600 0 'res://examples/Willow/Studio.tscn' $false
+Runtime 'WholePathRuntime' 'whole_path_runtime.gd' 4 600
 Editor 'TemperatureB2' '--temperature-b2-check' 2 1400 0 'res://Workshop.tscn' $false
 Runtime 'TemperatureB2Runtime' 'temperature_b2_runtime.gd' 4 600
 Editor 'RevisionMotionReport' '--revision-c-motion-report-check' 5 1200 0 'res://examples/Look/Studio.tscn' $false
@@ -197,6 +197,7 @@ Editor 'XYAutoKey' '--xy-auto-key-editor-check' 1 1200 0 'res://examples/Look/St
 Editor 'RevisionImportReport' '--revision-c-import-report-check' 5 1400 0 'res://Workshop.tscn' $false
 Runtime 'RevisionMixedImportRuntime' 'revision_c_import_runtime_check.gd' 1 300
 Editor 'RevisionWorkspace' '--revision-qa-workspace-check' 3 1200 0 'res://Workshop.tscn' $false
+Editor 'ButlerCanvas' '--butler-canvas-check' 6 1200
 Editor 'CanvasNavigation' '--canvas-navigation-check' 5 1200 0 'res://Workshop.tscn' $false
 Editor 'DrawingHierarchy' '--drawing-hierarchy-check' 6 1200 0 'res://Workshop.tscn' $false
 Check 'DrawingPrefs' @('--editor','res://Workshop.tscn','--quit-after','650','--','--drawing-hierarchy-check','--reopen') 1
@@ -261,6 +262,7 @@ Editor 'Q07Ribbon' '--q07-editor-check' 9 1500
 Editor 'Q07Reopen' '--q07-editor-check' 3 1500 0 'res://tests/proof/Q07Ribbon.tscn'
 Runtime 'Q07Runtime' 'q07_runtime_check.gd' 2 400
 Runtime 'Q08Boundary' 'q08_boundary_check.gd' 4 400
+Runtime 'FreeRope' 'free_rope_check.gd' 3 1500
 Editor 'Q09Wave' '--q09-editor-check' 5 1300 0 'res://Workshop.tscn' $false
 Editor 'Q09Reopen' '--q09-editor-check' 2 850 0 'res://tests/proof/Q09Wave.tscn' $false
 Runtime 'Q09Actors' 'q09_runtime_check.gd' 2

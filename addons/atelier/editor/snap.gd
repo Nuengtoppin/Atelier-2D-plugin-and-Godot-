@@ -4,6 +4,7 @@ const L10n = preload("localization.gd")
 
 const Art=preload("../runtime/art.gd")
 const Contour=preload("contour.gd")
+const Giz=preload("gizmos.gd")
 var host
 var magnet=Button.new()
 var radius=SpinBox.new()
@@ -87,15 +88,17 @@ func point(p,skip_art=null,skip_id=""):
 						result=q
 						kind=L10n.t("Узел")
 			if segments:
-				var pts=xf*s.curve.tessellate(6,2.0)
-				if s.closed and pts.size()>1 and pts[0]!=pts[-1]:pts.append(pts[0])
-				for i in range(1,pts.size()):
-					var q=Geometry2D.get_closest_point_to_segment(p,pts[i-1],pts[i])
-					var d=p.distance_to(q)
-					if d<best and (kind!=L10n.t("Узел") or d<best-3.0):
-						best=d
-						result=q
-						kind=L10n.t("Кривая")
+				for edge in Giz.Heat.count(s):
+					var controls=Giz.segment_controls(s,xf,edge)
+					if not Giz.hull_intersects(controls,Rect2(p-Vector2.ONE*best,Vector2.ONE*best*2)):continue
+					var pts=Giz.sample_controls(controls)
+					for i in range(1,pts.size()):
+						var q=Geometry2D.get_closest_point_to_segment(p,pts[i-1],pts[i])
+						var d=p.distance_to(q)
+						if d<best and (kind!=L10n.t("Узел") or d<best-3.0):
+							best=d
+							result=q
+							kind=L10n.t("Кривая")
 	if grid and scene is Node2D:
 		var x=host.viewport_for(scene)
 		if absf(x.determinant())>0.000001:

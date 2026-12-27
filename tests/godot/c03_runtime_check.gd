@@ -70,4 +70,69 @@ func check():
 					assert(peak<0.63,str([preserve,width,zoom,peak]))
 	scene.free()
 	print("PASS C03 runtime T/Y 24 combinations, mirrored stretch and rotation, 1/5/20 units, 50/100/300/800%, both width modes, ",("alpha peak "+str(peak)) if graphics else "geometry only")
+	# Use the actual Willow keyed, asymmetric and translucent trunk with the
+	# new optional mode, and verify neutral return without modifying author keys.
+	scene=load("res://examples/Willow/Studio.tscn").instantiate()
+	root.add_child(scene)
+	await process_frame
+	var willow=scene.get_node("Figure/Willow")
+	var wind=scene.get_node("Figure/Wind")
+	var motion=scene.get_node("Figure/AtelierMotion")
+	motion.process_mode=Node.PROCESS_MODE_DISABLED
+	var original=willow.branch_rules.duplicate(true)
+	var rules=original.duplicate(true)
+	rules[0].match_width=false
+	rules[0].proportional=true
+	rules[0].width_strength=1.0
+	rules[0].clean_contact=true
+	rules[0].length=120.0
+	willow.branch_rules=rules
+	var trunk_source=Art.Branch.find(willow,rules[0].stem)
+	var branch=Art.Branch.find(willow,rules[0].limb)
+	var baseline=Art.VariableStroke.width(trunk_source,Art.Branch.anchor_mark(trunk_source,rules[0]))
+	var first_area=-1.0
+	var last_mesh={}
+	for value in [0.0,50.0,100.0,50.0,0.0]:
+		wind.value=value
+		willow.refresh_values()
+		var effective=willow.styled_shape(branch)
+		var stem=willow.line_material(trunk_source)
+		var expected=Art.VariableStroke.width(stem,Art.Branch.anchor_mark(stem,rules[0]))/baseline
+		assert(absf(effective.line_style.fork_width.tip-expected)<EPS)
+		assert(effective.line_style.get("start",{})==branch.line_style.get("start",{}))
+		assert(effective.line_style.get("end",{})==branch.line_style.get("end",{}))
+		var branch_marks=[]
+		var route=willow.contour(branch,branch_marks)
+		var mesh=willow.stroke_representation(effective,route,branch_marks).ink
+		var trimmed=Art.Branch.trim(willow,effective,mesh)
+		assert(mesh_area(trimmed)>EPS and mesh_area(trimmed)<mesh_area(mesh),str([mesh_area(trimmed),mesh_area(mesh)]))
+		if first_area<0:first_area=mesh_area(trimmed)
+		else:
+			if is_zero_approx(value):assert(absf(mesh_area(trimmed)-first_area)<0.02)
+		if graphics:await shot("willow-contact-%d"%roundi(value))
+		last_mesh=trimmed
+	willow.branch_rules=original
+	assert(not willow.styled_shape(branch).line_style.has("fork_width"))
+	scene.free()
+	print("PASS Willow proportional branch width and local clean-contact geometry over 0/50/100/50/0 keyed wind, no accumulated drift")
+	# Wide cap crossing a narrow vertical stem: the part beyond the back of
+	# the stem would survive a simple polygon difference. It must not be a
+	# detached visible spike in a clean T-junction.
+	var cap={"points":PackedVector2Array([Vector2(-8,-4),Vector2(12,-4),Vector2(12,4),Vector2(-8,4)]),"indices":PackedInt32Array([0,2,1,0,3,2]),"colors":PackedColorArray([Color(1,0,0,0.6),Color(1,0,0,0.2),Color(1,0,0,0.2),Color(1,0,0,0.6)])}
+	var support={"points":PackedVector2Array([Vector2(-2,-20),Vector2(2,-20),Vector2(2,20),Vector2(-2,20)]),"indices":PackedInt32Array([0,2,1,0,3,2])}
+	var clean=Art.Branch.Clip.clip(cap,support,Transform2D.IDENTITY,Vector2.ZERO,20.0,Vector2.RIGHT)
+	assert(absf(mesh_area(clean)-80.0)<EPS,str(mesh_area(clean)))
+	for idx in clean.indices:
+		assert(clean.points[idx].x>=1.999)
+		assert(clean.colors[idx].a>=0.199 and clean.colors[idx].a<=0.601)
+	print("PASS clean T junction removes opposite-side square cap and interpolates original alpha")
 	quit()
+
+func mesh_area(ink):
+	var area=0.0
+	for i in range(0,ink.indices.size(),3):
+		var p=ink.points[ink.indices[i]]
+		var q=ink.points[ink.indices[i+1]]
+		var r=ink.points[ink.indices[i+2]]
+		area+=absf((q-p).cross(r-p))*0.5
+	return area

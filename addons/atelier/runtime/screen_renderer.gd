@@ -24,13 +24,37 @@ func screen_transform(shape_xf:Transform2D)->Transform2D:
 	return to_screen*base*shape_xf
 func can_screen()->bool:
 	return absf(to_screen.determinant())>0.00000001
+# Editor-only early clipping for plain, opaque open strokes. The authoring
+# outline is still retained in Art.overlay_paths. Include surrounding segments
+# so the true join at the window edge is tessellated, not replaced by a cap.
+# Never use this for translucent, gradient, profiled or closed strokes.
+func visible_open_runs(points:PackedVector2Array,width:float)->Array:
+	if not item.has_method("drawable_rect") or points.size()<64:return [points]
+	var margin=width*1.5*(active.x.length()+active.y.length())+4.0
+	var view:Rect2=item.drawable_rect().grow(margin)
+	var ranges=[]
+	var prev=active*points[0]
+	for i in range(1,points.size()):
+		var here=active*points[i]
+		if Rect2(prev,Vector2.ZERO).expand(here).grow(0.01).intersects(view,true):
+			var lo=maxi(0,i-2)
+			var hi=mini(points.size()-1,i+1)
+			if not ranges.is_empty() and lo<=ranges[-1].y:ranges[-1].y=maxi(hi,ranges[-1].y)
+			else:ranges.append(Vector2i(lo,hi))
+		prev=here
+	var result=[]
+	for r in ranges:result.append(points.slice(r.x,r.y+1))
+	return result
+
 func draw_polyline(points:PackedVector2Array,color:Color,width:float,antialias:bool):
 	var xf:=to_screen*active
 	# Use explicit offsets on open joins too. Native AA polyline joins
 	# otherwise depend on the viewport scale and renderer backend.
 	var open_join=points.size()>2 and not points[0].is_equal_approx(points[-1])
 	if width>0 and (open_join or needs_bevel(points)):
-		paint_line(points,color,width,null,Rect2())
+		if open_join and color.a*tint.a>=0.999 and item.has_method("drawable_rect"):
+			for run in visible_open_runs(points,width):paint_line(run,color,width,null,Rect2())
+		else:paint_line(points,color,width,null,Rect2())
 		return
 	var sx:=xf.x.length()
 	var sy:=xf.y.length()

@@ -728,6 +728,10 @@ func handle(e):
 		if clicked and (e.alt_pressed or target_kind==4):
 			var parents=ancestry(clicked)
 			if not parents.is_empty() and inside(parents[0]):clicked=parents[0]
+		if e.double_click and area_mode() and frame_allowed() and clicked and roots.any(func(n):return n==clicked or n.is_ancestor_of(clicked)) and not (e.shift_pressed or e.ctrl_pressed or e.alt_pressed):
+			# Explicit frame mode retains the marquee's entire selection.
+			host.edit_screen.choose("frame")
+			return true
 		if e.double_click and not area_mode():
 			if not host.workspace.layers.pose_lock_reason().is_empty():
 				if clicked:apply_click([clicked],e)

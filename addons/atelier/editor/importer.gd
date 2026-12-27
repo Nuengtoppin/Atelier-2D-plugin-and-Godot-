@@ -466,6 +466,8 @@ func _visit(node:Dictionary,inherited:Dictionary,matrix:Transform2D,layers:Packe
 			shape.even_odd=style.get("fill-rule","nonzero")=="evenodd"
 			var reason := PathData.parse(shape, data)
 			if reason=="" and own_ink:reason=preload("svg_ink.gd").apply(shape,attrs,style)
+			elif reason=="" and stroke.a>0 and width>0:
+				reason=preload("svg_ink.gd").apply_stroke_style(shape,style)
 			if reason != "":
 				error = shape.svg_id + " — " + reason
 				return

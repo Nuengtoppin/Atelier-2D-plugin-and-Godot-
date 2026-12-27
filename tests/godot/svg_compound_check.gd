@@ -111,5 +111,7 @@ func run():
 	TranslationServer.set_locale("en")
 	var b=reader.read(caps)
 	check(not a.is_empty() and not b.is_empty() and reader.same_relink_warnings(russian),"RU/EN cap and join warnings preserve relink identity")
+	if not a.is_empty() and not b.is_empty():
+		check(a.shapes[0].line_style.get("join")=="round" and a.shapes[0].line_style.get("start",{}).get("cap")=="round" and b.shapes[0].line_style==a.shapes[0].line_style,"Ordinary SVG retains explicit cap/join, independent of locale")
 	print("RESULT %d checks, %d failed" % [checks,failures])
 	quit(1 if failures>0 else 0)

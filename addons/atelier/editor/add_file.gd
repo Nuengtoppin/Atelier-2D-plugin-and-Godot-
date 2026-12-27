@@ -64,7 +64,7 @@ func setup(edit):
 	var box:=VBoxContainer.new()
 	question.add_child(box)
 	for control in [detail,mode,symbol,markers,resolution]:box.add_child(control)
-	markers.tooltip_text=L10n.pair("Сохранить служебные контуры скрытыми и добавить Marker2D для привязки костей. Снимите флажок для точной копии меток.","Keep the original guide outlines hidden and add Marker2D bone snap targets. Uncheck to keep the original marks.")
+	markers.tooltip_text=L10n.pair("Сохранить служебные контуры скрытыми и добавить Marker2D для привязки костей. По умолчанию флажок выключен: исходные метки остаются видимыми.","Keep the original guide outlines hidden and add Marker2D bone snap targets. Off by default: keeps the original marks.")
 	symbol.fit_to_longest_item=false
 	symbol.get_popup().max_size.y=roundi(440*EditorInterface.get_editor_scale())
 	question.ok_button_text=L10n.pair("Добавить","Add")
@@ -352,7 +352,7 @@ func advance()->bool:
 		option(L10n.pair("Редактируемые контуры с указанными потерями","Editable artwork with listed omissions") if plan.doc.partial else L10n.pair("Редактируемые контуры","Editable artwork"),"vector")
 		if not plan.doc.anchors.is_empty():
 			markers.text=L10n.pair("Метки в Marker2D · %d · скрыть контуры","Guide marks as Marker2D · %d · hide outlines")%plan.doc.anchors.size()
-			markers.button_pressed=true
+			markers.button_pressed=false
 			lines.insert(0,markers.tooltip_text)
 	if plan.get("pixels",{}).has("image"):
 		var data=plan.pixels

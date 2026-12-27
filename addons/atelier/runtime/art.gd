@@ -897,6 +897,13 @@ func emit_stroke(sink,shape,path,marks,shape_index,record_overlay,run_style:Dict
 	var bounds=run_style.bounds if run_style.has("bounds") else paint_bounds(path) if shape.stroke_gradient else Rect2()
 	if r.kind=="none":return
 	if r.kind=="mesh":
+		var rule=Branch.limb_rule(self,shape.svg_id)
+		if rule.get("clean_contact",false) and not rule.get("merge",false):
+			var trimmed=Branch.trim(self,shape,r.ink)
+			r=r.duplicate()
+			r.ink=trimmed
+			r.erase("sides")
+			if trimmed.indices.is_empty():return
 		var strip=r.has("sides") and sink.has_method("paint_strip")
 		var ink_outline=VariableStroke.editor_ink(r.ink) if record_overlay or not strip else {}
 		if strip:sink.paint_strip(r.ink,r.sides,shape.stroke,shape.stroke_gradient,bounds,r.orientation)
@@ -1020,7 +1027,7 @@ func render_to(sink,record_overlay=false):
 				if not cut.error.is_empty():clip_warning=L10n.pair("Отверстие или некорректное отсечение. Пропущена только эта маска.","Hole or invalid clip. Only this mask was skipped.")
 				if clipped:
 					for piece in cut.pieces:
-						emit_fill(sink,shape,piece,paint_bounds(polygon) if shape.fill_gradient else Rect2())
+						if shape.fill_gradient or relief.is_empty() or not surface_field().shade(self,shape,piece,sink):emit_fill(sink,shape,piece,paint_bounds(polygon) if shape.fill_gradient else Rect2())
 						if record_overlay:overlay_paths.append([shape.matrix,piece,true,0.0,shape_index])
 				if not clipped:
 					if shape.fill_gradient or relief.is_empty() or not surface_field().shade(self,shape,polygon,sink):emit_fill(sink,shape,polygon,paint_bounds(polygon) if shape.fill_gradient else Rect2())

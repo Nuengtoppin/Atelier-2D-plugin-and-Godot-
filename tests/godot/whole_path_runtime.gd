@@ -64,6 +64,9 @@ func run():
 	assert(is_equal_approx(Heat.weight(Heat.get_map(b,t,"physics"),2),m.path_value))
 	print("PASS whole path cold threshold and restoration of saved local brush weights")
 	compare(a,s,m)
+	scene.free()
+	other.free()
+	await check_free_rope()
 	quit()
 
 func compare(a,s,m):
@@ -98,3 +101,28 @@ func compare(a,s,m):
 		samples.sort()
 		values.append([samples[59],samples[113]])
 	print("PASS whole path and constant paint agree across 160 drag steps, solver us median/p95 whole, constant paint, mixed paint ",values)
+
+func check_free_rope():
+	var scene=load("res://tests/proof/FreeRope.tscn").instantiate()
+	root.add_child(scene)
+	await process_frame
+	var a=scene.get_node("Figure/Silk")
+	a.set_process(false)
+	var s=a.document.shapes[0]
+	var body=a.body_for(s)
+	assert(body.config.free_rope and is_equal_approx(body.config.stretch,0.75) and body.mobility[0]==0)
+	body.reset()
+	var tip=a.get_global_transform_with_canvas()*s.matrix*body.p[-1]
+	mouse(tip,true)
+	assert(body.held>=0)
+	var e=InputEventMouseMotion.new()
+	e.position=tip+Vector2(-30,60)
+	e.global_position=e.position
+	e.button_mask=MOUSE_BUTTON_MASK_LEFT
+	root.push_input(e,true)
+	for i in 120:body.advance(1.0/60)
+	mouse(e.position,false)
+	for i in 120:body.advance(1.0/60)
+	assert(body.held==-1 and body.p[0]==body.rest[0])
+	assert(body.p[-1].distance_to(body.rest[-1])>5)
+	print("PASS editor-authored free rope in separate game process, pin and no return to rest after release")

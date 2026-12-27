@@ -22,7 +22,7 @@ func add(layers,a,item,initial):
 		row.set_selectable(1,false)
 		row.set_icon(0,layers.layer_icons.icon("outline" if s.closed else "line"))
 		row.add_button(1,layers.host.workspace.icon("GuiVisibilityVisible"),10)
-		row.add_button(1,layers.host.workspace.icon("Animation"),11,false,L.pair("Назначения контура","Path assignments"))
+		row.add_button(1,preload("tabler_icons.gd").icon("link",16,Color.WHITE,EditorInterface.get_editor_scale()),11,false,L.pair("Назначения контура","Path assignments"))
 		rows[s.svg_id]=row
 	if rows:
 		paths[a]=rows
@@ -66,6 +66,7 @@ func update(layers,a):
 		row.set_button(1,0,h.workspace.icon("GuiVisibilityVisible" if s.ink_visible else "GuiVisibilityHidden"))
 		row.set_button_tooltip_text(1,0,L.pair("Видимость контура","Path visibility"))
 		row.set_button_color(1,1,Color("72e4c9") if assigned else Color("8593a6"))
+		row.set_button_tooltip_text(1,1,L.pair("Назначения контура: ","Path assignments: ")+(" · ".join(assigned) if assigned else L.pair("нет назначений","none"))+"\n"+L.pair("Щёлкните, чтобы открыть воздействия","Click to open effects"))
 		if i==active and h.nodes.toggle.button_pressed and (a!=last_owner or last_id!=id or last_scene!=layers.scene):
 			last_owner=a
 			last_id=id

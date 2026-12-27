@@ -311,7 +311,7 @@ func draw_tools(overlay,passive=false):
 		var selected:bool=b==moving or b==chain or b==active_bone
 		var color=Color.WHITE if b==moving else Giz.ACTIVE if selected else Giz.HOT
 		var axis=(z-a).normalized()
-		var wing=axis.orthogonal()*minf(6*Giz.scale_ui(),a.distance_to(z)*0.12)
+		var wing=axis.orthogonal()*a.distance_to(z)*0.12
 		var center=a.lerp(z,0.22)
 		if a.distance_to(z)>12:
 			var body=PackedVector2Array([a,center+wing,z,center-wing])

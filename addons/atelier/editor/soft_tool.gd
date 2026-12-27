@@ -11,6 +11,8 @@ var pin=Button.new()
 var active=CheckBox.new()
 var grab=Button.new()
 var elastic=SpinBox.new()
+var free_rope=CheckBox.new()
+var stretch=SpinBox.new()
 var damping=SpinBox.new()
 var gravity=SpinBox.new()
 var area=SpinBox.new()
@@ -63,9 +65,15 @@ func setup(ui):
 	ui.spin(row,elastic,L10n.t("Упругость %"),100,52)
 	ui.spin(row,damping,L10n.t("Затухание"),30,5)
 	damping.min_value=1
+	free_rope.text=L10n.pair("Свободная нить","Free rope")
+	free_rope.tooltip_text=L10n.pair("Нить сохраняет длину, но не стремится к нарисованной форме. Закрепления остаются.","No return to the drawn shape; pins remain. Stretch resistance is separate.")
+	row.add_child(free_rope)
+	free_rope.toggled.connect(func(_value):
+		if not syncing and active.button_pressed:apply(ui))
+	ui.spin(row,stretch,L10n.pair("Сопр. растяжению %","Stretch resistance %"),100,90)
 	ui.spin(row,gravity,L10n.t("Тяжесть"),1500,0)
 	ui.spin(row,area,L10n.t("Площадь %"),100,95)
-	for control in [elastic,damping,gravity,area]:
+	for control in [elastic,damping,gravity,area,stretch]:
 		control.value_changed.connect(func(_value):
 			if not syncing and active.button_pressed:apply(ui))
 	ui.btn(row,L10n.t("Сброс позы"),func():reset(ui))
@@ -87,6 +95,7 @@ func preset(ui,id):
 	if ui.art.soft_settings.get(ui.shape.svg_id,{}).has("preset"):return
 	var values=[[72,6,460,0],[35,9,180,60],[84,4,0,98]][id]
 	active.set_pressed_no_signal(true)
+	free_rope.set_pressed_no_signal(false)
 	var controls=[elastic,damping,gravity,area]
 	for i in controls.size():controls[i].set_value_no_signal(values[i])
 	apply(ui)
@@ -100,6 +109,12 @@ func apply(ui):
 	material.merge({"enabled":active.button_pressed,"elastic":elastic.value*0.01,
 		"damping":damping.value,"gravity":gravity.value,"area":area.value*0.01},true)
 	if material.has("preset"):material.merge(material.preset.settings,true)
+	if free_rope.button_pressed and not ui.shape.closed:
+		material.free_rope=true
+		material.stretch=stretch.value*0.01
+	else:
+		material.erase("free_rope")
+		material.erase("stretch")
 	if cold.button_pressed:material.cold_rigid=true
 	else:material.erase("cold_rigid")
 	settings[ui.shape.svg_id]=material
@@ -127,11 +142,17 @@ func refresh(ui):
 	cold.set_pressed_no_signal(data.get("cold_rigid",false))
 	grab.disabled=active.disabled or not active.button_pressed
 	if grab.disabled:stop()
+	free_rope.disabled=active.disabled or not active.button_pressed or ui.shape.closed or linked!=null
+	free_rope.set_pressed_no_signal(data.get("free_rope",false) and ui.ready() and not ui.shape.closed)
+	stretch.set_value_no_signal(100*data.get("stretch",0.9))
+	stretch.editable=not free_rope.disabled and free_rope.button_pressed
+	stretch.visible=free_rope.button_pressed
 	elastic.set_value_no_signal(100*data.get("elastic",0.52))
 	damping.set_value_no_signal(data.get("damping",5))
 	gravity.set_value_no_signal(data.get("gravity",0))
 	area.set_value_no_signal(100*data.get("area",0.95))
 	for control in [elastic,damping,gravity]:control.editable=not active.disabled and not linked
+	elastic.editable=elastic.editable and not free_rope.button_pressed
 	area.editable=not active.disabled and not linked and ui.shape.closed
 	syncing=false
 
@@ -160,12 +181,12 @@ func input(ui,e):
 		release()
 		return false
 	if is_instance_valid(held_art):
-		if e is InputEventMouseMotion and not (e.button_mask&MOUSE_BUTTON_MASK_LEFT):
+		if e is InputEventMouseMotion and not (e.button_mask&MOUSE_BUTTON_MASK_LEFT) and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 			release()
 			return true
 		held_art.pull(held_shape,e,ui.host.canvas_for(held_art))
 		ui.host.redraw_atelier()
-		if (e is InputEventMouseButton and (not e.pressed or e.button_index==2)) or (e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE):release()
+		if (e is InputEventMouseButton and ((e.button_index==MOUSE_BUTTON_LEFT and not e.pressed) or (e.button_index==MOUSE_BUTTON_RIGHT and e.pressed))) or (e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE):release()
 		return true
 	if e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE:
 		grab.button_pressed=false

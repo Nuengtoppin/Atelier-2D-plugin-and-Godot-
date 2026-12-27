@@ -366,11 +366,12 @@ func insert_node(s,xf,p,check_only=false):
 	var segment=-1
 	var c=s.curve
 	for j in Topology.Heat.count(s):
-		var k=(j+1)%c.point_count
-		var a=xf*c.get_point_position(j)
-		var b=xf*(c.get_point_position(j)+c.get_point_out(j))
-		var d=xf*c.get_point_position(k)
-		var z=xf*(c.get_point_position(k)+c.get_point_in(k))
+		var controls=Giz.segment_controls(s,xf,j)
+		if not Giz.hull_intersects(controls,Rect2(p-Vector2.ONE*best,Vector2.ONE*best*2)):continue
+		var a=controls[0]
+		var b=controls[1]
+		var z=controls[2]
+		var d=controls[3]
 		var prev=a
 		for i in range(1,65):
 			var q=a.bezier_interpolate(b,z,d,i/64.0)
@@ -400,6 +401,8 @@ func _forward_canvas_draw_over_viewport(control: Control):
 		return
 	var shape = art.document.shapes[active]
 	var transform := matrix()
+	# Width/alpha handles have a separate, deliberately uncluttered overlay.
+	if host.line_style.canvas_mode and not drag:return
 	if drag==area_gesture and area.trace.size()>1:
 		var region=node_region()
 		region.append(region[0])
@@ -469,6 +472,7 @@ func point_menu(shape,transform,p):
 		if not shape.closed and closest[0] in [0,shape.curve.point_count-1]:
 			node_menu.add_item(L10n.pair("Продолжить пером","Continue with Pen"),15)
 			node_menu.add_item(L10n.pair("Соединить с концом…","Join to endpoint…"),16)
+			node_menu.add_item(L10n.pair("Пришить к линии…","Stitch to curve…"),37)
 		else:
 			node_menu.add_item(L10n.pair("Разрезать в узле","Cut at node"),17)
 		node_menu.add_item(L10n.pair("Развернуть путь","Reverse path"),18)
@@ -623,6 +627,15 @@ func point_command(id):
 		info.text=L10n.pair("Щёлкните второй конец на этом Ink · Esc отменяет","Click the other end in this Ink · Esc cancels")
 		if host.edit_screen.active:host.edit_screen.refresh()
 		host.redraw_atelier()
+	elif id==37:
+		# Keep the selected endpoint ID across the mode transition. A click
+		# on an arbitrary stem segment commits one persistent branch link.
+		var data=context_data
+		var shape=data.shape
+		var anchor=shape.point_ids[data.index]
+		var owner=art
+		host.edit_screen.choose("joins")
+		if host.joins.art==owner and host.joins.begin_branch_from(shape,anchor):host.edit_screen.canvas.grab_focus()
 	elif id==17:request_cut()
 	elif id==18:done(Ops.reverse(host,art,context_data.shape))
 	elif id in [19,20]:done(Ops.bend(host,art,context_data.shape,context_data.edges,id==19))
@@ -781,11 +794,11 @@ func _forward_canvas_gui_input(event: InputEvent) -> bool:
 			if event.button_index==MOUSE_BUTTON_RIGHT and event.pressed:
 				cancel_drag()
 			elif event.button_index==MOUSE_BUTTON_LEFT and not event.pressed:
-				preview(event.position)
+				preview(event.position,event.shift_pressed)
 				commit_drag()
 			return true
 		if event is InputEventMouseMotion:
-			preview(event.position)
+			preview(event.position,event.shift_pressed)
 			return true
 		return false
 	if event is InputEventMouseMotion:
@@ -832,6 +845,7 @@ func _forward_canvas_gui_input(event: InputEvent) -> bool:
 		select_detail(true,hit[0],event)
 		return true
 	var group=points_selected()
+	var pulling_from_anchor=hit[1]==Part.ANCHOR and event.alt_pressed
 	reset_detail()
 	if not event.alt_pressed and hit[1]==Part.ANCHOR and hit[0] in group:
 		group.erase(hit[0])
@@ -848,15 +862,20 @@ func _forward_canvas_gui_input(event: InputEvent) -> bool:
 	var id=hit[0]%Topology.Contour.count(shape)
 	var mode=Topology.Contour.node_mode(shape,id)
 	if mode<0:mode=0 if tangents.selected==3 else tangents.selected
+	# Alt-drag from a straight interior anchor creates a symmetric pair.
+	# Shift during the held handle gesture makes that pair independent.
+	var paired=pulling_from_anchor and (shape.closed or id>0 and id<shape.curve.point_count-1) and shape.curve.get_point_in(Topology.Contour.incoming_index(shape,id)).is_zero_approx() and shape.curve.get_point_out(id).is_zero_approx()
+	if paired:mode=2
 	tangents.select(mode)
 	drag.begin(art.document,active,transform,hit,event.position,1 if mode==3 else mode)
+	if paired:Topology.Contour.set_mode(drag.preview.shapes[active],id,2)
 	if mode==3 and hit[1]!=Part.ANCHOR:
 		Topology.Contour.set_mode(drag.preview.shapes[active],id,1)
 	host.workspace.draw_quick.refresh()
 	update_overlays()
 	return true
 
-func preview(pos: Vector2):
+func preview(pos: Vector2,detach_handle=false):
 	if drag.part==Part.SEGMENT:
 		drag.bend(pos,active)
 		if drag.changed:art.document=drag.preview
@@ -874,7 +893,12 @@ func preview(pos: Vector2):
 			drag.curve.set_point_position(i,p)
 			if drag.seam and i==0:drag.curve.set_point_position(drag.source.point_count-1,p)
 		Topology.Contour.update_auto(drag.preview.shapes[active])
-	else:drag.move(pos)
+	else:
+		if detach_handle and drag.mode!=Gesture.Tangents.FREE:
+			drag.mode=Gesture.Tangents.FREE
+			Topology.Contour.set_mode(drag.preview.shapes[active],drag.point%Topology.Contour.count(drag.preview.shapes[active]),0)
+			tangents.select(0)
+		drag.move(pos)
 	art.document = drag.preview
 	var p: Vector2 = drag.inverse*(pos+drag.offset)
 	info.text = "№%d    X %.2f   Y %.2f" % [drag.point+1,p.x,p.y]

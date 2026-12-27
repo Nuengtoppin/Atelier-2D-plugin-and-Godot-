@@ -609,6 +609,35 @@ func input(e):
 		return not drag.is_empty()
 	return false
 
+var mesh_boundary_key=null
+var mesh_boundary_edges=[]
+
+func clipped_mesh_edges(f,loop):
+	# Cache material intervals of each grid edge. Reproject exactly with pose,
+	# instead of hiding the boundary band where relief height happens to be zero.
+	var key=hash([loop,f.field.rest,f.field.triangles])
+	if key==mesh_boundary_key:return mesh_boundary_edges
+	mesh_boundary_key=key
+	mesh_boundary_edges=[]
+	var seen={}
+	var ids=f.field.triangles
+	for j in range(0,ids.size(),3):
+		for k in 3:
+			var a=ids[j+k]
+			var b=ids[j+(k+1)%3]
+			var edge=Vector2i(mini(a,b),maxi(a,b))
+			if seen.has(edge):continue
+			seen[edge]=true
+			var pa=f.field.rest[a]
+			var pb=f.field.rest[b]
+			var d=pb-pa
+			var length2=d.length_squared()
+			if length2<0.00000001:continue
+			for piece in Geometry2D.intersect_polyline_with_polygon(PackedVector2Array([pa,pb]),loop):
+				if piece.size()<2:continue
+				mesh_boundary_edges.append([a,b,clampf((piece[0]-pa).dot(d)/length2,0,1),clampf((piece[-1]-pa).dot(d)/length2,0,1)])
+	return mesh_boundary_edges
+
 func draw(overlay):
 	if not host.effect_context.overlay_visible():return
 	if ink.button_pressed and drag.has("screen") and drag.screen.size()>1:
@@ -630,23 +659,16 @@ func draw(overlay):
 	var transform=xf()
 	if mesh.button_pressed:
 		var lines=PackedVector2Array()
-		var seen={}
-		var ids=f.field.triangles
-		for j in range(0,ids.size(),3):
-			for k in 3:
-				var a=ids[j+k]
-				var b=ids[j+(k+1)%3]
-				if minf(f.profile[a],f.profile[b])<=0:continue
-				var key=Vector2i(mini(a,b),maxi(a,b))
-				if seen.has(key):continue
-				seen[key]=true
-				lines.append(transform*f.field.posed[a])
-				lines.append(transform*f.field.posed[b])
+		for edge in clipped_mesh_edges(f,leader.relief.loop):
+			var a=f.field.posed[edge[0]]
+			var b=f.field.posed[edge[1]]
+			lines.append(transform*a.lerp(b,edge[2]))
+			lines.append(transform*a.lerp(b,edge[3]))
 		if lines.size():overlay.draw_multiline(lines,Color("62dcea",0.32),1.0,true)
 	if markers.button_pressed:
 		var extent=maxf(0.001,minf(f.field.bounds.size.x,f.field.bounds.size.y)*0.26)
 		for i in f.field.rest.size():
-			if f.profile[i]>0:
+			if Geometry2D.is_point_in_polygon(f.field.rest[i],leader.relief.loop):
 				var height=clampf(f.z[i]*f.gain/extent,0,1)
 				overlay.draw_circle(transform*f.field.posed[i],2.7,Color("3ad6f8").lerp(Color("ff7e35"),height))
 	if cursor.is_finite():overlay.draw_arc(cursor,radius.value,0,TAU,48,Color.WHITE,1.3,true)
