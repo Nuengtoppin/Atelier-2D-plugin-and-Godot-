@@ -24,20 +24,153 @@ var cursor=Vector2.INF
 var drag={}
 var last=Vector2.ZERO
 
-func button(row,label,fn):
-	var b=Button.new()
-	b.text=label
-	row.add_child(b)
-	b.pressed.connect(fn)
+# "end" is the end of the visible line entering the cut, "start" the
+# beginning of the line leaving it. The two sides have independent profiles.
+var fixed=CheckBox.new()
+var pick_source=Button.new()
+var pick_mask=Button.new()
+var picking=""
+var side=OptionButton.new()
+var cap=OptionButton.new()
+var length_box=SpinBox.new()
+var transition=OptionButton.new()
+var profiles={}
+var profile_stamp=""
+var remove_button=Button.new()
+var whole_button=Button.new()
+
+func setup_controls(row):
+	for picker in [source,mask]:
+		picker.fit_to_longest_item=false
+		picker.custom_minimum_size.x=142
+		picker.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		row.add_child(picker)
+		var b=pick_source if picker==source else pick_mask
+		b.text=L10n.pair("↖ Линия","↖ Source") if picker==source else L10n.pair("↖ Маска","↖ Mask")
+		b.tooltip_text=L10n.pair("Выбрать на холсте. Esc отменяет.","Pick directly on the canvas. Esc cancels.")
+		b.toggle_mode=true
+		b.toggled.connect(func(on):begin_pick(picker if on else null))
+		row.add_child(b)
+	fixed.text=L10n.pair("На линии","Fixed cut")
+	fixed.tooltip_text=L10n.pair("Режим без маски. Срез следует за отмеченным участком линии.","Mask-free cut. The boundary follows the painted range on the curve.")
+	fixed.toggled.connect(func(on):
+		if on:select_fixed()
+		else:select_mask())
+	row.add_child(fixed)
+	var settings=HBoxContainer.new()
+	panel.add_child(settings)
+	for text in [L10n.pair("До среза","Before cut"),L10n.pair("После среза","After cut")]:side.add_item(text)
+	side.item_selected.connect(func(_i):show_profile())
+	settings.add_child(side)
+	for text in [L10n.pair("Плоский","Butt"),L10n.pair("Круглый","Round"),L10n.pair("Остриё","Taper"),L10n.pair("Прозрачность","Fade"),L10n.pair("Остриё + α","Taper + α")]:cap.add_item(text)
+	cap.item_selected.connect(func(_i):set_profile())
+	settings.add_child(cap)
+	length_box.min_value=0.1
+	length_box.max_value=100000.0
+	length_box.step=0.1
+	length_box.custom_minimum_size.x=120
+	length_box.prefix=L10n.pair("Длина","Length")
+	length_box.value_changed.connect(func(_v):set_profile())
+	settings.add_child(length_box)
+	for text in [L10n.pair("Линейно","Linear"),L10n.pair("Плавно","Smooth")]:transition.add_item(text)
+	transition.item_selected.connect(func(_i):set_profile())
+	settings.add_child(transition)
+	var tag=Label.new()
+	tag.clip_text=true
+	tag.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	tag.text=L10n.pair("Маски складываются","Masks combine")
+	tag.tooltip_text=L10n.pair("Оставить действует только на выбранную маску. На совпавшей границе определяет конец первая созданная маска.","Keep affects this mask only. At a shared boundary the oldest mask sets the cap.")
+	settings.add_child(tag)
+	return settings
+
+func show_profile():
+	var data=profiles.get("end" if side.selected==0 else "start",{})
+	var taper=data.get("cap")=="taper"
+	cap.select((4 if taper else 3) if data.get("alpha",false) else (2 if taper else 1 if data.get("cap")=="round" else 0))
+	length_box.set_value_no_signal(data.get("length",18.0))
+	transition.select(0 if data.get("curve")=="linear" else 1)
+	transition.disabled=cap.selected<2
+	length_box.editable=cap.selected>=2
+
+func set_profile():
+	var key="end" if side.selected==0 else "start"
+	profiles[key]={"cap":["butt","round","taper","butt","taper"][cap.selected],"alpha":cap.selected>=3,"length":length_box.value,"curve":"linear" if transition.selected==0 else "smooth"}
+	show_profile()
+	if linked():
+		var data=current_rule().duplicate(true)
+		data.merge(profiles,true)
+		save(data)
+
+func update_profiles(force=false):
+	var r=current_rule()
+	var next=str([shape,target,fill,fixed.button_pressed,r.get("id",""),r.get("start"),r.get("end")])
+	if not force and profile_stamp==next:return
+	profile_stamp=next
+	profiles={}
+	for key in ["start","end"]:
+		if r.has(key):profiles[key]=r[key].duplicate(true)
+	show_profile()
+
+func begin_pick(picker):
+	cancel()
+	brush.set_pressed_no_signal(false)
+	if picker:
+		picking="source" if picker==source else "mask"
+		pick_source.set_pressed_no_signal(picker==source)
+		pick_mask.set_pressed_no_signal(picker==mask)
+		host.effect_context.effects.overlay.button_pressed=true
+	refresh()
+
+func on_canvas(e):
+	if e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE:
+		cancel()
+		refresh()
+		return true
+	if not e is InputEventMouseButton:return e is InputEventMouse
+	if not e.pressed:return true
+	if e.button_index==MOUSE_BUTTON_RIGHT:
+		cancel()
+		refresh()
+		return true
+	if e.button_index!=MOUSE_BUTTON_LEFT:return false
+	var picker=source if picking=="source" else mask
+	var best=INF
+	var found=-1
+	var depth=-INF
+	for i in picker.item_count:
+		if picker.is_item_disabled(i):continue
+		var pair=picker.get_item_metadata(i)
+		var node=pair[0]
+		var s=pair[1]
+		if not is_instance_valid(node) or not node.is_visible_in_tree() or host.workspace.layers.protected(node) or not node.styled_shape(s).ink_visible:continue
+		if node.preview_layer!="" and not node.preview_layer in s.layers:continue
+		var tr=host.canvas_for(node)*s.matrix
+		var path=tr*Patch.posed(node,s,[])
+		if path.size()<2:continue
+		var distance=INF
+		if picker==mask or s.closed and s.fill.a>0:
+			if Geometry2D.is_point_in_polygon(e.position,path):distance=12.0
+		var radius=maxf(8,s.width*maxf(tr.x.length(),tr.y.length())*0.5+3)
+		for j in range(1,path.size()):
+			var d=Geometry2D.get_closest_point_to_segment(e.position,path[j-1],path[j]).distance_to(e.position)
+			if d<radius:distance=minf(distance,d)
+		var z=host.picking.depth(node)
+		if is_finite(distance) and (distance<best or distance==best and z>=depth):
+			best=distance
+			depth=z
+			found=i
+	if found>=0:
+		picker.select(found)
+		if picker==source:choose()
+		else:select_mask()
+	else:hint.text=L10n.pair("Здесь нет подходящего контура. Esc отменяет.","No eligible path here. Esc cancels.")
+	return true
 
 func setup(plugin):
 	host=plugin
 	var row=HBoxContainer.new()
 	panel.add_child(row)
-	for picker in [source,mask]:
-		picker.fit_to_longest_item=false
-		picker.custom_minimum_size.x=238
-		row.add_child(picker)
+	var tools=setup_controls(row)
 	source.item_selected.connect(func(_i):choose())
 	mask.item_selected.connect(func(_i):select_mask())
 	enabled.text=L10n.t("Включён")
@@ -45,22 +178,24 @@ func setup(plugin):
 	enabled.toggled.connect(func(on):
 		cancel()
 		if not linked():return
-		var data=ink.patch_rule.duplicate(true)
+		var data=current_rule().duplicate(true)
 		data.enabled=on
 		save(data))
-	button(row,L10n.t("Весь штрих"),all)
-	button(row,L10n.t("Снять"),clear)
-	var tools=HBoxContainer.new()
-	panel.add_child(tools)
+	whole_button.text=L10n.t("Весь штрих")
+	whole_button.pressed.connect(all)
+	remove_button.text=L10n.t("Снять")
+	remove_button.pressed.connect(clear)
+	row.add_child(remove_button)
 	brush.text=L10n.t("Разметка")
 	brush.toggle_mode=true
-	tools.add_child(brush)
+	row.add_child(brush)
+	row.add_child(whole_button)
 	band.text=L10n.t("Отсечь заливку")
-	tools.add_child(band)
+	row.add_child(band)
 	band.toggled.connect(func(on):
-		if not valid():return
+		if not valid() or fixed.button_pressed:return
 		cancel()
-		var data=ink.patch_rule.duplicate(true) if linked() else data_for([])
+		var data=current_rule().duplicate(true) if linked() else data_for([])
 		if on and host.edit_screen.active and not valid_clip():
 			band.set_pressed_no_signal(false)
 			hint.text=L10n.pair("Отсечение создаёт отверстие или неверный контур. Измените перекрытие. Исходная заливка сохранена.","Clip creates a hole or invalid contour. Adjust the overlap. Original fill retained.")
@@ -87,9 +222,7 @@ func setup(plugin):
 	size.suffix="px"
 	tools.add_child(size)
 	size.value_changed.connect(func(_v):host.redraw_atelier())
-	var help=Label.new()
-	help.text=L10n.t("Бирюзовый — скрывать   ·   Золотой — оставить   ·   ПКМ — стереть")
-	tools.add_child(help)
+	modes.tooltip_text=L10n.t("Бирюзовый — скрывать   ·   Золотой — оставить   ·   ПКМ — стереть")
 	hint.clip_text=true
 	panel.add_child(hint)
 	plugin.workspace.add_page(panel,L10n.t("Автопатч"))
@@ -103,6 +236,10 @@ func close():
 	panel.queue_free()
 
 func cancel():
+	picking=""
+	pick_source.set_pressed_no_signal(false)
+	pick_mask.set_pressed_no_signal(false)
+	if is_instance_valid(ink) and not ink.patch_preview.is_empty():ink.patch_preview={}
 	drag={}
 	cursor=Vector2.INF
 	host.redraw_atelier()
@@ -112,10 +249,23 @@ func stop():
 	brush.set_pressed_no_signal(false)
 
 func editing():
-	return panel.is_visible_in_tree() and brush.button_pressed and valid()
+	return panel.is_visible_in_tree() and (picking!="" or brush.button_pressed and valid())
 
 func valid():
-	return not host.group_keys.active and is_instance_valid(ink) and is_instance_valid(target) and ink.is_inside_tree() and not host.workspace.layers.protected(ink) and target.is_inside_tree() and (not host.edit_screen.active or not host.workspace.layers.protected(target)) and ink!=target and ink.figure==target.figure and shape and fill and shape in ink.document.get("shapes",[]) and fill in target.document.get("shapes",[])
+	if not source_writable() or host.group_keys.active or shape==null or not shape in ink.document.get("shapes",[]) or not shape.ink_visible:return false
+	if fixed.button_pressed:return true
+	return is_instance_valid(target) and target.is_inside_tree() and (not host.edit_screen.active or not host.workspace.layers.protected(target)) and ink.figure==target.figure and fill and fill in target.document.get("shapes",[]) and fill.ink_visible and (ink!=target or shape.svg_id!=fill.svg_id)
+
+func matches(entry):
+	if not shape or entry.rule.source!=shape.svg_id:return false
+	if fixed.button_pressed:return entry.rule.get("fixed",false)
+	return fill!=null and not entry.rule.get("fixed",false) and entry.mask==target and entry.rule.mask==fill.svg_id
+
+func current_rule():
+	if is_instance_valid(ink) and shape:
+		for entry in ink.patch_entries(shape):
+			if matches(entry):return entry.rule
+	return {}
 
 func writable():
 	return source_writable() and valid()
@@ -124,7 +274,8 @@ func source_writable():
 	return is_instance_valid(ink) and ink.is_inside_tree() and ink.owner==EditorInterface.get_edited_scene_root() and ink.figure==host.rig.root and not host.workspace.layers.protected(ink) and panel.is_visible_in_tree() and host.workspace.layers.pose_lock_reason().is_empty()
 
 func linked():
-	return valid() and ink.patch_mask==target and ink.patch_rule.get("source")==shape.svg_id and ink.patch_rule.get("mask")==fill.svg_id and ink.patch_rule.count==shape.curve.point_count and ink.patch_rule.closed==shape.closed
+	var r=current_rule()
+	return valid() and r.get("count")==shape.curve.point_count and r.get("closed")==shape.closed
 
 func sync(force=false):
 	if not panel.is_visible_in_tree():return
@@ -136,7 +287,7 @@ func sync(force=false):
 		if not n is Art or n.figure!=root:continue
 		if host.edit_screen.active and host.workspace.layers.protected(n):continue
 		for s in n.document.get("shapes",[]):
-			if not s.curve or s.curve.point_count<2:continue
+			if not s.curve or not s.ink_visible or s.curve.point_count<2:continue
 			items.append([n,s])
 			sig+=str([n,s,s.curve.point_count,s.closed,s.stroke.a,s.fill.a,s.width])
 	if not force and sig==signature:
@@ -154,10 +305,12 @@ func sync(force=false):
 			if picker==source and (s.stroke.a<=0 or s.width<=0) and (not s.closed or s.fill.a<=0):continue
 			if picker==mask and (not s.closed or s.fill.a<=0):continue
 			var index=picker.item_count
-			picker.add_item((L10n.t("Рисунок · ") if picker==source else L10n.t("Заливка · "))+str(n.name)+" / "+s.svg_id)
+			picker.add_item((L10n.t("Рисунок · ") if picker==source else L10n.t("Заливка · "))+str(n.name)+" / "+(s.contour_name if s.contour_name!="" else s.svg_id))
 			picker.set_item_metadata(index,pair)
 			picker.set_item_tooltip(index,str(root.get_path_to(n))+" / "+s.svg_id)
-			if picker==source and (n==host.chosen or (not host.edit_screen.active and chosen<0 and not n.patch_rule.is_empty())):chosen=index
+			if picker==source and n==host.chosen:
+				if chosen<0 or (host.nodes.art==n and host.nodes.active==n.document.shapes.find(s)):chosen=index
+			elif picker==source and not host.edit_screen.active and chosen<0 and not n.patch_entries(s).is_empty():chosen=index
 	if chosen>=0:source.select(chosen)
 	elif host.edit_screen.active:source.select(-1)
 	choose()
@@ -167,102 +320,150 @@ func choose():
 	ink=null
 	shape=null
 	mask.select(-1)
+	fixed.set_pressed_no_signal(false)
 	if source.selected>=0:
 		var pair=source.get_item_metadata(source.selected)
 		ink=pair[0]
 		shape=pair[1]
+		var current=ink.patch_entries(shape)
 		for i in mask.item_count:
 			var item=mask.get_item_metadata(i)
-			mask.set_item_disabled(i,item[0]==ink)
-			if item[0]==ink:continue
-			if not host.edit_screen.active and mask.selected<0 and ink.patch_rule.is_empty():mask.select(i)
-			if ink.patch_mask==item[0] and ink.patch_rule.get("mask")==item[1].svg_id:
-				mask.select(i)
+			var self_mask=item[0]==ink and item[1].svg_id==shape.svg_id
+			mask.set_item_disabled(i,self_mask)
+			if self_mask:continue
+			if not host.edit_screen.active and mask.selected<0 and current.is_empty():mask.select(i)
+			if current and current[0].mask==item[0] and current[0].rule.mask==item[1].svg_id:mask.select(i)
+		if current and current[0].rule.get("fixed",false):
+			select_fixed()
+			return
 	select_mask()
+
+func select_fixed():
+	cancel()
+	fixed.set_pressed_no_signal(true)
+	target=null
+	fill=null
+	update_profiles(true)
+	refresh()
 
 func select_mask():
 	cancel()
+	fixed.set_pressed_no_signal(false)
 	target=null
 	fill=null
 	if mask.selected>=0:
 		var pair=mask.get_item_metadata(mask.selected)
 		target=pair[0]
 		fill=pair[1]
+	update_profiles(true)
 	refresh()
 
 func refresh():
-	band.disabled=not valid() or not shape.closed or shape.fill.a<=0
-	band.set_pressed_no_signal(linked() and ink.patch_rule.get("band",false))
-	brush.disabled=not valid() or shape.stroke.a<=0 or shape.width<=0
-	if brush.disabled:stop()
+	var ok=valid()
+	var r=current_rule()
+	update_profiles()
+	pick_mask.disabled=not source_writable() or not shape
+	fixed.disabled=pick_mask.disabled
+	mask.disabled=pick_mask.disabled or fixed.button_pressed
+	band.disabled=not ok or fixed.button_pressed or not shape.closed or shape.fill.a<=0
+	band.set_pressed_no_signal(ok and r.get("band",false))
+	brush.disabled=not ok or shape.stroke.a<=0 or shape.width<=0
+	whole_button.disabled=brush.disabled or fixed.button_pressed
+	remove_button.disabled=not source_writable() or r.is_empty()
+	if brush.disabled and picking=="":stop()
 	enabled.disabled=not linked()
-	enabled.set_pressed_no_signal(linked() and ink.patch_rule.enabled)
-	if not valid():hint.text=L10n.t("Выберите штрих и закрытую заливку на разных рисунках одной Figure.")
+	enabled.set_pressed_no_signal(linked() and r.enabled)
+	if picking=="source":hint.text=L10n.pair("Щёлкните по исходному контуру на холсте. Esc отменяет.","Click the source path on the canvas. Esc cancels.")
+	elif picking=="mask":hint.text=L10n.pair("Щёлкните по замкнутой заливке. Esc отменяет.","Click a closed fill. Esc cancels.")
+	elif not ok:hint.text=L10n.pair("Выберите линию и маску или включите «На линии» для среза без маски.","Pick a source and a mask, or choose Fixed cut to paint directly on the line.")
+	elif not r.is_empty() and not linked():hint.text=L10n.pair("Контур изменился. Удалите устаревшую связь и разметьте заново.","The path changed. Remove the stale link and paint again.")
+	elif linked() and not r.enabled:hint.text=L10n.t("Эффект выключен. Включите его для просмотра.")
+	elif fixed.button_pressed:hint.text=L10n.pair("Срез закреплён на линии. Разметка → ЛКМ скрывает, Shift оставляет, ПКМ стирает разметку.","Fixed cut. Paint with LMB to hide, Shift to keep, RMB to erase marks.")
 	elif linked() and ink.clip_warning!="":hint.text=ink.clip_warning
 	elif brush.disabled:hint.text=L10n.t("Для залитой полосы включите «Отсечь заливку». Маска должна пересекать край.")
-	elif not linked() and not ink.patch_rule.is_empty():hint.text=L10n.t("У рисунка есть другая привязка. Первый мазок заменит её. Ctrl+Z вернёт прежнюю.")
 	elif not ink.is_visible_in_tree() or not target.is_visible_in_tree():hint.text=L10n.t("Один из рисунков скрыт.")
 	elif ink.get_index()<target.get_index() and ink.get_parent()==target.get_parent() and ink.z_index==target.z_index:
 		hint.text=L10n.t("Заливка рисуется поверх штриха. Для видимых исключений поместите штрих ниже в дереве.")
-	elif linked() and not ink.patch_rule.enabled:hint.text=L10n.t("Эффект выключен. Включите его для просмотра.")
-	else:hint.text=L10n.t("Ведите ЛКМ по штриху. Shift — оставить. Esc — отменить. Выключите разметку для чистого просмотра.")
+	else:hint.text=L10n.pair("Срез следует за маской. ЛКМ размечает, Shift оставляет, ПКМ стирает, Esc отменяет.","Cut follows the mask. LMB paints, Shift keeps, RMB erases, Esc cancels.")
 	host.redraw_atelier()
 
 func valid_clip():
 	for s in [shape,fill]:
 		if not s.closed or s.fill.a<=0 or s.compound_owner!="" or not s.compound_curves.is_empty():return false
-	var polygon=ink.contour(shape).duplicate()
+	var polygon=Patch.posed(ink,shape,[]).duplicate()
 	if polygon.size()>1 and polygon[0]==polygon[-1]:polygon.resize(polygon.size()-1)
 	var boundary=Patch.mask_path(ink,shape,target,fill.svg_id)
 	if polygon.size()<3 or boundary.size()<3 or Geometry2D.triangulate_polygon(polygon).is_empty():return false
 	return Seams.clip_band(polygon,boundary).error==""
 
 func data_for(spans):
-	return {"source":shape.svg_id,"count":shape.curve.point_count,"closed":shape.closed,"mask":fill.svg_id,"enabled":true,"band":linked() and ink.patch_rule.get("band",false),"spans":spans}
+	var data=current_rule().duplicate(true)
+	data.merge({"source":shape.svg_id,"count":shape.curve.point_count,"closed":shape.closed,"mask":"" if fixed.button_pressed else fill.svg_id,"fixed":fixed.button_pressed,"enabled":true,"band":data.get("band",false),"spans":spans},true)
+	data.merge(profiles,true)
+	return data
+
+func proposed(data):
+	var entries=ink.patch_entries()
+	var at=-1
+	var max_order=-1
+	for i in entries.size():
+		var entry=entries[i]
+		if not entry.rule.has("order"):
+			entry.rule=entry.rule.duplicate()
+			entry.rule.order=i
+		max_order=maxi(max_order,entry.rule.order)
+		if matches(entry):at=i
+	if at>=0:entries.remove_at(at)
+	if not data.is_empty():
+		if not data.has("order"):data.order=max_order+1 if at<0 else at
+		# Keep the latest selection in the legacy fields. Evaluation order
+		# is persisted separately, unaffected by edits or selecting a row.
+		entries.push_front({"rule":data,"mask":target})
+	return Patch.properties(entries)
 
 func save(data):
 	if not source_writable() or (not data.is_empty() and not valid()):return
+	var next=proposed(data)
 	var h=host.get_undo_redo()
 	h.create_action(L10n.t("Автопатч · штрих"),UndoRedo.MERGE_DISABLE,ink)
-	h.add_do_property(ink,"patch_mask",null if data.is_empty() else target)
-	h.add_do_property(ink,"patch_rule",data)
-	h.add_undo_property(ink,"patch_mask",ink.patch_mask)
-	h.add_undo_property(ink,"patch_rule",ink.patch_rule)
+	for key in next:
+		h.add_do_property(ink,key,next[key])
+		h.add_undo_property(ink,key,ink.get(key))
 	h.commit_action()
 	refresh()
 
 func all():
 	cancel()
-	if not valid():return
+	if not valid() or fixed.button_pressed:return
 	var marks=[]
 	ink.contour(shape,marks)
 	if marks.is_empty():return
 	var spans=[Vector3(0,marks[-1],Patch.HIDE)]
 	if linked():
-		for s in ink.patch_rule.spans:
+		for s in current_rule().spans:
 			if s.z==Patch.KEEP:spans=Patch.paint(spans,s.x,s.y,Patch.KEEP)
 	save(data_for(spans))
 
 func clear():
 	cancel()
-	if source_writable() and not ink.patch_rule.is_empty():save({})
+	if source_writable() and current_rule():save({})
 
 func xf():
 	return host.canvas_for(ink)*shape.matrix
 
 func draw(overlay):
 	if not host.effect_context.overlay_visible():return
-	if not editing():return
+	if not editing() or picking!="":return
 	var marks=[]
-	var path=ink.contour(shape,marks)
-	var spans=drag.spans if drag else (ink.patch_rule.spans if linked() else [])
+	var path=Patch.posed(ink,shape,marks)
+	var spans=drag.spans if drag else (current_rule().spans if linked() else [])
 	var x=xf()
-	var mask_path=Patch.mask_path(ink,shape,target,fill.svg_id)
+	var mask_path=PackedVector2Array() if fixed.button_pressed else Patch.mask_path(ink,shape,target,fill.svg_id)
 	if host.edit_screen.active and mask_path.size()>2:
 		var boundary=x*mask_path
 		boundary.append(boundary[0])
 		overlay.draw_polyline(boundary,Color("f9bb48",0.8),1.8,true)
-	var result=Patch.cut(path,marks,spans,mask_path)
+	var result=Patch.cut_many(path,marks,[{"rule":{"spans":spans,"fixed":fixed.button_pressed},"edges":Patch.EdgeBins.new(mask_path),"poly":mask_path}],Transform2D.IDENTITY,true)
 	for pair in result.pieces:
 		var color=Color("f9bb48") if pair[2]==Patch.KEEP else (Color("32e6cd") if pair[2]==Patch.HIDE else Color("adbfdf"))
 		overlay.draw_line(x*pair[0],x*pair[1],color,4 if pair[3] else 2,true)
@@ -293,6 +494,7 @@ func dab(p):
 			drag.spans=Patch.paint(drag.spans,a,b,drag.mode)
 
 func input(e):
+	if picking!="":return on_canvas(e)
 	if e is InputEventMouse and not host.effect_context.overlay_visible():return false
 	if not writable():
 		cancel()
@@ -313,6 +515,7 @@ func input(e):
 			var count=maxi(1,ceili(last.distance_to(cursor)/size.value))
 			for j in count:dab(last.lerp(cursor,float(j+1)/count))
 			last=cursor
+			ink.patch_preview=proposed(data_for(drag.spans))
 		host.redraw_atelier()
 		return not drag.is_empty()
 	if not e is InputEventMouseButton or e.button_index not in [1,2]:return false
@@ -321,17 +524,19 @@ func input(e):
 			cancel()
 			return true
 		var marks=[]
-		var pts=xf()*ink.contour(shape,marks)
+		var pts=xf()*Patch.posed(ink,shape,marks)
 		var arc=[0.0]
 		for i in range(1,pts.size()):arc.append(arc[-1]+pts[i-1].distance_to(pts[i]))
 		var mode=0 if e.button_index==2 or modes.selected==2 else (Patch.KEEP if modes.selected==1 or e.shift_pressed else Patch.HIDE)
-		drag={"points":pts,"marks":marks,"arc":arc,"mode":mode,"spans":ink.patch_rule.spans if linked() else [],"button":e.button_index}
+		drag={"points":pts,"marks":marks,"arc":arc,"mode":mode,"spans":current_rule().spans if linked() else [],"button":e.button_index}
 		last=cursor
 		dab(cursor)
+		ink.patch_preview=proposed(data_for(drag.spans))
 	elif drag and drag.button==e.button_index:
 		var spans=drag.spans
 		drag={}
-		if spans!=(ink.patch_rule.spans if linked() else []):save(data_for(spans) if spans or (linked() and ink.patch_rule.get("band",false)) else {})
+		ink.patch_preview={}
+		if spans!=(current_rule().spans if linked() else []):save(data_for(spans) if spans or (linked() and current_rule().get("band",false)) else {})
 	host.redraw_atelier()
 	return true
 

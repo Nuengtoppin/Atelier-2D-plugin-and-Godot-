@@ -236,7 +236,11 @@ func show_page(panel):
 	if not enabled.button_pressed:enabled.button_pressed=true
 	var was_drawing=pages.is_visible_in_tree() and pages.get_current_tab_control()==host.pen.panel
 	pages.current_tab=panel.get_index()
-	if panel!=host.clips:bottom_view.custom_minimum_size.y=(150 if panel==host.warp_tool.panel else 100)*scale
+	if panel!=host.clips:
+		var wanted=225.0 if panel in [host.influences.panel,host.joins,host.patch_tool.panel,host.weights.panel,host.group_keys.panel] else (150.0 if panel==host.warp_tool.panel else 100.0)
+		bottom_view.custom_minimum_size.y=minf(host.get_viewport().get_visible_rect().size.y*0.32,wanted*scale)
+		bottom_view.scroll_horizontal=0
+		bottom_view.scroll_vertical=0
 	# Drawing modes are canvas-first. Only an explicit Details click opens
 	# the full pen panel; preserve it when switching Pen ↔ Nodes on that page.
 	if panel==host.pen.panel:

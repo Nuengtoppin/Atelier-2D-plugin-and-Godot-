@@ -310,19 +310,20 @@ func _process(delta):
 		queue_redraw()
 	observe(items)
 
-func fit():
+func fit(reserve=0.0):
 	if not screen.active or not is_instance_valid(scene) or not scene is Node2D:return
 	var box=host.frame.bounds(scene,true)
-	fit_rect(box if box else stage_rect())
+	fit_rect(box if box else stage_rect(),reserve)
 
-func fit_rect(box):
+func fit_rect(box,reserve=0.0):
 	if box==null:
 		zoom=1.0
 		offset=size*0.5
 	else:
-		var available=(size-Vector2(90,90)).max(Vector2(80,80))
+		var area=size-Vector2(0,reserve)
+		var available=(area-Vector2(90,90)).max(Vector2(80,80))
 		zoom=clampf(minf(available.x/maxf(1,box.size.x),available.y/maxf(1,box.size.y)),0.001,8.0)
-		offset=size*0.5-box.get_center()*zoom
+		offset=area*0.5-box.get_center()*zoom
 	screen.update_view_label()
 	queue_redraw()
 
@@ -390,7 +391,9 @@ func _draw():
 		elif screen.mode=="surface":host.surface.draw(self)
 		elif host.rig.mode.selected>0:host.rig.draw_tools(self)
 		elif host.pen.enabled.button_pressed and screen.mode=="pen":host.pen._forward_canvas_draw_over_viewport(self)
-		elif host.nodes.toggle.button_pressed and screen.mode=="nodes":host.nodes._forward_canvas_draw_over_viewport(self)
+		elif host.nodes.toggle.button_pressed and screen.mode=="nodes":
+			host.nodes._forward_canvas_draw_over_viewport(self)
+			host.line_style.draw(self)
 		else:
 			host.picking.paint(self,false)
 			if screen.bones_visible and screen.mode in ["pick","marquee","lasso","frame"]:host.rig.draw_tools(self,true)

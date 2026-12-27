@@ -83,7 +83,7 @@ func sync():
 		if n.symbol:state.text+="  ·  "+(L10n.t("Оригинал") if n.symbol_master else L10n.t("Экземпляр"))
 		state.text+=L10n.t("  ·  Параметры ")+str(n.parameters.size())
 		if n.effects.has("slide"):state.text+=L10n.t("  ·  Шов ")+(str(n.slide_guide.name) if is_instance_valid(n.slide_guide) else L10n.t("без пути"))
-		if not n.patch_rule.is_empty():state.text+=L10n.t("  ·  Автопатч ")+(str(n.patch_mask.name) if is_instance_valid(n.patch_mask) else L10n.t("без маски"))
+		if not n.patch_rule.is_empty():state.text+=L10n.t("  ·  Автопатч ")+str(n.patch_entries().size())
 	state.tooltip_text=state.text
 	hint.text=L10n.t("Создайте папку для переноса.") if move.disabled else L10n.t("Сохраняются мировое положение и связи. Для смены сетки или кости сначала измените привязку.")
 
@@ -92,6 +92,17 @@ static func has_shape(node,id):
 	for s in node.document.get("shapes",[]):
 		if s.svg_id==id:return true
 	return false
+
+static func audit_ink(style,s,prefix,issues):
+	if not style:return
+	if style.get("version",0)>s.INK_VERSION:
+		issues.append(prefix+L10n.pair("новая версия стиля ","newer ink version ")+s.svg_id)
+	var seen={}
+	for m in style.get("profile",[]):
+		var id=m.get("id","")
+		if id=="" or seen.has(id) or not s.point_ids.has(m.get("anchor","")):
+			issues.append(prefix+L10n.pair("проверьте опору ширины ","check width anchor ")+s.svg_id)
+		seen[id]=true
 
 static func audit(root):
 	var issues=[]
@@ -119,11 +130,19 @@ static func audit(root):
 			if not s.curve:continue
 			if shapes.has(s.svg_id):issues.append(prefix+L10n.t("повтор ID контура ")+s.svg_id)
 			shapes[s.svg_id]=s
+			audit_ink(s.line_style,s,prefix,issues)
 			var unique={}
 			for point in s.point_ids:unique[point]=true
 			if unique.size()!=s.curve.point_count or s.point_ids.size()!=unique.size():issues.append(prefix+L10n.t("нарушены ID узлов ")+s.svg_id)
+		var ink_drivers={}
 		for key in n.parameters:
 			var param=n.parameters[key]
+			for id in param.get("line_keys",{}):
+				if not shapes.has(id) or ink_drivers.has(id):
+					issues.append(prefix+L10n.pair("проверьте владельца ключей стиля ","check ink key owner ")+id)
+					continue
+				ink_drivers[id]=key
+				for sample in param.line_keys[id].values():audit_ink(sample.get("line_style",{}),shapes[id],prefix,issues)
 			if key!=Art.Param.MANUAL and not is_instance_valid(sources.get(str(key))):issues.append(prefix+L10n.t("нет однозначного источника параметра ")+param.title)
 			for id in param.tracks:
 				for angle in param.tracks[id]:
@@ -157,10 +176,15 @@ static func audit(root):
 				if not s.curve:continue
 				n.contour(s)
 				if n.seam_warning!="":issues.append(prefix+n.seam_warning)
+		for branch in n.branch_rules:
+			var stem=shapes.get(branch.get("stem",""))
+			var limb=shapes.get(branch.get("limb",""))
+			if not stem or not limb or not stem.point_ids.has(branch.get("anchor","")) or not limb.point_ids.has(branch.get("end","")):
+				issues.append(prefix+L10n.pair("проверьте узлы развилки","check fork anchors"))
 		if n.clip_warning!="":issues.append(prefix+n.clip_warning)
-		var patch=n.patch_rule
-		if patch:
-			if not has_shape(n.patch_mask,patch.mask) or n.patch_mask.figure!=root:issues.append(prefix+L10n.t("проверьте маску автопатча"))
+		for entry in n.patch_entries():
+			var patch=entry.rule
+			if not patch.get("fixed",false) and (not has_shape(entry.mask,patch.mask) or entry.mask.figure!=root):issues.append(prefix+L10n.t("проверьте маску автопатча"))
 			if not shapes.has(patch.source) or shapes[patch.source].curve.point_count!=patch.count or shapes[patch.source].closed!=patch.closed:issues.append(prefix+L10n.t("разметка не совпадает с контуром"))
 	return issues
 

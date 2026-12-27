@@ -62,8 +62,10 @@ static func distance(m,i,j):
 	var d=absf(m.arc[i]-m.arc[j])
 	return minf(d,m.arc[-1]-d) if m.closed else d
 
+# A single path value overrides the brush until the artist switches back.
+# Keep the original samples in place, including the closed path's last knot.
 static func value(m,i,at):
-	var w=m.weights[i]
+	var w=m.path_value if m.get("whole_path",false) else m.weights[i]
 	if at>=0:
 		var d=distance(m,i,at)
 		if d<0.00001:return 1.0
@@ -76,6 +78,7 @@ static func value(m,i,at):
 	return w
 
 static func weight(m,t,anchor=-1):
+	if anchor<0 and m.pins.is_empty() and m.get("whole_path",false):return m.path_value
 	var n=m.starts.size()-1
 	t=clampf(t,0,n)
 	var j=mini(floori(t),n-1)

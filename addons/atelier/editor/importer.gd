@@ -402,7 +402,8 @@ func _visit(node:Dictionary,inherited:Dictionary,matrix:Transform2D,layers:Packe
 				fill_paint=null
 			if opacity>0.0 and opacity<1.0 and fill.a>0 and stroke.a>0 and width>0:
 				if _loss(L10n.pair("Заливка и штрих %s · прозрачность применяется по отдельности, пересечения могут отличаться.","Fill and stroke %s · opacity applied separately, overlaps may differ.") % id):return
-			if stroke.a>0 and width>0:
+			var own_ink=node.tag=="path" and attrs.get("data-atelier-ink","")=="1"
+			if stroke.a>0 and width>0 and not own_ink:
 				for k in ["stroke-linecap","stroke-linejoin","stroke-miterlimit"]:
 					if style.has(k):
 						warn("SVG "+k+L10n.t(STROKE_NOTICE))
@@ -415,7 +416,7 @@ func _visit(node:Dictionary,inherited:Dictionary,matrix:Transform2D,layers:Packe
 			if moves.size()>MAX_SPLIT_POINTS:
 				error=L10n.pair("Слишком много частей SVG","Too many SVG subpaths")+" · "+id
 				return
-			if moves.size()>1 and moves.size()*2<=MAX_SPLIT_POINTS and node.tag=="path" and id!="" and not fill_paint and not stroke_paint and data.strip_edges().begins_with("M") and not RegEx.create_from_string("[maA]").search(data):
+			if not own_ink and moves.size()>1 and moves.size()*2<=MAX_SPLIT_POINTS and node.tag=="path" and id!="" and not fill_paint and not stroke_paint and data.strip_edges().begins_with("M") and not RegEx.create_from_string("[maA]").search(data):
 				var first=shapes.size()
 				for i in moves.size():
 					var piece={"tag":"path","attrs":attrs.duplicate(),"children":[],"split_id":true}
@@ -464,6 +465,7 @@ func _visit(node:Dictionary,inherited:Dictionary,matrix:Transform2D,layers:Packe
 			shape.set_meta("svg_fill_rule",true)
 			shape.even_odd=style.get("fill-rule","nonzero")=="evenodd"
 			var reason := PathData.parse(shape, data)
+			if reason=="" and own_ink:reason=preload("svg_ink.gd").apply(shape,attrs,style)
 			if reason != "":
 				error = shape.svg_id + " — " + reason
 				return

@@ -4,6 +4,22 @@ extends RefCounted
 ## recipient project. Normal EditorPlugin never imports this as a dependency.
 const Art=preload("res://addons/atelier/runtime/art.gd")
 const CHECKS={
+	"--whole-path-check":"res://tests/godot/whole_path_check.gd",
+	"--artwork-entry-check":"res://tests/godot/artwork_entry_check.gd",
+	"--q09-editor-check":"res://tests/godot/q09_editor_check.gd",
+	"--q12-library-check":"res://tests/godot/q12_library_check.gd",
+	"--q12-editor-check":"res://tests/godot/q12_editor_check.gd",
+	"--q02-editor-check":"res://tests/godot/q02_editor_check.gd",
+	"--q05-editor-check":"res://tests/godot/q05_editor_check.gd",
+	"--q07-editor-check":"res://tests/godot/q07_editor_check.gd",
+	"--c01-editor-check":"res://tests/godot/c01_editor_check.gd",
+	"--c02-editor-check":"res://tests/godot/c02_editor_check.gd",
+	"--c03-editor-check":"res://tests/godot/c03_editor_check.gd",
+	"--c04-material-check":"res://tests/godot/c04_material_check.gd",
+	"--c03-travel-bench-check":"res://tests/godot/c03_travel_bench.gd",
+	"--live-ink-check":"res://tests/godot/live_ink_check.gd",
+	"--c06-svg-check":"res://tests/godot/c06_svg_check.gd",
+	"--live-reopen-check":"res://tests/godot/live_reopen_check.gd",
 	"--common-tools-check":"res://tests/godot/common_tools_check.gd",
 	"--pencil-check":"res://tests/godot/pencil_check.gd",
 	"--timeline-group-clipboard-check":"res://tests/godot/timeline_group_clipboard_check.gd",

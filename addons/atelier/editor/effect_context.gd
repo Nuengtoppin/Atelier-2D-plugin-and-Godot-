@@ -316,7 +316,7 @@ func choose_art(update=true):
 		shape_pick.clear()
 		var idx=-1
 		for s in next:
-			shape_pick.add_item(str(s.svg_id)+(L10n.t(" · замкнут") if s.closed else L10n.t(" · линия")))
+			shape_pick.add_item((s.contour_name if s.contour_name!="" else str(s.svg_id))+(L10n.t(" · замкнут") if s.closed else L10n.t(" · линия")))
 			shape_pick.set_item_metadata(shape_pick.item_count-1,s)
 			if s.svg_id==prev:idx=shape_pick.item_count-1
 		if next and idx<0:idx=0
@@ -380,7 +380,10 @@ func map_detail(channel,index):
 		return ", ".join(text)+L10n.t(" · креплений %d")%pins
 	var rule=art.effects.get("slide",{})
 	var at=rule.index if channel=="seam" and rule.get("source")==shape.svg_id and rule.get("count")==shape.curve.point_count and rule.get("index",-1)>=0 and rule.index<shape.curve.point_count else -1
-	return L10n.t("%d%% у узла · креплений %d")%[roundi(100*Heat.weight(m,index,at)),pins]
+	var local=L10n.t("%d%% у узла · креплений %d")%[roundi(100*Heat.weight(m,index,at)),pins]
+	if m.get("whole_path",false):
+		return L10n.pair("Весь контур %d%% · ","Whole path %d%% · ")%roundi(100*m.path_value)+local
+	return local
 
 func add_heat(channel,index,effective,action,name):
 	var detail=map_detail(channel,index)
@@ -487,6 +490,14 @@ func inspect_data():
 	solution=FX.solve(art,shape,i)
 	for token in art.parameters:
 		var p=art.parameters[token]
+		var style_samples=p.get("line_keys",{}).get(shape.svg_id,{})
+		if style_samples:
+			var keys=style_samples.keys()
+			keys.sort()
+			var driver=source_node(token)
+			if driver and driver.has_method("display_value"):
+				for idx in keys.size():keys[idx]=driver.display_value(keys[idx])
+			add(L10n.pair("2 · Стиль линии","2 · Line style"),param_name(token)+" · "+str(keys),"nodes",{},ACTIVE if art.values.get(token,0.0)!=0 else READY)
 		for kind in p.get("channels",{}):
 			if kind not in ["warp","slide"]:continue
 			var current=channel_value(kind,art.slide_position if kind=="slide" else 100.0)
@@ -656,16 +667,24 @@ func inspect_data():
 			if own_issue!="":
 				state=LIMITED;why=own_issue
 		add(L10n.t("6 · Стык участка"),L10n.t("%s · узлы %d → %d\n%s · приоритет %d")%[L10n.t("вкл") if r.enabled else L10n.t("выкл"),idx_a+1,idx_b+1,guide_name(g,r.shape),r.priority],"joins",{"join_index":k,"join_sig":join_signature(r)},state,why)
-	if not art.patch_rule.is_empty() and art.patch_rule.get("source")==shape.svg_id:
-		var r=art.patch_rule
-		var text=L10n.t("%s · %s\nобласть %s · участков %d")%[L10n.t("вкл") if r.enabled else L10n.t("выкл"),L10n.t("штрих + заливка") if r.get("band",false) else L10n.t("штрих"),guide_name(art.patch_mask,r.mask),r.spans.size()]
+	for branch in art.branch_rules:
+		if shape.svg_id not in [branch.limb,branch.stem]:continue
+		var text=branch.limb+" → "+branch.stem
+		text+=L10n.pair(" · общий силуэт"," · shared silhouette") if branch.get("merge",false) else L10n.pair(" · касание"," · contact")
+		if branch.get("match_width",false):text+=L10n.pair(" · согласованная ширина"," · matched width")
+		add(L10n.pair("6 · Развилка T/Y","6 · T/Y fork"),text,"joins",{"branch":branch.id},READY)
+	for entry in art.patch_entries(shape):
+		var r=entry.rule
+		var mask=entry.mask
+		var text=L10n.t("%s · %s\nобласть %s · участков %d")%[L10n.t("вкл") if r.enabled else L10n.t("выкл"),L10n.t("штрих + заливка") if r.get("band",false) else L10n.t("штрих"),L10n.pair("на контуре","on path") if r.get("fixed",false) else guide_name(mask,r.mask),r.spans.size()]
 		var state=READY
 		var why=L10n.t("Отсечение при рисовании, не деформация формы.")
 		if not r.enabled:state=OFF
-		elif not art.masked(shape) or not is_instance_valid(art.patch_mask) or not shape_of(art.patch_mask,r.mask) or art.patch_mask.figure!=art.figure:
+		elif r.get("fixed",false):why=L10n.pair("Переход закреплён на линии","Transition pinned to path")
+		elif not Art.Patch.applies(r,shape) or not is_instance_valid(mask) or not shape_of(mask,r.mask) or mask.figure!=art.figure:
 			state=WARN;why=L10n.t("Нет допустимой разметки или маски. Проверьте назначение и топологию.")
 		else:
-			var polygon_mask=art.mask_for(shape)
+			var polygon_mask=Art.Patch.mask_path(art,shape,mask,r.mask)
 			if polygon_mask.size()<3:
 				state=WARN;why=L10n.t("Маска недоступна: нужна видимая замкнутая заливка в той же Figure.")
 			elif r.get("band",false):
@@ -675,7 +694,7 @@ func inspect_data():
 					state=WARN;why=L10n.t("Исходная заливка не образует допустимую форму.")
 				elif Art.Seams.clip_band(polygon,polygon_mask).error!="":
 					state=LIMITED;why=L10n.t("Отверстие или некорректное отсечение. Сохранена исходная заливка.")
-		add(L10n.t("7 · Автопатч"),text,"patch",{},state,why)
+		add(L10n.t("7 · Автопатч"),text,"patch",{"mask":mask,"rule":r.duplicate(true)},state,why)
 
 func state_color(state):
 	match state:
@@ -879,7 +898,10 @@ func open_tool(action,extra={},epoch=-1):
 		f.inspect()
 	elif route=="joins" and host.joins.is_visible_in_tree():
 		var j=host.joins
-		if extra.has("join_index"):
+		if extra.has("branch"):
+			var fork=n.branch_rules.find_custom(func(r):return r.id==extra.branch)
+			if fork>=0:j.select_branch(fork+1)
+		elif extra.has("join_index"):
 			j.rules.select(extra.join_index+1)
 			j.choose(extra.join_index+1)
 		else:
@@ -891,7 +913,10 @@ func open_tool(action,extra={},epoch=-1):
 		var p=host.patch_tool
 		if match_pair(p.source,n,id)>=0:
 			p.choose()
-			if is_instance_valid(other) and match_pair(p.mask,other)>=0:p.select_mask()
+			var mask=extra.get("mask",other)
+			var rule=extra.get("rule",{})
+			if rule.get("fixed",false):p.select_fixed()
+			elif is_instance_valid(mask) and match_pair(p.mask,mask,rule.get("mask",""))>=0:p.select_mask()
 	if route=="surface" and host.surface.is_visible_in_tree():
 		var p=host.surface
 		if n.has_surface():

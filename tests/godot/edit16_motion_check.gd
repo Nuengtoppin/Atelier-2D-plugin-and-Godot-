@@ -217,7 +217,10 @@ static func check(h):
 	I.motion(c,pad.screen(Vector2(0.4,0.4)),0)
 	assert(pad.drag=="" and owner.clips==xy_data)
 	EditorInterface.save_scene_as("res://tests/proof/Edit16Motion.tscn",false)
-	assert(not w.motion_visible() and owner.player==null and silk.driven.is_empty() and shot(silk)==base)
+	# Save clears transient data but must preserve the artist's Motion workspace.
+	assert(w.motion_visible() and owner.player==null and silk.driven.is_empty() and shot(silk)==base)
+	w.end_motion_button.pressed.emit()
+	assert(not w.motion_visible() and not w.locked)
 	assert(owner.clips==xy_data and silk.document==doc and silk.warp.grid==grid)
 	# User-visible layer lock blocks assignment to any protected branch.
 	var layers=h.workspace.layers

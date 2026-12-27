@@ -43,6 +43,7 @@ var layer_filter=LineEdit.new()
 var filter_collapsed={}
 var scene
 var items={}
+var ink_rows=preload("ink_rows.gd").new()
 var rows=[]
 var order=[]
 var selected=[]
@@ -249,6 +250,7 @@ func activate_layer():
 	var row=list.get_selected()
 	if row and list.get_selected_column()==0:
 		var n=row.get_metadata(0)
+		if ink_rows.selected(n,row):return
 		if is_instance_valid(n) and SceneLink.root(n,scene):
 			host.workspace.library.open_original(n.scene_file_path)
 			return
@@ -352,7 +354,7 @@ func drag_layer(pos):
 	if not item or list.get_column_at_position(pos)!=0 or layer_filter.text!="":return null
 	apply_selection()
 	var n=item.get_metadata(0)
-	if not item.is_selected(0) or layer_problem(n)!="":return null
+	if ink_rows.selected(n,item) or not item.is_selected(0) or layer_problem(n)!="":return null
 	var picked=EditorInterface.get_selection().get_selected_nodes().filter(func(a):return items.has(a))
 	if picked.is_empty() or n not in picked:return null
 	for a in picked:
@@ -605,7 +607,9 @@ func apply_filter():
 			var n=row[0]
 			var parent=row[1]
 			if not filter_collapsed.has(n):filter_collapsed[n]=items[n].collapsed
-			matched[n]=str(n.name).to_lower().contains(query) or matched.get(parent,false) or (not is_folder(n) and relations.matches(n,query))
+			var child_match=n is Art and n.document.get("shapes",[]).any(func(s):return (s.contour_name+" "+s.svg_id).to_lower().contains(query))
+			if child_match:expanded[n]=true
+			matched[n]=child_match or str(n.name).to_lower().contains(query) or matched.get(parent,false) or (not is_folder(n) and relations.matches(n,query))
 			shown[n]=matched[n] or n in selection
 		for i in range(rows.size()-1,-1,-1):
 			var n=rows[i][0]
@@ -743,7 +747,7 @@ func refresh():
 	var requested=EditorInterface.get_selection().get_selected_nodes()
 	var identity=rows.map(func(row):
 		var n=row[0]
-		return [n,row[1],str(n.name),rank.get(n,99999),n.is_visible_in_tree(),n.visible,effective_locked(n),n.get_meta("_edit_lock_",false),depth(n,{}),n.has_meta(DrawOrderGroup.KEY)])
+		return [n,row[1],str(n.name),rank.get(n,99999),n.is_visible_in_tree(),n.visible,effective_locked(n),n.get_meta("_edit_lock_",false),depth(n,{}),n.has_meta(DrawOrderGroup.KEY),n.document.get("shapes",[]).map(func(s):return s.svg_id) if n is Art else []])
 	syncing=true
 	if not same or identity!=signature:
 		var old={}
@@ -758,6 +762,7 @@ func refresh():
 		var tint=Color.WHITE
 		if n is Art and item.get_metadata(1)!=null:
 			layer_icons.update(item,n)
+			ink_rows.update(self,n)
 			tint=list.get_theme_color("font_color")
 		item.set_icon_modulate(0,host.picking.selection_color() if highlighted else tint)
 		item.set_custom_color(0,host.picking.selection_color() if highlighted else (Color("8593a6") if not n.is_visible_in_tree() else list.get_theme_color("font_color")))
@@ -822,6 +827,7 @@ func refresh():
 func rebuild(rank,old):
 	list.clear()
 	items.clear()
+	ink_rows.reset()
 	var root=list.create_item()
 	var children={}
 	for row in rows:
@@ -857,6 +863,7 @@ func build_group(parent,tree_parent,children,rank,old):
 		item.collapsed=old.get(n,false)
 		if not n.is_visible_in_tree():item.set_custom_color(0,Color("8593a6"))
 		items[n]=item
+		if n is Art and not linked:ink_rows.add(self,n,item,not old.has(n))
 		build_group(n,item,children,rank,old)
 
 func effective_locked(n):
@@ -935,6 +942,9 @@ func on_layer_button(item,_column,id,mouse_button):
 	if mouse_button!=MOUSE_BUTTON_LEFT:return
 	var n=item.get_metadata(0)
 	if not is_instance_valid(n) or not items.has(n) or SceneLink.root(n,scene):return
+	if ink_rows.selected(n,item):
+		ink_rows.activate.call_deferred(self,item,id)
+		return
 	if id==2:
 		if not links_menu.visible:show_links(n,list.get_local_mouse_position())
 		return
@@ -984,6 +994,13 @@ func apply_selection():
 	if pose_drag():
 		status.text=L10n.t("Завершите или отмените правку ключа перед сменой выделения.")
 		schedule()
+		return
+	var line=list.get_selected()
+	if line and ink_rows.selected(line.get_metadata(0),line) and line.is_selected(0):
+		syncing=true
+		line.deselect(0)
+		syncing=false
+		ink_rows.activate(self,line)
 		return
 	var targets=[]
 	for n in items:
@@ -1276,6 +1293,9 @@ func run(id):
 		return
 	host.workspace.desk.activate(id)
 
+const FreehandOptions=preload("freehand_options.gd")
+var pencil_options
+
 func begin_primitive(id):
 	if not guard(id):return
 	host.workspace.run("pick")
@@ -1285,7 +1305,8 @@ func begin_primitive(id):
 	primitive_parent=host.destination()
 	host.pen.style_sync()
 	if id=="pencil":
-		status.text=L10n.pair("Рисуйте ЛКМ · Esc отменяет штрих","Drag to draw · Esc cancels the stroke")
+		if not pencil_options:pencil_options=FreehandOptions.new()
+		status.text=L10n.pair("Рисуйте ЛКМ · ПКМ — настройки карандаша · Esc отменяет","Drag to draw · Right-click for Pencil options · Esc cancels")
 		return
 	status.text=(L10n.t("Прямоугольник") if id=="rectangle" else L10n.t("Эллипс"))+L10n.t(" · протяните рамку ЛКМ на холсте; Esc — отменить.")
 	host.update_overlays()
@@ -1308,6 +1329,9 @@ func primitive_input(e):
 	if e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE:
 		cancel_primitive()
 		status.text=L10n.t("Создание фигуры отменено.")
+		return true
+	if primitive_mode=="pencil" and not primitive_drag and e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_RIGHT:
+		pencil_options.open(box)
 		return true
 	if primitive_mode=="pencil" and (e is InputEventMouseMotion or (e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT)):
 		return pencil_input(e)
@@ -1347,7 +1371,9 @@ func draw_primitive(overlay):
 			frame=ink_frame*ink_owner.global_transform.affine_inverse()
 		var local=frame.affine_inverse()*samples
 		overlay.draw_set_transform_matrix(view*frame)
-		if local.size()>1:overlay.draw_polyline(local,ink_color,ink_width,true)
+		if local.size()>1 and pencil_options and pencil_options.preset==2:
+			overlay.draw_line(local[0],local[-1],ink_color,ink_width,true)
+		elif local.size()>1:overlay.draw_polyline(local,ink_color,ink_width,true)
 		else:overlay.draw_circle(local[0],ink_width*0.5,ink_color)
 		overlay.draw_set_transform_matrix(Transform2D.IDENTITY)
 		return true
@@ -1396,6 +1422,9 @@ func pencil_input(e):
 
 # Iterative Douglas-Peucker in press pixels. Always keep both endpoints.
 func simplify_ink():
+	if not pencil_options:pencil_options=FreehandOptions.new()
+	if pencil_options.preset==0 or pencil_options.simplicity==0:return samples.duplicate()
+	if pencil_options.preset==2:return PackedVector2Array([samples[0],samples[-1]])
 	var keep=PackedByteArray()
 	keep.resize(samples.size())
 	keep[0]=1
@@ -1405,7 +1434,7 @@ func simplify_ink():
 		var span=spans.pop_back()
 		var a=samples[span.x]
 		var b=samples[span.y]
-		var best=0.75*0.75
+		var best=pencil_options.simplicity*pencil_options.simplicity
 		var split=-1
 		for i in range(span.x+1,span.y):
 			var q=a if a==b else Geometry2D.get_closest_point_to_segment(samples[i],a,b)
@@ -1434,7 +1463,7 @@ func finish_pencil():
 	var inverse=ink_frame.affine_inverse()
 	var points=simplify_ink()
 	if points.size()==2 and points[0]==points[1]:return
-	for point in points:shape.curve.add_point(inverse*point)
+	pencil_options.build(shape.curve,points,inverse)
 	shape.ensure_ids()
 	var title=L10n.pair("Нарисовать штрих","Draw stroke")
 	if ink_owner:
@@ -1471,6 +1500,8 @@ func erase_reason():
 	if not is_instance_valid(scene) or scene!=EditorInterface.get_edited_scene_root() or not shape or not shape.curve or not shape.png.is_empty():return L10n.pair("Выберите один векторный контур","Select one vector path")
 	if protected(art) or SceneLink.root(art,scene) or art.symbol or shape.compound_owner!="" or shape.compound_curves or art.document.get("source","")!="" or art.svg_source:
 		return L10n.pair("Защищённый, составной или связанный контур","Locked, compound or linked path")
+	if "branch_rules" in art and art.branch_rules.any(func(r):return shape.svg_id in [r.stem,r.limb]):
+		return L10n.pair("Сначала отсоедините ветвь от ствола.","Detach the branch from the stem first.")
 	if art.parameters or art.effects or art.soft_settings or art.seam_rules or art.patch_rule or art.relief or art.skin_data or art.driver or art.warp or art.warp_space or art.document.get("bindings",{}) or art.slide_guide or art.patch_mask or art.surface_target:
 		return L10n.pair("Сначала снимите привязки рисунка","Remove drawing bindings first")
 	return ""
@@ -1480,7 +1511,7 @@ func erase_path():
 	var art=host.pen.style_owner()
 	var shape=erase_target()
 	for node in scene.find_children("*","Node2D",true,false):
-		if node is Art and (node.slide_guide==art or node.patch_mask==art or node.surface_target==art or art in node.seam_guides):
+		if node is Art and (node.slide_guide==art or node.patch_mask==art or art in node.patch_masks or node.surface_target==art or art in node.seam_guides):
 			status.text=L10n.pair("Рисунок служит опорой","Another drawing uses this guide")
 			return
 	# Keep the drawing layer, including when its last contour is erased.

@@ -4,6 +4,11 @@ const L10n = preload("localization.gd")
 
 const Heat=preload("../runtime/line_heat.gd")
 var button=Button.new()
+var level=preload("path_temperature.gd").new()
+var brush_fields=HBoxContainer.new()
+var strength_fields=HBoxContainer.new()
+var pin_toggle=Button.new()
+var pin_only=false
 var mode=OptionButton.new()
 var radius=SpinBox.new()
 var power=SpinBox.new()
@@ -19,6 +24,7 @@ var owner_key=""
 
 func choose(ui,i):
 	cancel(ui)
+	pin_toggle.set_pressed_no_signal(false)
 	var key=target.get_item_metadata(i)
 	channel=key[0]
 	bone_id=key[1]
@@ -32,6 +38,7 @@ func options(ui):
 	if key==owner_key:return
 	owner_key=key
 	cancel(ui)
+	pin_toggle.set_pressed_no_signal(false)
 	target.clear()
 	channel="seam"
 	bone_id=""
@@ -56,11 +63,23 @@ func separate(data,id):
 		if not data.line_physics.has(id):data.line_physics[id]=data.line_maps[id].duplicate(true)
 
 func setup(ui):
-	var row=ui.line()
+	var row=HFlowContainer.new()
+	ui.panel.add_child(row)
 	button.text=L10n.t("Температура линии")
 	button.toggle_mode=true
 	row.add_child(button)
-	ui.pick(row,target,148)
+	ui.pick(row,target,138)
+	row.add_child(level)
+	level.setup(ui)
+	pin_toggle.text=L10n.pair("Крепление","Pin")
+	pin_toggle.toggle_mode=true
+	pin_toggle.toggled.connect(func(on):
+		cancel(ui)
+		if on:button.button_pressed=true
+		refresh(ui)
+		ui.inspect())
+	row.add_child(pin_toggle)
+	row.add_child(brush_fields)
 	target.item_selected.connect(func(i):choose(ui,i))
 	target.tooltip_text=L10n.t("Карты независимы. Кости доступны для сетки с двумя и более костями.")
 	button.toggled.connect(func(on):
@@ -70,22 +89,100 @@ func setup(ui):
 			ui.edit.button_pressed=true
 		ui.inspect())
 	for name in [L10n.t("Нагреть"),L10n.t("Охладить"),L10n.t("Сгладить"),L10n.t("Крепление")]:mode.add_item(name)
-	ui.pick(row,mode,140)
-	ui.spin(row,radius,L10n.t("Радиус"),240,40)
+	ui.pick(brush_fields,mode,124)
+	ui.spin(brush_fields,radius,L10n.t("Радиус"),240,40)
 	radius.min_value=3
-	ui.spin(row,power,L10n.t("Сила %"),100,35)
+	brush_fields.add_child(strength_fields)
+	ui.spin(strength_fields,power,L10n.t("Сила %"),100,35)
 	power.min_value=1
 	reset_button.text=L10n.t("Сброс карты")
 	row.add_child(reset_button)
+	reset_button.tooltip_text=L10n.pair("Удалить карту и крепления выбранного канала. Можно отменить.","Remove this channel’s map and pins. Undo restores them.")
 	reset_button.pressed.connect(func():reset(ui))
-	mode.item_selected.connect(func(_i):cancel(ui))
+	mode.item_selected.connect(func(_i):cancel(ui);refresh(ui))
 	radius.value_changed.connect(func(_v):ui.host.redraw_atelier())
 
+func can_set_level(ui,bar):
+	if not ui.writable() or not bar.is_visible_in_tree() or bar.whole.disabled:return false
+	return bar.channel=="physics" if bar.direct else (bar.channel==channel and channel in ["physics","warp","seam"])
+
+func start_level(ui,bar):
+	if not can_set_level(ui,bar) or drag:return false
+	ui.soft.release()
+	drag={"level":bar,"art":ui.art,"shape":ui.shape,"key":bar.channel,"effects":ui.art.effects,
+		"map":profile(ui,bar.channel).duplicate(true)}
+	return true
+
+func current_level(ui,bar):
+	if drag.get("level")!=bar or not can_set_level(ui,bar):return false
+	return ui.art==drag.art and ui.shape==drag.shape and bar.channel==drag.key and is_same(ui.art.effects,drag.effects)
+
+func preview_level(ui,bar,v):
+	if not current_level(ui,bar):
+		cancel(ui)
+		return
+	drag.map.path_value=clampf(v*0.01,0,1)
+	drag.map.whole_path=true
+	drag.map.channel=drag.key
+	bar.show_number(v)
+	drag.art.line_preview=drag.map
+	drag.art.queue_redraw()
+	ui.inspect()
+
+func finish_level(ui,bar,changed):
+	if not current_level(ui,bar) or not changed:
+		cancel(ui)
+		return
+	set_level(ui,bar,bar.slider.value,true)
+
+func set_level(ui,bar,v,on,restore=false):
+	if not can_set_level(ui,bar):
+		cancel(ui)
+		ui.refresh()
+		return
+	cancel(ui)
+	ui.soft.release()
+	var key=bar.channel
+	var m=profile(ui,key).duplicate(true)
+	if not on and not m.get("whole_path",false):
+		ui.refresh()
+		return
+	if restore and on:
+		# Starting from an existing painting, use its mean on first activation.
+		if m.has("path_value"):v=100*m.path_value
+		elif Heat.get_map(ui.art,ui.shape,key) and not m.weights.is_empty():
+			var count=m.weights.size()-int(m.closed)
+			var sum=0.0
+			for i in count:sum+=m.weights[i]
+			v=roundf(sum*100/maxi(count,1))
+	m.whole_path=on
+	if on:m.path_value=clampf(v*0.01,0,1)
+	pin_toggle.set_pressed_no_signal(false)
+	var title=L10n.pair("Температура всего контура","Whole path temperature") if on else L10n.pair("Вернуть раскраску контура","Restore path painting")
+	save_map(ui,key,m,title)
+
+func save_map(ui,key,m,title):
+	if not ui.writable():return
+	var data=ui.art.effects.duplicate(true)
+	var id=ui.shape.svg_id
+	if key in ["seam","physics"]:separate(data,id)
+	var storage=Heat.storage(key)
+	if not data.has(storage):data[storage]={}
+	m.erase("channel")
+	data[storage][id]=m
+	ui.save(data,title)
+	ui.host.redraw_atelier()
+
 func cancel(ui):
+	var bar=drag.get("level")
+	if bar and bar.sliding:
+		bar.aborted=true
+		bar.set_process_input(false)
 	if drag and is_instance_valid(drag.art):
 		drag.art.line_preview={}
 		drag.art.queue_redraw()
 	drag={}
+	if bar:bar.sync(ui,bar.channel,bar.whole.disabled)
 	cursor=Vector2.INF
 	ui.host.redraw_atelier()
 
@@ -103,14 +200,23 @@ func refresh(ui):
 		if ui.ready() and Heat.get_map(ui.art,ui.shape,"bones") and not LineSkin.available(ui.art,ui.shape):rigid=true
 	button.disabled=not ui.ready() or rigid
 	if button.disabled:stop(ui)
+	level.sync(ui,channel,button.disabled or not ui.writable())
+	var whole=level.visible and level.whole.button_pressed
+	pin_toggle.visible=whole
+	pin_toggle.disabled=level.whole.disabled
+	pin_only=whole and pin_toggle.button_pressed
+	brush_fields.visible=not whole or pin_only
+	button.text=L10n.pair("Карта","Map") if whole else L10n.t("Температура линии")
+	mode.visible=not pin_only
+	strength_fields.visible=not pin_only
 	target.disabled=not ui.ready()
 	reset_button.text=L10n.t("Сброс костей") if channel=="bones" else L10n.t("Сброс карты")
-	reset_button.disabled=not ui.ready() or Heat.get_map(ui.art,ui.shape,channel).is_empty()
+	reset_button.disabled=not ui.writable() or Heat.get_map(ui.art,ui.shape,channel).is_empty()
 	ui.radius.editable=not ui.ready() or Heat.get_map(ui.art,ui.shape).is_empty()
 
 func reset(ui):
 	cancel(ui)
-	if not ui.ready():return
+	if not ui.writable():return
 	var data=ui.art.effects.duplicate(true)
 	var key=Heat.storage(channel)
 	if channel in ["seam","physics"]:separate(data,ui.shape.svg_id)
@@ -119,13 +225,15 @@ func reset(ui):
 		if data[key].is_empty():data.erase(key)
 		ui.save(data,L10n.t("Сбросить карту · ")+target.text)
 
-func profile(ui):
-	var m=Heat.get_map(ui.art,ui.shape,channel)
+func profile(ui,requested=""):
+	var key=channel if requested=="" else requested
+	var m=Heat.get_map(ui.art,ui.shape,key)
 	if not m.is_empty():return m
-	if channel=="bones":return LineSkin.create(ui.art,ui.shape)
-	m=Heat.create(ui.shape,ui.art.effects.get("slide",{}) if channel=="seam" else {})
-	if channel=="physics":m.weights.fill(0.5)
-	if channel=="warp":m.weights.fill(1.0)
+	if key=="bones":return LineSkin.create(ui.art,ui.shape)
+	var inherited=key=="physics" and ui.has_slide() and not ui.art.effects.get("line_split",{}).has(ui.shape.svg_id)
+	m=Heat.create(ui.shape,ui.art.effects.get("slide",{}) if key=="seam" or inherited else {})
+	if key=="physics" and not inherited:m.weights.fill(0.5)
+	if key=="warp":m.weights.fill(1.0)
 	return m
 
 func anchor(ui):
@@ -208,7 +316,13 @@ func input(ui,e):
 			ui.inspect()
 			return true
 		if e.ctrl_pressed:cancel(ui)
+	if drag.has("level"):return true
 	if not e is InputEventMouse:return false
+	if level.visible and level.whole.button_pressed:
+		if not pin_only:return e is InputEventMouseButton and e.button_index in [1,2]
+		if e is InputEventMouseButton and e.button_index!=1:
+			if e.button_index==2:cancel(ui)
+			return e.button_index==2
 	cursor=e.position
 	if e is InputEventMouseButton and e.button_index in [1,2]:
 		if e.pressed:
@@ -225,7 +339,7 @@ func input(ui,e):
 			if m.closed and fixed==m.weights.size()-1:fixed=0
 			drag={"art":ui.art,"button":e.button_index,"map":m,"geometry":g,"strength":strength,
 				"prior":m.weights.duplicate(),"fixed":fixed,"pins":m.pins.duplicate(),
-				"kind":1 if e.button_index==2 else (2 if e.shift_pressed else mode.selected)}
+				"kind":3 if pin_only else (1 if e.button_index==2 else (2 if e.shift_pressed else mode.selected))}
 			if channel=="bones":
 				drag.channels=m.channels.duplicate(true)
 				drag.prior=m.channels[bone_id].duplicate()
@@ -239,13 +353,7 @@ func input(ui,e):
 			if channel=="bones":changed=m.channels!=drag.channels or m.pins!=drag.pins or m.weights!=drag.coverage
 			cancel(ui)
 			if changed:
-				var data=ui.art.effects.duplicate(true)
-				if channel in ["seam","physics"]:separate(data,ui.shape.svg_id)
-				var key=Heat.storage(channel)
-				if not data.has(key):data[key]={}
-				m.erase("channel")
-				data[key][ui.shape.svg_id]=m
-				ui.save(data,L10n.t("Температура линии · ")+target.text)
+				save_map(ui,channel,m,L10n.t("Температура линии · ")+target.text)
 			else:ui.inspect()
 		return true
 	if e is InputEventMouseMotion:

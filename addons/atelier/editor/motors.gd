@@ -205,7 +205,7 @@ func sync(force=false):
 			if token!=Art.Param.MANUAL and not Art.Param.find_source(figure,str(token)) is Bone2D:continue
 			var param=art.parameters[token]
 			var limits=[0]
-			for keys in param.tracks.values():limits.append_array(keys.keys())
+			for keys in param.tracks.values()+param.get("line_keys",{}).values():limits.append_array(keys.keys())
 			var manual=token==Art.Param.MANUAL
 			var kind="manual" if manual else "angle/"+str(token)
 			var title=param.title+" · "+str(art.name)

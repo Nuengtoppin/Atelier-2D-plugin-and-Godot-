@@ -15,8 +15,38 @@ static func sample(parameter,path,x,count):
 		frames[frame]=values.get(frame,zero)
 	return Param.sample(frames,x,count*2,parameter.get("hold",false))
 
+# When skin or a seam owns displacement, animated handles act before
+# that solver. A newly inserted anchor therefore needs its own pre-solver
+# offset. Mixing it into the ordinary key would also move nearby samples.
+static func center_sample(parameter,path,x,count):
+	var values=parameter.get("bezier_centers",{}).get(path,{})
+	if values.is_empty():return PackedVector2Array()
+	var zero=PackedVector2Array()
+	zero.resize(count)
+	var frames={}
+	for frame in parameter.tracks.get(path,{}):
+		frames[frame]=values.get(frame,zero)
+	return Param.sample(frames,x,count,parameter.get("hold",false))
+
+static func centers(art,s):
+	var result=PackedVector2Array()
+	for token in art.parameters:
+		var parameter=art.parameters[token]
+		if not parameter.has("bezier_centers"):continue
+		var field=center_sample(parameter,s.svg_id,art.values.get(token,0.0),s.curve.point_count)
+		if field.is_empty():continue
+		var rule=art.effects.get("rules",{}).get(s.svg_id,{}).get(token,{})
+		if not rule.get("enabled",true):continue
+		if not result.size():result.resize(field.size())
+		for i in field.size():result[i]+=field[i]*rule.get("strength",100.0)*0.01
+	return result
+
 static func effective(art,s):
 	var result=s.curve
+	var shift=centers(art,s)
+	if shift.size():
+		result=s.curve.duplicate()
+		for i in shift.size():result.set_point_position(i,s.curve.get_point_position(i)+shift[i])
 	for token in art.parameters:
 		var parameter=art.parameters[token]
 		var preview=art.preview_key
@@ -63,10 +93,11 @@ static func cubic_offsets(art,s):
 static func sync_time(parameter,path,old,next=null):
 	var cubic=parameter.get("cubic_keys",{}).get(path,{})
 	if cubic.erase(old) and next!=null:cubic[next]=true
-	var keys=parameter.get("bezier",{}).get(path,{})
-	if keys.has(old):
-		if next!=null:keys[next]=keys[old]
-		keys.erase(old)
+	for name in ["bezier","bezier_centers"]:
+		var keys=parameter.get(name,{}).get(path,{})
+		if keys.has(old):
+			if next!=null:keys[next]=keys[old]
+			keys.erase(old)
 
 static func write(art,s,token,frame,delta,tangent_delta,keyform=false):
 	var data=art.parameters.duplicate(true)
@@ -78,6 +109,8 @@ static func write(art,s,token,frame,delta,tangent_delta,keyform=false):
 		if not p.has("cubic_keys"):p.cubic_keys={}
 		if not p.cubic_keys.has(id):p.cubic_keys[id]={}
 		p.cubic_keys[id][frame]=true
+	var shift=center_sample(p,id,frame,count)
+	if shift.size():p.bezier_centers[id][frame]=shift
 	var handles=sample(p,id,frame,count)
 	if handles.is_empty():handles.resize(2*count)
 	for i in tangent_delta:handles[i]+=tangent_delta[i]

@@ -20,10 +20,16 @@ static func probe(path:String)->String:
 	if header.size()>=4 and header.decode_u32(0)==0x04034b50:return "animate"
 	if path.get_extension().to_lower()=="xfl" and FileAccess.file_exists(path.get_base_dir().path_join("DOMDocument.xml")):
 		return "animate"
+	# Binary input must not reach XMLParser, which logs invalid UTF-8 before
+	# Add File can return its normal unsupported-format explanation.
 	if file.get_length()>48*1024*1024 or file.get_length()<5:return ""
-	var parser:=XMLParser.new()
 	file.seek(0)
-	if parser.open_buffer(file.get_buffer(file.get_length()))!=OK:return ""
+	var bytes:=file.get_buffer(file.get_length())
+	var i:=3 if header.slice(0,3)==PackedByteArray([239,187,191]) else 0
+	while i<bytes.size() and bytes[i] in [9,10,13,32]:i+=1
+	if i>=bytes.size() or bytes[i]!=60:return ""
+	var parser:=XMLParser.new()
+	if parser.open_buffer(bytes)!=OK:return ""
 	while parser.read()==OK:
 		if parser.get_node_type()!=XMLParser.NODE_ELEMENT:continue
 		var tag:=parser.get_node_name()

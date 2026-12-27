@@ -33,6 +33,7 @@ var stroke_switch:=Button.new()
 var apply_style:=Button.new()
 var copy_defaults=Button.new()
 var style_signature=[]
+var style_key={}
 var style_busy=false
 var style_path=OptionButton.new()
 var path_owner
@@ -52,6 +53,8 @@ var index := -1
 var kind := ""
 var start := Vector2.ZERO
 var extending := true
+var at_start := false
+var hover_position := Vector2.INF
 var creation_kind=""
 var creation_fill=Color.WHITE
 var temporary_ink=[]
@@ -199,6 +202,7 @@ func _selection() -> void:
 		if not is_same(target.document,last_doc):_refresh()
 		return
 	creation_kind=""
+	at_start=false
 	if draft:_cancel()
 	target=next
 	active = ""
@@ -209,6 +213,7 @@ func _selection() -> void:
 	_refresh()
 
 func _history() -> void:
+	if editing_line_key():host.line_style.sync_key_strip.call_deferred()
 	if is_instance_valid(target) and not is_same(target.document,last_doc):
 		_refresh()
 
@@ -230,6 +235,7 @@ func _cancel() -> void:
 		target.queue_redraw()
 		host.redraw_atelier()
 	draft = null
+	hover_position=Vector2.INF
 	kind = ""
 	index = -1
 	update_overlays()
@@ -237,7 +243,7 @@ func _cancel() -> void:
 func _shape() -> Shape:
 	if is_instance_valid(target):
 		for s in target.document.get("shapes",[]):
-			if s.svg_id == active and s.curve and s.png.is_empty():
+			if s.svg_id == active and s.ink_visible and s.curve and s.png.is_empty():
 				return s
 	return null
 
@@ -248,8 +254,9 @@ func _refresh() -> void:
 	if is_instance_valid(target):
 		last_doc = target.document
 		for s in last_doc.get("shapes",[]):
-			if s.curve and s.png.is_empty():
-				list.add_item(s.svg_id)
+			if s.curve and s.ink_visible and s.png.is_empty():
+				list.add_item(s.contour_name if s.contour_name!="" else s.svg_id)
+				list.set_item_metadata(list.item_count-1,s.svg_id)
 				if s.svg_id == active:
 					list.select(list.item_count-1)
 	var s := _shape()
@@ -265,7 +272,8 @@ func _message() -> void:
 		hint.text = L10n.t("Включите «Рисовать». Для прозрачной заливки поставьте A = 0, для отключения штриха — ширину 0.")
 	else:
 		var s := _shape()
-		var mode := L10n.pair("Enter — новый путь · Первый узел — замкнуть · Выберите путь в списке, чтобы продолжить","Enter starts a new path · First node closes · Select an open path to continue")
+		var mode := L10n.pair("Enter — новый путь · щелчок по концу — продолжить · Alt — отдельный путь","Enter starts a new path · Click an endpoint to resume · Alt starts separately")
+		if s and extending and not s.closed:mode=L10n.pair("Продолжение от начала","Continuing from the start") if at_start else L10n.pair("Продолжение от конца","Continuing from the end")
 		if s and (s.closed or not extending):mode=L10n.pair("Клик вне узла — новый путь","Click away from a node to start a new path")
 		elif creation_kind=="outline":mode=L10n.t("Замкнутый контур: первая точка или Enter замкнуть, без заливки")
 		elif creation_kind=="form":mode=L10n.t("Форма: первая точка или Enter замкнуть и залить")
@@ -274,18 +282,46 @@ func _message() -> void:
 
 func _choose(i: int) -> void:
 	creation_kind=""
-	active = list.get_item_text(i) if i > 0 else ""
+	active = list.get_item_metadata(i) if i > 0 else ""
+	at_start=false
 	_sync_nodes_path()
 	if i == 0: use_brush(true)
 	extending = true
 	_refresh()
 	enabled.button_pressed = true
 
+func resume(s,from_start):
+	if not is_instance_valid(target) or not target.document.shapes.has(s) or s.closed or not s.ink_visible:return
+	for i in range(1,list.item_count):
+		if list.get_item_metadata(i)!=s.svg_id:continue
+		_choose(i)
+		at_start=from_start
+		_message()
+		style_sync()
+		update_overlays()
+		return
+
+func continue_near(cursor):
+	var best=10.0*Giz.scale_ui()
+	var choice=[]
+	for s in target.document.get("shapes",[]):
+		if not s.curve or s.closed or not s.ink_visible or s.curve.point_count<2 or not s.png.is_empty():continue
+		if target.preview_layer!="" and (not s.layers or s.layers[0]!=target.preview_layer):continue
+		var m=_matrix(s)
+		if is_zero_approx(m.determinant()):continue
+		for i in [0,s.curve.point_count-1]:
+			var d=cursor.distance_to(m*s.curve.get_point_position(i))
+			if d<best:
+				best=d
+				choice=[s,i==0]
+	return choice
+
 func _new() -> void:
 	if is_instance_valid(target):
 		_choose(0)
 
 func begin_creation(which):
+	at_start=false
 	creation_kind=which
 	use_brush(true)
 	creation_fill=fill.color
@@ -297,6 +333,7 @@ func begin_creation(which):
 	_message()
 
 func _finish() -> void:
+	at_start=false
 	_cancel()
 	if creation_kind in ["outline","form"]:
 		var s=_shape()
@@ -323,14 +360,7 @@ func _close() -> void:
 		return
 	Contour.connect_ends(next)
 	if creation_kind in ["outline","form"]:next.fill=fill.color
-	elif next.has_meta("_atelier_pen_close"):
-		var style=next.get_meta("_atelier_pen_close")
-		next.fill=style.fill
-		# Restore a fill-only brush on close unless the temporary ink was edited.
-		if style.get("preview")==[next.stroke,next.width]:
-			next.stroke=style.stroke
-			next.width=style.width
-		next.remove_meta("_atelier_pen_close")
+	else:Contour.restore_fill(next)
 	_commit(next,L10n.t("Замкнуть контур"))
 	if creation_kind!="" and _shape() and _shape().closed:
 		creation_kind=""
@@ -354,6 +384,21 @@ func style_owner():
 	if enabled.button_pressed and is_instance_valid(target):return target
 	return host.chosen if host.chosen is Art else null
 
+func editing_line_key():
+	return is_instance_valid(host) and host.line_keys.ready and is_instance_valid(host.line_keys.arm) and host.line_keys.arm.button_pressed and is_instance_valid(host.line_style.panel) and host.line_style.panel.is_visible_in_tree() and host.edit_screen.mode=="nodes"
+
+# Color pickers and gradient handles verify source identity throughout a drag.
+# Keep one transient sample until the path, driver, pose or key data changes.
+# A sample must always be distinct from the original, even at neutral.
+func key_sample(owner,s):
+	var keys=host.line_keys
+	if owner!=keys.art or s.svg_id!=keys.path or s!=host.line_style.source():return null
+	var stamp=[owner,s,keys.token(),keys.position()]
+	if style_key.get("stamp")!=stamp or not is_same(style_key.get("data"),owner.parameters):
+		var value=keys.display(owner,s)
+		style_key={"stamp":stamp,"data":owner.parameters,"source":s,"paint":value if value!=s else s.duplicate(false)}
+	return style_key.paint
+
 func style_target():
 	var n=style_owner()
 	if creating() or not is_instance_valid(n):return null
@@ -362,6 +407,7 @@ func style_target():
 	var shapes=n.document.get("shapes",[])
 	if host.nodes.art==n and host.nodes.toggle.button_pressed and host.nodes.active>=0 and host.nodes.active<shapes.size():
 		var s=shapes[host.nodes.active]
+		if editing_line_key():return key_sample(n,s)
 		if s.compound_owner!="" and s.compound_owner!=s.svg_id:
 			for parent in shapes:
 				if parent.svg_id==s.compound_owner:return parent
@@ -430,6 +476,7 @@ func load_style(s):
 	style_busy=false
 
 func style_sync():
+	if not editing_line_key():style_key={}
 	host.context_inspector.schedule()
 	if not is_instance_valid(style_row) or not is_instance_valid(host.workspace.enabled):return
 	var w=host.workspace
@@ -473,6 +520,7 @@ func style_sync():
 	elif not s and not creating():reason=L10n.pair("Выберите путь","Choose a path")
 	var protected=reason!=""
 	style_title.text=reason if protected else (str(owner.name) if s else L10n.t("Новый контур"))
+	if not protected and s and editing_line_key():style_title.text="◆ "+style_title.text
 	style_title.tooltip_text=reason if protected else (str(owner.name)+" / "+s.svg_id if s else L10n.pair("Цвета следующего пути","Colors for the next path"))
 	var bucket=host.edit_screen.color_tools.active=="bucket"
 	if bucket and not protected:
@@ -517,6 +565,7 @@ func begin_preview():
 	var s=style_target()
 	if not s or draft or preview or not host.workspace.layers.guard("fill"):return
 	preview={"owner":style_owner(),"source":s,"shape":Contour.copy_shape(s)}
+	if editing_line_key():preview.shape.set_meta(&"_line_width_draft",true)
 
 func show_preview():
 	if not preview or not is_instance_valid(preview.owner):return
@@ -610,7 +659,20 @@ func apply_sample(is_fill:bool,color:Color)->String:
 func _save_style(s,next)->String:
 	var owner=style_owner()
 	if not is_instance_valid(owner):return L10n.t("Рисунок защищён или скрыт.")
-	var error=preload("topology.gd").new().commit(host,owner,next,L10n.t("Оформление контура"))
+	var error=""
+	if editing_line_key():
+		if s!=style_target() or style_key.get("paint")!=s:return L10n.pair("Выбор ключа изменился.","The selected key changed.")
+		error=host.line_keys.store(owner,style_key.source,next,false)
+		host.line_style.refresh()
+		host.line_style.feedback(error)
+		host.redraw_atelier()
+	elif not owner.document.get("shapes",[]).has(s):
+		return L10n.pair("Выбор контура изменился.","The selected path changed.")
+	else:
+		error=preload("topology.gd").new().commit(host,owner,next,L10n.t("Оформление контура"))
+		# A swatch, gradient stop or width edit replaces the Shape but keeps its ID.
+		# Refresh the open panel before its next click checks resource identity.
+		if error=="" and host.line_style.panel.visible:host.line_style.refresh()
 	if error!="":hint.text=error
 
 	style_signature=[]
@@ -631,8 +693,9 @@ func _sync_nodes_path():
 
 func _commit(s: Shape, title: String) -> void:
 	active = s.svg_id
-	if kind=="append":extending=true
-	var error=preload("topology.gd").new().commit(host,target,s,title)
+	if kind in ["append","prepend"]:extending=true
+	var topology=preload("topology.gd").new()
+	var error=topology.prepend(host,target,s,title) if kind=="prepend" else topology.commit(host,target,s,title)
 	_refresh()
 	if error=="":_sync_nodes_path()
 	if error!="":hint.text=error
@@ -655,9 +718,14 @@ func _press(event: InputEventMouseButton) -> void:
 	if is_zero_approx(m.determinant()):
 		hint.text = L10n.t("Нулевой масштаб. Проверьте преобразование слоя.")
 		return
+	if creation_kind=="" and (not s or s.closed or not extending) and not event.alt_pressed and not event.shift_pressed:
+		var choice=continue_near(start)
+		if choice:
+			resume(choice[0],choice[1])
+			return
 	var hit := _hit(s,start) if s else []
 	if not hit.is_empty():
-		if hit[0] == 0 and hit[1] == "anchor" and not event.shift_pressed and extending and not s.closed and Contour.count(s) >= 2:
+		if hit[0] == (s.curve.point_count-1 if at_start else 0) and hit[1] == "anchor" and not event.shift_pressed and extending and not s.closed and Contour.count(s) >= 2:
 			_close()
 			return
 		draft = Contour.copy_shape(s)
@@ -683,8 +751,14 @@ func _press(event: InputEventMouseButton) -> void:
 				draft.fill.a=0
 		index = draft.curve.point_count
 		var placement=host.snap.point(start,target,s.svg_id if s else "")
-		draft.curve.add_point(m.affine_inverse() * placement)
-		kind = "append"
+		if s and at_start:
+			index=0
+			draft.curve.add_point(m.affine_inverse()*placement,Vector2.ZERO,Vector2.ZERO,0)
+			draft.point_ids.insert(0,draft.new_point_id())
+			kind="prepend"
+		else:
+			draft.curve.add_point(m.affine_inverse()*placement)
+			kind="append"
 	if draft:
 		draft.ensure_ids()
 		target.pen_preview=draft
@@ -700,12 +774,12 @@ func _move(cursor: Vector2, paired: bool) -> void:
 		_cancel()
 		return
 	var local := m.affine_inverse() * cursor
-	if kind == "append" and cursor.distance_to(start) < 3.0:
+	if kind in ["append","prepend"] and cursor.distance_to(start) < 3.0:
 		local = draft.curve.get_point_position(index)
 	var mode=Contour.node_mode(draft,index)
-	var mirror=paired or kind in ["pair","append"] or mode==2
-	Contour.change(draft,index,kind,local,mirror)
-	if kind in ["anchor","append"]:
+	var mirror=paired or kind in ["pair","append","prepend"] or mode==2
+	Contour.change(draft,index,"in" if kind=="prepend" else kind,local,mirror)
+	if kind in ["anchor","append","prepend"]:
 		Contour.update_auto(draft)
 	elif mode in [1,3]:
 		if not mirror:
@@ -737,10 +811,11 @@ func _forward_canvas_gui_input(event: InputEvent) -> bool:
 	if event is InputEventMouseMotion and draft:
 		_move(event.position,event.shift_pressed)
 		return true
-	if event is InputEventMouseMotion and host.snap.magnet.button_pressed:
+	if event is InputEventMouseMotion:
 		var shape=_shape()
-		host.snap.point(event.position,target,shape.svg_id if shape else "")
+		hover_position=host.snap.point(event.position,target,shape.svg_id if shape else "") if host.snap.magnet.button_pressed else event.position
 		update_overlays()
+		if host.edit_screen.active:host.redraw_atelier()
 		return false
 	if event is InputEventMouseButton:
 		if event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
@@ -750,12 +825,12 @@ func _forward_canvas_gui_input(event: InputEvent) -> bool:
 			if event.pressed:
 				_press(event)
 			elif draft:
-				if event.position == start and kind != "append":
+				if event.position == start and kind not in ["append","prepend"]:
 					_cancel()
 				else:
 					_move(event.position,event.shift_pressed)
 					if draft:
-						_commit(draft,L10n.t("Добавить точку") if kind == "append" else L10n.t("Изменить кривую"))
+						_commit(draft,L10n.t("Добавить точку") if kind in ["append","prepend"] else L10n.t("Изменить кривую"))
 			return true
 	return false
 
@@ -764,12 +839,34 @@ func _forward_canvas_draw_over_viewport(overlay: Control) -> void:
 	if not enabled.button_pressed or not is_instance_valid(target) or not target.is_visible_in_tree():
 		return
 	var s := draft if draft else _shape()
-	if not s:
-		return
+	if not s or not extending or s.closed:
+		if hover_position.is_finite() and creation_kind=="":
+			var choice=continue_near(hover_position)
+			if choice:
+				var candidate=choice[0]
+				var endpoint=0 if choice[1] else candidate.curve.point_count-1
+				Giz.ring(overlay,_matrix(candidate)*candidate.curve.get_point_position(endpoint),Giz.OK)
+	if not s:return
 	var m := _matrix(s)
 	var items=Giz.Gesture.handles(s,m)
 	var hit=Giz.nearest(items,overlay.get_local_mouse_position())
 	var active=[index,1 if kind=="in" else 2 if kind=="out" else 0] if draft else []
 	Giz.draw_curve(overlay,s,m,items,active,[],hit.slice(0,2),draft!=null,[],-1)
-	if extending and not s.closed and s.curve.point_count>1:
-		Giz.ring(overlay,m*s.curve.get_point_position(0),Giz.OK)
+	if extending and not s.closed and s.curve.point_count>0:
+		var c=s.curve
+		var from=0 if at_start else c.point_count-1
+		var to=c.point_count-1 if at_start else 0
+		var close_pos=m*c.get_point_position(to)
+		if c.point_count>1:Giz.ring(overlay,close_pos,Giz.OK)
+		if not draft and hover_position.is_finite() and Rect2(Vector2.ZERO,overlay.size).has_point(hover_position):
+			var a=m*c.get_point_position(from)
+			var b=m*(c.get_point_position(from)+(c.get_point_in(from) if at_start else c.get_point_out(from)))
+			var target_pos=hover_position
+			var z=target_pos
+			if c.point_count>1 and target_pos.distance_to(close_pos)<10.0*Giz.scale_ui():
+				target_pos=close_pos
+				z=m*(c.get_point_position(to)+(c.get_point_out(to) if at_start else c.get_point_in(to)))
+			if a.distance_squared_to(target_pos)>1.0:
+				var samples=PackedVector2Array()
+				for j in 33:samples.append(a.bezier_interpolate(b,z,target_pos,j/32.0))
+				overlay.draw_polyline(samples,Color(CYAN,0.82),1.5,true)

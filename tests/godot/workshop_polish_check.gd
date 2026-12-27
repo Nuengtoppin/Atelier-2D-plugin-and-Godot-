@@ -20,6 +20,7 @@ static func check(host):
 	for f in 180:
 		if EditorInterface.get_edited_scene_root()!=null:break
 		await tree.process_frame
+	if DisplayServer.get_name()=="headless":tree.root.size=Vector2i(1920,1080)
 	for i in 12:await tree.process_frame
 	EditorInterface.set_main_screen_editor("2D")
 	var w=host.workspace
@@ -125,26 +126,10 @@ static func check(host):
 	l.refresh()
 	assert(g1.visible and a1.is_visible_in_tree() and host.picking.hits(overlap,[],false)==[a1])
 	print("PASS polish: eye toggles branch visibility, child flag unchanged, hit test follows, Undo")
-	# Native Tree button hit when editor has valid layout.
-	for i in 5:await tree.process_frame
-	var r=l.list.get_item_area_rect(l.items[g1],1,0)
-	if r.size.x>0 and r.size.y>0 and l.list.is_visible_in_tree():
-		var e=InputEventMouseButton.new()
-		e.position=l.list.get_global_transform_with_canvas()*r.get_center()
-		e.button_index=MOUSE_BUTTON_LEFT
-		e.pressed=true
-		e.button_mask=MOUSE_BUTTON_MASK_LEFT
-		tree.root.push_input(e,true)
-		await tree.process_frame
-		e.pressed=false
-		e.button_mask=0
-		tree.root.push_input(e,true)
-		for i in 4:await tree.process_frame
-		if not g1.visible:
-			print("PASS polish: native Tree eye button receives viewport click")
-			history.undo()
-		else:print("SKIP polish: native headless Tree button hit not reproduced, signal path verified")
-	else:print("SKIP polish: headless Tree button geometry not laid out, signal path verified")
+	await click_eye(tree,l,g1)
+	assert(not g1.visible and a1.visible and not a1.is_visible_in_tree())
+	assert(history.undo() and g1.visible)
+	print("PASS polish: native Tree eye button receives viewport click")
 	l.refresh()
 
 	# Last joint handle drives length/rest of the terminal bone, not ancestor.
@@ -299,3 +284,62 @@ static func check(host):
 	assert(copy.get_node(str(g1.name)).z_index==g1.z_index)
 	copy.free()
 	print("PASS polish: branch order and lock persist in packed scene")
+
+# Tree consults both the input event and get_local_mouse_position() on
+# press. A native graphical Window always reports the real desktop pointer.
+# Use the actual dock Tree inside an isolated viewport for that one click,
+# without moving the user's mouse. Headless checks the original Window.
+static func click_eye(tree,l,group):
+	await frames(tree,5)
+	var control=l.list
+	var parent=control.get_parent()
+	var slot=control.get_index()
+	var size=control.size
+	var button=control.get_item_area_rect(l.items[group],1,0)
+	assert(button.has_area() and control.is_visible_in_tree())
+	assert(control.get_item_at_position(button.get_center())==l.items[group])
+	assert(control.get_button_id_at_position(button.get_center())==0)
+	var viewport=null
+	if DisplayServer.get_name()!="headless":
+		viewport=SubViewport.new()
+		viewport.disable_3d=true
+		viewport.size=Vector2i(size.ceil())
+		parent.add_child(viewport)
+		control.reparent(viewport,false)
+		control.position=Vector2.ZERO
+		control.size=size
+		await frames(tree,3)
+		button=control.get_item_area_rect(l.items[group],1,0)
+		assert(button.has_area() and control.get_button_id_at_position(button.get_center())==0)
+	var pos=control.get_global_transform_with_canvas()*button.get_center()
+	var hover=InputEventMouseMotion.new()
+	hover.position=pos
+	hover.global_position=pos
+	send_pointer(viewport,hover)
+	await tree.process_frame
+	assert(control.get_item_at_position(control.get_local_mouse_position())==l.items[group])
+	for pressed in [true,false]:
+		var click=InputEventMouseButton.new()
+		click.position=pos
+		click.global_position=pos
+		click.button_index=MOUSE_BUTTON_LEFT
+		click.pressed=pressed
+		click.button_mask=MOUSE_BUTTON_MASK_LEFT if pressed else 0
+		send_pointer(viewport,click)
+		await tree.process_frame
+	if viewport:
+		control.reparent(parent,false)
+		parent.move_child(control,slot)
+		viewport.queue_free()
+	await frames(tree,4)
+	assert(control.get_parent()==parent and control.is_visible_in_tree())
+
+static func send_pointer(viewport,event):
+	if viewport:
+		viewport.push_input(event,true)
+	else:
+		Input.parse_input_event(event)
+		Input.flush_buffered_events()
+
+static func frames(tree,count):
+	for i in count:await tree.process_frame

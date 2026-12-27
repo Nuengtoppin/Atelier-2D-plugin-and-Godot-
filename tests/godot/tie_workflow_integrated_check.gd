@@ -503,9 +503,26 @@ static func check(host):
 		assert(Check.mouse(host,p,MOUSE_BUTTON_LEFT,true))
 		Check.mouse(host,p,MOUSE_BUTTON_LEFT,false)
 	assert(not joins.pick.button_pressed)
+	# The original Thread span doubles back through the Stripe polygon.
+	# Keep these exact four clicks as a rejection case, then pick the
+	# longer span which actually solves instead of saving the fallback.
+	var before_stitch=history.get_version()
+	press(joins,LocaleText.t("Сохранить стык"))
+	assert(joins.preview_ready() and stripe.seam_rules.is_empty())
+	assert(joins.status.text==LocaleText.pair("Края не совмещаются. Проверьте направление и выбранные участки.","The edges do not match. Check Reverse and the selected spans."))
+	assert(history.get_version()==before_stitch)
+	joins.cancel_button.pressed.emit()
+	assert(not joins.preview and stripe.seam_warning=="")
+	select_item(joins.guides,pair_index(joins.guides,thread))
+	joins.pick.button_pressed=true
+	for stitch_pt in [src_pts[1],src_pts[2],guide_pts[1],guide_pts[3]]:
+		assert(Check.mouse(host,stitch_pt,MOUSE_BUTTON_LEFT,true))
+		Check.mouse(host,stitch_pt,MOUSE_BUTTON_LEFT,false)
+	assert(joins.preview_ready() and joins.nums.map(func(field):return int(field.value))==[2,3,2,4])
 	press(joins,LocaleText.t("Сохранить стык"))
 	assert(stripe.seam_rules.size()==1)
 	assert(stripe.seam_guides[0]==thread)
+	assert(stripe.contour(stripe.document.shapes[0]).size()>0 and stripe.seam_warning=="",stripe.seam_warning)
 	w.run("pick")
 	print("PASS T11 four-point stitching selected by canvas clicks; new range seam points to the separate Thread")
 

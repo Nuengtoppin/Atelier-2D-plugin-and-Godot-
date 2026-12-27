@@ -163,6 +163,8 @@ func refresh():
 		if plan.skipped:hint.text+=L10n.pair(" (защита, веса или связь)"," (protected, weighted or linked)")
 		if not unlink.disabled:hint.text+=L10n.pair(" • отвязать от "," • unlink from ")+str(plan.detach[0].driver.name)
 		elif plan.linked:hint.text+=L10n.pair(" • выберите кость в FK"," • choose bone in FK")
+		if plan.total>0 and plan.weighted==plan.total:
+			hint.text=L10n.t("Сначала снимите сетку в панели «Веса»")
 	layer.disabled=uses_multi_binding()
 	if mode.selected==BIND and targets.is_empty():hint.text=L10n.t("Сначала импортируйте SVG")
 	if mode.selected==CHAIN and chain!=null and anchor!=null:hint.text=L10n.pair("Щелчок — звено от конца кости • Enter — закончить", "Click to extend from bone tip • Enter to finish")
@@ -456,7 +458,7 @@ func uses_multi_binding():
 func binding_plan():
 	var selected=EditorInterface.get_selection().get_selected_nodes()
 	var plan={"title":str(selected[0].name) if selected.size()==1 else L10n.pair("Выбор","Selection"),
-		"total":0,"skipped":0,"linked":0,"attach":[],"detach":[]}
+		"total":0,"skipped":0,"weighted":0,"linked":0,"attach":[],"detach":[]}
 	var drivers=[]
 	for n in selected:
 		if n!=root and not targets.has(n):
@@ -489,6 +491,7 @@ func collect_bindings(n,plan,drivers):
 			plan.skipped+=1
 		return
 	plan.total+=count
+	if n.skin_owner()!=null:plan.weighted+=count
 	if count==0 or blocked or split or host.workspace.layers.protected(n,true):
 		plan.skipped+=count
 	elif is_instance_valid(n.driver):

@@ -1,0 +1,1426 @@
+[gd_scene format=3 uid="uid://d1s81u1dsts"]
+
+[ext_resource type="Script" uid="uid://y66ohtysqi8g" path="res://addons/atelier/runtime/art.gd" id="1_ldak7"]
+[ext_resource type="Script" uid="uid://dutgv77ot30lm" path="res://addons/atelier/runtime/shape.gd" id="2_i3jan"]
+[ext_resource type="Script" uid="uid://dtw8hf4p5gqp0" path="res://addons/atelier/runtime/svg_paint.gd" id="3_g4r1x"]
+[ext_resource type="Script" uid="uid://vs4h7yx5235h" path="res://addons/atelier/runtime/shared_parameter.gd" id="4_io03c"]
+[ext_resource type="Script" uid="uid://3vf5o5vej8xg" path="res://addons/atelier/runtime/motion/controller.gd" id="5_g8xpf"]
+
+[sub_resource type="Curve2D" id="Curve2D_5f464"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, -2, -1.9999962, 0, 0, 0, 0, 962.00006, -1.9999962, 0, 0, 0, 0, 962.00006, 642, 0, 0, 0, 0, -2, 642, 0, 0, 0, 0, -2, -1.9999962)
+}
+point_count = 5
+
+[sub_resource type="Resource" id="Resource_ggm5i"]
+script = ExtResource("2_i3jan")
+svg_id = "pen-1"
+contour_name = "Rice paper"
+point_ids = PackedStringArray("im8ek", "5fooi", "amvyp", "gbq5m", "07sg1")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_5f464")
+closed = true
+fill = Color(0.96862745, 0.9372549, 0.85882354, 1)
+stroke = Color(1, 1, 1, 0)
+
+[sub_resource type="Curve2D" id="Curve2D_h4i4i"]
+_data = {
+"points": PackedVector2Array(0, 0, 83.949585, 0, 611, 134.00002, 0, -83.949585, 0, 83.949585, 763.00006, 286, 83.949585, 0, -83.949585, 0, 611, 438, 0, 83.9496, 0, -83.9496, 459, 286, -83.949585, 0, 0, 0, 611, 134.00002)
+}
+point_count = 5
+
+[sub_resource type="Gradient" id="Gradient_ti310"]
+colors = PackedColorArray(0.96862745, 0.73333335, 0.4392157, 1, 0.8901961, 0.4, 0.28627452, 1)
+
+[sub_resource type="Resource" id="Resource_okfif"]
+script = ExtResource("3_g4r1x")
+stops = SubResource("Gradient_ti310")
+end = Vector2(0, 1)
+
+[sub_resource type="Resource" id="Resource_ng7y0"]
+script = ExtResource("2_i3jan")
+svg_id = "pen-1"
+contour_name = "Apricot"
+point_ids = PackedStringArray("tctcr", "ak0l6", "k2j0r", "28p41", "qw4a2")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_h4i4i")
+closed = true
+fill = Color(1, 1, 1, 1)
+stroke = Color(1, 1, 1, 0)
+fill_gradient = SubResource("Resource_okfif")
+
+[sub_resource type="Curve2D" id="Curve2D_k7pgr"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, 128, 372, -195, 26, 195, -26, 475.00006, 343, 0, 0, 0, 0, 831, 326)
+}
+point_count = 3
+
+[sub_resource type="Resource" id="Resource_frkcb"]
+script = ExtResource("2_i3jan")
+svg_id = "pen-1"
+contour_name = "Gust"
+line_style = {
+"end": {
+"cap": "taper",
+"curve": "smooth",
+"length": 83
+},
+"join": "round",
+"start": {
+"cap": "round"
+},
+"version": 1
+}
+point_ids = PackedStringArray("y5t5a", "vpj4q", "vd0jy")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_k7pgr")
+fill = Color(1, 1, 1, 0)
+stroke = Color(0.85882354, 0.5921569, 0.29411766, 1)
+width = 4.0
+metadata/_atelier_pen_close = {
+"fill": Color(0.9411765, 0.5764706, 0.3254902, 1)
+}
+
+[sub_resource type="Curve2D" id="Curve2D_d1vyp"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, 224, 402, -100, 11.9999695, 100, -11.9999695, 467, 372, 0, 0, 0, 0, 792.00006, 354.00003)
+}
+point_count = 3
+
+[sub_resource type="Resource" id="Resource_hyi4q"]
+script = ExtResource("2_i3jan")
+svg_id = "pen-2"
+contour_name = "Drift"
+line_style = {
+"dash": 12.0,
+"end": {
+"cap": "taper",
+"curve": "smooth",
+"length": 45
+},
+"gap": 7.0,
+"join": "round",
+"phase": 3.0,
+"start": {
+"cap": "round"
+},
+"version": 1
+}
+point_ids = PackedStringArray("j2jlu", "6wlwa", "g15dx")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_d1vyp")
+fill = Color(1, 1, 1, 0)
+stroke = Color(0.84313726, 0.58431375, 0.30980393, 1)
+width = 2.0
+metadata/_atelier_pen_close = {
+"fill": Color(0.9411765, 0.5764706, 0.3254902, 1)
+}
+
+[sub_resource type="Curve2D" id="Curve2D_b6fx1"]
+_data = {
+"points": PackedVector2Array(-38.000008, 88, 38.000008, -88, 96.99999, 591, -81.99997, 66.99997, 81.99997, -66.99997, 281.00003, 397, -71, 32.00003, 71, -32.00003, 454, 259, -45, 51, 45, -51, 727.00006, 158)
+}
+point_count = 4
+
+[sub_resource type="Resource" id="Resource_vn6cd"]
+script = ExtResource("2_i3jan")
+svg_id = "pen-1"
+contour_name = "Trunk"
+line_style = {
+"end": {
+"cap": "taper",
+"curve": "smooth",
+"length": 120
+},
+"join": "round",
+&"profile": [{
+"alpha": 1.0,
+"anchor": "dylcj",
+"id": "Trunk0",
+"left": 1.45,
+"right": 1.06,
+"u": 0.0
+}, {
+"alpha": 1.0,
+"anchor": "ixl4n",
+"id": "Trunk1",
+"left": 0.72,
+"right": 0.72,
+"u": 0.0
+}, {
+"alpha": 1.0,
+"anchor": "x2iko",
+"id": "Trunk2",
+"left": 0.44,
+"right": 0.44,
+"u": 0.0
+}],
+"start": {
+"cap": "round"
+},
+"version": 1
+}
+point_ids = PackedStringArray("dylcj", "ixl4n", "x2iko", "gfjhy")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_b6fx1")
+fill = Color(1, 1, 1, 0)
+stroke = Color(0.078431375, 0.24705882, 0.27450982, 1)
+width = 25.0
+metadata/_atelier_pen_close = {
+"fill": Color(0.9411765, 0.5764706, 0.3254902, 1)
+}
+
+[sub_resource type="Curve2D" id="Curve2D_x3mhq"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, 278.00003, 400.00003, -13, 66.999985, 13, -66.999985, 346.00003, 254, 0, 0, 0, 0, 364.00003, 97)
+}
+point_count = 3
+
+[sub_resource type="Resource" id="Resource_66amg"]
+script = ExtResource("2_i3jan")
+svg_id = "pen-2"
+contour_name = "Upper fork"
+line_style = {
+"end": {
+"cap": "taper",
+"curve": "smooth",
+"length": 109
+},
+"join": "round",
+"start": {
+"cap": "round"
+},
+"version": 1
+}
+point_ids = PackedStringArray("1ewks", "s0bo0", "wcqfi")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_x3mhq")
+fill = Color(1, 1, 1, 0)
+stroke = Color(0.078431375, 0.24705882, 0.27450982, 1)
+width = 10.0
+metadata/_atelier_pen_close = {
+"fill": Color(0.9411765, 0.5764706, 0.3254902, 1)
+}
+
+[sub_resource type="Curve2D" id="Curve2D_43vgf"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, 211, 449, -74.00003, -5, 74.00003, 5, 406.00003, 424, 0, 0, 0, 0, 646, 494)
+}
+point_count = 3
+
+[sub_resource type="Resource" id="Resource_043kp"]
+script = ExtResource("2_i3jan")
+svg_id = "pen-3"
+contour_name = "Lower fork"
+line_style = {
+"end": {
+"cap": "taper",
+"curve": "smooth",
+"length": 120
+},
+"join": "round",
+"start": {
+"cap": "round"
+},
+"version": 1
+}
+point_ids = PackedStringArray("mhv3n", "pbolk", "1pl1p")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_43vgf")
+fill = Color(1, 1, 1, 0)
+stroke = Color(0.078431375, 0.24705882, 0.27450982, 1)
+width = 11.0
+metadata/_atelier_pen_close = {
+"fill": Color(0.9411765, 0.5764706, 0.3254902, 1)
+}
+
+[sub_resource type="Curve2D" id="Curve2D_lncie"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, 514, 233, -44.00006, -23, 44.00006, 23, 636, 256, 0, 0, 0, 0, 738.00006, 339.00003)
+}
+point_count = 3
+
+[sub_resource type="Resource" id="Resource_7e323"]
+script = ExtResource("2_i3jan")
+svg_id = "pen-4"
+contour_name = "Sun fork"
+line_style = {
+"end": {
+"cap": "taper",
+"curve": "smooth",
+"length": 79
+},
+"join": "round",
+"start": {
+"cap": "round"
+},
+"version": 1
+}
+point_ids = PackedStringArray("flk04", "8j06m", "vus13")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_lncie")
+fill = Color(1, 1, 1, 0)
+stroke = Color(0.078431375, 0.24705882, 0.27450982, 1)
+width = 6.0
+metadata/_atelier_pen_close = {
+"fill": Color(0.9411765, 0.5764706, 0.3254902, 1)
+}
+
+[sub_resource type="Curve2D" id="Curve2D_4gm7x"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, 328, 301, 41.00003, 24, -41.00003, -24, 253.00003, 245, 0, 0, 0, 0, 152, 206)
+}
+point_count = 3
+
+[sub_resource type="Resource" id="Resource_j4m8y"]
+script = ExtResource("2_i3jan")
+svg_id = "pen-5"
+contour_name = "Twig"
+line_style = {
+"end": {
+"cap": "taper",
+"curve": "smooth",
+"length": 56
+},
+"join": "round",
+"start": {
+"cap": "round"
+},
+"version": 1
+}
+point_ids = PackedStringArray("qrtdo", "m5feb", "ntopb")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_4gm7x")
+fill = Color(1, 1, 1, 0)
+stroke = Color(0.078431375, 0.24705882, 0.27450982, 1)
+width = 5.0
+metadata/_atelier_pen_close = {
+"fill": Color(0.9411765, 0.5764706, 0.3254902, 1)
+}
+
+[sub_resource type="Curve2D" id="Curve2D_ktjcq"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, 154, 207, 29.000015, 16.23999, -29.000015, -16.23999, 96.20515, 195.2651, 0, 0, 0, 0, 54.000008, 151, -30.000008, -16.800003, 30.000008, 16.800003, 110.71667, 169.3517, 0, 0, 0, 0, 154, 207)
+}
+point_count = 5
+
+[sub_resource type="Resource" id="Resource_m1774"]
+script = ExtResource("2_i3jan")
+svg_id = "pen-1"
+contour_name = "Leaf 1"
+point_ids = PackedStringArray("rps7v", "bvvjh", "3lywq", "tfn8c", "srt4o")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_ktjcq")
+closed = true
+fill = Color(0.16078432, 0.43137255, 0.40392157, 1)
+stroke = Color(1, 1, 1, 0)
+
+[sub_resource type="Curve2D" id="Curve2D_07bbh"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, 195.00003, 220.00003, 25.52002, -12.76001, -25.52002, 12.76001, 159.03543, 255.87085, 0, 0, 0, 0, 106.99999, 264, -26.399994, 13.200012, 26.399994, -13.200012, 147.229, 232.25797, 0, 0, 0, 0, 195.00003, 220.00003)
+}
+point_count = 5
+
+[sub_resource type="Resource" id="Resource_j6rj3"]
+script = ExtResource("2_i3jan")
+svg_id = "pen-2"
+contour_name = "Leaf 2"
+point_ids = PackedStringArray("6dinr", "6t1o5", "kf3rf", "vrsbu", "sm6hp")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_07bbh")
+closed = true
+fill = Color(0.23921569, 0.53333336, 0.45490196, 1)
+stroke = Color(1, 1, 1, 0)
+
+[sub_resource type="Curve2D" id="Curve2D_qkbwy"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, 234, 235.00003, 26.970001, 28.709991, -26.970001, -28.709991, 175.31073, 198.81415, 0, 0, 0, 0, 141, 136, -27.899994, -29.699997, 27.899994, 29.699997, 196.95755, 178.47931, 0, 0, 0, 0, 234, 235.00003)
+}
+point_count = 5
+
+[sub_resource type="Resource" id="Resource_bn0lx"]
+script = ExtResource("2_i3jan")
+svg_id = "pen-3"
+contour_name = "Leaf 3"
+point_ids = PackedStringArray("vqyqp", "br6mj", "y5lw6", "8m06d", "4mip6")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_qkbwy")
+closed = true
+fill = Color(0.07058824, 0.27058825, 0.29803923, 1)
+stroke = Color(1, 1, 1, 0)
+
+[sub_resource type="Curve2D" id="Curve2D_wnn13"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, 287, 270.00003, 34.22003, -8.410004, -34.22003, 8.410004, 233.95325, 303.63205, 0, 0, 0, 0, 169, 299.00003, -35.399994, 8.700012, 35.399994, -8.700012, 226.07742, 271.58566, 0, 0, 0, 0, 287, 270.00003)
+}
+point_count = 5
+
+[sub_resource type="Resource" id="Resource_5shfk"]
+script = ExtResource("2_i3jan")
+svg_id = "pen-4"
+contour_name = "Leaf 4"
+point_ids = PackedStringArray("cm1vi", "vibyq", "5hncd", "2h0lq", "kw78b")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_wnn13")
+closed = true
+fill = Color(0.09803922, 0.34901962, 0.33333334, 1)
+stroke = Color(1, 1, 1, 0)
+
+[sub_resource type="Curve2D" id="Curve2D_e4jsm"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, 339.00003, 284, 22.619965, 46.690002, -22.619965, -46.690002, 279.18127, 215.57399, 0, 0, 0, 0, 261.00003, 123.000015, -23.399994, -48.300003, 23.399994, 48.300003, 314.81918, 198.30843, 0, 0, 0, 0, 339.00003, 284)
+}
+point_count = 5
+
+[sub_resource type="Resource" id="Resource_g67yo"]
+script = ExtResource("2_i3jan")
+svg_id = "pen-5"
+contour_name = "Leaf 5"
+point_ids = PackedStringArray("aw2xr", "yq46i", "ets7w", "ciurb", "pdjxn")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_e4jsm")
+closed = true
+fill = Color(0.15294118, 0.37254903, 0.34901962, 1)
+stroke = Color(1, 1, 1, 0)
+
+[sub_resource type="Curve2D" id="Curve2D_5mfb6"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, 348, 228, 15.079987, 44.950012, -15.079987, -44.950012, 305.45477, 157.77512, 0, 0, 0, 0, 296.00003, 73, -15.600006, -46.500015, 15.600006, 46.500015, 333.61243, 148.32866, 0, 0, 0, 0, 348, 228)
+}
+point_count = 5
+
+[sub_resource type="Resource" id="Resource_e4261"]
+script = ExtResource("2_i3jan")
+svg_id = "pen-6"
+contour_name = "Leaf 6"
+point_ids = PackedStringArray("rvx25", "73hp7", "052dw", "6iwva", "1gean")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_5mfb6")
+closed = true
+fill = Color(0.3254902, 0.5647059, 0.47058824, 1)
+stroke = Color(1, 1, 1, 0)
+
+[sub_resource type="Curve2D" id="Curve2D_uo6kr"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, 355.00003, 162.00002, -17.690002, 33.64, 17.690002, -33.64, 368.07346, 96.3168, 0, 0, 0, 0, 416.00003, 46, 18.299988, -34.800003, -18.299988, 34.800003, 395.82083, 110.9081, 0, 0, 0, 0, 355.00003, 162.00002)
+}
+point_count = 5
+
+[sub_resource type="Resource" id="Resource_83o4t"]
+script = ExtResource("2_i3jan")
+svg_id = "pen-7"
+contour_name = "Leaf 7"
+point_ids = PackedStringArray("2ceae", "ugxai", "xy06v", "7l0lw", "ux4re")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_uo6kr")
+closed = true
+fill = Color(0.05490196, 0.2509804, 0.28235295, 1)
+stroke = Color(1, 1, 1, 0)
+
+[sub_resource type="Curve2D" id="Curve2D_mvf5r"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, 347, 252, -31.320007, 41.759995, 31.320007, -41.759995, 382.32004, 168.24, 0, 0, 0, 0, 455.00006, 108, 32.399963, -43.19998, -32.399963, 43.19998, 411.36002, 190.02002, 0, 0, 0, 0, 347, 252)
+}
+point_count = 5
+
+[sub_resource type="Resource" id="Resource_ttgo1"]
+script = ExtResource("2_i3jan")
+svg_id = "pen-8"
+contour_name = "Leaf 8"
+point_ids = PackedStringArray("ktmee", "xd3hf", "tp1ee", "e3ay3", "nq4ql")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_mvf5r")
+closed = true
+fill = Color(0.14901961, 0.44705883, 0.40392157, 1)
+stroke = Color(1, 1, 1, 0)
+
+[sub_resource type="Curve2D" id="Curve2D_dk8w2"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, 374.00003, 310.00003, -31.900024, 38.280014, 31.900024, -38.280014, 416.3767, 235.71725, 0, 0, 0, 0, 484, 178, 32.99997, -39.600037, -32.99997, 39.600037, 435.39014, 251.5618, 0, 0, 0, 0, 374.00003, 310.00003)
+}
+point_count = 5
+
+[sub_resource type="Resource" id="Resource_ew81n"]
+script = ExtResource("2_i3jan")
+svg_id = "pen-9"
+contour_name = "Leaf 9"
+point_ids = PackedStringArray("v1bmm", "ny6q7", "0rpwq", "nxiel", "pl5se")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_dk8w2")
+closed = true
+fill = Color(0.47058824, 0.58431375, 0.39215687, 1)
+stroke = Color(1, 1, 1, 0)
+
+[sub_resource type="Curve2D" id="Curve2D_7mf6t"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, 453, 258.00003, -35.089966, 43.5, 35.089966, -43.5, 499.83673, 174.45436, 0, 0, 0, 0, 574, 108, 36.30005, -45, -36.30005, 45, 520.3847, 191.0297, 0, 0, 0, 0, 453, 258.00003)
+}
+point_count = 5
+
+[sub_resource type="Resource" id="Resource_3tqk4"]
+script = ExtResource("2_i3jan")
+svg_id = "pen-10"
+contour_name = "Leaf 10"
+point_ids = PackedStringArray("c8i5o", "raud1", "usbhp", "whb83", "0ewji")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_7mf6t")
+closed = true
+fill = Color(0.09411765, 0.24705882, 0.2901961, 1)
+stroke = Color(1, 1, 1, 0)
+
+[sub_resource type="Curve2D" id="Curve2D_16cim"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, 508, 236, -37.700012, 47.27002, 37.700012, -47.27002, 553.71857, 141.78896, 0, 0, 0, 0, 638.00006, 73, 39, -48.89998, -39, 48.89998, 583.38806, 165.4517, 0, 0, 0, 0, 508, 236)
+}
+point_count = 5
+
+[sub_resource type="Resource" id="Resource_e535u"]
+script = ExtResource("2_i3jan")
+svg_id = "pen-11"
+contour_name = "Leaf 11"
+point_ids = PackedStringArray("wgx4t", "lx6fj", "jady6", "urtdi", "715ur")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_16cim")
+closed = true
+fill = Color(0.17254902, 0.4392157, 0.36862746, 1)
+stroke = Color(1, 1, 1, 0)
+
+[sub_resource type="Curve2D" id="Curve2D_h0tiy"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, 594, 208.00002, -35.960022, 36.83, 35.960022, -36.83, 641.88086, 133.1951, 0, 0, 0, 0, 718.00006, 81.00001, 37.19995, -38.100006, -37.19995, 38.100006, 663.1315, 153.9437, 0, 0, 0, 0, 594, 208.00002)
+}
+point_count = 5
+
+[sub_resource type="Resource" id="Resource_xikm7"]
+script = ExtResource("2_i3jan")
+svg_id = "pen-12"
+contour_name = "Leaf 12"
+point_ids = PackedStringArray("k8bfe", "p7d2f", "v6ih4", "8di3c", "22wt1")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_h0tiy")
+closed = true
+fill = Color(0.050980393, 0.27450982, 0.3019608, 1)
+stroke = Color(1, 1, 1, 0)
+
+[sub_resource type="Curve2D" id="Curve2D_6yb1u"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, 644, 190.00002, -49.01001, 24.360016, 49.01001, -24.360016, 717.4631, 130.03484, 0, 0, 0, 0, 813, 106, 50.700012, -25.199997, -50.700012, 25.199997, 732.8855, 161.06335, 0, 0, 0, 0, 644, 190.00002)
+}
+point_count = 5
+
+[sub_resource type="Resource" id="Resource_miils"]
+script = ExtResource("2_i3jan")
+svg_id = "pen-13"
+contour_name = "Leaf 13"
+point_ids = PackedStringArray("eflax", "i5xur", "cw5ou", "r2g2x", "hsyvy")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_6yb1u")
+closed = true
+fill = Color(0.23921569, 0.5254902, 0.44705883, 1)
+stroke = Color(1, 1, 1, 0)
+
+[sub_resource type="Curve2D" id="Curve2D_phsus"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, 679, 181, -51.039978, -0.86997986, 51.039978, 0.86997986, 765.5638, 163.47278, 0, 0, 0, 0, 855.00006, 184, 52.799927, 0.8999939, -52.799927, -0.8999939, 765.0295, 194.8182, 0, 0, 0, 0, 679, 181)
+}
+point_count = 5
+
+[sub_resource type="Resource" id="Resource_eha7p"]
+script = ExtResource("2_i3jan")
+svg_id = "pen-14"
+contour_name = "Leaf 14"
+point_ids = PackedStringArray("ekd3i", "klvhc", "rufwc", "08pfx", "sawij")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_phsus")
+closed = true
+fill = Color(0.07450981, 0.27450982, 0.29411766, 1)
+stroke = Color(1, 1, 1, 0)
+
+[sub_resource type="Curve2D" id="Curve2D_rrxr5"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, 581, 239, -46.400024, -2.6100159, 46.400024, 2.6100159, 660.18634, 229.4321, 0, 0, 0, 0, 741, 248.00003, 48, 2.6999817, -48, -2.6999817, 658.889, 252.49564, 0, 0, 0, 0, 581, 239)
+}
+point_count = 5
+
+[sub_resource type="Resource" id="Resource_3iu38"]
+script = ExtResource("2_i3jan")
+svg_id = "pen-15"
+contour_name = "Leaf 15"
+point_ids = PackedStringArray("cafv5", "v1lyu", "a8wtk", "1jr1j", "em64u")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_rrxr5")
+closed = true
+fill = Color(0.07058824, 0.26666668, 0.2901961, 1)
+stroke = Color(1, 1, 1, 0)
+
+[sub_resource type="Curve2D" id="Curve2D_rymu7"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, 628.00006, 253.00003, -47.559937, -14.5, 47.559937, 14.5, 713.90094, 259.32587, 0, 0, 0, 0, 792.00006, 303, 49.200012, 15, -49.200012, -15, 704.7585, 289.31317, 0, 0, 0, 0, 628.00006, 253.00003)
+}
+point_count = 5
+
+[sub_resource type="Resource" id="Resource_qctl7"]
+script = ExtResource("2_i3jan")
+svg_id = "pen-16"
+contour_name = "Leaf 16"
+point_ids = PackedStringArray("j5i0m", "5bmn4", "l71jo", "i810c", "syuuh")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_rymu7")
+closed = true
+fill = Color(0.12941177, 0.38431373, 0.34117648, 1)
+stroke = Color(1, 1, 1, 0)
+
+[sub_resource type="Curve2D" id="Curve2D_drmoe"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, 672, 278.00003, -35.090088, -32.48001, 35.090088, 32.48001, 745.555, 317.4687, 0, 0, 0, 0, 793, 390.00003, 36.299988, 33.600037, -36.299988, -33.600037, 722.01776, 342.8974, 0, 0, 0, 0, 672, 278.00003)
+}
+point_count = 5
+
+[sub_resource type="Resource" id="Resource_ursaw"]
+script = ExtResource("2_i3jan")
+svg_id = "pen-17"
+contour_name = "Leaf 17"
+point_ids = PackedStringArray("e0e8y", "xrkbs", "g3rrn", "46fnn", "nshtw")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_drmoe")
+closed = true
+fill = Color(0.047058824, 0.25882354, 0.2784314, 1)
+stroke = Color(1, 1, 1, 0)
+
+[sub_resource type="Curve2D" id="Curve2D_hutfg"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, 612, 248.00003, -22.330078, -42.630005, 22.330078, 42.630005, 664.7891, 312.14188, 0, 0, 0, 0, 689, 395.00003, 23.099976, 44.100006, -23.099976, -44.100006, 639.9416, 325.1573, 0, 0, 0, 0, 612, 248.00003)
+}
+point_count = 5
+
+[sub_resource type="Resource" id="Resource_uuw6d"]
+script = ExtResource("2_i3jan")
+svg_id = "pen-18"
+contour_name = "Leaf 18"
+point_ids = PackedStringArray("psuca", "egs5s", "2yn4e", "kqaqc", "6b4e8")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_hutfg")
+closed = true
+fill = Color(0.14117648, 0.4, 0.3647059, 1)
+stroke = Color(1, 1, 1, 0)
+
+[sub_resource type="Curve2D" id="Curve2D_uqw67"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, 542, 233, -7.540039, -41.47, 7.540039, 41.47, 569.49805, 300.38675, 0, 0, 0, 0, 568, 376, 7.800049, 42.900024, -7.800049, -42.900024, 545.14734, 304.81418, 0, 0, 0, 0, 542, 233)
+}
+point_count = 5
+
+[sub_resource type="Resource" id="Resource_5k5so"]
+script = ExtResource("2_i3jan")
+svg_id = "pen-19"
+contour_name = "Leaf 19"
+point_ids = PackedStringArray("73xc4", "3ijqu", "gmrim", "u0mjg", "u3ueq")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_uqw67")
+closed = true
+fill = Color(0.08235294, 0.26666668, 0.2901961, 1)
+stroke = Color(1, 1, 1, 0)
+
+[sub_resource type="Curve2D" id="Curve2D_huqok"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, 452, 259, 8.409973, -35.380005, -8.409973, 35.380005, 455.30206, 322.9427, 0, 0, 0, 0, 423, 381, -8.699982, 36.600037, 8.699982, -36.600037, 426.4072, 316.07428, 0, 0, 0, 0, 452, 259)
+}
+point_count = 5
+
+[sub_resource type="Resource" id="Resource_610g5"]
+script = ExtResource("2_i3jan")
+svg_id = "pen-20"
+contour_name = "Leaf 20"
+point_ids = PackedStringArray("wtms1", "ypse1", "uxn8h", "yaxe6", "qqme5")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_huqok")
+closed = true
+fill = Color(0.13333334, 0.3764706, 0.3137255, 1)
+stroke = Color(1, 1, 1, 0)
+
+[sub_resource type="Curve2D" id="Curve2D_ne1xc"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, 273.00003, 430.00003, 6.670044, -42.630005, -6.670044, 42.630005, 278.5257, 504.6579, 0, 0, 0, 0, 250.00003, 577, -6.8999634, 44.100006, 6.8999634, -44.100006, 250.81287, 500.3219, 0, 0, 0, 0, 273.00003, 430.00003)
+}
+point_count = 5
+
+[sub_resource type="Resource" id="Resource_cf2fi"]
+script = ExtResource("2_i3jan")
+svg_id = "pen-21"
+contour_name = "Leaf 21"
+point_ids = PackedStringArray("i80em", "1kkp3", "flyco", "3yija", "qpq78")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_ne1xc")
+closed = true
+fill = Color(0.18039216, 0.44313726, 0.39607844, 1)
+stroke = Color(1, 1, 1, 0)
+
+[sub_resource type="Curve2D" id="Curve2D_dgq01"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, 324.00003, 424, -8.700012, -39.440002, 8.700012, 39.440002, 357.254, 486.54724, 0, 0, 0, 0, 354.00003, 560, 9.0000305, 40.80002, -9.0000305, -40.80002, 326.63998, 493.30035, 0, 0, 0, 0, 324.00003, 424)
+}
+point_count = 5
+
+[sub_resource type="Resource" id="Resource_qbgrb"]
+script = ExtResource("2_i3jan")
+svg_id = "pen-22"
+contour_name = "Leaf 22"
+point_ids = PackedStringArray("p5jo6", "ia2mm", "alrqw", "m1xui", "ws1hc")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_dgq01")
+closed = true
+fill = Color(0.0627451, 0.27450982, 0.29803923, 1)
+stroke = Color(1, 1, 1, 0)
+
+[sub_resource type="Curve2D" id="Curve2D_ffovn"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, 377, 423, -22.620026, -43.20996, 22.620026, 43.20996, 432.053, 487.19812, 0, 0, 0, 0, 455.00006, 572, 23.399994, 44.700043, -23.399994, -44.700043, 404.27856, 501.7378, 0, 0, 0, 0, 377, 423)
+}
+point_count = 5
+
+[sub_resource type="Resource" id="Resource_h71iq"]
+script = ExtResource("2_i3jan")
+svg_id = "pen-23"
+contour_name = "Leaf 23"
+point_ids = PackedStringArray("46nwp", "txdy8", "kbwxl", "j07fn", "37hdd")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_ffovn")
+closed = true
+fill = Color(0.3254902, 0.5647059, 0.47058824, 1)
+stroke = Color(1, 1, 1, 0)
+
+[sub_resource type="Curve2D" id="Curve2D_5euuu"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, 441, 430.00003, -38.570007, -34.21997, 38.570007, 34.21997, 518.7796, 473.60748, 0, 0, 0, 0, 574, 548, 39.899963, 35.399994, -39.899963, -35.399994, 497.97375, 497.05817, 0, 0, 0, 0, 441, 430.00003)
+}
+point_count = 5
+
+[sub_resource type="Resource" id="Resource_fm4st"]
+script = ExtResource("2_i3jan")
+svg_id = "pen-24"
+contour_name = "Leaf 24"
+point_ids = PackedStringArray("uf5wp", "hjf8w", "73thq", "ula3f", "jvntn")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_5euuu")
+closed = true
+fill = Color(0.16470589, 0.39607844, 0.34901962, 1)
+stroke = Color(1, 1, 1, 0)
+
+[sub_resource type="Curve2D" id="Curve2D_peqbj"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, 505.00006, 446.00003, -52.48993, -6.089966, 52.48993, 6.089966, 596.1103, 435.42996, 0, 0, 0, 0, 686, 467, 54.299988, 6.299988, -54.299988, -6.299988, 592.1169, 469.84906, 0, 0, 0, 0, 505.00006, 446.00003)
+}
+point_count = 5
+
+[sub_resource type="Resource" id="Resource_emibv"]
+script = ExtResource("2_i3jan")
+svg_id = "pen-25"
+contour_name = "Leaf 25"
+point_ids = PackedStringArray("wx12x", "8sswc", "pbbqm", "x3i1o", "4w2fp")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_peqbj")
+closed = true
+fill = Color(0.07450981, 0.26666668, 0.2901961, 1)
+stroke = Color(1, 1, 1, 0)
+
+[sub_resource type="Curve2D" id="Curve2D_0gos7"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, 593.00006, 470.00003, -48.429993, -19.429993, 48.429993, 19.429993, 679.6706, 490.76483, 0, 0, 0, 0, 760.00006, 537, 50.099976, 20.100037, -50.099976, -20.100037, 671.68365, 510.67242, 0, 0, 0, 0, 593.00006, 470.00003)
+}
+point_count = 5
+
+[sub_resource type="Resource" id="Resource_axq1b"]
+script = ExtResource("2_i3jan")
+svg_id = "pen-26"
+contour_name = "Leaf 26"
+point_ids = PackedStringArray("bedy6", "10f0y", "jy3mr", "8q1ni", "jfpu8")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_0gos7")
+closed = true
+fill = Color(0.1882353, 0.40784314, 0.36862746, 1)
+stroke = Color(1, 1, 1, 0)
+
+[sub_resource type="Curve2D" id="Curve2D_srlmi"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, 234, 235, 31.619995, 33.66002, -31.619995, -33.66002, 185.31348, 187.55405, 0, 0, 0, 0, 148.44, 143.92001)
+}
+point_count = 3
+
+[sub_resource type="Resource" id="Resource_1ykpd"]
+script = ExtResource("2_i3jan")
+svg_id = "pen-1"
+contour_name = "Glint 2"
+line_style = {
+"end": {
+"cap": "taper",
+"curve": "smooth",
+"length": 67
+},
+"join": "round",
+"start": {
+"cap": "round"
+},
+"version": 1
+}
+point_ids = PackedStringArray("84n33", "mrv5x", "bkky4")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_srlmi")
+fill = Color(1, 1, 1, 0)
+stroke = Color(0.90588236, 0.7882353, 0.50980395, 1)
+width = 2.4
+metadata/_atelier_pen_close = {
+"fill": Color(0.9411765, 0.5764706, 0.3254902, 1)
+}
+
+[sub_resource type="Curve2D" id="Curve2D_qgnkt"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, 339.00003, 284, 26.52002, 54.740005, -26.52002, -54.740005, 297.3002, 204.808, 0, 0, 0, 0, 267.24002, 135.88)
+}
+point_count = 3
+
+[sub_resource type="Resource" id="Resource_alst5"]
+script = ExtResource("2_i3jan")
+svg_id = "pen-2"
+contour_name = "Glint 4"
+line_style = {
+"end": {
+"cap": "taper",
+"curve": "smooth",
+"length": 67
+},
+"join": "round",
+"start": {
+"cap": "round"
+},
+"version": 1
+}
+point_ids = PackedStringArray("hvjaw", "7sd5n", "kouug")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_qgnkt")
+fill = Color(1, 1, 1, 0)
+stroke = Color(0.90588236, 0.7882353, 0.50980395, 1)
+width = 2.4
+metadata/_atelier_pen_close = {
+"fill": Color(0.9411765, 0.5764706, 0.3254902, 1)
+}
+
+[sub_resource type="Curve2D" id="Curve2D_t4yld"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, 347, 252, -36.72, 48.960007, 36.72, -48.960007, 398.6, 178.2, 0, 0, 0, 0, 446.36, 119.520004)
+}
+point_count = 3
+
+[sub_resource type="Resource" id="Resource_m4rw7"]
+script = ExtResource("2_i3jan")
+svg_id = "pen-3"
+contour_name = "Glint 7"
+line_style = {
+"end": {
+"cap": "taper",
+"curve": "smooth",
+"length": 67
+},
+"join": "round",
+"start": {
+"cap": "round"
+},
+"version": 1
+}
+point_ids = PackedStringArray("di448", "al2so", "b0yan")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_t4yld")
+fill = Color(1, 1, 1, 0)
+stroke = Color(0.90588236, 0.7882353, 0.50980395, 1)
+width = 2.4
+metadata/_atelier_pen_close = {
+"fill": Color(0.9411765, 0.5764706, 0.3254902, 1)
+}
+
+[sub_resource type="Curve2D" id="Curve2D_jd136"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, 508, 236, -44.200012, 55.420013, 44.200012, -55.420013, 570.6546, 152.62944, 0, 0, 0, 0, 627.6, 86.03999)
+}
+point_count = 3
+
+[sub_resource type="Resource" id="Resource_rhyxi"]
+script = ExtResource("2_i3jan")
+svg_id = "pen-4"
+contour_name = "Glint 10"
+line_style = {
+"end": {
+"cap": "taper",
+"curve": "smooth",
+"length": 67
+},
+"join": "round",
+"start": {
+"cap": "round"
+},
+"version": 1
+}
+point_ids = PackedStringArray("3b2rh", "iklbn", "et4pe")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_jd136")
+fill = Color(1, 1, 1, 0)
+stroke = Color(0.90588236, 0.7882353, 0.50980395, 1)
+width = 2.4
+metadata/_atelier_pen_close = {
+"fill": Color(0.9411765, 0.5764706, 0.3254902, 1)
+}
+
+[sub_resource type="Curve2D" id="Curve2D_nho1a"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, 594, 208.00002, -42.159973, 43.180008, 42.159973, -43.180008, 653.85345, 142.4042, 0, 0, 0, 0, 708.08, 91.16)
+}
+point_count = 3
+
+[sub_resource type="Resource" id="Resource_nb2ef"]
+script = ExtResource("2_i3jan")
+svg_id = "pen-5"
+contour_name = "Glint 11"
+line_style = {
+"end": {
+"cap": "taper",
+"curve": "smooth",
+"length": 67
+},
+"join": "round",
+"start": {
+"cap": "round"
+},
+"version": 1
+}
+point_ids = PackedStringArray("vn3m0", "ptio8", "qhm8a")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_nho1a")
+fill = Color(1, 1, 1, 0)
+stroke = Color(0.90588236, 0.7882353, 0.50980395, 1)
+width = 2.4
+metadata/_atelier_pen_close = {
+"fill": Color(0.9411765, 0.5764706, 0.3254902, 1)
+}
+
+[sub_resource type="Curve2D" id="Curve2D_50c0n"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, 679, 181, -59.840027, -1.019989, 59.840027, 1.019989, 767.05115, 179.50046, 0, 0, 0, 0, 840.92, 183.76)
+}
+point_count = 3
+
+[sub_resource type="Resource" id="Resource_o8mua"]
+script = ExtResource("2_i3jan")
+svg_id = "pen-6"
+contour_name = "Glint 13"
+line_style = {
+"end": {
+"cap": "taper",
+"curve": "smooth",
+"length": 67
+},
+"join": "round",
+"start": {
+"cap": "round"
+},
+"version": 1
+}
+point_ids = PackedStringArray("s56gw", "dsqm5", "a0ogv")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_50c0n")
+fill = Color(1, 1, 1, 0)
+stroke = Color(0.90588236, 0.7882353, 0.50980395, 1)
+width = 2.4
+metadata/_atelier_pen_close = {
+"fill": Color(0.9411765, 0.5764706, 0.3254902, 1)
+}
+
+[sub_resource type="Curve2D" id="Curve2D_2p7ug"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, 672, 278.00003, -41.139954, -38.079987, 41.139954, 38.079987, 734.5379, 331.79837, 0, 0, 0, 0, 783.32, 381.04004)
+}
+point_count = 3
+
+[sub_resource type="Resource" id="Resource_fopw5"]
+script = ExtResource("2_i3jan")
+svg_id = "pen-7"
+contour_name = "Glint 16"
+line_style = {
+"end": {
+"cap": "taper",
+"curve": "smooth",
+"length": 67
+},
+"join": "round",
+"start": {
+"cap": "round"
+},
+"version": 1
+}
+point_ids = PackedStringArray("3sykd", "gi1bw", "rr0jp")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_2p7ug")
+fill = Color(1, 1, 1, 0)
+stroke = Color(0.90588236, 0.7882353, 0.50980395, 1)
+width = 2.4
+metadata/_atelier_pen_close = {
+"fill": Color(0.9411765, 0.5764706, 0.3254902, 1)
+}
+
+[sub_resource type="Curve2D" id="Curve2D_uxfnd"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, 452, 259, 9.859985, -41.48004, -9.859985, 41.48004, 440.4187, 320.6938, 0, 0, 0, 0, 425.32004, 371.24002)
+}
+point_count = 3
+
+[sub_resource type="Resource" id="Resource_xdude"]
+script = ExtResource("2_i3jan")
+svg_id = "pen-8"
+contour_name = "Glint 19"
+line_style = {
+"end": {
+"cap": "taper",
+"curve": "smooth",
+"length": 67
+},
+"join": "round",
+"start": {
+"cap": "round"
+},
+"version": 1
+}
+point_ids = PackedStringArray("3d2le", "3hump", "8hs36")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_uxfnd")
+fill = Color(1, 1, 1, 0)
+stroke = Color(0.90588236, 0.7882353, 0.50980395, 1)
+width = 2.4
+metadata/_atelier_pen_close = {
+"fill": Color(0.9411765, 0.5764706, 0.3254902, 1)
+}
+
+[sub_resource type="Curve2D" id="Curve2D_q2x84"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, 324.00003, 424, -10.200012, -46.23999, 10.200012, 46.23999, 341.9296, 491.35376, 0, 0, 0, 0, 351.60004, 549.12006)
+}
+point_count = 3
+
+[sub_resource type="Resource" id="Resource_xj5ru"]
+script = ExtResource("2_i3jan")
+svg_id = "pen-9"
+contour_name = "Glint 21"
+line_style = {
+"end": {
+"cap": "taper",
+"curve": "smooth",
+"length": 67
+},
+"join": "round",
+"start": {
+"cap": "round"
+},
+"version": 1
+}
+point_ids = PackedStringArray("xuh3n", "534iu", "h0vub")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_q2x84")
+fill = Color(1, 1, 1, 0)
+stroke = Color(0.90588236, 0.7882353, 0.50980395, 1)
+width = 2.4
+metadata/_atelier_pen_close = {
+"fill": Color(0.9411765, 0.5764706, 0.3254902, 1)
+}
+
+[sub_resource type="Curve2D" id="Curve2D_rnwk8"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, 505.00006, 446.00003, -61.539978, -7.1400146, 61.539978, 7.1400146, 595.84576, 453.52, 0, 0, 0, 0, 671.52, 465.32)
+}
+point_count = 3
+
+[sub_resource type="Resource" id="Resource_o8ctl"]
+script = ExtResource("2_i3jan")
+svg_id = "pen-10"
+contour_name = "Glint 24"
+line_style = {
+"end": {
+"cap": "taper",
+"curve": "smooth",
+"length": 67
+},
+"join": "round",
+"start": {
+"cap": "round"
+},
+"version": 1
+}
+point_ids = PackedStringArray("m24xw", "2pdg6", "qlqt8")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_rnwk8")
+fill = Color(1, 1, 1, 0)
+stroke = Color(0.90588236, 0.7882353, 0.50980395, 1)
+width = 2.4
+metadata/_atelier_pen_close = {
+"fill": Color(0.9411765, 0.5764706, 0.3254902, 1)
+}
+
+[sub_resource type="Curve2D" id="Curve2D_httvt"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, 643.00006, 490, -43.00006, -10, 43.00006, 10, 714, 509, 0, 0, 0, 0, 836, 474)
+}
+point_count = 3
+
+[sub_resource type="Resource" id="Resource_ww2ou"]
+script = ExtResource("2_i3jan")
+svg_id = "pen-1"
+contour_name = "Elastic"
+line_style = {
+"end": {
+"cap": "taper",
+"curve": "smooth",
+"length": 77
+},
+"join": "round",
+"start": {
+"cap": "round"
+},
+"version": 1
+}
+point_ids = PackedStringArray("r5j64", "83ktb", "mrvn4")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_httvt")
+fill = Color(1, 1, 1, 0)
+stroke = Color(0.70980394, 0.27058825, 0.21176471, 1)
+width = 6.0
+metadata/_atelier_pen_close = {
+"fill": Color(0.9411765, 0.5764706, 0.3254902, 1)
+}
+
+[sub_resource type="Curve2D" id="Curve2D_dpmsm"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, 800.00006, 466.00003, -26.680054, 18.559967, 26.680054, -18.559967, 835.37195, 420.68463, 0, 0, 0, 0, 892.00006, 402, 27.599976, -19.200043, -27.599976, 19.200043, 851.3903, 443.71103, 0, 0, 0, 0, 800.00006, 466.00003)
+}
+point_count = 5
+
+[sub_resource type="Resource" id="Resource_mt2or"]
+script = ExtResource("2_i3jan")
+svg_id = "pen-2"
+contour_name = "Soft leaf"
+point_ids = PackedStringArray("ew4po", "xy434", "o0edb", "8a4pl", "7xygg")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_dpmsm")
+closed = true
+fill = Color(0.73333335, 0.3137255, 0.21176471, 1)
+stroke = Color(1, 1, 1, 0)
+
+[sub_resource type="Curve2D" id="Curve2D_3u6oy"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, 822.00006, 450.00003, 0, 0, 0, 0, 878, 413)
+}
+point_count = 2
+
+[sub_resource type="Resource" id="Resource_5xkc0"]
+script = ExtResource("2_i3jan")
+svg_id = "pen-3"
+contour_name = "Plain"
+line_style = {
+"end": {
+"cap": "taper",
+"curve": "smooth",
+"length": 36
+},
+"join": "round",
+"start": {
+"cap": "round"
+},
+"version": 1
+}
+point_ids = PackedStringArray("kyw37", "7r0ce")
+layers = PackedStringArray("Pen")
+curve = SubResource("Curve2D_3u6oy")
+fill = Color(1, 1, 1, 0)
+stroke = Color(1, 0.8745098, 0.6039216, 1)
+width = 2.0
+metadata/_atelier_pen_close = {
+"fill": Color(0.9411765, 0.5764706, 0.3254902, 1)
+}
+
+[node name="Workshop" type="Node2D" unique_id=929549372]
+
+[node name="Figure" type="Node2D" parent="." unique_id=1149283844]
+metadata/atelier_group = true
+
+[node name="Skeleton2D" type="Skeleton2D" parent="Figure" unique_id=1575259837]
+
+[node name="Bone_1" type="Bone2D" parent="Figure/Skeleton2D" unique_id=487532172]
+position = Vector2(96.99999, 591)
+rotation = -0.81184685
+rest = Transform2D(0.6881596, -0.72555935, 0.72555935, 0.6881596, 96.99999, 591)
+auto_calculate_length_and_angle = false
+length = 267.3799
+bone_angle = 0.0
+metadata/title = "Кость 1"
+
+[node name="Bone_2" type="Bone2D" parent="Figure/Skeleton2D/Bone_1" unique_id=33441781]
+position = Vector2(267.3799, 0)
+rotation = 0.1406
+rest = Transform2D(0.9901321, 0.14013721, -0.14013721, 0.9901321, 267.3799, 0)
+auto_calculate_length_and_angle = false
+length = 223.48598
+bone_angle = 0.0
+metadata/title = "Кость 2"
+
+[node name="Paper" type="Node2D" parent="Figure" unique_id=1786857681]
+script = ExtResource("1_ldak7")
+document = {
+&"bindings": {},
+&"missing": PackedStringArray(),
+"shapes": [SubResource("Resource_ggm5i")],
+&"source": ""
+}
+metadata/artwork = true
+
+[node name="Sun" type="Node2D" parent="Figure" unique_id=368246273]
+script = ExtResource("1_ldak7")
+document = {
+&"bindings": {},
+&"missing": PackedStringArray(),
+"shapes": [SubResource("Resource_ng7y0")],
+&"source": ""
+}
+metadata/artwork = true
+
+[node name="Breeze" type="Node2D" parent="Figure" unique_id=544548001 node_paths=PackedStringArray("patch_mask", "patch_masks")]
+script = ExtResource("1_ldak7")
+patch_mask = NodePath("../Sun")
+patch_masks = [NodePath("../Sun")]
+patch_rule = {
+&"additional": [{
+"closed": false,
+"count": 3,
+"enabled": true,
+"end": {
+"alpha": true,
+"cap": "taper",
+"curve": "smooth",
+"length": 26.0
+},
+&"id": "gl77r",
+"mask": "pen-1",
+&"order": 1,
+"source": "pen-2",
+"spans": [Vector3(0, 2, 1)],
+"start": {
+"alpha": true,
+"cap": "taper",
+"curve": "smooth",
+"length": 26.0
+}
+}],
+"closed": false,
+"count": 3,
+"enabled": true,
+"end": {
+"alpha": true,
+"cap": "taper",
+"curve": "smooth",
+"length": 26.0
+},
+&"id": "vmb7m",
+"mask": "pen-1",
+&"order": 0,
+"source": "pen-1",
+"spans": [Vector3(0, 2, 1)],
+"start": {
+"alpha": true,
+"cap": "taper",
+"curve": "smooth",
+"length": 26.0
+}
+}
+document = {
+&"bindings": {},
+&"missing": PackedStringArray(),
+"shapes": [SubResource("Resource_frkcb"), SubResource("Resource_hyi4q")],
+&"source": ""
+}
+metadata/artwork = true
+
+[node name="Willow" type="Node2D" parent="Figure" unique_id=1495667053 node_paths=PackedStringArray("driver")]
+script = ExtResource("1_ldak7")
+parameters = {
+"wind-axis": {
+&"line_keys": {
+"pen-1": {
+100000: {
+"fill": Color(1, 1, 1, 0),
+"fill_gradient": null,
+"ink_visible": true,
+"line_style": {
+"end": {
+"cap": "taper",
+"curve": "smooth",
+"length": 120
+},
+"join": "round",
+&"profile": [{
+"alpha": 1.0,
+"anchor": "dylcj",
+"id": "Trunk0",
+"left": 1.45,
+"right": 1.06,
+"u": 0.0
+}, {
+"alpha": 0.36,
+"anchor": "ixl4n",
+"id": "Trunk1",
+"left": 1.55,
+"right": 0.72,
+"u": 0.0
+}, {
+"alpha": 1.0,
+"anchor": "x2iko",
+"id": "Trunk2",
+"left": 0.44,
+"right": 0.44,
+"u": 0.0
+}],
+"start": {
+"cap": "round"
+},
+"version": 1
+},
+"stroke": Color(0.15294118, 0.4862745, 0.4117647, 1),
+"stroke_gradient": null,
+"width": 31.0,
+"width_profile": {}
+}
+}
+},
+"title": "Wind",
+"tracks": {
+"pen-1": {
+100000: PackedVector2Array(0, 0, 0, 0, 0, 0, 37, 23)
+}
+}
+}
+}
+branch_rules = [{
+"anchor": "ixl4n",
+"end": "1ewks",
+"id": "yjeri",
+&"length": 25.0,
+"limb": "pen-2",
+&"match_width": true,
+"merge": false,
+"stem": "pen-1"
+}]
+document = {
+&"bindings": {},
+&"missing": PackedStringArray(),
+"shapes": [SubResource("Resource_vn6cd"), SubResource("Resource_66amg"), SubResource("Resource_043kp"), SubResource("Resource_7e323"), SubResource("Resource_j4m8y")],
+&"source": ""
+}
+driver = NodePath("../Skeleton2D/Bone_1/Bone_2")
+metadata/artwork = true
+
+[node name="Canopy" type="Node2D" parent="Figure" unique_id=1335332793 node_paths=PackedStringArray("driver")]
+script = ExtResource("1_ldak7")
+document = {
+&"bindings": {},
+&"missing": PackedStringArray(),
+"shapes": [SubResource("Resource_m1774"), SubResource("Resource_j6rj3"), SubResource("Resource_bn0lx"), SubResource("Resource_5shfk"), SubResource("Resource_g67yo"), SubResource("Resource_e4261"), SubResource("Resource_83o4t"), SubResource("Resource_ttgo1"), SubResource("Resource_ew81n"), SubResource("Resource_3tqk4"), SubResource("Resource_e535u"), SubResource("Resource_xikm7"), SubResource("Resource_miils"), SubResource("Resource_eha7p"), SubResource("Resource_3iu38"), SubResource("Resource_qctl7"), SubResource("Resource_ursaw"), SubResource("Resource_uuw6d"), SubResource("Resource_5k5so"), SubResource("Resource_610g5"), SubResource("Resource_cf2fi"), SubResource("Resource_qbgrb"), SubResource("Resource_h71iq"), SubResource("Resource_fm4st"), SubResource("Resource_emibv"), SubResource("Resource_axq1b")],
+&"source": ""
+}
+driver = NodePath("../Skeleton2D/Bone_1/Bone_2")
+metadata/artwork = true
+
+[node name="Veins" type="Node2D" parent="Figure" unique_id=494952333 node_paths=PackedStringArray("driver")]
+script = ExtResource("1_ldak7")
+document = {
+&"bindings": {},
+&"missing": PackedStringArray(),
+"shapes": [SubResource("Resource_1ykpd"), SubResource("Resource_alst5"), SubResource("Resource_m4rw7"), SubResource("Resource_rhyxi"), SubResource("Resource_nb2ef"), SubResource("Resource_o8mua"), SubResource("Resource_fopw5"), SubResource("Resource_xdude"), SubResource("Resource_xj5ru"), SubResource("Resource_o8ctl")],
+&"source": ""
+}
+driver = NodePath("../Skeleton2D/Bone_1/Bone_2")
+metadata/artwork = true
+
+[node name="Silk" type="Node2D" parent="Figure" unique_id=667361716]
+script = ExtResource("1_ldak7")
+soft_settings = {
+"pen-1": {
+"area": 0.98,
+"damping": 4.0,
+"elastic": 0.84,
+"enabled": true,
+"gravity": 0.0
+},
+"pen-2": {
+"area": 0.6,
+"damping": 9.0,
+"elastic": 0.35000000000000003,
+"enabled": true,
+"gravity": 0.0
+}
+}
+effects = {
+"line_physics": {
+"pen-1": {
+"arc": PackedFloat32Array(0, 2.940558, 5.881116, 8.821673, 11.762232, 14.702789, 17.643347, 20.583904, 23.524464, 26.465021, 29.405579, 32.346138, 35.286694, 38.227253, 41.16781, 44.108368, 47.048927, 49.989483, 52.930042, 55.870598, 58.811157, 61.751717, 64.692276, 67.63283, 70.57339, 73.51395, 76.44732, 79.38069, 82.31407, 85.247444, 88.18082, 91.11419, 94.04756, 96.980934, 99.914314, 102.84769, 105.78106, 108.71443, 111.647804, 114.581184, 117.51456, 120.44793, 123.3813, 126.314674, 129.24805, 132.18143, 135.11479, 138.04817, 140.98155, 143.91492, 146.8483, 149.78166, 152.71504, 155.64842, 158.58179, 161.51517, 164.44853, 167.38191, 170.31528, 173.24866, 176.18204, 179.1154, 182.04878, 184.98215, 187.91553, 190.8489, 193.78227, 196.71565, 199.64902, 202.5824),
+"closed": false,
+"count": 3,
+"knots": PackedFloat32Array(0, 0.04, 0.08, 0.12, 0.16, 0.2, 0.24, 0.28, 0.32, 0.36, 0.4, 0.44, 0.48, 0.52, 0.56, 0.6, 0.64, 0.68, 0.72, 0.76, 0.8, 0.84, 0.88, 0.92, 0.96, 1, 1.0227273, 1.0454545, 1.0681819, 1.0909091, 1.1136364, 1.1363636, 1.1590909, 1.1818181, 1.2045455, 1.2272727, 1.25, 1.2727273, 1.2954545, 1.3181819, 1.3409091, 1.3636364, 1.3863636, 1.4090909, 1.4318181, 1.4545455, 1.4772727, 1.5, 1.5227273, 1.5454545, 1.5681819, 1.5909091, 1.6136364, 1.6363636, 1.6590909, 1.6818181, 1.7045455, 1.7272727, 1.75, 1.7727273, 1.7954545, 1.8181819, 1.8409091, 1.8636364, 1.8863636, 1.9090909, 1.9318181, 1.9545455, 1.9772727, 2),
+"pins": {
+0: true
+},
+"shape": "pen-1",
+"starts": PackedInt32Array(0, 25, 69),
+"weights": PackedFloat32Array(1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1)
+}
+},
+"line_split": {
+"pen-1": true
+}
+}
+document = {
+&"bindings": {},
+&"missing": PackedStringArray(),
+"shapes": [SubResource("Resource_ww2ou"), SubResource("Resource_mt2or"), SubResource("Resource_5xkc0")],
+&"source": ""
+}
+metadata/artwork = true
+
+[node name="Wind" type="Node" parent="Figure" unique_id=598672693]
+script = ExtResource("4_io03c")
+parameter_title = "Wind"
+domain = [0.0, 0.0, 100.0]
+metadata/atelier_bone_id = "wind-axis"
+
+[node name="AtelierMotion" type="Node" parent="Figure" unique_id=2142337484]
+process_priority = -1
+script = ExtResource("5_g8xpf")
+clips = {
+"Willow": {
+"actions": {
+"Gust": {
+"end": 3.0,
+"hi": 1.0,
+"links": ["node:Wind:parameter"],
+"lo": 0.0,
+"start": 0.0
+}
+},
+"channels": [{
+"keys": {
+0.0: 0.0,
+1.5: 100.0,
+3.0: 0.0
+},
+"kind": "parameter",
+"label": "Wind",
+"path": "Wind"
+}],
+"duration": 3.0,
+"fps": 24.0,
+"frames": 72,
+"tracks": {}
+}
+}
+autoplay = "Willow"

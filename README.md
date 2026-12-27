@@ -1,6 +1,16 @@
 # Atelier 2D for Godot
 
-**[Download the Edit preview · ZIP](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/archive/refs/heads/development/edit.zip)** · [Changes and known issues](docs/edit-preview.md) · [Что сделано и что осталось](docs/edit-preview.md#что-изменилось) · [Русский](#русский)
+**[Download the current Edit preview](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/archive/refs/heads/development/edit.zip)** · [Инструкция и изменения](docs/willow.md) · [Quick start](docs/willow.md#quick-start-in-english) · [Русский](#русский)
+
+## Willow and Wave · Godot 4.7.2
+
+Import the extracted `project.godot`. Open [Willow](examples/Willow/Studio.tscn) and press **F6**. Pull the red thread or the leaf edge, then press **F8** to return to Edit. **F5** runs Mole in this project.
+
+- Try variable stroke width and opacity, T/Y joins, AutoPatch masks and Wind animation in [Willow](docs/willow.md).
+- Switch a soft contour, seam or Warp between a single [Whole path value](docs/temperature-b2.md) and its local brush map without losing pins.
+- Open [Wave](examples/Wave/Pair.tscn) and press **F6**. Play **surge** and move **X** or **Y** to control one of two independent instances.
+
+[Windows checks and limitations](docs/windows-acceptance.md) · [Earlier Sprout preview](docs/edit-preview.md) · [Artist guide](docs/README.md)
 
 ## Try Sprout in Godot 4.7.2
 
@@ -10,7 +20,7 @@ Extract the preview, import `project.godot`, open [examples/Sprout/Studio.tscn](
 | --- | --- |
 | ![Sprout at rest](docs/screenshots/sprout-rest.jpg) | ![Sprout in motion](docs/screenshots/sprout-turn.jpg) |
 
-The tool strip stays available across Edit modes. Opening Motion now keeps the artwork in place. The track panel can still scroll sideways and hide its labels. The [preview notes](docs/edit-preview.md) describe the checks, workarounds and limits of Bézier Warp, Surface Ink and animation export.
+The tool strip stays available across Edit modes. Opening Motion now keeps the artwork in place. The transport header now wraps and the clock labels stay in place during time zoom. Very narrow docks may still require scrolling. The [preview notes](docs/edit-preview.md) describe the checks, workarounds and limits of Bézier Warp, Surface Ink and animation export.
 
 ## Earlier Beta 2 downloads
 
@@ -76,11 +86,17 @@ Use **Save Scene As…** before editing a sample. The Tie stripe can fall back t
 
 ## Русский
 
-**[Скачать текущую сборку Edit](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/archive/refs/heads/development/edit.zip)** · [Что сделано, что проверено и что осталось](docs/edit-preview.md#что-изменилось)
+**[Скачать текущую сборку Edit](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/archive/refs/heads/development/edit.zip)** · [Запуск и изменения](docs/willow.md) · [Проверки на Windows](docs/windows-acceptance.md)
+
+Импортируйте `project.godot` в Godot 4.7.2. Откройте [иву](examples/Willow/Studio.tscn) и нажмите **F6**. Потяните красную нить. Нажмите **F8**, чтобы вернуться в Edit. В этом проекте **F5** запускает Mole.
+
+В [Willow](docs/live-ink.md) можно менять ширину и прозрачность линии, настраивать маски и швы, двигать ветви параметром Wind. [Весь контур](docs/temperature-b2.md) задаёт общую температуру с сохранением локальной раскраски. В [Wave](docs/q09-wave.md) два экземпляра одного рисунка позволяют сравнить анимацию с исходной позой.
+
+### Пример Sprout
 
 Распакуйте архив, импортируйте `project.godot`, откройте [пример с цветком](examples/Sprout/README.md#цветок-от-рисунка-до-запуска) в `examples/Sprout/Studio.tscn` и нажмите **F6**. На кадре **31** цветок наклоняет голову и моргает, а лист становится овальным. К кадру **62** возвращается исходная поза. В учебной копии Sprout этот же пример запускается по **F5**.
 
-После исправления рисунок остаётся на месте при открытии Motion. Горизонтальная прокрутка самой панели всё ещё может скрыть названия дорожек. Обходные пути и ограничения перечислены в [описании сборки](docs/edit-preview.md).
+После исправления рисунок остаётся на месте при открытии Motion. Кнопки клипа переносятся по ширине панели. В очень узком окне дополнительные настройки могут требовать прокрутки. Обходные пути и ограничения перечислены в [описании сборки](docs/edit-preview.md).
 
 ### Предыдущая бета
 

@@ -1,0 +1,10 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" uid="uid://dynqai5mael2d" path="res://addons/atelier/runtime/actor.gd" id="1_ls3yk"]
+[ext_resource type="PackedScene" path="res://examples/Wave/Figure.tscn" id="2_ujvlu"]
+
+[node name="Actor" type="Node2D" unique_id=934423885]
+script = ExtResource("1_ls3yk")
+clip_name = "Tide"
+
+[node name="Figure" type="Node2D" parent="." unique_id=959560895 instance=ExtResource("2_ujvlu")]

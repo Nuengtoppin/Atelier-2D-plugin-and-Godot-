@@ -21,7 +21,9 @@ class Edge:
 	func at(y:float)->float:
 		return a.x+(y-a.y)*slope
 
-static func tessellate(paths:Array,even_odd:bool)->Dictionary:
+# Some callers have a lower budget for per-vertex shading. Stop when
+# exceeding their limit is certain, without returning partial geometry.
+static func tessellate(paths:Array,even_odd:bool,vertex_limit:int=-1)->Dictionary:
 	var edges:Array[Edge]=[]
 	var levels={}
 	var points=PackedVector2Array()
@@ -29,6 +31,7 @@ static func tessellate(paths:Array,even_odd:bool)->Dictionary:
 	for path in paths:
 		if path.size()<3:continue
 		if points.size()+path.size()>MAX_EDGES:return {}
+		if vertex_limit>=0 and points.size()+path.size()>vertex_limit:return {}
 		var outline=PackedInt32Array()
 		for i in path.size():
 			var p:Vector2=path[i-1]
@@ -62,12 +65,14 @@ static func tessellate(paths:Array,even_odd:bool)->Dictionary:
 		var cuts=[low,high]
 		budget-=active.size()*active.size()
 		if budget<0:return {}
+		# Each edge has one fixed x at this slab's lower boundary.
+		for edge in active:edge.x=edge.at(low)
 		for j in active.size():
-			var left=active[j]
+			var left:=active[j]
 			for k in j:
-				var right=active[k]
+				var right:=active[k]
 				if left.slope==right.slope:continue
-				var crossing=low+(right.at(low)-left.at(low))/(left.slope-right.slope)
+				var crossing:=low+(right.x-left.x)/(left.slope-right.slope)
 				if crossing>low and crossing<high:cuts.append(crossing)
 		budget-=cuts.size()*active.size()
 		if budget<0:return {}
@@ -85,7 +90,7 @@ static func tessellate(paths:Array,even_odd:bool)->Dictionary:
 				winding=(1-winding) if even_odd else winding+edge.winding
 				if winding!=0 or start.x==edge.x:continue
 				var n=points.size()
-				if n>=MAX_VERTICES:return {}
+				if n>=MAX_VERTICES or (vertex_limit>=0 and n+4>vertex_limit):return {}
 				points.append(Vector2(start.at(y0),y0))
 				points.append(Vector2(edge.at(y0),y0))
 				points.append(Vector2(edge.at(y1),y1))

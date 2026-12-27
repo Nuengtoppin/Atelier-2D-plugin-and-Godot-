@@ -2,7 +2,9 @@
 
 [Русский](#что-изменилось) · [Try Sprout](../examples/Sprout/README.md) · [Artist guide](README.md)
 
-This page describes the **development/edit** branch after [3f9de44](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/tree/3f9de4445a0d90d6b0433c6c61e90a2b899a22cc). The published Beta 2 archives still contain the earlier version.
+**[Current preview · Willow and Wave](willow.md)** · [Инструкция и изменения](willow.md#что-добавили)
+
+This page describes the earlier Sprout preview on **development/edit** after [3f9de44](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/tree/3f9de4445a0d90d6b0433c6c61e90a2b899a22cc). The published Beta 2 archives still contain the earlier version.
 
 ## What you can try
 

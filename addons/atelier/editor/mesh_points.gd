@@ -3,6 +3,7 @@ extends RefCounted
 const L10n = preload("localization.gd")
 const Giz=preload("gizmos.gd")
 
+const ExactWeights=preload("vertex_weights.gd")
 const Silhouette=preload("silhouette.gd")
 var button=Button.new()
 var drag=-1
@@ -41,6 +42,9 @@ func commit(w,mesh,data,title):
 	w.host.redraw_atelier()
 
 func erase(w,idx):
+	if ExactWeights.pinned(w.target.skin_data,idx):
+		w.hint.text=L10n.pair("Снимите защиту весов перед удалением вершины.","Unprotect weights before deleting this vertex.")
+		return
 	var data=w.target.skin_data.duplicate(true)
 	var mesh=Silhouette.new()
 	mesh.read(data)
@@ -116,7 +120,10 @@ func move(w,idx,delta):
 		basis=Transform2D(m.transforms[0].x.lerp(x,m.safety),m.transforms[0].y.lerp(y,m.safety),Vector2.ZERO)
 	var xf=w.xf()*basis
 	if absf(xf.determinant())<0.000001:return
+	var pinned=ExactWeights.pinned(data,idx)
+	if pinned:data.protected_weights.erase(mesh.vertices[idx])
 	mesh.vertices[idx]+=xf.affine_inverse().basis_xform(delta)
+	if pinned:data.protected_weights[mesh.vertices[idx]]=true
 	commit(w,mesh,data,L10n.t("Переместить вершину"))
 
 func input(w,e):

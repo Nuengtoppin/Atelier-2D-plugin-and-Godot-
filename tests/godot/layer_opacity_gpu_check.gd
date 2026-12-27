@@ -103,5 +103,12 @@ func run():
 	assert(art.position==Vector2(16,8))
 	assert(native.get_texture().get_image().get_pixel(12,25).a==0.0)
 	print("PASS rigid bone moves Image and rendered texture")
+	# This isolated renderer uses an unmounted EditCanvas, so its normal
+	# UI parents never claim the four controls created by the constructor.
+	for control in [preview.canvas.view_menu,preview.canvas.frame_options,preview.canvas.inherited_frame,preview.canvas.area_trace_overlay]:
+		if not control.get_parent():control.free()
 	preview.canvas.free()
+	for view in [edit,native,composite]:view.queue_free()
+	await process_frame
+	await RenderingServer.frame_post_draw
 	quit()

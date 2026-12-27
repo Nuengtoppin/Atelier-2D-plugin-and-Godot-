@@ -36,7 +36,7 @@ static func plan(g,bounds,proportional):
 		var data=art.parameters.duplicate(true)
 		var entry=data[g.token]
 		if entry.get("xy_corners",{}):return {}
-		var tables=entry.tracks.values()+entry.get("bezier",{}).values()+entry.get("cubic_keys",{}).values()
+		var tables=entry.tracks.values()+entry.get("line_keys",{}).values()+entry.get("bezier",{}).values()+entry.get("cubic_keys",{}).values()+entry.get("bezier_centers",{}).values()
 		for channel in entry.get("channels",{}).values():tables.append(channel.samples)
 		for table in tables:
 			var result={}

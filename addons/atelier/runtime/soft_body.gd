@@ -125,6 +125,9 @@ func prepare(art,s,path,marks,settings):
 # Use raw painted temperatures, never the falloff around a pin or seam.
 func find_rods(m:Dictionary):
 	if closed:return
+	if m.get("whole_path",false):
+		if m.path_value<=COLD and coordinates.size()>=2:rods.append(Vector2i(0,coordinates.size()-1))
+		return
 	var first=-1
 	var i=0
 	for j in coordinates.size():
@@ -185,6 +188,35 @@ func offset(t):
 	var next=(b+1)%p.size() if closed else mini(p.size()-1,b+1)
 	return (p[a]-rest[a]).cubic_interpolate(p[b]-rest[b],p[left]-rest[left],p[next]-rest[next],u)
 
+# A valid particle loop can still fold at a sharp tip when the cubic
+# displacement is sampled between particles. Keep all material samples
+# and the grab. Rendering must not change the ongoing simulation.
+func safe_boundary(path,marks):
+	var base=Heat.expand(path,marks,material,Vector2.ZERO,-1,[])
+	if p.size()<3 or base.path.size()<4:return base
+	var linear=base.path.duplicate()
+	var edges=PackedVector2Array()
+	edges.resize(linear.size())
+	var right=1
+	for i in linear.size()-1:
+		var t=base.marks[i]
+		while right<coordinates.size() and coordinates[right]<t:right+=1
+		var a=right-1
+		var b=right%p.size()
+		var upper=coordinates[b] if b else end
+		var u=clampf((t-coordinates[a])/maxf(0.000001,upper-coordinates[a]),0.0,1.0)
+		# Prefer the drawn curvature with linearly interpolated offsets.
+		linear[i]+=(p[a]-rest[a]).lerp(p[b]-rest[b],u)
+		# Even that curvature can fold between two severely compressed
+		# particles. In that case follow the validated physical polygon.
+		edges[i]=p[a].lerp(p[b],u)
+	for candidate in [linear,edges]:
+		candidate[-1]=candidate[0]
+		if not Geometry2D.triangulate_polygon(candidate.slice(0,-1)).is_empty():
+			base.path=candidate
+			break
+	return base
+
 func deform(path,marks):
 	var result=Heat.expand(path,marks,material,Vector2.ZERO,-1,[])
 	# Match every visible sample, even knots between simulation particles.
@@ -205,9 +237,7 @@ func deform(path,marks):
 	if closed:
 		result.path[-1]=result.path[0]
 		if not sleeping and Geometry2D.triangulate_polygon(result.path.slice(0,result.path.size()-1)).is_empty():
-			reset()
-			limited+=1
-			return Heat.expand(path,marks,material,Vector2.ZERO,-1,[])
+			return safe_boundary(path,marks)
 	return result
 
 func pointer(e,xf):

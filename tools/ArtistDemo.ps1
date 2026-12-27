@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [string]$Godot=$env:GODOT,
-    [ValidateSet('Look','Daisy','Keyforms','Sprout')][string]$Example='Look',
+    [ValidateSet('Look','Daisy','Keyforms','Sprout','Willow','Wave')][string]$Example='Look',
     [switch]$Headless
 )
 $ErrorActionPreference='Stop'
@@ -11,10 +11,12 @@ $root=Split-Path $PSScriptRoot
 $demo=Join-Path ([IO.Path]::GetTempPath()) ('Atelier-Artist-'+[guid]::NewGuid().ToString('N'))
 $main=switch($Example){
     'Daisy'  { 'Daisy/Pair.tscn' }
+    'Wave'   { 'Wave/Pair.tscn' }
     'Sprout' { 'Sprout/Studio.tscn' }
+    'Willow' { 'Willow/Studio.tscn' }
     default  { "$Example/Playground.tscn" }
 }
-$studio="res://examples/$Example/Studio.tscn"
+$studio=if($Example -eq 'Wave'){'res://examples/Wave/Figure.tscn'}else{"res://examples/$Example/Studio.tscn"}
 $config=[IO.File]::ReadAllText((Join-Path $root 'project.godot'))
 if($config -notmatch '(?m)^run/main_scene='){throw 'Missing project main scene'}
 New-Item -ItemType Directory -Path $demo | Out-Null

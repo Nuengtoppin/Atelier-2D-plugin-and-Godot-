@@ -142,6 +142,8 @@ func setup(w):
 	location.max_value=100
 	location.step=0.1
 	location.suffix="%"
+	# Reserve space for the complete end stop (100.0 %) and the arrow buttons.
+	location.custom_minimum_size.x=116*EditorInterface.get_editor_scale()
 	location.value_changed.connect(func(v):change_stop(0,v*0.01))
 	screen.button(bar,"+",func():change_stop(1))
 	screen.button(bar,"−",func():change_stop(-1))

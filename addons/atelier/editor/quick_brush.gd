@@ -45,7 +45,7 @@ func refresh():
 			r=host.weights.radius
 			p=host.weights.power
 			caption=L10n.t("Веса")
-		elif host.influences.editing() and host.influences.heat.button.button_pressed:
+		elif host.influences.editing() and host.influences.heat.button.button_pressed and not host.influences.heat.level.whole.button_pressed:
 			r=host.influences.heat.radius
 			p=host.influences.heat.power
 			caption=L10n.t("Температура")

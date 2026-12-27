@@ -4,13 +4,22 @@ extends RefCounted
 # Width percentage attached to the same material anchors as seams/keys.
 # One strip per continuous visible run avoids alpha overdraw at joins.
 static func width(s,t):
-	var i=clampi(floori(t),0,s.point_ids.size()-1)
-	var j=mini(i+1,s.point_ids.size()-1)
-	var a=clampf(float(s.width_profile.get(s.point_ids[i],100.0)),0,200)
-	var b=clampf(float(s.width_profile.get(s.point_ids[j],100.0)),0,200)
-	return s.width*lerpf(a,b,clampf(t-i,0,1))*0.01
+	var base=Profile.legacy_width(s,t)
+	if s.line_style.get("profile",[]).is_empty() and not s.line_style.has("preset"):return base
+	var level=Profile.sample(Profile.prepare(s),t)
+	return base*(level.x+level.y)*0.5
 
-static func mesh(s,path,marks):
+const ProfileMesh=preload("profile_mesh.gd")
+static func custom(s,run_style:Dictionary) -> bool:
+	if not s.line_style.is_empty():return true
+	for side in ["start","end"]:
+		var cap=run_style.get(side,{})
+		if cap.get("cap","butt")!="butt" or cap.get("alpha",false) or cap.has("tip"):return true
+	return false
+
+static func mesh(s,path,marks,run_style:Dictionary={}):
+	if custom(s,run_style):
+		return ProfileMesh.new().build(s,path,marks,run_style)
 	if path.size()<2 or path.size()!=marks.size() or s.point_ids.is_empty() or s.point_ids.size()!=s.curve.point_count:return {}
 	var clean=PackedVector2Array([path[0]])
 	var coords=[marks[0]]
@@ -46,7 +55,16 @@ static func mesh(s,path,marks):
 			if absf((verts[tri[1]]-verts[tri[0]]).cross(verts[tri[2]]-verts[tri[0]]))>0.0000001:indices.append_array(tri)
 	return {"points":verts,"colors":colors,"indices":indices}
 
-static func representation(s,path,marks):
+const Profile=preload("ink_profile.gd")
+
+static func fillet(s,path,marks):
+	return Profile.fillet(s,path,marks)
+
+static func representation(s,path,marks,run_style:Dictionary={}):
+	if custom(s,run_style):
+		var styled=mesh(s,path,marks,run_style)
+		if styled.is_empty():return {"kind":"none"}
+		return {"kind":"mesh","ink":styled}
 	if s.closed or s.width_profile.is_empty() or marks==null or marks.size()!=path.size() or not s.curve or s.point_ids.size()!=s.curve.point_count:
 		return {"kind":"line"}
 	var ink=mesh(s,path,marks)
@@ -57,11 +75,14 @@ static func representation(s,path,marks):
 
 # Offset the posed centerline in world units. Return to material coordinates
 # for gradient UVs, the native renderer, Edit, picking and transparent export.
-static func scene_width(s,path,marks,world:Transform2D):
+static func scene_width(s,path,marks,world:Transform2D,run_style:Dictionary={}):
 	world.origin=Vector2.ZERO
 	if absf(world.determinant())<0.00000001:return {"kind":"none"}
 	var points=world*path
-	var result=representation(s,points,marks)
+	if world.determinant()<0 and custom(s,run_style):
+		run_style=run_style.duplicate()
+		run_style.reflected=true
+	var result=representation(s,points,marks,run_style)
 	if result.kind=="none":return result
 	if result.kind=="line":
 		var sides=preload("screen_renderer.gd").affine_stroke_sides(points,s.width)
@@ -87,6 +108,8 @@ static func draw(sink,s,path,marks):
 # Boundary edges only, grouped into polylines. No tessellation or solver
 # re-run in overlay paint; zero-area and internal strip triangles stay absent.
 static func editor_ink(ink):
+	if ink.has("outlines"):
+		return {"points":ink.points,"indices":ink.indices,"outlines":ink.outlines}
 	var counts={}
 	for i in range(0,ink.indices.size(),3):
 		for j in 3:

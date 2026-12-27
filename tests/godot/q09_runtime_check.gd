@@ -1,0 +1,42 @@
+extends SceneTree
+
+const Proof=preload("q09_editor_check.gd")
+
+func _initialize():
+	run.call_deferred()
+
+func run():
+	var source=load(Proof.ACTOR)
+	var a=source.instantiate()
+	var b=source.instantiate()
+	for actor in [a,b]:
+		actor.scale=Vector2(0.55,0.55)
+		actor.position=Vector2(0 if actor==a else 460,130)
+		root.add_child(actor)
+		assert(actor.last_error=="",actor.last_error)
+		actor.motion.set_process(false)
+	var first=a.get_node("Figure/Wave")
+	var second=b.get_node("Figure/Wave")
+	assert(a.motion!=b.motion and a.motion.managed and b.motion.managed)
+	Proof.assert_pose(first,0,0)
+	Proof.assert_pose(second,0,0)
+	assert(a.play_action("surge"))
+	a.motion._process(0.5)
+	Proof.assert_pose(first,0.5,0.5)
+	Proof.assert_pose(second,0,0)
+	a.motion._process(0.5)
+	Proof.assert_pose(first,1,1)
+	Proof.assert_pose(second,0,0)
+	await Proof.shot(self,"actors")
+	print("PASS Q09 linked runtime actors: surge animates only the first at midpoint and peak")
+	a.motion.stop()
+	Proof.assert_pose(first,0,0)
+	assert(a.motion.play_clip("Tide",1.0,true))
+	a.motion.set_process(false)
+	a.motion._process(2.5)
+	Proof.assert_pose(first,0.5,0.5)
+	Proof.assert_pose(second,0,0)
+	a.motion.stop()
+	Proof.assert_pose(first,0,0)
+	print("PASS Q09 looping the clip past its boundary samples the next cycle, Stop restores both channels")
+	quit()

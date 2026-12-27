@@ -12,6 +12,7 @@ func update_overlays():
 
 const Gesture = preload("gesture.gd")
 const Topology=preload("topology.gd")
+const Ops=preload("path_ops.gd")
 const Part = Gesture.Part
 const INK = Color("#132135")
 const MINT = Color("#70e3bf")
@@ -91,6 +92,13 @@ var sharpen_button=Button.new()
 var coordinate_x=SpinBox.new()
 var coordinate_y=SpinBox.new()
 var context_data={}
+var pending_join={}
+var area_gesture=RefCounted.new()
+var area={}
+var confirm_edit=ConfirmationDialog.new()
+var correction_dialog=ConfirmationDialog.new()
+var correction_percent=SpinBox.new()
+var confirmation={}
 var links=preload("point_links.gd").new()
 
 func setup(plugin):
@@ -149,8 +157,24 @@ func setup(plugin):
 		spin.custom_minimum_size.x=125
 		row.add_child(spin)
 	bar.add_child(coordinate_dialog)
+	bar.add_child(confirm_edit)
+	confirm_edit.confirmed.connect(perform_confirmed)
+	confirm_edit.canceled.connect(func():confirmation={})
+	bar.add_child(correction_dialog)
+	correction_dialog.title=L10n.pair("Смягчение при деформации","Deformation smoothing")
+	correction_percent.suffix="%"
+	correction_percent.step=0.1
+	correction_percent.min_value=0
+	correction_percent.max_value=100
+	correction_percent.custom_minimum_size.x=150
+	correction_dialog.add_child(correction_percent)
+	correction_dialog.confirmed.connect(func():
+		if context_valid():segment_correction(13))
 
 func close():
+	confirmation={}
+	context_data={}
+	pending_join={}
 	watch_history(null)
 	links.cancel()
 	links.nodes=null
@@ -213,11 +237,11 @@ func indices() -> Array:
 		var s = art.document.shapes[i]
 		if not s is Resource or not ("curve" in s and "matrix" in s and "svg_id" in s and "png" in s and "layers" in s and "closed" in s):
 			continue
-		if not s.png.is_empty() or not s.curve is Curve2D or s.curve.point_count<2:
+		if ("ink_visible" in s and not s.ink_visible) or not s.png.is_empty() or not s.curve is Curve2D or s.curve.point_count<2:
 			continue
 		if filter!="" and (s.layers.is_empty() or s.layers[0]!=filter):
 			continue
-		items.append([i,s.svg_id,s.curve.point_count,s.point_ids.duplicate()])
+		items.append([i,s.svg_id,s.curve.point_count,s.point_ids.duplicate(),s.contour_name if "contour_name" in s else ""])
 	return items
 
 func refresh_shapes():
@@ -234,7 +258,7 @@ func refresh_shapes():
 	picker.clear()
 	var selected_item=[]
 	for item in snapshot:
-		picker.add_item("%s · %d" % [item[1] if item[1]!="" else "#"+str(item[0]+1),item[2]])
+		picker.add_item("%s · %d" % [item[4] if item[4]!="" else item[1] if item[1]!="" else "#"+str(item[0]+1),item[2]])
 		picker.set_item_metadata(picker.item_count-1,item[0])
 		if (not old.is_empty() and item[1]==old[1]) or (old.is_empty() and item[0]==active):
 			picker.select(picker.item_count-1)
@@ -246,7 +270,7 @@ func refresh_shapes():
 		var index=selected_item[3].find(token)
 		if index>=0:selection=[index,part]
 	if active<0:info.text=L10n.t("Нет видимых контуров")
-	else:info.text=L10n.pair("Тяните сегмент для изгиба · двойной щелчок — вставить узел","Drag a segment to bend it · Double-click inserts a node")
+	else:info.text=L10n.pair("Тяните сегмент · двойной щелчок — узел · с пустого места рамка, Ctrl — лассо","Drag to bend · Double-click to insert · Drag blank area for box, Ctrl for lasso")
 	if host.workspace.draw_quick.alive:host.workspace.draw_quick.refresh()
 
 func watch_history(scene):
@@ -317,11 +341,20 @@ func sharpen():
 	info.text=error if error!="" else L10n.t("Обе ручки убраны, положение узла и его ID сохранены.")
 	update_overlays()
 
-func erase_node():
+func erase_node(allow_change=false):
 	if not usable() or selection.is_empty() or selection[1]!=Part.ANCHOR:
 		info.text=L10n.t("Сначала выберите узел в режиме «Узлы».")
 		return
-	var error=Topology.new().erase(host,art,art.document.shapes[active],selection[0])
+	var current=art.document.shapes[active]
+	var i=selection[0]
+	if i>=0 and i<current.point_ids.size() and art.references_anchor(current,current.point_ids[i]):
+		done(L10n.pair("Узел закреплён в стыке. Сначала перенесите связь.","This node anchors a seam. Move the link first."))
+		return
+	if not allow_change and i>0 and i<current.curve.point_count-1 and Topology.MaterialEdit.reconstruct(current,i).is_empty():
+		context_data={"art":art,"shape":current,"index":i}
+		confirm(L10n.pair("Удалить узел?","Remove node?"),L10n.pair("Форма двух соседних участков изменится. Ctrl+Z вернёт исходную кривую.","Both adjacent segments will change shape. Ctrl+Z restores the original curve."),"remove")
+		return
+	var error=Topology.new().erase(host,art,current,i,allow_change)
 	if error!="":info.text=error
 	else:selection.clear()
 	host.workspace.draw_quick.refresh()
@@ -350,6 +383,7 @@ func insert_node(s,xf,p,check_only=false):
 	if segment<0:return false
 	if check_only:
 		context_data.segment=segment
+		context_data.t=t
 		return true
 	var error=Topology.new().split(host,art,s,segment,t)
 	if error!="":info.text=error
@@ -366,6 +400,17 @@ func _forward_canvas_draw_over_viewport(control: Control):
 		return
 	var shape = art.document.shapes[active]
 	var transform := matrix()
+	if drag==area_gesture and area.trace.size()>1:
+		var region=node_region()
+		region.append(region[0])
+		var view=control.gesture_view() if control.has_method("gesture_view") else Transform2D.IDENTITY
+		Giz.path(control,view*region,Color(MINT,0.9),1.4)
+	if pending_join:
+		for choice in indices():
+			var item=art.document.shapes[choice[0]]
+			if item.closed or not item.ink_visible:continue
+			for i in [0,item.curve.point_count-1]:
+				Giz.ring(control,host.canvas_for(art)*item.matrix*item.curve.get_point_position(i),Giz.OK)
 	if in_pose():
 		pose.draw(self,control,shape)
 		return
@@ -408,6 +453,7 @@ func point_menu(shape,transform,p):
 		selection=[closest[0],Part.ANCHOR]
 		context_data.index=closest[0]
 		node_menu.add_item(L10n.t("Координаты X/Y…"),1)
+		node_menu.add_item(L10n.pair("Линия и форма…","Line and shape…"),14)
 		node_menu.add_item(L10n.t("Удалить узел"),2)
 		node_menu.add_separator()
 		node_menu.add_item(L10n.t("Гладкий узел (касательные)"),4)
@@ -418,7 +464,14 @@ func point_menu(shape,transform,p):
 			node_menu.add_item(L10n.t("Толщина в узле: 50%"),10)
 			node_menu.add_item(L10n.t("Толщина в узле: 100%"),11)
 			node_menu.add_item(L10n.t("Толщина в узле: 150%"),12)
-		node_menu.set_item_tooltip(1,L10n.t("Точные координаты в локальном пространстве контура"))
+		node_menu.set_item_tooltip(0,L10n.t("Точные координаты в локальном пространстве контура"))
+		node_menu.add_separator()
+		if not shape.closed and closest[0] in [0,shape.curve.point_count-1]:
+			node_menu.add_item(L10n.pair("Продолжить пером","Continue with Pen"),15)
+			node_menu.add_item(L10n.pair("Соединить с концом…","Join to endpoint…"),16)
+		else:
+			node_menu.add_item(L10n.pair("Разрезать в узле","Cut at node"),17)
+		node_menu.add_item(L10n.pair("Развернуть путь","Reverse path"),18)
 		if art.has_method("seam_signature") and shape.point_ids.size()==shape.curve.point_count:
 			context_data.anchor_id=shape.point_ids[closest[0]]
 			node_menu.add_separator()
@@ -436,17 +489,104 @@ func point_menu(shape,transform,p):
 		host.workspace.draw_quick.refresh()
 		update_overlays()
 	elif insert_node(shape,transform,p,true):
+		if context_data.segment not in edges:
+			reset_detail()
+			selection.clear()
+			edges=[context_data.segment]
+		context_data.edges=edges.duplicate()
+		node_menu.add_item(L10n.pair("Линия и форма…","Line and shape…"),14)
+		node_menu.add_item(L10n.pair("Выпрямить","Straighten"),19)
+		node_menu.add_item(L10n.pair("Добавить ручки Безье","Add Bézier handles"),20)
+		node_menu.add_separator()
+		node_menu.add_item(L10n.pair("Смягчение 0–100%…","Smoothing 0–100%…"),13)
 		node_menu.add_item(L10n.t("Смягчить деформацию участка"),6)
 		node_menu.add_item(L10n.t("Усилить смягчение участка"),7)
 		node_menu.add_item(L10n.t("Без смягчения деформации"),8)
 		node_menu.add_separator()
 		node_menu.add_item(L10n.t("Вставить узел в сегмент"),3)
+		node_menu.add_item(L10n.pair("Разрезать здесь","Cut here"),17)
+		node_menu.add_item(L10n.pair("Вырезать сегменты…","Erase segments…")+" × "+str(edges.size()),21)
+		node_menu.add_item(L10n.pair("Развернуть путь","Reverse path"),18)
+		update_overlays()
 	else:return false
 	node_menu.popup(Rect2i(Vector2i(host.get_tree().root.get_mouse_position()),Vector2i.ZERO))
 	return true
 
 func context_valid():
 	return not context_data.is_empty() and host.workspace.layers.guard("nodes") and usable() and is_instance_valid(art) and context_data.art==art and art.document.shapes[active]==context_data.shape
+
+func perform_confirmed():
+	var action=confirmation
+	confirmation={}
+	if not action or not is_same(context_data,action.data) or not context_valid():return
+	var data=action.data
+	match action.operation:
+		"remove":
+			if selection and selection[0]==data.index:erase_node(true)
+		"cut":cut_current()
+		"erase":done(Ops.remove_edges(host,art,data.shape,data.edges))
+
+func confirm(title,message,operation):
+	confirmation={"operation":operation,"data":context_data}
+	confirm_edit.title=title
+	confirm_edit.dialog_text=message
+	confirm_edit.popup_centered()
+
+func done(error):
+	if error!="":
+		info.text=error
+		host.workspace.layers.status.text=error
+	else:
+		sync_document()
+		reset_detail()
+		host.pen.style_sync()
+	host.workspace.draw_quick.refresh()
+	if host.edit_screen.active:host.edit_screen.refresh()
+	host.redraw_atelier()
+
+func cut_current():
+	var data=context_data
+	done(Ops.cut(host,art,data.shape,data.get("index",data.get("segment",-1)),data.get("t",-1.0)))
+
+func request_cut():
+	var data=context_data
+	var problem=Ops.blocker(art,data.shape)
+	if problem!="":done(problem);return
+	if data.shape.closed and data.shape.fill.a>0:
+		confirm(L10n.pair("Открыть контур?","Open path?"),L10n.pair("Заливка станет невидимой до повторного замыкания.","The fill will be hidden until the path is closed again."),"cut")
+	else:cut_current()
+
+func join_input(e):
+	if pending_join.is_empty():return false
+	if not context_valid() or e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE:
+		pending_join={}
+		update_overlays()
+		return true
+	if not e is InputEventMouseButton:return false
+	if not e.pressed:return true
+	if e.button_index==MOUSE_BUTTON_RIGHT:
+		pending_join={}
+		update_overlays()
+		return true
+	if e.button_index!=MOUSE_BUTTON_LEFT:return false
+	var data=pending_join
+	var best=12.0*Giz.scale_ui()
+	var hit=[]
+	for item in indices():
+		var s=art.document.shapes[item[0]]
+		if s.closed or not s.ink_visible:continue
+		for i in [0,s.curve.point_count-1]:
+			if s==data.shape and i==data.index:continue
+			var d=e.position.distance_to(host.canvas_for(art)*s.matrix*s.curve.get_point_position(i))
+			if d<best:
+				best=d
+				hit=[s,i]
+	if not hit:
+		info.text=L10n.pair("Выберите конец на этом Ink · Esc отменяет","Choose an end in this Ink · Esc cancels")
+		return true
+	pending_join={}
+	done(Ops.join(host,art,data.shape,data.index,hit[0],hit[1]))
+	return true
 
 func point_command(id):
 	if not context_valid():return
@@ -468,6 +608,31 @@ func point_command(id):
 		segment_correction(id)
 	elif id in [9,10,11,12]:
 		point_width((id-9)*50.0)
+	elif id==13:
+		var s=context_data.shape
+		correction_percent.value=100.0*s.curve_smoothing.get(s.point_ids[context_data.segment],{}).get("gain",0.0)
+		correction_dialog.popup_centered()
+	elif id==14:host.line_style.open(context_data.get("index",-1))
+	elif id==15:
+		var data=context_data
+		host.workspace.run("pen")
+		host.pen.resume(data.shape,data.index==0)
+		if host.edit_screen.active:host.edit_screen.refresh()
+	elif id==16:
+		pending_join=context_data
+		info.text=L10n.pair("Щёлкните второй конец на этом Ink · Esc отменяет","Click the other end in this Ink · Esc cancels")
+		if host.edit_screen.active:host.edit_screen.refresh()
+		host.redraw_atelier()
+	elif id==17:request_cut()
+	elif id==18:done(Ops.reverse(host,art,context_data.shape))
+	elif id in [19,20]:done(Ops.bend(host,art,context_data.shape,context_data.edges,id==19))
+	elif id==21:
+		var data=context_data
+		var problem=Ops.blocker(art,data.shape)
+		if problem!="":done(problem);return
+		var message=L10n.pair("Выбранные сегменты будут удалены. Новые концы можно настроить в «Линия и форма».","Selected segments will be removed. Edit new ends in Line and shape.")
+		if data.shape.closed:message+=L10n.pair(" Контур откроется, заливка скроется."," The path will open and its fill will be hidden.")
+		confirm(L10n.pair("Вырезать участок?","Erase this range?"),message,"erase")
 	elif id in [30,31,32,33,34,35,36]:
 		if context_data.shape.point_ids.find(context_data.get("anchor_id",""))!=context_data.index or not links.current(art,context_data.shape) or not host.workspace.layers.pose_lock_reason().is_empty():return
 		if id in [30,31,32,35]:
@@ -541,9 +706,11 @@ func segment_correction(id):
 	var s=Topology.Contour.copy_shape(context_data.shape)
 	s.ensure_ids()
 	s.curve_smoothing=s.curve_smoothing.duplicate(true)
-	var token=s.point_ids[context_data.segment]
-	if id==8:s.curve_smoothing.erase(token)
-	else:s.curve_smoothing[token]={"end":s.point_ids[(context_data.segment+1)%s.point_ids.size()],"gain":0.5 if id==6 else 1.0}
+	var gain={6:0.5,7:1.0,8:0.0,13:correction_percent.value*0.01}[id]
+	for j in context_data.get("edges",[context_data.segment]):
+		var token=s.point_ids[j]
+		if gain<=0.0:s.curve_smoothing.erase(token)
+		else:s.curve_smoothing[token]={"end":s.point_ids[(j+1)%s.point_ids.size()],"gain":gain}
 	var err=Topology.new().commit(host,art,s,L10n.t("Смягчение деформации участка"))
 	info.text=err if err!="" else L10n.t("Точки, ключи и замыкание сохранены. Работает при деформации.")
 	update_overlays()
@@ -557,10 +724,53 @@ func commit_coordinates():
 	else:info.text=L10n.t("Координаты узла записаны")
 	context_data.clear()
 	update_overlays()
+func node_region():
+	var a=area.trace[0]
+	var b=area.trace[-1]
+	if area.free:return area.trace.duplicate()
+	return PackedVector2Array([a,Vector2(b.x,a.y),b,Vector2(a.x,b.y)])
+
+func node_region_input(event):
+	if event is InputEventKey and event.pressed and event.keycode==KEY_ESCAPE:
+		cancel_drag()
+		return true
+	if event is InputEventMouseMotion:
+		if area.trace[-1].distance_to(event.position)>1:area.trace.append(event.position)
+		host.redraw_atelier()
+		return true
+	if not event is InputEventMouseButton:return false
+	if event.button_index==MOUSE_BUTTON_RIGHT:
+		cancel_drag()
+		return true
+	if event.button_index!=MOUSE_BUTTON_LEFT or event.pressed:return false
+	area.trace.append(event.position)
+	var poly=node_region()
+	if poly.size()>=3 and (area.trace.size()>4 or area.trace[0].distance_to(event.position)>=4):
+		var s=art.document.shapes[active]
+		var group=points_selected() if area.add or area.subtract else []
+		for i in Topology.Contour.count(s):
+			var p=area.xf*s.curve.get_point_position(i)
+			if not Geometry2D.is_point_in_polygon(p,poly):continue
+			if area.subtract:group.erase(i)
+			elif not group.has(i):group.append(i)
+		reset_detail()
+		selection=[]
+		if group:
+			selection=[group.pop_back(),Part.ANCHOR]
+			picked=group
+		info.text=L10n.pair("Узлы","Nodes")+" · "+str(points_selected().size())
+		host.workspace.draw_quick.refresh()
+	drag=null
+	area={}
+	host.redraw_atelier()
+	return true
+
 func _forward_canvas_gui_input(event: InputEvent) -> bool:
+	if drag==area_gesture:return node_region_input(event)
 	if drag==pose:return pose.input(self,pose.held.s,event)
 	if in_pose() and usable():return pose.input(self,art.document.shapes[active],event)
 	if links.input(event):return true
+	if join_input(event):return true
 	if not usable():
 		return false
 	if drag:
@@ -608,7 +818,11 @@ func _forward_canvas_gui_input(event: InputEvent) -> bool:
 	hit=Giz.nearest(Gesture.handles(shape,transform),event.position)
 	if hit.is_empty():
 		var edge=Giz.edge_at(shape,transform,event.position)
-		if edge<0:return false
+		if edge<0:
+			if not host.edit_screen.active or host.picking.detail(event.position):return false
+			area={"trace":PackedVector2Array([event.position]),"xf":transform,"free":event.ctrl_pressed,"add":event.shift_pressed,"subtract":event.alt_pressed}
+			drag=area_gesture
+			return true
 		select_detail(false,edge,event)
 		if not (event.ctrl_pressed or event.shift_pressed or event.alt_pressed):
 			drag=Gesture.new()
@@ -667,6 +881,12 @@ func preview(pos: Vector2):
 	update_overlays()
 
 func cancel_drag():
+	pending_join={}
+	if drag==area_gesture:
+		drag=null
+		area={}
+		host.redraw_atelier()
+		return
 	if drag==pose:
 		pose.cancel(self)
 		return
@@ -679,6 +899,9 @@ func cancel_drag():
 		update_overlays()
 
 func commit_drag():
+	if drag==area_gesture:
+		cancel_drag()
+		return
 	if drag==pose:
 		pose.finish(self)
 		return

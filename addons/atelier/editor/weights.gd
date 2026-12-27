@@ -17,6 +17,8 @@ var channel:=OptionButton.new()
 var density:=SpinBox.new()
 var radius:=SpinBox.new()
 var power:=SpinBox.new()
+const ExactWeights=preload("vertex_weights.gd")
+var exact=ExactWeights.new()
 var points=preload("mesh_points.gd").new()
 var cage_pose=preload("mesh_pose.gd").new()
 var paint:=Button.new()
@@ -72,7 +74,7 @@ func setup(plugin):
 	button(row,L10n.t("Снять"),clear_mesh)
 	button(row,L10n.t("Поза"),show_pose)
 	button(row,L10n.t("В исходную"),reset_pose)
-	var tools=HBoxContainer.new()
+	var tools=HFlowContainer.new()
 	panel.add_child(tools)
 	paint.text=L10n.t("Кисть")
 	paint.toggle_mode=true
@@ -117,12 +119,14 @@ func setup(plugin):
 	cage_pose.reset.pressed.connect(reset_cage)
 	tools.add_child(cage_pose.reset)
 	tools.add_child(paint)
+	exact.setup(self,tools)
 	channel.custom_minimum_size.x=142
 	channel.fit_to_longest_item=false
 	tools.add_child(channel)
 	channel.item_selected.connect(func(_i):
 		cancel()
 		active_id=selected_id()
+		exact.describe(self)
 		host.redraw_atelier())
 	spin(tools,radius,L10n.t("Радиус"),3,350,48)
 	spin(tools,power,L10n.t("Сила %"),1,100,45)
@@ -148,9 +152,10 @@ func selected_id():
 	return channel.get_item_metadata(channel.selected) if channel.selected>=0 else ""
 
 func editing():
-	return paint.button_pressed or points.button.button_pressed or cage_pose.button.button_pressed
+	return exact.mode.button_pressed or paint.button_pressed or points.button.button_pressed or cage_pose.button.button_pressed
 
 func stop():
+	exact.stop()
 	cage_pose.stop(self)
 	cage_pose.button.set_pressed_no_signal(false)
 	cage_pose.handles.bar.hide()
@@ -225,6 +230,7 @@ func sync():
 	if available() and target.field:key+=str([target.field.maps.keys(),target.field.cells])
 	if available() and target.field:key+=str([target.field.rings.size(),target.field.rest.size(),target.skin_data.has("pose_offsets")])
 	if key==last_key and prepared:
+		exact.describe(self)
 		if points.button.button_pressed:report()
 		return
 	prepared=true
@@ -246,6 +252,8 @@ func sync():
 			channel.set_item_metadata(channel.item_count-1,id)
 			if active_id==id:channel.select(channel.item_count-1)
 	paint.disabled=not mesh or channel.item_count<2
+	exact.mode.disabled=paint.disabled
+	if exact.mode.disabled:exact.stop()
 	active_id=selected_id()
 	points.button.disabled=not mesh or mesh.rings.is_empty() or target.skin_data.has("pose_offsets")
 	cage_pose.button.disabled=not mesh or mesh.rings.is_empty()
@@ -268,6 +276,9 @@ func report():
 	var status=L10n.t("%d вершин · %d треуг.   ") % [m.rest.size(),m.triangles.size()/3]
 	if m.missing:status+=L10n.t("Нет кости. Обновите назначение. ")
 	if m.safety<1.0:status+=L10n.t("Перегиб · влияние ограничено до %d%%. ") % roundi(m.safety*100)
+	if exact.mode.button_pressed:
+		hint.text=status+L10n.pair("Щелчок или рамка выделяет вершины. Shift меняет выбор. Золотые вершины защищены.","Click or drag a box to select vertices. Shift toggles selection. Gold vertices are protected.")
+		return
 	if cage_pose.button.button_pressed:
 		hint.text=status+L10n.t("Позой сетки управляет один общий набор вершин. ЛКМ — тянуть, ПКМ/Esc — отменить; складки блокируются.")
 		if cage_pose.clipped:hint.text+=L10n.pair(" Достигнут предел изгиба. Увеличьте радиус."," Bend limit reached. Increase radius.")
@@ -311,6 +322,12 @@ func build(auto_weights,retrace=false):
 	var mesh=Silhouette.new()
 	var old=target.field
 	var preserve=old and not old.rings.is_empty() and not retrace and maxi(old.cells.x,old.cells.y)==int(density.value)
+	var protected=target.skin_data.get("protected_weights",{})
+	if old and protected:
+		var retained=selected.map(func(b):return b.get_meta(ID,""))
+		if not preserve or old.maps.keys().any(func(id):return not id in retained):
+			hint.text=L10n.pair("Для смены топологии или удаления костей сначала снимите защиту весов.","Unprotect weights before changing topology or removing bones.")
+			return
 	if old and target.skin_data.has("pose_offsets") and not preserve:
 		hint.text=L10n.t("Сначала сбросьте деформацию сетки: новый силуэт меняет её топологию.")
 		return
@@ -351,6 +368,10 @@ func build(auto_weights,retrace=false):
 	var space=target.frame(target)
 	var softness=maxf(1.0,maximum*0.08*sqrt(absf(space.determinant())))
 	for i in m.rest.size():
+		if preserve and ExactWeights.pinned(target.skin_data,i):
+			for id in ids:
+				if old.maps.has(id):maps[id][i]=old.maps[id][i]
+			continue
 		var p=m.rest[i]
 		var total=0.0
 		if old and not auto_weights:
@@ -411,6 +432,7 @@ func reset_pose():
 	h.commit_action()
 
 func toggle(on):
+	exact.stop()
 	cage_pose.stop(self)
 	cage_pose.button.set_pressed_no_signal(false)
 	cage_pose.handles.bar.hide()
@@ -446,6 +468,7 @@ func dab(p,blur):
 	var a=m.maps[active_id]
 	var prior=a.duplicate()
 	for i in reference.size():
+		if ExactWeights.pinned(target.skin_data,i):continue
 		var dist:float=p.distance_to(reference[i])
 		if dist>=radius.value:continue
 		var goal=0.0 if brush_button==2 else 1.0
@@ -468,6 +491,7 @@ func dab(p,blur):
 
 func input(e):
 	if e is InputEventMouse and not host.effect_context.overlay_visible():return false
+	if exact.mode.button_pressed:return exact.input(self,e)
 	if cage_pose.button.button_pressed:
 		if not available() or not target.field:stop()
 		else:return cage_pose.input(self,e)
@@ -545,6 +569,7 @@ func draw(overlay):
 			lines.append(pts[edge.y])
 		var sparse=cage_pose.button.button_pressed and cage_pose.handles.level.selected!=cage_pose.handles.DETAIL
 		if not lines.is_empty():overlay.draw_multiline(lines,Color(0.06,0.14,0.23,0.26 if sparse else 0.65),Giz.scale_ui(),true)
+	exact.draw(self,overlay,pts)
 	if cage_pose.button.button_pressed:
 		cage_pose.draw(self,overlay,pts)
 		return

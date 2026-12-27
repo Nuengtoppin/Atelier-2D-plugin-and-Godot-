@@ -1,7 +1,15 @@
 @tool
 extends Resource
 
+# An absent version is the classic scalar/node-width representation (v0).
+# Reading never writes or upgrades the original file.
+const INK_VERSION=1
+
 @export_storage var svg_id: String
+# The human name may change without rekeying seams, profiles or animation.
+@export_storage var contour_name: String = ""
+@export_storage var ink_visible: bool = true
+@export_storage var line_style: Dictionary = {}
 @export_storage var point_ids:=PackedStringArray()
 
 func new_point_id()->String:

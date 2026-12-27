@@ -1,6 +1,8 @@
 # Artist guide
 
-**Edit preview** · [Sprout from a blank Workshop to playback](../examples/Sprout/README.md) · [Changes and known issues / Что работает и что осталось](edit-preview.md)
+**Willow and Wave** · [Запуск и изменения](willow.md) · [Quick start in English](willow.md#quick-start-in-english) · [Контуры и анимация](live-ink.md) · [Весь контур](temperature-b2.md) · [Проверки и ограничения](windows-acceptance.md)
+
+**Earlier Edit preview** · [Sprout from a blank Workshop to playback](../examples/Sprout/README.md) · [Changes and known issues / Что работает и что осталось](edit-preview.md)
 
 **Beta 2** · Open the test project directly in Godot 4.7.2 Standard or .NET. The plugin is enabled. No Python installation is needed. [Scene locations and upgrades](structure.md)
 

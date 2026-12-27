@@ -35,6 +35,9 @@ var dragging=false
 var initial=0.0
 var scrub_art
 var last_preview=0.0
+# Updated from the emitted stroke during draw, never the guide alone.
+var travel_probe={}
+var live_frame=0
 var signature=""
 var pair_bar=HBoxContainer.new()
 var paired=CheckBox.new()
@@ -178,14 +181,17 @@ func sync(force=false):
 	if not panel.is_visible_in_tree():return
 	var next=target_art()
 	var items=[]
-	var sig=str(next)
+	var active=""
+	if is_instance_valid(next) and host.nodes.art==next and host.nodes.active>=0 and host.nodes.active<next.document.shapes.size():
+		active=next.document.shapes[host.nodes.active].svg_id
+	var sig=str([next,active])
 	if next:
 		for node in host.rig.root.find_children("*","Node2D",true,false):
 			if not node is Art or node.figure!=next.figure:continue
 			if host.edit_screen.active and host.workspace.layers.protected(node):continue
 			for s in node.document.get("shapes",[]):
 				if not s.curve or s.curve.point_count<2:continue
-				sig+=str([node,s,s.curve.point_count])
+				sig+=str([node,s,s.curve.point_count,s.contour_name])
 				items.append([node,s])
 	if not force and sig==signature:
 		refresh()
@@ -197,10 +203,11 @@ func sync(force=false):
 	guide.clear()
 	for pair in items:
 		var list=shapes if pair[0]==art else guide
-		list.add_item((L10n.t("Контур · ") if list==shapes else str(pair[0].name)+" / ")+str(pair[1].svg_id))
+		var label=pair[1].contour_name if pair[1].contour_name!="" else str(pair[1].svg_id)
+		list.add_item((L10n.t("Контур · ") if list==shapes else str(pair[0].name)+" / ")+label)
 		list.set_item_metadata(list.item_count-1,pair)
-		list.set_item_tooltip(list.item_count-1,str(host.rig.root.get_path_to(pair[0])))
-		if list==shapes and art.effects.get("slide",{}).get("source")==pair[1].svg_id:shapes.select(shapes.item_count-1)
+		list.set_item_tooltip(list.item_count-1,str(host.rig.root.get_path_to(pair[0]))+" / "+pair[1].svg_id)
+		if list==shapes and (active if active!="" else art.effects.get("slide",{}).get("source"))==pair[1].svg_id:shapes.select(shapes.item_count-1)
 	if host.edit_screen.active:guide.select(-1)
 	select_shape()
 	if ready():edit.button_pressed=true
@@ -359,6 +366,8 @@ func inspect():
 		elif not art.effects.slide.enabled:hint.text=L10n.t("Шов отключён. Включите его, чтобы увидеть влияние.")
 		elif info.warning!="":hint.text=info.warning
 		else:hint.text=L10n.t("Синий — не следует шву · оранжевый — следует шву · «Крепление» фиксирует точку на исходной форме.")
+		if m.get("whole_path",false):
+			hint.text=L10n.pair("Отключите «Весь контур», чтобы вернуть раскраску. Швы и крепления сохраняются.","Turn off Whole path to restore painting. Seams and pins stay in place.") if not heat.pin_only else L10n.pair("ЛКМ на линии — поставить или снять крепление.","Click the path to add or remove a pin.")
 	elif has_slide() and art.effects.slide.mode==2 and info.warning=="":hint.text=L10n.t("Выпуклая форма движется целиком. Температура доступна для точечных швов.")
 	elif not m.is_empty() and not heat.button.button_pressed and has_slide() and info.warning=="":hint.text=L10n.t("За влияние отвечает карта линии. «Сброс карты» вернёт настройку «Соседи».")
 	if has_slide() and art.effects.slide.mode in [1,2]:hint.text=L10n.t("Ход %.1f%%   ") % travel_value()+hint.text
@@ -480,10 +489,20 @@ func move_slide(x):
 		if art!=scrub_art:return
 		art.slide_position=x
 		last_preview=art.slide_position
+		# Pointer input can exceed display refresh. Don't rebuild both docks,
+		# solve the rig or render diagnostics on every raw event.
+		# Edit's dock and canvas share one sample per rendered frame in draw_probe().
+		if not dragging or not host.edit_screen.active:
+			hint.text=L10n.pair("Ход %.1f%% · Esc отменяет","Travel %.1f%% · Esc cancels")%last_preview
+		if host.edit_screen.active:host.edit_screen.canvas.queue_redraw()
+		else:host.update_overlays()
+		return
 	else:host.change(art,"slide_position",art.slide_position,x,L10n.t("Ход шва"))
 	inspect()
 
 func begin_scrub():
+	if scrub:cancel_scrub()
+	travel_probe={}
 	scrub_art=art
 	initial=art.slide_position
 	last_preview=initial
@@ -497,9 +516,14 @@ func finish():
 	if not is_instance_valid(n) or not is_equal_approx(n.slide_position,last_preview):return
 	if writable() and n==art and channel_owner("slide")=="":host.change(n,"slide_position",initial,n.slide_position,L10n.t("Ход шва"))
 	elif is_equal_approx(n.slide_position,last_preview):n.slide_position=initial
+	if is_instance_valid(n) and n==art and ready():inspect()
 
 func cancel_scrub():
-	if is_instance_valid(scrub_art) and is_equal_approx(scrub_art.slide_position,last_preview):scrub_art.slide_position=initial
+	if is_instance_valid(scrub_art) and is_equal_approx(scrub_art.slide_position,last_preview):
+		scrub_art.slide_position=initial
+		travel.set_value_no_signal(initial)
+		host.redraw_atelier()
+	travel_probe={}
 	scrub_art=null
 	scrub=false
 
@@ -517,6 +541,45 @@ func anchor_pixels():
 	for i in pts.size():pts[i]=camera*field.forward(inv*pts[i])
 	return pts
 
+# Measure the real, post-cut centreline on this particular material path.
+# If the marked part was masked, this shows the gap to the nearest visible run.
+func measure_contact(destination):
+	var slot=art.document.shapes.find(shape)
+	var gap=INF
+	var closest=Vector2.INF
+	var tr=art.global_transform*shape.matrix
+	for item in art.overlay_paths:
+		if item[2] or item[4]!=slot:continue
+		var path=tr*item[1]
+		for k in range(1,path.size()):
+			var q=Geometry2D.get_closest_point_to_segment(destination,path[k-1],path[k])
+			var d=q.distance_to(destination)
+			if d<gap:
+				closest=q
+				gap=d
+	return {"value":art.slide_position,"gap":gap,"point":closest,"target":destination,"held":dragging or scrub,"frame":live_frame}
+
+func draw_probe(overlay,info,canvas):
+	live_frame+=1
+	travel_probe=measure_contact(info.get("warp_end",info.end))
+	if not scrub:return
+	var gap=travel_probe.gap
+	var detail=L10n.pair("нет штриха","no stroke") if not is_finite(gap) else L10n.pair("зазор %.3f","gap %.3f")%gap
+	var text=L10n.pair("Ход %.1f%%","Travel %.1f%%")%travel_probe.value+"  ·  "+detail
+	# Don't leave the original Travel/coordinates visible while dragging.
+	# Reuse the emitted ink point, including Warp and any cut segments.
+	hint.text=text+L10n.pair("  ·  Esc отменяет","  ·  Esc cancels")
+	var point=str(travel_probe.point.snapped(Vector2(0.1,0.1))) if is_finite(gap) else "—"
+	trace.text=L10n.pair("№%d · Штрих %s  →  Цель %s","№%d · Stroke %s  →  Target %s")%[index+1,point,travel_probe.target.snapped(Vector2(0.1,0.1))]
+	trace.tooltip_text=trace.text
+	host.workspace.desk.update_fx_trace(info.trace)
+	var font=overlay.get_theme_default_font()
+	var px=roundi(13.0*EditorInterface.get_editor_scale())
+	var extent=font.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,px)
+	var pos=(canvas*travel_probe.target+Vector2(12,-36)).clamp(Vector2(8,8),overlay.size-extent-Vector2(8,8))
+	overlay.draw_rect(Rect2(pos,extent).grow(5),Color("162538ed"))
+	overlay.draw_string(font,pos+Vector2(0,font.get_ascent(px)),text,HORIZONTAL_ALIGNMENT_LEFT,-1,px,Color("79f6d5" if gap<=0.01 else "ffb453"))
+
 func draw(overlay):
 	if not host.effect_context.overlay_visible():return
 	if not editing():return
@@ -526,11 +589,13 @@ func draw(overlay):
 	var info=FX.solve(art,shape,index)
 	var canvas=host.viewport_for(art)
 	if info.has("path"):
-		var solved=xf()*art.contour(shape)
-		if solved.size()>1:overlay.draw_polyline(solved,Color("56e8cd99"),1.5,true)
+		# Keep authored ink visible throughout the gesture. Drawing a second
+		# cyan copy over the line can obscure both its colour and cut ends.
+		if host.edit_screen.active and art.overlay_ready:draw_probe(overlay,info,canvas)
 		var visible=info.warp_target.display(info.path) if info.has("warp_target") else info.path
 		overlay.draw_polyline(canvas*visible,Color("f6ae45",0.46),1.5,true)
 		overlay.draw_circle(canvas*info.get("warp_end",info.end),8,Color("f6ae45"),false,2,true)
+		if dragging:return
 		if info.has("guide_end"):
 			overlay.draw_dashed_line(canvas*info.guide_start,canvas*info.guide_end,Color("ca95e8"),1.5,5)
 			overlay.draw_arc(canvas*info.guide_end,6,0,TAU,20,Color("ca95e8"),1.5,true)
@@ -543,6 +608,17 @@ func draw(overlay):
 		overlay.draw_circle(pts[i],3,Color("56e8cd"))
 	overlay.draw_circle(pts[index],6,Color.WHITE,false,2,true)
 
+# Picking ordinary Travel only needs the guide in world space. Solving
+# the whole source pose here repeats the work done on the next redraw.
+func travel_track():
+	if not has_slide() or not is_instance_valid(art.slide_guide):return {}
+	var rule=art.effects.slide
+	if rule.mode!=1 or FX.WarpLink.active(art) or FX.WarpLink.active(art.slide_guide):
+		return FX.solve(art,shape,index)
+	var path=FX.guide_path(art)
+	if rule.lo!=0 or rule.hi!=100:path=FX.section(path,rule.lo*0.01,rule.hi*0.01)
+	return {"path":path} if path.size()>=2 else {}
+
 func input(e):
 	if e is InputEventMouse and not host.effect_context.overlay_visible():return false
 	if not writable():
@@ -551,6 +627,9 @@ func input(e):
 		if scrub:cancel_scrub()
 		dragging=false
 		return false
+	if heat.drag.has("level"):
+		if e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE:heat.cancel(self)
+		return true
 	if soft.grab.button_pressed:return soft.input(self,e)
 	if heat.button.button_pressed:return heat.input(self,e)
 	if dragging:
@@ -565,7 +644,7 @@ func input(e):
 			refresh()
 			return true
 		if e is InputEventMouseMotion or (e is InputEventMouseButton and not e.pressed and e.button_index==1):
-			var info=FX.solve(art,shape,index)
+			var info=travel_track()
 			if info.has("path"):
 				var camera=host.viewport_for(art)
 				var hit
@@ -573,7 +652,12 @@ func input(e):
 					var track=info.warp_target.track(info.path)
 					hit=FX.WarpLink.pick(camera*track.points,track.marks,e.position)
 				else:hit=FX.project(camera*info.path,e.position,-1)
-				if hit:travel.value=hit.fraction*100
+				if hit:
+					# Dragging manipulates material travel directly. Do not rely
+					# on a slider signal or its display quantisation for updates.
+					var value=clampf(hit.fraction*100,0,100)
+					travel.set_value_no_signal(value)
+					if not is_equal_approx(art.slide_position,value):move_slide(value)
 			if e is InputEventMouseButton:
 				dragging=false
 				finish()
