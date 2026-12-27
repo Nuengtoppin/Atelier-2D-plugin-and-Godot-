@@ -34,7 +34,9 @@ static func check(h):
 	assert(w.active and art and art==h.pen.target)
 	canvas.zoom=1.0
 	canvas.offset=Vector2(60,40)
-	var a=Vector2(130,100)
+	# Ruler cells cannot begin a drawing or selection gesture. Keep this
+	# fixture inside the art viewport even when the editor uses larger rulers.
+	var a=canvas.drawable_rect().position+Vector2(130,100)
 	var b=a+Vector2(120,0)
 	var c=b+Vector2(120,40)
 	var d=c+Vector2(100,0)
@@ -73,6 +75,7 @@ static func check(h):
 	command(h,d,18)
 	var reversed=art.document.shapes[0]
 	assert(reversed.point_ids[4]==second_ids[1] and reversed.point_ids[2]==ids[1])
+	assert(canvas.drawable_rect().has_point(first-Vector2(22,20)))
 	I.mouse(canvas,first-Vector2(22,20),1,true)
 	I.motion(canvas,a+Vector2(18,20),MOUSE_BUTTON_MASK_LEFT)
 	I.mouse(canvas,a+Vector2(18,20),1,false)
