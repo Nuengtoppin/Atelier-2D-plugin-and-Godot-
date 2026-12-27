@@ -123,7 +123,9 @@ func project(leader,art,s,path,marks):
 	var xf=leader.global_transform.affine_inverse()*art.global_transform*s.matrix
 	if absf(xf.determinant())<0.000001:return path
 	var shift=Vector2(art.parameter_value("offset_x",art.surface_x),art.parameter_value("offset_y",art.surface_y))*field.bounds.size*0.003
-	var flat=xf*path
+	# Ink authored on the surface already lives in leader-local material space.
+	# Existing planar decals retain their relative placement.
+	var flat=s.matrix*path if art.document.get("surface_local",false) else xf*path
 	for i in flat.size():flat[i]+=shift
 	var dense=split(flat,marks)
 	for i in dense.path.size():dense.path[i]=field.map(dense.path[i])
@@ -153,4 +155,3 @@ func shade(art,s,polygon,sink):
 		colors.append(s.fill*Color(f,f,f,1))
 	sink.shade_triangles(tiles.indices,s.matrix.affine_inverse()*tiles.points,colors)
 	return true
-

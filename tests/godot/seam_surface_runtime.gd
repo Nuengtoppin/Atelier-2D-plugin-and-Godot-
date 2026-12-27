@@ -53,4 +53,31 @@ func run():
 		assert(decal.contour(s)!=path)
 	scene.free()
 	print("PASS saved Ink and decal follow the relief without lighting at runtime")
+	scene=load("res://tests/proof/SurfaceInk.tscn").instantiate()
+	root.add_child(scene)
+	var stroke=scene.find_children("*","Node2D",true,false).filter(func(n):return n.has_method("has_surface") and n.document.get("surface_local",false))[0]
+	assert(stroke.has_surface())
+	var surface=stroke.surface_target
+	var config=surface.relief.duplicate(true)
+	config.light=false
+	surface.relief=config
+	var trace=stroke.document.shapes[0]
+	var before=stroke.contour(trace)
+	var saved=trace.curve.get_point_position(0)
+	var base=surface.document.shapes[0].curve
+	base.set_point_position(1,base.get_point_position(1)+Vector2(11,0))
+	var bent=stroke.contour(trace)
+	assert(bent!=before)
+	config=config.duplicate(true)
+	config.view=-config.view
+	surface.relief=config
+	var turned=stroke.contour(trace)
+	assert(turned!=bent)
+	surface.rotation+=0.18
+	var rotated=stroke.contour(trace)
+	var expected=surface.global_transform*surface.surface_field().field.map(saved)
+	assert((stroke.global_transform*rotated[0]).distance_to(expected)<0.01)
+	assert(trace.curve.get_point_position(0)==saved)
+	scene.free()
+	print("PASS saved Surface Ink follows bending, relief turn and node rotation in material coordinates")
 	quit()

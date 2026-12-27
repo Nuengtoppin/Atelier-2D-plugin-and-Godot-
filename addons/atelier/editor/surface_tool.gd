@@ -15,6 +15,8 @@ var sy=SpinBox.new()
 var radius=SpinBox.new()
 var strength=SpinBox.new()
 var brush=Button.new()
+const Contour=preload("contour.gd")
+var ink=Button.new()
 var mesh=CheckBox.new()
 var pick_decal=Button.new()
 var binding=Label.new()
@@ -74,6 +76,15 @@ func setup(plugin):
 	sx.value_changed.connect(move.bind("surface_x"))
 	sy.value_changed.connect(move.bind("surface_y"))
 	var c=row()
+	ink.text=L10n.pair("Ink по поверхности","Draw Ink")
+	ink.toggle_mode=true
+	ink.toggled.connect(func(on):
+		cancel()
+		if on:brush.button_pressed=false
+		refresh())
+	ink.tooltip_text=L10n.pair("Ведите ЛКМ внутри поверхности. Esc — выход.","Drag inside the surface. Esc exits.")
+	a.add_child(ink)
+	a.move_child(ink,1)
 	mesh.text=L10n.pair("Карта высоты","Height mesh")
 	mesh.toggled.connect(func(_on):host.redraw_atelier())
 	c.add_child(mesh)
@@ -81,16 +92,21 @@ func setup(plugin):
 	pick_decal.toggle_mode=true
 	pick_decal.toggled.connect(func(on):
 		if on:
+			ink.button_pressed=false
 			brush.button_pressed=false
+			pick_decal.set_pressed_no_signal(true)
 			status.text=L10n.pair("Нажмите на линию или край рисунка. Затем «Наложить». Esc — отмена.","Click a line or outline, then Attach. Esc cancels.")
 		else:refresh())
 	c.add_child(pick_decal)
 	binding.clip_text=true
 	binding.add_theme_color_override("font_color",Color("7bdacf"))
+	binding.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	add_child(binding)
 	brush.text=L10n.t("Кисть высоты")
 	brush.toggle_mode=true
-	brush.toggled.connect(func(_v):cancel())
+	brush.toggled.connect(func(on):
+		if on:ink.button_pressed=false
+		cancel())
 	c.add_child(brush)
 	spin(c,radius,L10n.t("Радиус"),3,350,55)
 	spin(c,strength,L10n.t("Сила %"),1,100,25)
@@ -104,6 +120,7 @@ func setup(plugin):
 			host.workspace.stop()
 			sync()
 		else:
+			ink.button_pressed=false
 			brush.button_pressed=false
 			cancel())
 
@@ -114,7 +131,7 @@ func close():
 
 func cancel():
 	pick_decal.set_pressed_no_signal(false)
-	if drag and is_instance_valid(drag.node):drag.node.relief_preview={}
+	if drag.has("data") and is_instance_valid(drag.node):drag.node.relief_preview={}
 	drag={}
 	cursor=Vector2.INF
 	host.redraw_atelier()
@@ -213,6 +230,9 @@ func refresh():
 	mesh.disabled=enabled.disabled
 	pick_decal.disabled=enabled.disabled
 	brush.disabled=enabled.disabled or not data.get("enabled",false)
+	ink.visible=host.edit_screen.active
+	ink.disabled=brush.disabled
+	if ink.disabled:ink.set_pressed_no_signal(false)
 	if brush.disabled:brush.button_pressed=false
 	enabled.set_pressed_no_signal(data.get("enabled",false))
 	lighting.set_pressed_no_signal(data.get("light",true))
@@ -243,6 +263,7 @@ func refresh():
 		if not is_instance_valid(leader):status.text=L10n.t("Выберите явную замкнутую заливку в списке «Основа».")
 		elif not leader_writable():status.text=L10n.t("Опора или связанный рисунок защищён. Снимите замок или откройте видимость для правки.")
 		elif data and not linked and leader.surface_field().warning.is_empty():status.text=L10n.t("Выберите явный рисунок для наложения; высота и поворот меняют существующую поверхность.")
+	if ink.button_pressed:status.text=L10n.pair("Ведите ЛКМ по поверхности. Отпустите для привязки. Esc — выход.","Drag on the surface. Release to attach. Esc exits.")
 	busy=false
 	host.redraw_atelier()
 
@@ -364,7 +385,79 @@ func dab(p):
 	drag.last=p
 	leader.relief_preview=drag.data
 
+func ink_input(e):
+	if (e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE) or (e is InputEventMouseButton and e.pressed and e.button_index==2):
+		ink.button_pressed=false
+		return true
+	if not e is InputEventMouse:return false
+	if not leader_writable() or not leader.relief.get("enabled",false):
+		ink.button_pressed=false
+		return true
+	if e is InputEventMouseMotion:
+		if drag:
+			if not (e.button_mask&MOUSE_BUTTON_MASK_LEFT):cancel()
+			else:sample_ink(e.position)
+		return true
+	if not e is InputEventMouseButton or e.button_index!=1:return false
+	if e.pressed:
+		cancel()
+		var f=leader.surface_field()
+		if not f.prepare(leader) or absf(xf().determinant())<0.000001:return true
+		var color=host.pen.brush[1]
+		if color.a<=0:color.a=1
+		var width=host.pen.brush[2]
+		drag={"node":leader,"field":f,"stamp":f.stamp,"xf":xf(),"color":color,"width":width if width>0 else 4.0,
+			"points":PackedVector2Array(),"screen":PackedVector2Array(),"end":false}
+		sample_ink(e.position)
+	elif drag:
+		sample_ink(e.position,true)
+		if drag and drag.points.size()>1:
+			var stroke=drag
+			cancel()
+			var layer=host.item("Ink",null,true)
+			layer.transform=leader.transform
+			layer.z_index=leader.z_index
+			layer.surface_target=leader
+			var path=Contour.fresh({})
+			path.fill=Color.TRANSPARENT
+			path.stroke=stroke.color
+			path.width=stroke.width
+			for p in stroke.points:path.curve.add_point(p)
+			path.ensure_ids()
+			layer.document=Contour.replace({"surface_local":true},path)
+			host.add_tree(leader.get_parent(),layer,L10n.pair("Штрих на поверхности","Ink on surface"))
+			decal=layer
+			sync()
+		else:cancel()
+	return true
+
+# Sample in the posed mesh, store in the original silhouette. Stop at the
+# first exit so a stroke cannot bridge a gap in a concave shape.
+func sample_ink(pos,finish=false):
+	var f=drag.field
+	if drag.node!=leader or leader.surface_field()!=f or xf()!=drag.xf or not f.prepare(leader) or f.stamp!=drag.stamp:
+		cancel()
+		return
+	if drag.end:return
+	var screen=drag.screen
+	var start=screen[-1] if screen.size() else pos
+	var distance=start.distance_to(pos)
+	if screen.size() and distance<(0.5 if finish else 2.0):return
+	var steps=maxi(1,ceili(distance/4.0))
+	var inv=drag.xf.affine_inverse()
+	for i in range(1,steps+1):
+		var q=start.lerp(pos,float(i)/steps)
+		var p=cursor_material(f,inv*q)
+		if not p.is_finite() or not Geometry2D.is_point_in_polygon(p,leader.relief.loop):
+			drag.end=true
+			if screen.is_empty():status.text=L10n.pair("Начните штрих внутри поверхности.","Start the stroke inside the surface.")
+			break
+		drag.points.append(p)
+		screen.append(q)
+	host.redraw_atelier()
+
 func input(e):
+	if ink.button_pressed:return ink_input(e)
 	if pick_decal.button_pressed:
 		if (e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE) or not leader_writable():
 			pick_decal.button_pressed=false
@@ -403,10 +496,12 @@ func input(e):
 	return false
 
 func draw(overlay):
+	if ink.button_pressed and drag.has("screen") and drag.screen.size()>1:
+		overlay.draw_polyline(drag.screen,drag.color,maxf(1,drag.width*drag.xf.x.length()),true)
 	if host.edit_screen.active and is_visible_in_tree() and is_instance_valid(leader) and leader.is_visible_in_tree() and not host.workspace.layers.protected(leader) and is_instance_valid(shape) and leader.document.get("shapes",[]).has(shape):
 		var path=host.canvas_for(leader)*shape.matrix*leader.contour(shape)
 		if path.size()>1:overlay.draw_polyline(path,Color("65d9df",0.7),1.5,true)
-		if is_instance_valid(decal) and decal.is_visible_in_tree() and not host.workspace.layers.protected(decal):
+		if not ink.button_pressed and is_instance_valid(decal) and decal.is_visible_in_tree() and not host.workspace.layers.protected(decal):
 			for s in decal.document.get("shapes",[]):
 				if not s.curve:continue
 				path=host.canvas_for(decal)*s.matrix*decal.contour(s)
