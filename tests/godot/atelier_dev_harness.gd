@@ -5,6 +5,7 @@ extends RefCounted
 const Art=preload("res://addons/atelier/runtime/art.gd")
 const CHECKS={
 	"--q09-editor-check":"res://tests/godot/q09_editor_check.gd",
+	"--q12-library-check":"res://tests/godot/q12_library_check.gd",
 	"--q12-editor-check":"res://tests/godot/q12_editor_check.gd",
 	"--q02-editor-check":"res://tests/godot/q02_editor_check.gd",
 	"--q05-editor-check":"res://tests/godot/q05_editor_check.gd",

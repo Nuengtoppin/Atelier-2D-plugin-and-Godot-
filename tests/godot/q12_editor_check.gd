@@ -10,7 +10,7 @@ const Diff=preload("res://addons/atelier/editor/source_diff.gd")
 const OUT="res://tests/proof/Q12Document.tscn"
 const RECORD="res://tests/proof/Q12.bin"
 
-static func snapshot(root):
+static func snapshot(root,required=true):
 	var paths=[]
 	var nodes=[]
 	var points=0
@@ -27,6 +27,7 @@ static func snapshot(root):
 			for i in s.curve.point_count:
 				if s.curve.get_point_in(i)!=Vector2.ZERO:handles+=1
 				if s.curve.get_point_out(i)!=Vector2.ZERO:handles+=1
+	if not required:return [nodes,paths]
 	print("AUDIT nodes=",nodes.size()," paths=",paths.size()," vertices=",points," handles=",handles," gradients=",gradients)
 	assert(not paths.is_empty() and points>0)
 	return [nodes,paths]
@@ -43,7 +44,9 @@ static func compare(root):
 
 static func shot(tree,name):
 	if DisplayServer.get_name()=="headless":return
-	await RenderingServer.frame_post_draw
+	# The idle editor can stop emitting frame_post_draw once all changes
+	# have been painted. Read the resulting viewport after the UI settles.
+	await UI.frames(tree,4)
 	assert(tree.root.get_texture().get_image().save_png("res://tests/proof/Q12-"+name+".png")==OK)
 
 static func check(h):
