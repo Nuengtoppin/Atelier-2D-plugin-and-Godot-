@@ -8,21 +8,49 @@ const Heat = preload("line_heat.gd")
 const EPS = 0.00001
 const DEFAULT = Vector3.ONE # left half, right half, opacity
 
+static func segment_length(a:Vector2,b:Vector2,out:Vector2,inc:Vector2) -> float:
+	if out==Vector2.ZERO and inc==Vector2.ZERO:return a.distance_to(b)
+	# Deliberately keep the original default Curve2D bake interval. Source
+	# curve bake settings never participated in this material-space length.
+	var segment=Curve2D.new()
+	segment.add_point(a,Vector2.ZERO,out)
+	segment.add_point(b,inc)
+	return segment.get_baked_length()
+
 static func lengths(s) -> PackedFloat64Array:
-	var result := PackedFloat64Array([0.0])
 	var c:Curve2D=s.curve
-	for i in Heat.count(s):
+	var count=Heat.count(s)
+	var rebuild=s._ink_arc_segments.size()!=count or s._ink_arc_prefix.size()!=count+1
+	if rebuild:
+		s._ink_arc_controls.resize(count*4)
+		s._ink_arc_segments.resize(count)
+		s._ink_arc_prefix.resize(count+1)
+	var controls:PackedVector2Array=s._ink_arc_controls
+	var segments:PackedFloat64Array=s._ink_arc_segments
+	var first_dirty=count if not rebuild else 0
+	for i in count:
 		var j=(i+1)%c.point_count
-		var d:float
-		if c.get_point_out(i)==Vector2.ZERO and c.get_point_in(j)==Vector2.ZERO:
-			d=c.get_point_position(i).distance_to(c.get_point_position(j))
-		else:
-			var segment=Curve2D.new()
-			segment.add_point(c.get_point_position(i),Vector2.ZERO,c.get_point_out(i))
-			segment.add_point(c.get_point_position(j),c.get_point_in(j))
-			d=segment.get_baked_length()
-		result.append(result[-1]+maxf(EPS,d))
-	return result
+		var a=c.get_point_position(i)
+		var b=c.get_point_position(j)
+		var out=c.get_point_out(i)
+		var inc=c.get_point_in(j)
+		var k=i*4
+		if not rebuild and controls[k]==a and controls[k+1]==b and controls[k+2]==out and controls[k+3]==inc:continue
+		controls[k]=a
+		controls[k+1]=b
+		controls[k+2]=out
+		controls[k+3]=inc
+		segments[i]=maxf(EPS,segment_length(a,b,out,inc))
+		first_dirty=mini(first_dirty,i)
+	if rebuild or first_dirty<count:
+		s._ink_arc_controls=controls
+		s._ink_arc_segments=segments
+		var prefix:PackedFloat64Array=s._ink_arc_prefix
+		prefix[0]=0.0
+		for i in range(first_dirty,count):prefix[i+1]=prefix[i]+segments[i]
+		s._ink_arc_prefix=prefix
+	# Packed arrays can be mutated by callers; the cached prefix is private.
+	return s._ink_arc_prefix.duplicate()
 
 static func arc(marks:PackedFloat64Array,t:float) -> float:
 	var i:=clampi(floori(t),0,marks.size()-2)

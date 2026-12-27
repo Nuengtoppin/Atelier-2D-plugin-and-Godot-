@@ -899,8 +899,12 @@ func animated_profile(s,path,marks,slot):
 	return result
 
 func emit_stroke(sink,shape,path,marks,shape_index,record_overlay,run_style:Dictionary={}):
-	var retained=not Engine.is_editor_hint() and sink is ScreenRenderer and not record_overlay and not parameters.is_empty() \
-		and not preserve_stroke_width and run_style.is_empty() and marks!=null and not shape.line_style.is_empty() \
+	# The Edit canvas redraws every visible layer during a held gesture. The
+	# existing exact profile cache is equally valid for an unchanged editor
+	# path: keep the complete outline for picking, and still apply live seam
+	# trimming and paint only after the cached strip has been evaluated.
+	var retained=sink is ScreenRenderer and (record_overlay or (not Engine.is_editor_hint() and not parameters.is_empty())) \
+		and pen_preview==null and not preserve_stroke_width and run_style.is_empty() and marks!=null and not shape.line_style.is_empty() \
 		and not shape.line_style.has("preset") and shape.curve and shape.curve.point_count>=2
 	var r=animated_profile(shape,path,marks,shape_index) if retained else stroke_representation(shape,path,marks,run_style)
 	var bounds=run_style.bounds if run_style.has("bounds") else paint_bounds(path) if shape.stroke_gradient else Rect2()
@@ -958,11 +962,22 @@ func rendered_contour(shape,marks,screen_xf:Transform2D)->PackedVector2Array:
 		var k:=j%n
 		var a:Vector2=c.get_point_position(j-1)
 		var d:Vector2=c.get_point_position(k)
-		var part:=RenderCurve.segment(a,a+c.get_point_out(j-1),d+c.get_point_in(k),d,screen_xf)
-		if marks!=null:
-			var lengths:=[0.0]
-			for i in range(1,part.size()):lengths.append(lengths[-1]+part[i-1].distance_to(part[i]))
-			for i in range(0 if out.is_empty() else 1,part.size()):marks.append(j-1+float(lengths[i])/maxf(float(lengths[-1]),0.000001))
+		var b:Vector2=a+c.get_point_out(j-1)
+		var control_c:Vector2=d+c.get_point_in(k)
+		var part:PackedVector2Array
+		# A zero-handle segment already takes the cheap original path; don't
+		# allocate cache entry/result dictionaries for a two-point stroke.
+		if a==b and control_c==d:
+			part=RenderCurve.segment(a,b,control_c,d,screen_xf)
+			if marks!=null:
+				var lengths:=[0.0]
+				for i in range(1,part.size()):lengths.append(lengths[-1]+part[i-1].distance_to(part[i]))
+				for i in range(0 if out.is_empty() else 1,part.size()):marks.append(j-1+float(lengths[i])/maxf(float(lengths[-1]),0.000001))
+		else:
+			var segment:Dictionary=shape.render_segment(j-1,n-1+int(close),a,b,control_c,d,screen_xf,marks!=null)
+			part=segment.points
+			if marks!=null:
+				for i in range(0 if out.is_empty() else 1,part.size()):marks.append(j-1+float(segment.marks[i]))
 		if not delta[j-1].is_zero_approx() or not delta[k].is_zero_approx():part=Param.displace(part,delta[j-1],delta[k])
 		if not out.is_empty():part.remove_at(0)
 		out.append_array(part)

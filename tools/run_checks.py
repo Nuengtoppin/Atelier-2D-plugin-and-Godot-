@@ -76,6 +76,7 @@ def main():
     manifest=list(jobs(work))
     if opt.gpu:
         manifest.append(('LineGPU',['--script','res://tests/godot/line_style_gpu.gd','--quit-after','900'],7,0,False))
+        manifest.append(('ButlerClipGPU',['--script','res://tests/godot/butler_clip_gpu.gd','--quit-after','900'],4,0,False))
     # These probes consume files saved by a preceding editor session.
     # Preserve the manifest order even when requesting only the last stage.
     selected={name for name,*_ in manifest if re.search(opt.filter,name)}
