@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [string]$Godot=$env:GODOT,
-    [ValidateSet('Look','Daisy','Keyforms','Sprout')][string]$Example='Look',
+    [ValidateSet('Look','Daisy','Keyforms','Sprout','Willow')][string]$Example='Look',
     [switch]$Headless
 )
 $ErrorActionPreference='Stop'
@@ -12,6 +12,7 @@ $demo=Join-Path ([IO.Path]::GetTempPath()) ('Atelier-Artist-'+[guid]::NewGuid().
 $main=switch($Example){
     'Daisy'  { 'Daisy/Pair.tscn' }
     'Sprout' { 'Sprout/Studio.tscn' }
+    'Willow' { 'Willow/Studio.tscn' }
     default  { "$Example/Playground.tscn" }
 }
 $studio="res://examples/$Example/Studio.tscn"

@@ -20,6 +20,7 @@ static func check(host):
 	for f in 180:
 		if EditorInterface.get_edited_scene_root()!=null:break
 		await tree.process_frame
+	if DisplayServer.get_name()=="headless":tree.root.size=Vector2i(1920,1080)
 	for i in 12:await tree.process_frame
 	EditorInterface.set_main_screen_editor("2D")
 	var w=host.workspace
@@ -125,26 +126,33 @@ static func check(host):
 	l.refresh()
 	assert(g1.visible and a1.is_visible_in_tree() and host.picking.hits(overlap,[],false)==[a1])
 	print("PASS polish: eye toggles branch visibility, child flag unchanged, hit test follows, Undo")
-	# Native Tree button hit when editor has valid layout.
+	# Tree checks the local mouse position at release. push_input alone
+	# routes the event but leaves the pointer at (0,0) in headless mode.
 	for i in 5:await tree.process_frame
 	var r=l.list.get_item_area_rect(l.items[g1],1,0)
-	if r.size.x>0 and r.size.y>0 and l.list.is_visible_in_tree():
-		var e=InputEventMouseButton.new()
-		e.position=l.list.get_global_transform_with_canvas()*r.get_center()
-		e.button_index=MOUSE_BUTTON_LEFT
-		e.pressed=true
-		e.button_mask=MOUSE_BUTTON_MASK_LEFT
-		tree.root.push_input(e,true)
+	assert(r.has_area() and l.list.is_visible_in_tree())
+	assert(l.list.get_item_at_position(r.get_center())==l.items[g1] and l.list.get_button_id_at_position(r.get_center())==0)
+	var pos=l.list.get_global_transform_with_canvas()*r.get_center()
+	var hover=InputEventMouseMotion.new()
+	hover.position=pos
+	hover.global_position=pos
+	Input.parse_input_event(hover)
+	Input.flush_buffered_events()
+	await tree.process_frame
+	for pressed in [true,false]:
+		var click=InputEventMouseButton.new()
+		click.position=pos
+		click.global_position=pos
+		click.button_index=MOUSE_BUTTON_LEFT
+		click.pressed=pressed
+		click.button_mask=MOUSE_BUTTON_MASK_LEFT if pressed else 0
+		Input.parse_input_event(click)
+		Input.flush_buffered_events()
 		await tree.process_frame
-		e.pressed=false
-		e.button_mask=0
-		tree.root.push_input(e,true)
-		for i in 4:await tree.process_frame
-		if not g1.visible:
-			print("PASS polish: native Tree eye button receives viewport click")
-			history.undo()
-		else:print("SKIP polish: native headless Tree button hit not reproduced, signal path verified")
-	else:print("SKIP polish: headless Tree button geometry not laid out, signal path verified")
+	for i in 4:await tree.process_frame
+	assert(not g1.visible and a1.visible and not a1.is_visible_in_tree())
+	assert(history.undo() and g1.visible)
+	print("PASS polish: native Tree eye button receives viewport click")
 	l.refresh()
 
 	# Last joint handle drives length/rest of the terminal bone, not ancestor.
