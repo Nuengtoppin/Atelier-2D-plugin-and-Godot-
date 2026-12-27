@@ -30,8 +30,10 @@ def main():
     parser.add_argument('--shard',type=int,choices=[1,2,3,4],help='one of four ordered, independent groups')
     parser.add_argument('--language',default='en')
     parser.add_argument('--gpu',action='store_true',help='render the selected checks with real OpenGL instead of the dummy renderer')
+    parser.add_argument('--play-willow',action='store_true',help='include LiveInk, reopen and send F5 in a graphical test copy')
     parser.add_argument('--position',default='0,0',help='graphical window x,y, e.g. --position=-4000,0')
     opt=parser.parse_args()
+    if opt.play_willow and not opt.gpu:parser.error('--play-willow requires --gpu')
     if opt.gpu and opt.filter=='.':parser.error('Pass a targeted --filter for the graphical run')
     out=opt.out.resolve()
     if out==base or base in out.parents:parser.error('Use a new directory outside the original project')
@@ -46,6 +48,13 @@ def main():
             folder=out/name
             folder.mkdir()
             env[name]=str(folder)
+    if opt.play_willow:
+        # Keep the repository main scene and the user's Godot settings intact.
+        if not re.fullmatch(r'-?\d+,-?\d+',opt.position):parser.error('Expected --position=x,y')
+        config=work/'project.godot'
+        data=re.sub(r'(?m)^run/main_scene=.*$', 'run/main_scene="res://examples/Willow/Studio.tscn"',config.read_text(encoding="utf-8"))
+        data+=f'\n[editor]\nrun/main_run_args="--position {opt.position} --windowed --single-window --audio-driver Dummy --quit-after 2400"\n'
+        config.write_text(data,encoding="utf-8",newline="\n")
     results=[]
     def run(name,cmd,minimum,skips):
         t=time.monotonic()
@@ -67,16 +76,30 @@ def main():
     manifest=list(jobs(work))
     if opt.gpu:
         manifest.append(('LineGPU',['--script','res://tests/godot/line_style_gpu.gd','--quit-after','900'],7,0,False))
+    # These probes consume files saved by a preceding editor session.
+    # Preserve the manifest order even when requesting only the last stage.
+    selected={name for name,*_ in manifest if re.search(opt.filter,name)}
+    if opt.play_willow:selected.update(['LiveInk','LiveReopen'])
+    for child,parent in [('Q09Actors','Q09Reopen'),('Q09Reopen','Q09Wave'),
+                         ('Q02Reopen','Q02'),('Q02Runtime','Q02'),('Q05Reopen','Q05'),('Q05Runtime','Q05'),
+                         ('Q07Reopen','Q07Ribbon'),('Q07Runtime','Q07Ribbon'),
+                         ('Q12Reopen','Q12Document'),('Q12Runtime','Q12Document'),('Q12LibraryReopen','Q12Library'),
+                         ('C03Runtime','C03'),('CombinedRuntime','Tie'),('TieRuntime','Tie')]:
+        if child in selected:selected.add(parent)
     for name,args,minimum,skips,reset in manifest:
         if name in ['Links','Edit09','Edit11Curves']:group+=1
         if opt.shard and opt.shard!=group and name!='WarmImport':continue
-        if name!='WarmImport' and not re.search(opt.filter,name):continue
+        if name!='WarmImport' and name not in selected:continue
         if reset:
             for file in ['editor_layout.cfg','project_metadata.cfg']:(work/'.godot/editor'/file).unlink(missing_ok=True)
         driver=['--headless']
         if opt.gpu and name!='WarmImport':
             driver=['--rendering-method','gl_compatibility','--single-window','--windowed','--position',opt.position,'--audio-driver','Dummy']
             if name=='Q02Runtime':minimum=2
+            if name=='LiveReopen' and opt.play_willow:
+                args[args.index('--quit-after')+1]='3500'
+                args.append('--press-f5')
+                minimum+=1
             if name in ('C01','C06Svg'):args.append('--atelier-evidence')
         run(name,[opt.godot,*driver,'--resolution','1920x1080','--language',opt.language,'--path',str(work)]+args,minimum,skips)
         if name=='WarmImport' and opt.gpu:
@@ -84,6 +107,10 @@ def main():
                 if work in settings.parents:continue
                 text=settings.read_text(encoding='utf-8')
                 text=re.sub(r'(?m)^interface/editor/appearance/display_scale = \d+', 'interface/editor/appearance/display_scale = 2',text)
+                if opt.play_willow:
+                    text=re.sub(r'(?m)^run/window_placement/game_embed_mode = -?\d+', 'run/window_placement/game_embed_mode = -1',text)
+                    text=re.sub(r'(?m)^run/window_placement/rect = \d+', 'run/window_placement/rect = 2',text)
+                    text+=f'\nrun/window_placement/rect_custom_position = Vector2({opt.position})\n'
                 settings.write_text(text,encoding='utf-8')
         if name=='WarmImport' and any('Parse Error' in e for e in results[-1]['warnings']):break
     run('Python',[sys.executable,'-B','-m','unittest','discover','-v','-s','tests/animate','-p','test_xfl_static.py'],0,0)

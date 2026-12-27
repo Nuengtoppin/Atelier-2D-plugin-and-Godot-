@@ -123,11 +123,25 @@ static func check(h):
 	assert(is_equal_approx(h.clips.seconds.value,1.5) and is_equal_approx(fig.get_node("Wind").value,100.0),"Lost cursor: "+str(h.clips.seconds.value))
 	print("PASS Q09 save keeps Motion, time and labels while disk has neutral pose")
 	h.clips.stop()
-	if "--play-willow" in OS.get_cmdline_user_args():
-		EditorInterface.play_main_scene()
+	var press_f5="--press-f5" in OS.get_cmdline_user_args()
+	if press_f5 or "--play-willow" in OS.get_cmdline_user_args():
+		var startup_scene:String=str(ProjectSettings.get_setting("application/run/main_scene"))
+		if startup_scene.begins_with("uid://"):startup_scene=ResourceUID.get_id_path(ResourceUID.text_to_id(startup_scene))
+		assert(startup_scene==Live.OUT,str(startup_scene))
+		if press_f5:
+			assert(DisplayServer.get_name()!="headless")
+			w.canvas.grab_focus()
+			for down in [true,false]:
+				var key=InputEventKey.new()
+				key.keycode=KEY_F5
+				key.physical_keycode=KEY_F5
+				key.pressed=down
+				tree.root.push_input(key,true)
+				await tree.process_frame
+		else:EditorInterface.play_main_scene()
 		await tree.create_timer(4.0).timeout
 		assert(EditorInterface.is_playing_scene())
-		print("PASS F5 editor launched ",EditorInterface.get_playing_scene())
+		print("PASS F5 editor launched ",EditorInterface.get_playing_scene()," via ","key" if press_f5 else "API")
 		await tree.create_timer(4.0).timeout
 		EditorInterface.stop_playing_scene()
 		await UI.frames(tree,12)
