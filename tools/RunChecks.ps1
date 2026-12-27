@@ -51,7 +51,7 @@ function Check([string]$Name,[string[]]$Arguments,[int]$Minimum=1,[int]$Expected
   # and the actual engine have exited. Wait for the engine and read its log.
   $engine=$Godot -replace '_console\.exe$','.exe'
   if($Name -eq 'RasterSVG' -and $env:OS -eq 'Windows_NT' -and $engine -ne $Godot -and (Test-Path -LiteralPath $engine)){
-    $options=@('--headless','--language',$Language,'--path',('"'+$ProjectDir+'"'),'--log-file',('"'+$file+'"'))+$Arguments
+    $options=@('--headless','--resolution','1920x1080','--language',$Language,'--path',('"'+$ProjectDir+'"'),'--log-file',('"'+$file+'"'))+$Arguments
     $process=Start-Process -FilePath $engine -ArgumentList $options -WindowStyle Hidden -PassThru
     if(!$process.WaitForExit(120000)){throw 'Timed out waiting for the SVG raster check.'}
     $code=$process.ExitCode
@@ -61,7 +61,7 @@ function Check([string]$Name,[string[]]$Arguments,[int]$Minimum=1,[int]$Expected
     $savedPreference=$ErrorActionPreference
     try {
       $ErrorActionPreference='Continue'
-      & $Godot --headless --language $Language --path $ProjectDir @Arguments 2>&1 | ForEach-Object {"$_"} | Set-Content -LiteralPath $file -Encoding UTF8
+      & $Godot --headless --resolution 1920x1080 --language $Language --path $ProjectDir @Arguments 2>&1 | ForEach-Object {"$_"} | Set-Content -LiteralPath $file -Encoding UTF8
       $code=$LASTEXITCODE
     } finally {$ErrorActionPreference=$savedPreference}
   }
@@ -126,6 +126,7 @@ Editor 'PoseCorrection' '--pose-correction-check' 8 760 0 'res://examples/Look/S
 Editor 'PoseCorrectionReopen' '--pose-correction-check' 1 540 0 'res://tests/proof/PoseCorrections.tscn' $false
 Runtime 'PoseCorrectionRuntime' 'pose_correction_runtime.gd' 6 180
 Runtime 'ButlerPoseEffects' 'butler_pose_effects_runtime.gd' 6 900
+Runtime 'ViewState' 'view_state_check.gd' 4 150
 Editor 'Keyforms' '--keyforms-check' 9 1100 0 'res://examples/Look/Studio.tscn' $false
 Editor 'KeyformsReopen' '--keyforms-check' 1 650 0 'res://tests/proof/Keyforms.tscn' $false
 Runtime 'KeyformsRuntime' 'keyforms_runtime.gd' 6
@@ -191,7 +192,7 @@ Editor 'RevisionEffectsRig' '--revision-b-check' 16 1400 0 'res://Workshop.tscn'
 Runtime 'WarpLinksB2' 'warp_links_b2_runtime.gd' 1
 Editor 'BezierWarp' '--bezier-warp-check' 5 850 0 'res://Workshop.tscn' $false
 Runtime 'BezierWarpRuntime' 'bezier_warp_runtime.gd' 3
-Editor 'WholePath' '--whole-path-check' 8 1600 0 'res://examples/Willow/Studio.tscn' $false
+Editor 'WholePath' '--whole-path-check' 9 1600 0 'res://examples/Willow/Studio.tscn' $false
 Runtime 'WholePathRuntime' 'whole_path_runtime.gd' 4 600
 Editor 'TemperatureB2' '--temperature-b2-check' 2 1400 0 'res://Workshop.tscn' $false
 Runtime 'TemperatureB2Runtime' 'temperature_b2_runtime.gd' 4 600
@@ -236,6 +237,7 @@ Editor 'Edit18Polish' '--edit18-polish-check' 7 1100 0 'res://examples/Sleeve/Sl
 Editor 'Edit19Layout' '--edit19-layout-check' 9 1400 0 'res://examples/Sleeve/SleeveStudio07.tscn' $false
 Editor 'Edit19Activation' '--edit19-activation-check' 5 1400 0 'res://examples/Sleeve/SleeveStudio07.tscn' $false
 Editor 'Edit20Palette' '--edit20-palette-check' 7 1800 0 'res://examples/Sleeve/SleeveStudio07.tscn' $false
+Editor 'Native2DIsolation' '--native-2d-isolation-check' 3 1500 0 'res://examples/Sleeve/SleeveStudio07.tscn' $false
 Editor 'Edit21Inspector' '--edit21-inspector-check' 5 1800 0 'res://examples/Sleeve/SleeveStudio07.tscn' $false
 Editor 'LayerStack' '--layer-stack-check' 19 2000 0 'res://Workshop.tscn' $false
 Editor 'DrawOrderGroup' '--layer-draw-order-demo-check' 5 2000 0 'res://Workshop.tscn' $false
