@@ -6,6 +6,8 @@
 
 ## From drawing to game
 
+[От холста до игровой сцены](canvas-artist.md) · Draw, Rig, Deform, Surface Ink, Motion and camera framing. [Отчёт проверки](canvas-qa.md)
+
 Run `./tools/ArtistDemo.ps1 -Godot <path-to-Godot>` from the checkout for a practice project. Use [Look](../examples/Look/README.md) for independent head and gaze controls in one clip. Press F5 to see the linked Actor in motion.
 
 Follow [Daisy](../examples/Daisy/README.md) to compare a rigged flower with its stationary copy, edit a smile and replay the same Godot animation. See the [acceptance plan](pipeline-acceptance.md) for automated and manual checks.
