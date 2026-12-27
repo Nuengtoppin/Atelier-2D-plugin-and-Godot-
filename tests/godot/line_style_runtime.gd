@@ -156,6 +156,7 @@ func _initialize():
 	inner.ink_visible=false
 	assert(art.subpaths(outer).is_empty())
 	cache_invalidation(art)
+	await folded_profile_limits()
 	art.free()
 	print("PASS C02 compound owner matched by ID, inner radius and visibility")
 	quit()
@@ -191,3 +192,45 @@ func cache_invalidation(art):
 	art.document={"shapes":[s]}
 	assert(art.animated_strokes.is_empty())
 	print("PASS Q11 animated profiles reuse only matching geometry, materials and connectivity per actor")
+
+func folded_profile_limits():
+	var shape=Shape.new()
+	shape.stroke=Color(0,0.5,1,0.8)
+	var a=V.ProfileMesh.new()
+	a.source=shape
+	a.points=PackedVector2Array([Vector2.ZERO,Vector2(12,0),Vector2(0,8)])
+	a.colors=PackedColorArray([shape.stroke,shape.stroke,shape.stroke])
+	# 300 triangles already exceed the 240,000 shading budget at input.
+	for i in 300:a.indices.append_array([0,1,2])
+	var first={"points":a.points,"colors":a.colors,"indices":a.indices}
+	assert(is_same(a._union_fold(first),first))
+	assert(V.ProfileMesh._rejected_frame==Engine.get_process_frames())
+	var b=V.ProfileMesh.new()
+	b.source=shape.duplicate()
+	b.source.stroke=Color(1.0,0.1,0.2,0.25)
+	b.points=a.points.duplicate()
+	b.indices=a.indices.duplicate()
+	b.colors=PackedColorArray([b.source.stroke,b.source.stroke,b.source.stroke])
+	var second={"points":b.points,"colors":b.colors,"indices":b.indices}
+	assert(is_same(b._union_fold(second),second))
+	assert(second.colors!=first.colors and second.colors[0]==b.source.stroke)
+	var frame=Engine.get_process_frames()
+	await process_frame
+	await process_frame
+	assert(Engine.get_process_frames()!=frame)
+	assert(is_same(b._union_fold(second),second))
+	assert(V.ProfileMesh._rejected_frame==Engine.get_process_frames())
+	# Editing the input in place must not change the stored rejection.
+	a.points[2].y=5
+	a.indices[0]=1
+	assert(V.ProfileMesh._rejected_indices==b.indices and V.ProfileMesh._rejected_points==b.points)
+	b.indices=PackedInt32Array([0,1,2])
+	var valid=b._union_fold({})
+	assert(valid.get("folded",false) and valid.colors[0]==b.source.stroke)
+	b.points[2].y=0
+	var flat={}
+	assert(is_same(b._union_fold(flat),flat))
+	b.points[2].y=8
+	var restored=b._union_fold({})
+	assert(restored.get("folded",false) and restored.points==valid.points)
+	print("PASS Q11 rejected fold never shares paint and expires on geometry or index changes")

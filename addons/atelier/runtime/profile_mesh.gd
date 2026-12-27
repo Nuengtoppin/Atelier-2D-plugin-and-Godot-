@@ -298,7 +298,18 @@ func _cap(v,direction:Vector2,end:Dictionary,at_front:bool) -> Vector2i:
 		prev=next
 	return pair
 
+# Identical posed contours can reach the same tessellation limit in one
+# frame. Keep just the last rejected input, never ink, colors or actors.
+static var _rejected_frame: int = -1
+static var _rejected_points := PackedVector2Array()
+static var _rejected_indices := PackedInt32Array()
+
 func _union_fold(ink:Dictionary) -> Dictionary:
+	var frame=-1
+	if not Engine.is_editor_hint() and OS.get_thread_caller_id()==OS.get_main_thread_id() and points.size()<=4096:
+		frame=Engine.get_process_frames()
+		if frame==_rejected_frame and indices==_rejected_indices and points==_rejected_points:
+			return ink
 	# Positive winding union, retaining exact per-vertex fade by barycentric
 	# interpolation. Keep this rare fallback bounded on extremely dense paths.
 	var paths=[]
@@ -307,7 +318,12 @@ func _union_fold(ink:Dictionary) -> Dictionary:
 	# Alpha reconstruction costs one triangle pass per emitted vertex.
 	# Stop at that same budget during the sweep, before building discarded slabs.
 	var merged=preload("svg_fill.gd").tessellate(paths,false,floori(240000.0/paths.size()))
-	if merged.is_empty():return ink
+	if merged.is_empty():
+		if frame>=0:
+			_rejected_frame=frame
+			_rejected_points=points.duplicate()
+			_rejected_indices=indices.duplicate()
+		return ink
 	var base:Color=source.stroke
 	var result=PackedColorArray()
 	var opaque=true

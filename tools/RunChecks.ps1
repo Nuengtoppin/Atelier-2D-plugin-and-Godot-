@@ -244,7 +244,7 @@ Runtime 'AnimateTemplates' 'animate_templates_check.gd' 5
 Editor 'StabilityEditor' '--stability-editor-check' 3 800 0 'res://examples/Mole/Studio.tscn' $false
 Editor 'C01' '--c01-editor-check' 8 1100
 Editor 'C02' '--c02-editor-check' 10 1100
-Runtime 'LineStyle' 'line_style_runtime.gd' 9
+Runtime 'LineStyle' 'line_style_runtime.gd' 10
 Editor 'C03' '--c03-editor-check' 8 1100 0 'res://examples/Sprout/Travel.tscn' $false
 Runtime 'C03Runtime' 'c03_runtime_check.gd' 2
 Editor 'C04Materials' '--c04-material-check' 3 1400 0 'res://Workshop.tscn' $false
