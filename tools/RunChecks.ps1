@@ -150,6 +150,7 @@ Runtime 'MeshAnchorRuntime' 'mesh_anchor_runtime_check.gd' 1
 Editor 'Import' '--import06-check' 4
 Runtime 'EditableSVG' 'svg_compound_check.gd' 24
 Runtime 'RasterSVG' 'svg_raster_check.gd' 4
+Editor 'OpenArtwork' '--artwork-entry-check' 3 900 0 'res://examples/Willow/Studio.tscn' $false
 Editor 'OpenFile' '--open-file-check' 8 1500
 Editor 'AddFile' '--add-file-check' 7 1200 0 'res://Workshop.tscn' $false
 Editor 'LayerOpacity' '--layer-opacity-check' 5 1200 0 'res://Workshop.tscn' $false

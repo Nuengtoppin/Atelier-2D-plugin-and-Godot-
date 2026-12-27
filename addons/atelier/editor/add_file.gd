@@ -239,6 +239,11 @@ func activate(path:String,summary:String,details:String):
 			if node is Layer and not layers.protected(node):
 				selected=node
 				break
+		# A Studio scene may wrap one local Figure in an ordinary Node2D.
+		# Preserve explicit layer selection and never guess between Figures.
+		if selected==root and not root.has_meta("atelier_group"):
+			var figure=host.sole_figure(root)
+			if figure:selected=figure
 		host.focus(selected)
 		EditorInterface.set_main_screen_editor("Edit")
 		layers.refresh()
