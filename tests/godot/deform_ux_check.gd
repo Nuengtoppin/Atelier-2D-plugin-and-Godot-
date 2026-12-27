@@ -37,7 +37,8 @@ static func check(h):
 	var c=w.canvas
 	w.create_figure.pressed.emit()
 	w.draw_buttons.ellipse.pressed.emit()
-	var center=c.size*0.5
+	c.zoom_at(c.drawable_rect().get_center(),1.0/c.zoom)
+	var center=c.drawable_rect().get_center()
 	D.drag(c,center-Vector2(145,105),center+Vector2(145,105))
 	var a=h.chosen
 	var s=a.document.shapes[0]
@@ -52,7 +53,9 @@ static func check(h):
 		wt.reset()
 		if n>3:wt.density(n)
 		c.zoom_at(center,(1.72 if n==3 else 3.01)/c.zoom)
+		c.offset+=c.drawable_rect().get_center()-wt.points()[n*n/2]
 		var p=wt.points()[n*n/2]
+		assert(c.drawable_rect().has_point(p))
 		if n==3:
 			D.mouse(c,p,true)
 			I.motion(c,p+Vector2(240,5),MOUSE_BUTTON_MASK_LEFT)
@@ -82,6 +85,7 @@ static func check(h):
 		assert(s.point_ids==ids)
 	print("PASS Warp 3/5/9 limit, immediate reverse, Escape, contour and marks")
 	wt.reset()
+	fit_handles(c,wt.points(),44.0*wt.handles.Giz.scale_ui())
 	var pts9=wt.points()
 	var handles=wt.handles
 	level(handles,1)
@@ -105,10 +109,12 @@ static func check(h):
 	wt.prepare_handles()
 	var bounds=handles.bounds(wt.points())
 	var corner=bounds.end+Vector2.ONE*12*handles.Giz.scale_ui()
+	assert(c.drawable_rect().has_point(corner))
 	D.drag(c,corner,bounds.get_center()+1.04*(corner-bounds.get_center()))
 	assert(absf(handles.bounds(wt.points()).size.x/bounds.size.x-1.04)<0.001)
 	bounds=handles.bounds(wt.points())
 	var top=bounds.get_center()-Vector2(0,bounds.size.y*0.5+24*handles.Giz.scale_ui())
+	assert(c.drawable_rect().has_point(top))
 	var old=wt.points()[0]
 	D.drag(c,top,bounds.get_center()+(top-bounds.get_center()).rotated(0.1))
 	assert(wt.points()[0].distance_to(bounds.get_center()+(old-bounds.get_center()).rotated(0.1))<0.02)
@@ -131,10 +137,18 @@ static func check(h):
 	weights.build(false)
 	weights.cage_pose.button.button_pressed=true
 	var m=a.field
+	# Profile at the original 301% zoom, independent of the frame/lasso fit.
+	center=c.drawable_rect().get_center()
+	c.zoom_at(center,3.01/c.zoom)
+	var mesh_bounds=Rect2(weights.xf()*m.posed[0],Vector2.ZERO)
+	for v in weights.xf()*m.posed:mesh_bounds=mesh_bounds.expand(v)
+	c.offset+=center-mesh_bounds.get_center()
+	assert(absf(c.zoom-3.01)<0.00001)
 	var pts=weights.xf()*m.posed
 	var idx=0
 	for i in pts.size():
 		if pts[i].distance_to(center)<pts[idx].distance_to(center):idx=i
+	assert(c.drawable_rect().has_point(pts[idx]))
 	profile(c,a,pts[idx],pts[idx]+Vector2(350,9),"Mesh "+str(pts.size()))
 	print("PROFILE mesh result ",weights.xf()*a.field.posed[idx]-pts[idx])
 	assert(a.field.pose_active and a.field.safety==1.0 and a.field.rest==m.rest and a.field.triangles==m.triangles)
@@ -152,6 +166,7 @@ static func check(h):
 	D.drag(c,at,at+Vector2(12,1))
 	assert(a.skin_data!=bent and a.field.rest==m.rest and a.field.triangles==m.triangles)
 	level(mh,0)
+	fit_handles(c,weights.xf()*a.field.posed,32.0)
 	var all=weights.xf()*a.field.posed
 	var rect=Rect2(all[0],Vector2.ZERO)
 	for v in all:rect=rect.expand(v)
@@ -168,6 +183,8 @@ static func check(h):
 	assert(a.warp.active and a.field.pose_active)
 	w.modes.chain.pressed.emit()
 	assert(w.mode=="chain")
+	fit_handles(c,PackedVector2Array([h.rig.canvas()*Vector2(70,30),h.rig.canvas()*Vector2(130,140)]),16.0)
+	for v in [Vector2(70,30),Vector2(130,140)]:assert(c.drawable_rect().has_point(h.rig.canvas()*v))
 	R.drag(h,Vector2(70,30),Vector2(130,140))
 	R.key(c,KEY_ENTER)
 	assert(h.rig.bones().size()==1)
@@ -190,6 +207,17 @@ static func check(h):
 	assert(layer.warp.grid==a.warp.grid and layer.skin_data==a.skin_data and layer.document.shapes[0].point_ids==ids)
 	copy.free()
 	print("PASS Deform to Rig to Draw and scene save/reopen")
+
+# Pan/zoom like an artist before grabbing a frame or lasso outside the ruler.
+# The preceding precision and drag-limit checks retain their fixed zoom levels.
+static func fit_handles(c,points,margin):
+	var bounds=Rect2(points[0],Vector2.ZERO)
+	for p in points:bounds=bounds.expand(p)
+	var view=c.drawable_rect().grow(-margin)
+	assert(view.size.x>0 and view.size.y>0)
+	c.offset+=view.get_center()-bounds.get_center()
+	var scale=minf(1.0,minf(view.size.x/maxf(1.0,bounds.size.x),view.size.y/maxf(1.0,bounds.size.y)))
+	c.zoom_at(view.get_center(),scale)
 
 static func level(handles,index):
 	handles.level.select(index)
