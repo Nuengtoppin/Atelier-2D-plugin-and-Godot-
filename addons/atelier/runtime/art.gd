@@ -791,6 +791,7 @@ func _paint_changed():
 		bodies.clear()
 		motion_version+=1
 		textures.clear()
+		animated_strokes.clear()
 		queue_redraw()
 
 # The selection overlay consumes the exact fill/stroke geometry emitted by
@@ -860,8 +861,39 @@ func stroke_representation(shape,path,marks,run_style:Dictionary={}):
 		return VariableStroke.scene_width(shape,path,marks,global_transform*shape.matrix,run_style)
 	return VariableStroke.representation(shape,path,marks,run_style)
 
+# Animating one contour redraws the entire CanvasItem. Keep a single
+# evaluated profile per slot, never shared across actors or serialized.
+var animated_strokes={}
+
+func animated_profile(s,path,marks,slot):
+	var lengths=VariableStroke.Profile.lengths(s)
+	var old=animated_strokes.get(slot)
+	if old and old.path==path and old.marks==marks and old.lengths==lengths and old.ids==s.point_ids \
+			and old.width==s.width and old.color==s.stroke and old.closed==s.closed \
+			and old.profile==s.width_profile and old.style==s.line_style:
+		return old.result
+	var result=VariableStroke.representation(s,path,marks)
+	if result.kind!="mesh":
+		animated_strokes.erase(slot)
+		return result
+	var ink=result.ink
+	# Boundaries depend on triangle connectivity only. Motion may change
+	# positions and alpha every frame without changing a single index.
+	if not ink.has("outlines"):
+		if old and not old.result.ink.get("folded",false) and ink.indices==old.result.ink.indices:
+			ink.outlines=old.result.ink.outlines
+		else:
+			ink.outlines=VariableStroke.editor_ink(ink).outlines
+	animated_strokes[slot]={"path":path.duplicate(),"marks":marks.duplicate(),"lengths":lengths,
+		"ids":s.point_ids.duplicate(),"width":s.width,"color":s.stroke,"closed":s.closed,
+		"profile":s.width_profile.duplicate(true),"style":s.line_style.duplicate(true),"result":result}
+	return result
+
 func emit_stroke(sink,shape,path,marks,shape_index,record_overlay,run_style:Dictionary={}):
-	var r=stroke_representation(shape,path,marks,run_style)
+	var retained=not Engine.is_editor_hint() and sink is ScreenRenderer and not record_overlay and not parameters.is_empty() \
+		and not preserve_stroke_width and run_style.is_empty() and marks!=null and not shape.line_style.is_empty() \
+		and not shape.line_style.has("preset") and shape.curve and shape.curve.point_count>=2
+	var r=animated_profile(shape,path,marks,shape_index) if retained else stroke_representation(shape,path,marks,run_style)
 	var bounds=run_style.bounds if run_style.has("bounds") else paint_bounds(path) if shape.stroke_gradient else Rect2()
 	if r.kind=="none":return
 	if r.kind=="mesh":

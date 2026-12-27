@@ -304,8 +304,10 @@ func _union_fold(ink:Dictionary) -> Dictionary:
 	var paths=[]
 	for i in range(0,indices.size(),3):
 		paths.append(PackedVector2Array([points[indices[i]],points[indices[i+1]],points[indices[i+2]]]))
-	var merged=preload("svg_fill.gd").tessellate(paths,false)
-	if merged.is_empty() or merged.points.size()*paths.size()>240000:return ink
+	# Alpha reconstruction costs one triangle pass per emitted vertex.
+	# Stop at that same budget during the sweep, before building discarded slabs.
+	var merged=preload("svg_fill.gd").tessellate(paths,false,floori(240000.0/paths.size()))
+	if merged.is_empty():return ink
 	var base:Color=source.stroke
 	var result=PackedColorArray()
 	var opaque=true

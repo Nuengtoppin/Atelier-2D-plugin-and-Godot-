@@ -123,6 +123,11 @@ func _initialize():
 	for b in [Rect2(0,0,20,5),Rect2(15,0,5,20),Rect2(0,15,20,5),Rect2(0,0,5,20)]:
 		bars.append(PackedVector2Array([b.position,Vector2(b.end.x,b.position.y),b.end,Vector2(b.position.x,b.end.y)]))
 	var fused=fill.tessellate(bars,false)
+	# Reject a whole union before spending the rest of the per-vertex
+	# shading budget, while preserving all vertices exactly at the limit.
+	assert(fill.tessellate(bars,false,fused.points.size()-1).is_empty())
+	assert(fill.tessellate(bars,false,fused.points.size())==fused)
+	assert(fill.tessellate(bars,false,1).is_empty())
 	var rings=union.extract(fused)
 	assert(rings.size()==2)
 	var signs=[]
@@ -150,6 +155,39 @@ func _initialize():
 	assert(paths.size()==1 and paths[0].size()>5 and paths[0][0]==paths[0][-1])
 	inner.ink_visible=false
 	assert(art.subpaths(outer).is_empty())
+	cache_invalidation(art)
 	art.free()
 	print("PASS C02 compound owner matched by ID, inner radius and visibility")
 	quit()
+
+func cache_invalidation(art):
+	var p=PackedVector2Array([Vector2(12,40),Vector2(96,48),Vector2(140,12)])
+	var marks=[0.0,1.0,2.0]
+	var s=path_shape(p)
+	s.line_style={"join":"round","profile":[Profile.new_pin(s,0.75,Vector3(1.6,0.3,0.7))]}
+	var previous=art.animated_profile(s,p,marks,0)
+	assert(is_same(previous,art.animated_profile(s,p,marks,0)))
+	for change in 9:
+		match change:
+			0:s.line_style.profile[0].alpha=0.25
+			1:s.width=14.0
+			2:s.stroke=Color(0.7,0.5,0.9,0.6)
+			3:marks[1]=0.99
+			4:p[2]=Vector2(135,12)
+			5:s.curve.set_point_out(1,Vector2(5,-11))
+			6:s.width_profile[s.point_ids[1]]=90
+			7:s.point_ids[0]="different-anchor"
+			8:s.line_style.join="bevel"
+		var actual=art.animated_profile(s,p,marks,0)
+		var fresh=V.representation(s,p,marks)
+		assert(not is_same(previous,actual))
+		for key in ["points","indices","colors"]:assert(actual.ink[key]==fresh.ink[key])
+		assert(actual.ink.outlines==V.editor_ink(fresh.ink).outlines)
+		previous=actual
+	var other=preload("res://addons/atelier/runtime/art.gd").new()
+	assert(other.animated_strokes.is_empty())
+	assert(not is_same(other.animated_profile(s,p,marks,0),previous))
+	other.free()
+	art.document={"shapes":[s]}
+	assert(art.animated_strokes.is_empty())
+	print("PASS Q11 animated profiles reuse only matching geometry, materials and connectivity per actor")
