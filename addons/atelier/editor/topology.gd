@@ -5,6 +5,7 @@ const L10n = preload("localization.gd")
 const MaterialEdit=preload("material_edit.gd")
 const Heat=preload("../runtime/line_heat.gd")
 const Contour=preload("contour.gd")
+const Relief=preload("../runtime/relief.gd")
 
 # Coordinates of corresponding material landmarks before and after the edit.
 var old_marks=[]
@@ -159,6 +160,22 @@ func commit(host,art,next,title):
 	h.commit_action()
 	return ""
 
+func transfer_surface(data,s,next):
+	# Remap the original samples instead of deriving a new cage from a
+	# possibly posed/warped drawing. Keep the rest loop and paint intact.
+	if data.get("ids")!=s.point_ids or not Relief.valid_marks(data,Heat.count(s)):return {}
+	if not next.closed or old_marks.is_empty() or (inserted<0 and removed<0):return {}
+	var prior=data.get("control_marks")
+	var positions=PackedFloat64Array()
+	for i in data.controls.size():
+		var u=i*0.25 if prior==null else prior[i]
+		positions.append(material_position(u,old_marks,new_marks))
+	var result=data.duplicate()
+	result.ids=next.point_ids.duplicate()
+	result.control_marks=positions
+	if not Relief.valid_marks(result,Heat.count(next)):return {}
+	return result
+
 func prepare(art,next):
 	var s=null
 	for item in art.document.get("shapes",[]):
@@ -174,6 +191,11 @@ func prepare(art,next):
 		if s.point_ids.size()!=n or next.point_ids.size()!=next.curve.point_count:return L10n.t("Несовместимые ID узлов.")
 		for anchor in s.point_ids:
 			if not next.point_ids.has(anchor) and art.references_anchor(s,anchor):return L10n.t("Узел закреплён в стыке. Сначала измените границы стыка.")
+		if "relief" in art and art.relief.get("shape")==id:
+			var surface=transfer_surface(art.relief,s,next)
+			if not surface:
+				return L10n.pair("Не удалось сохранить опоры поверхности. Проверьте привязку в «Поверхности».","Cannot preserve surface anchors. Check the binding in Surface.")
+			updates.relief=surface
 		var material_error=MaterialEdit.rest(self,s,next)
 		if material_error!="":return material_error
 		var params=art.parameters.duplicate(true)
