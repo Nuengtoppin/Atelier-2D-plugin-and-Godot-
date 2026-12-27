@@ -374,7 +374,14 @@ static func check(h):
 	c.fit_rect(Rect2(10,45,940,530))
 	h.snap.magnet.button_pressed=false
 	var paper=Ink.layer(h,"Paper")
-	Ink.path(h,paper,"Paper",[[Vector2(0,0)],[Vector2(960,0)],[Vector2(960,640)],[Vector2(0,640)]],"f5ebd6",0,"f5ebd6")
+	# Fit complete paper, including all four corners, before the tighter art view.
+	# Ruler guards correctly reject any off-canvas anchor presses.
+	c.fit_rect(Rect2(0,0,960,640))
+	for v in [Vector2.ZERO,Vector2(960,0),Vector2(960,640),Vector2(0,640)]:
+		assert(c.drawable_rect().has_point(h.canvas_for(paper)*v))
+	var sheet=Ink.path(h,paper,"Paper",[[Vector2(0,0)],[Vector2(960,0)],[Vector2(960,640)],[Vector2(0,640)]],"f5ebd6",0,"f5ebd6")
+	assert(sheet!=null and paper.document.shapes.size()==1 and T.Contour.count(sheet)==4 and sheet.closed)
+	c.fit_rect(Rect2(10,45,940,530))
 	var cloth=Ink.layer(h,"Silk")
 	var body=Ink.path(h,cloth,"Ribbon",[[Vector2(161,247)],[Vector2(445,223),Vector2(110,4)],[Vector2(832,238)],[Vector2(747,305)],[Vector2(835,381)],[Vector2(462,391),Vector2(-126,6)],[Vector2(161,368)]],"153c4c",4,"117776")
 	var gold=Ink.thread(h,cloth,"Taper",[[Vector2(180,265)],[Vector2(419,245),Vector2(92,2)],[Vector2(600,265),Vector2(80,0)],[Vector2(757,261)]],"facc61",9,85)
