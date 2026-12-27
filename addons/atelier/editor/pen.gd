@@ -31,8 +31,14 @@ var style_title:=Label.new()
 var fill_switch:=Button.new()
 var stroke_switch:=Button.new()
 var apply_style:=Button.new()
+var copy_defaults=Button.new()
 var style_signature=[]
 var style_busy=false
+var style_path=OptionButton.new()
+var path_owner
+var path_id=""
+var preview={}
+
 var prior_fill_alpha=1.0
 var prior_stroke_alpha=1.0
 var stroke := ColorPickerButton.new()
@@ -76,7 +82,19 @@ func setup(plugin):
 	style_row.add_child(style_title)
 	style_title.text=L10n.t("Рисунок")
 	style_title.clip_text=true
-	style_title.custom_minimum_size.x=96
+	style_title.custom_minimum_size.x=130
+	style_title.add_theme_color_override("font_color",Color("79ddca"))
+	style_title.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	style_path.custom_minimum_size.x=115
+	style_path.fit_to_longest_item=false
+	style_path.item_selected.connect(func(idx):
+		path_id=style_path.get_item_metadata(idx)
+		style_sync()
+		host.redraw_atelier())
+	style_row.add_child(style_path)
+	for field in [fill,stroke]:
+		field.get_popup().about_to_popup.connect(begin_preview)
+		field.popup_closed.connect(finish_preview)
 	for sw in [fill_switch,stroke_switch]:
 		sw.toggle_mode=true
 		sw.focus_mode=Control.FOCUS_NONE
@@ -107,18 +125,34 @@ func setup(plugin):
 	width.step = 0.1
 	width.value = brush[2]
 	width.value_changed.connect(func(value):
-		if not style_busy and style_target() == null: remember(2, value))
+		if style_busy or not width.editable:return
+		if style_target()!=null:
+			if not preview and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+				begin_preview()
+				if preview:finish_width_on_release(preview)
+			if preview:show_preview()
+			else:_style()
+		elif creating():
+			remember(2,value)
+			if creation_kind!="" and _shape():_style())
 	width.suffix = "px"
 	width.custom_minimum_size.x=75
-	width.tooltip_text=L10n.t("Толщина штриха. Применить записывает оформление одним Undo.")
+	width.tooltip_text=L10n.pair("Толщина обводки в пикселях","Stroke width in pixels")
 	style_row.add_child(width)
 	apply_style.text=L10n.t("Применить")
 	apply_style.tooltip_text=L10n.t("Применить цвета, прозрачность и толщину к выбранной кривой одной операцией")
 	apply_style.pressed.connect(_style)
 	style_row.add_child(apply_style)
+	apply_style.hide() # Preserve legacy command for scripts.
 	var sep=VSeparator.new()
 	style_row.add_child(sep)
 	host.snap.setup(host,style_row)
+	copy_defaults.text=L10n.pair("Для новых путей","Use for new paths")
+	copy_defaults.tooltip_text=L10n.pair("Запомнить цвета и ширину этого пути для рисования","Copy these colors and width to the drawing defaults")
+	copy_defaults.pressed.connect(func():
+		var s=style_target()
+		if s and not copy_defaults.disabled:remember_edits(brush.duplicate(),[s.fill,s.stroke,s.width]))
+	style_row.add_child(copy_defaults)
 	use_brush()
 	panel.add_child(hint)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -129,6 +163,7 @@ func setup(plugin):
 	_selection()
 
 func close() -> void:
+	finish_preview(false)
 	EditorInterface.get_selection().selection_changed.disconnect(_selection)
 	get_undo_redo().version_changed.disconnect(_history)
 	host.workspace.pages.remove_child(panel)
@@ -309,13 +344,18 @@ func _set_style(s: Shape) -> void:
 	if s.fill.a==0:s.set_meta("_atelier_fill_alpha",prior_fill_alpha)
 	if s.stroke.a==0:s.set_meta("_atelier_stroke_alpha",prior_stroke_alpha)
 
+func creating():
+	var layers=host.workspace.layers
+	return creation_kind!="" or (layers.primitive_mode!="" and not layers.primitive_drawn) or (enabled.button_pressed and active=="")
+
 func style_owner():
+	if EditorInterface.get_selection().get_selected_nodes().size()>1:return null
 	if enabled.button_pressed and is_instance_valid(target):return target
 	return host.chosen if host.chosen is Art else null
 
 func style_target():
 	var n=style_owner()
-	if creation_kind!="" or host.workspace.layers.primitive_mode!="" or not is_instance_valid(n):return null
+	if creating() or not is_instance_valid(n):return null
 	if enabled.button_pressed and n==target and _shape():return _shape()
 	if enabled.button_pressed and n==target and active=="":return null
 	var shapes=n.document.get("shapes",[])
@@ -326,7 +366,11 @@ func style_target():
 				if parent.svg_id==s.compound_owner:return parent
 		return s if s.curve else null
 	var curves=shapes.filter(func(s):return s.curve and s.png.is_empty() and (s.compound_owner=="" or s.compound_owner==s.svg_id))
-	return curves[0] if curves.size()==1 else null
+	if curves.size()==1:return curves[0]
+	if n==path_owner and path_id!="":
+		for s in curves:
+			if s.svg_id==path_id:return s
+	return null
 
 func remember(channel, value):
 	if brush[channel] == value: return
@@ -391,8 +435,26 @@ func style_sync():
 	var drawing=w.enabled.button_pressed and host.menu.visible and host.rig.mode.selected==host.rig.OFF and not w.key_held() and not host.keys.editing() and not host.warp_tool.active and not host.weights.editing() and not host.influences.editing() and not host.patch_tool.editing() and not host.surface.active() and w.layers.pose_lock_reason().is_empty()
 	style_row.visible=drawing
 	if not drawing:return
-	var s=style_target()
 	var owner=style_owner()
+	if owner!=path_owner:
+		path_owner=owner
+		path_id=""
+	var choices=[]
+	if is_instance_valid(owner) and not creating() and not enabled.button_pressed and not host.nodes.toggle.button_pressed:
+		for item in owner.document.get("shapes",[]):
+			if item.curve and item.png.is_empty() and item.compound_owner in ["",item.svg_id]:choices.append(item.svg_id)
+	style_path.visible=choices.size()>1
+	if style_path.visible and style_path.get_meta("choices",[])!=choices:
+		style_path.set_meta("choices",choices)
+		style_path.clear()
+		style_path.add_item(L10n.pair("Выбор пути","Choose path"))
+		style_path.set_item_metadata(0,"")
+		for id in choices:
+			style_path.add_item(id)
+			style_path.set_item_metadata(style_path.item_count-1,id)
+	if style_path.visible:style_path.select(choices.find(path_id)+1)
+	var s=style_target()
+	if preview and (owner!=preview.owner or s!=preview.source):finish_preview(false)
 	var signature=[owner,s.svg_id,s.fill,s.stroke,s.width] if s else [owner,creation_kind,w.layers.primitive_mode]
 	if signature!=style_signature:
 		style_signature=signature
@@ -401,9 +463,20 @@ func style_sync():
 		else:
 			fill_switch.set_pressed_no_signal(fill.color.a>0)
 			stroke_switch.set_pressed_no_signal(stroke.color.a>0)
-	style_title.text=(L10n.t("Правка · ")+str(owner.name)) if s else (L10n.t("Новый контур") if creation_kind!="" or w.layers.primitive_mode!="" else L10n.t("Новые цвета"))
-	style_title.tooltip_text=L10n.t("Поля оформления относятся к этому контуру") if s else L10n.t("Цвета и ширина для следующего нового рисунка. После выбора существующей кривой показаны её свойства.")
-	var protected=host.workspace.layers.protected(owner)
+	var mixed=EditorInterface.get_selection().get_selected_nodes().size()>1
+	var reason=""
+	if mixed:reason=L10n.pair("Выберите один слой","Select one layer")
+	elif owner and (SceneLink.root(owner,EditorInterface.get_edited_scene_root()) or (owner.symbol and not owner.symbol_master)):reason=L10n.pair("Откройте оригинал","Edit the original")
+	elif host.workspace.layers.protected(owner):reason=L10n.pair("Слой закрыт","Layer locked")
+	elif not s and not creating():reason=L10n.pair("Выберите путь","Choose a path")
+	var protected=reason!=""
+	style_title.text=reason if protected else (str(owner.name) if s else L10n.t("Новый контур"))
+	style_title.tooltip_text=reason if protected else (str(owner.name)+" / "+s.svg_id if s else L10n.pair("Цвета следующего пути","Colors for the next path"))
+	style_path.disabled=mixed or host.workspace.layers.protected(owner) or (owner!=null and owner.symbol!=null and not owner.symbol_master)
+	copy_defaults.visible=s!=null
+	copy_defaults.disabled=protected or not s or s.fill_gradient!=null or s.stroke_gradient!=null
+	fill_switch.text=L10n.pair("Тон заливки","Fill tint") if s and s.fill_gradient else L10n.t("Заливка")
+	stroke_switch.text=L10n.pair("Тон обводки","Stroke tint") if s and s.stroke_gradient else L10n.t("Штрих")
 	fill_switch.disabled=protected or creation_kind=="line" or (s!=null and not s.closed)
 	fill.disabled=fill_switch.disabled
 	stroke_switch.disabled=protected
@@ -416,17 +489,54 @@ func style_sync():
 
 func style_changed(is_fill,c):
 	if style_busy or host.group_keys.active:return
-	if style_target() == null: remember(0 if is_fill else 1, c)
+	if (fill.disabled if is_fill else stroke.disabled):return
+	if style_target()==null and creating():remember(0 if is_fill else 1,c)
 	if is_fill:
 		fill_switch.set_pressed_no_signal(c.a>0)
 		if c.a>0:prior_fill_alpha=c.a
 	else:
 		stroke_switch.set_pressed_no_signal(c.a>0)
 		if c.a>0:prior_stroke_alpha=c.a
+	if preview:
+		show_preview()
+	elif style_target() or (creation_kind!="" and _shape()):_style()
+
+# Popup changes are transient and use the same render path as Pen.
+func finish_width_on_release(state):
+	while is_same(state,preview) and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and is_instance_valid(host):
+		await host.get_tree().process_frame
+	if is_same(state,preview):finish_preview()
+
+func begin_preview():
+	var s=style_target()
+	if not s or draft or preview or not host.workspace.layers.guard("fill"):return
+	preview={"owner":style_owner(),"source":s,"shape":Contour.copy_shape(s)}
+
+func show_preview():
+	if not preview or not is_instance_valid(preview.owner):return
+	if style_target()!=preview.source or style_owner()!=preview.owner:return
+	apply_fields(preview.source,preview.shape)
+	preview.owner.pen_preview=preview.shape
+	preview.owner.queue_redraw()
+	host.redraw_atelier()
+
+func finish_preview(commit=true):
+	if preview.is_empty():return
+	var state=preview
+	preview={}
+	var owner=state.owner
+	if not is_instance_valid(owner):return
+	if owner.pen_preview==state.shape:
+		owner.pen_preview=null
+		owner.queue_redraw()
+		host.redraw_atelier()
+	if commit and owner==style_owner() and state.source==style_target():_style()
+	else:style_signature=[]
 
 func style_toggle(is_fill,on):
 	if style_busy or host.group_keys.active:return
 	var picker=fill if is_fill else stroke
+	if picker.disabled:return
 	var c=picker.color
 	if on:c.a=prior_fill_alpha if is_fill else prior_stroke_alpha
 	else:
@@ -437,19 +547,26 @@ func style_toggle(is_fill,on):
 	picker.color=c
 	if is_fill: fill_hex.sync_color()
 	else: stroke_hex.sync_color()
-	if style_target() == null: remember(0 if is_fill else 1, c)
-	if not is_fill and on and width.value<=0:width.value=4
+	if style_target()==null and creating():remember(0 if is_fill else 1,c)
+	if not is_fill and on and width.value<=0:
+		width.set_value_no_signal(4)
+		if creating():remember(2,4)
 	if style_target()!=null:_style()
 	elif creation_kind!="" and _shape():_style()
 
+func apply_fields(s,next):
+	_set_style(next)
+	if creation_kind=="" and not s.closed:next.fill=s.fill
+	# Do not round imported stroke widths during a color-only edit.
+	if is_equal_approx(width.value,clampf(snappedf(s.width,width.step),width.min_value,width.max_value)):next.width=s.width
+
 func _style() -> void:
-	if not host.workspace.layers.guard("fill"):return
+	if preview or not host.workspace.layers.guard("fill"):return
 	var s=style_target()
 	if not s and creation_kind!="":s=_shape()
 	if s:
 		var next:=Contour.copy_shape(s)
-		_set_style(next)
-		if creation_kind=="" and not s.closed:next.fill=s.fill
+		apply_fields(s,next)
 		if next.fill==s.fill and next.stroke==s.stroke and is_equal_approx(next.width,s.width):return
 		_save_style(s,next)
 	else:
@@ -462,6 +579,7 @@ func apply_sample(is_fill:bool,color:Color)->String:
 	if not layers.guard("fill"):return layers.status.text
 	var s=style_target()
 	var brush_only=s==null
+	if brush_only and not creating():return style_title.text
 	if brush_only and creation_kind!="" and not is_fill:s=_shape()
 	if s:
 		if not brush_only:
@@ -488,7 +606,7 @@ func _save_style(s,next)->String:
 	if not is_instance_valid(owner):return L10n.t("Рисунок защищён или скрыт.")
 	var error=preload("topology.gd").new().commit(host,owner,next,L10n.t("Оформление контура"))
 	if error!="":hint.text=error
-	elif creation_kind=="":remember_edits([s.fill,s.stroke,s.width], [next.fill,next.stroke,next.width])
+
 	style_signature=[]
 	style_sync()
 	return error

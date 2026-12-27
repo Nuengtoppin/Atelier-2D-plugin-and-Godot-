@@ -66,6 +66,8 @@ func point(p,skip_art=null,skip_id=""):
 	var scene=EditorInterface.get_edited_scene_root()
 	if not is_instance_valid(scene):return p
 	var best=float(radius.value)+0.00001
+	var canvas=host.edit_screen.canvas
+	if host.edit_screen.active and canvas.routing:best*=canvas.press_camera.x.x/canvas.zoom
 	var result=p
 	# Snap in screen space, to authored curve positions. Ignore hidden,
 	# protected or genuinely deformed drawings; no inferred topology.
@@ -106,9 +108,10 @@ func point(p,skip_art=null,skip_id=""):
 
 func paint(overlay):
 	if not magnet.button_pressed or not marker.is_finite():return
-	overlay.draw_circle(marker,8,Color("193147"),false,3,true)
-	overlay.draw_circle(marker,7,Color("ffb64f"),false,1.5,true)
-	overlay.draw_line(marker-Vector2(12,0),marker-Vector2(4,0),Color("ffb64f"),1.5,true)
-	overlay.draw_line(marker+Vector2(4,0),marker+Vector2(12,0),Color("ffb64f"),1.5,true)
-	overlay.draw_line(marker-Vector2(0,12),marker-Vector2(0,4),Color("ffb64f"),1.5,true)
-	overlay.draw_line(marker+Vector2(0,4),marker+Vector2(0,12),Color("ffb64f"),1.5,true)
+	var display=overlay.gesture_view()*marker if overlay.has_method("gesture_view") else marker
+	overlay.draw_circle(display,8,Color("193147"),false,3,true)
+	overlay.draw_circle(display,7,Color("ffb64f"),false,1.5,true)
+	overlay.draw_line(display-Vector2(12,0),display-Vector2(4,0),Color("ffb64f"),1.5,true)
+	overlay.draw_line(display+Vector2(4,0),display+Vector2(12,0),Color("ffb64f"),1.5,true)
+	overlay.draw_line(display-Vector2(0,12),display-Vector2(0,4),Color("ffb64f"),1.5,true)
+	overlay.draw_line(display+Vector2(0,4),display+Vector2(0,12),Color("ffb64f"),1.5,true)

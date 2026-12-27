@@ -55,6 +55,7 @@ var queued=false
 var pending_selection=false
 var alive=false
 var primitive_mode=""
+var primitive_drawn=false
 var primitive_drag=false
 var primitive_start=Vector2.ZERO
 var primitive_end=Vector2.ZERO
@@ -1274,6 +1275,7 @@ func begin_primitive(id):
 	if not guard(id):return
 	host.workspace.run("pick")
 	primitive_mode=id
+	primitive_drawn=false
 	primitive_scene=EditorInterface.get_edited_scene_root()
 	primitive_parent=host.destination()
 	host.pen.style_sync()
@@ -1283,6 +1285,7 @@ func begin_primitive(id):
 func cancel_primitive():
 	host.snap.clear()
 	primitive_mode=""
+	primitive_drawn=false
 	primitive_drag=false
 	primitive_scene=null
 	primitive_parent=null
@@ -1326,6 +1329,7 @@ func primitive_input(e):
 func draw_primitive(overlay):
 	if not primitive_drag or primitive_mode=="":return false
 	var rect=Rect2(primitive_start,primitive_end-primitive_start).abs()
+	if overlay.has_method("gesture_view"):rect=overlay.gesture_view()*rect
 	if primitive_mode=="rectangle":
 		overlay.draw_rect(rect,Color("69dfc4"),false,1.5)
 	else:
@@ -1350,9 +1354,11 @@ func create_primitive(mode,rect):
 	var art=host.item("Rectangle" if mode=="rectangle" else "Ellipse",null,true)
 	var contour=preload("contour.gd")
 	var shape=contour.fresh({})
-	shape.fill=host.pen.fill.color
-	shape.stroke=host.pen.stroke.color
-	shape.width=host.pen.width.value
+	# Until the first drag the fields describe defaults. Afterwards they
+	# belong to the selected result, independently of the next primitive.
+	shape.fill=host.pen.brush[0] if primitive_drawn else host.pen.fill.color
+	shape.stroke=host.pen.brush[1] if primitive_drawn else host.pen.stroke.color
+	shape.width=host.pen.brush[2] if primitive_drawn else host.pen.width.value
 	if shape.fill.a==0:shape.set_meta("_atelier_fill_alpha",host.pen.prior_fill_alpha)
 	if shape.stroke.a==0:shape.set_meta("_atelier_stroke_alpha",host.pen.prior_stroke_alpha)
 	if mode=="rectangle":
@@ -1371,7 +1377,9 @@ func create_primitive(mode,rect):
 	shape.ensure_ids()
 	art.document=contour.replace({},shape)
 	host.add_tree(parent,art,L10n.t("Создать векторную фигуру"))
+	primitive_drawn=true
 	host.focus(art)
+	host.pen.style_sync()
 	status.text=L10n.pair("Фигура создана. Протяните следующую, Esc — завершить.", "Shape created. Drag another, Esc to finish.")
 
 func ordinary(n):

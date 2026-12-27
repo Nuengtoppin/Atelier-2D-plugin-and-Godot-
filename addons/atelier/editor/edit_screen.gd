@@ -37,6 +37,7 @@ var pose_value=SpinBox.new()
 var rest_controls=[]
 
 var pen_tools=HBoxContainer.new()
+var strip=preload("drawing_strip.gd").new()
 var style_slot=VBoxContainer.new()
 var brush_slot=VBoxContainer.new()
 var document_button:Button
@@ -96,6 +97,9 @@ var brush_scroll:ScrollContainer
 var initial_fit_pending=false
 var initial_fit_queued=false
 var last_view_anchor=null
+var last_window=Vector2i.ZERO
+var last_canvas=Vector2.ZERO
+var resize_frame=-10
 static var CATEGORIES={"draw":L10n.pair("Рисунок", "Draw"),"rig":L10n.t("Риг"),"deform":L10n.t("Деформация"),"motion":L10n.t("Движение")}
 const MODE_CATEGORY={"nodes":"draw","pen":"draw","line":"draw","outline":"draw","form":"draw","rectangle":"draw","ellipse":"draw","chain":"rig","joint":"rig","bind":"rig","pose":"rig","warp":"deform","weights":"deform","fx":"deform","joins":"deform","patch":"deform","surface":"deform","keys":"motion","group_keys":"motion","motors":"motion","clips":"motion","xy":"motion"}
 const ICONS={"pick":"ToolSelect","marquee":"ToolRectSelect","lasso":"ToolSelect","frame":"ToolScale","nodes":"Curve2D","pen":"CurvePoint","chain":"Bone2D","joint":"Bone2D","bind":"Skeleton2D","pose":"ToolRotate","warp":"Grid","weights":"Polygon2D","fx":"Curve2D","joins":"LinkButton","patch":"TextureRect","surface":"MeshInstance2D","keys":"Key","group_keys":"AnimationTrackGroup","motors":"AnimationPlayer","clips":"Animation","xy":"CurveTexture","line":"Curve2D","outline":"Curve2D","form":"Polygon2D","rectangle":"RectangleShape2D","ellipse":"CircleShape2D"}
@@ -160,7 +164,10 @@ func setup(plugin):
 		host.picking.target_kind=i
 		if mode=="nodes":choose("pick")
 		refresh())
+	top.add_child(VSeparator.new())
 	top.add_child(targets)
+	top.add_child(VSeparator.new())
+	view_label.tooltip_text=L10n.pair("Колесо — масштаб · Пробел + ЛКМ или СКМ — панорама","Wheel to zoom · Space + drag or middle mouse to pan")
 
 	button(top,"−",func():canvas.zoom_at(canvas.size*0.5,1.0/1.15))
 	top.add_child(view_label)
@@ -300,7 +307,9 @@ func setup(plugin):
 		draw_buttons[spec[0]]=button(draw_bar,spec[1],choose.bind(spec[0]))
 		# Presets remain callable from Layers and by legacy actions.
 		if spec[0] in ["line","outline","form"]:draw_buttons[spec[0]].hide()
-		else:compact_button(draw_buttons[spec[0]],spec[0])
+		else:
+			draw_buttons[spec[0]].toggle_mode=true
+			compact_button(draw_buttons[spec[0]],spec[0])
 	var rig_bar=palette("rig")
 	create_figure=button(rig_bar,L10n.t("Создать Figure со скелетом"),func():host.new_group();refresh();canvas.grab_focus())
 	compact_button(create_figure,"create_figure","Skeleton2D")
@@ -419,6 +428,8 @@ func setup(plugin):
 	pen_hint.clip_text=true
 	pen_hint.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	style_scroll=scroll_wrap(style_slot,layout)
+	context_row(strip)
+	strip.setup(self)
 	brush_scroll=scroll_wrap(brush_slot,layout)
 	context_row(rig_tools)
 	rig_branch.fit_to_longest_item=false
@@ -544,6 +555,7 @@ func show_category(id:String,update=true):
 	for key in category_rows:
 		category_rows[key].visible=key==id
 		category_buttons[key].set_pressed_no_signal(key==id)
+	if update and active and not updating:refresh()
 
 func compact_button(b:Button,id:String,native_icon=""):
 	var scale=EditorInterface.get_editor_scale()
@@ -625,17 +637,25 @@ func sync_context_rows():
 func canvas_resized():
 	if not active:return
 	var current=canvas.size
-	# Anchor to the center of Edit, not the area left between context rows.
-	# A banner can move the body even when the canvas keeps its size.
+	# A window resize reflows the swatches and scrollbars over multiple
+	# container passes. Preserve the center of the actual drawing area.
+	# For tool-only changes keep artwork fixed under the cursor instead.
+	var window=get_window().size
+	if window!=last_window:
+		last_window=window
+		resize_frame=Engine.get_process_frames()
 	var anchor=size*0.5-body.position-canvas.position
 	if initial_fit_pending:
 		if not initial_fit_queued and is_instance_valid(current_scene) and current_scene is Node2D and current_scene.is_inside_tree() and current.x>=120 and current.y>=120:
 			initial_fit_queued=true
 			# Nested containers can still reflow during this deferred pass.
 			get_tree().process_frame.connect(fit_initial,CONNECT_ONE_SHOT)
-	elif last_view_anchor!=null and anchor!=last_view_anchor and not gesture_active():
-		canvas.offset+=anchor-last_view_anchor
-		canvas.queue_redraw()
+	elif last_view_anchor!=null and not gesture_active():
+		var delta=(current-last_canvas)*0.5 if Engine.get_process_frames()-resize_frame<=3 else anchor-last_view_anchor
+		if not delta.is_zero_approx():
+			canvas.offset+=delta
+			canvas.queue_redraw()
+	last_canvas=current
 	last_view_anchor=anchor
 
 # The first fit is valid only when both the reopened scene and the bounded
@@ -765,7 +785,7 @@ func leave_motion():
 func gesture_active():
 	if host.workspace.desk.pin_layout.moving!="":return true
 	if not host.workspace.layers.opacity.drag.is_empty():return true
-	return (motion_visible() and (host.clips.pad.drag!="" or not host.clips.lane.drag.is_empty())) or not host.group_keys.drag.is_empty() or host.group_keys.scrubbing or host.keys.moving>=0 or host.keys.scrub or not host.workspace.desk.pairs.drag.is_empty() or not host.workspace.desk.shared_drag.is_empty() or not host.surface.drag.is_empty() or host.influences.scrub or host.influences.dragging or not host.influences.heat.drag.is_empty() or not host.patch_tool.drag.is_empty() or host.joins.pick.button_pressed or host.warp_tool.index>=0 or host.weights.cage_pose.active() or host.weights.points.drag>=0 or not host.weights.before.is_empty() or host.pen.draft!=null or host.workspace.layers.primitive_drag or not host.nodes.links.pending.is_empty() or host.rig.moving!=null or host.rig.anchor!=null or host.nodes.drag!=null or host.picking.dragging_frame or not host.picking.pending_frame.is_empty() or not host.picking.trace.is_empty()
+	return not strip.drag.is_empty() or (motion_visible() and (host.clips.pad.drag!="" or not host.clips.lane.drag.is_empty())) or not host.group_keys.drag.is_empty() or host.group_keys.scrubbing or host.keys.moving>=0 or host.keys.scrub or not host.workspace.desk.pairs.drag.is_empty() or not host.workspace.desk.shared_drag.is_empty() or not host.surface.drag.is_empty() or host.influences.scrub or host.influences.dragging or not host.influences.heat.drag.is_empty() or not host.patch_tool.drag.is_empty() or host.joins.pick.button_pressed or host.warp_tool.index>=0 or host.weights.cage_pose.active() or host.weights.points.drag>=0 or not host.weights.before.is_empty() or host.pen.draft!=null or host.workspace.layers.primitive_drag or not host.nodes.links.pending.is_empty() or host.rig.moving!=null or host.rig.anchor!=null or host.nodes.drag!=null or host.picking.dragging_frame or not host.picking.pending_frame.is_empty() or not host.picking.trace.is_empty()
 
 func cancel_gestures(reset_pose=false):
 	reference.cancel_sample()
@@ -801,6 +821,7 @@ func cancel_gestures(reset_pose=false):
 	host.influences.heat.cancel(host.influences)
 	host.patch_tool.cancel()
 	host.surface.cancel()
+	strip.cancel()
 	if reset_pose:host.joins.pick.button_pressed=false
 	if host.rig.mode.selected!=host.rig.OFF or host.rig.has_preview():host.rig.cancel(reset_pose)
 	host.pen._cancel()
@@ -917,7 +938,9 @@ func refresh():
 		if MODE_CATEGORY.has(mode):
 			show_category(MODE_CATEGORY[mode],false)
 			reveal_mode.call_deferred(mode)
-	mode_caption.text="  "+(modes[mode].tooltip_text if modes.has(mode) else mode)
+	for id in ["rectangle","ellipse"]:draw_buttons[id].set_pressed_no_signal(mode==id)
+	var tool=modes.get(mode,draw_buttons.get(mode))
+	mode_caption.text=L10n.pair("Инструмент · ","Tool · ")+(tool.accessibility_name if tool and tool.accessibility_name!="" else mode)
 	mode_caption.tooltip_text=mode_caption.text
 	var rig=host.rig
 	var rigged=is_instance_valid(rig.root) and rig.root.is_inside_tree() and rig.root.is_visible_in_tree() and is_instance_valid(rig.skeleton())
@@ -1015,7 +1038,10 @@ func refresh():
 		pose_value.editable=not pose_mode.disabled
 		paths.disabled=pose_mode.disabled
 		tangent.disabled=paths.disabled
-	style_slot.visible=not posing and not locked and (mode in ["nodes","pen","rectangle","ellipse"] or (mode=="pick" and host.chosen is Art and category=="draw"))
+	style_slot.visible=not posing and not locked and (mode in ["nodes","pen","rectangle","ellipse"] or (mode in ["pick","frame","marquee","lasso"] and category=="draw" and (host.chosen is Art or host.picking.roots.size()>1)))
+	strip.visible=category=="draw" and not posing and not locked
+	if style_slot.visible or strip.visible:host.pen.style_sync()
+	strip.sync()
 	if pen_tools.visible:
 		pen_paths.clear()
 		for i in host.pen.list.item_count:pen_paths.add_item(host.pen.list.get_item_text(i))
@@ -1029,7 +1055,9 @@ func refresh():
 	info.text=(str(host.chosen.name)+" · " if is_instance_valid(host.chosen) else "")+node.info.text if mode=="nodes" else L10n.t("%d объектов · колесо масштаб · СКМ панорама")%host.picking.roots.size()
 	notice.text=(L10n.pair("Стоп оставляет клип открытым. Для правки рисунка выйдите из просмотра.","Stop keeps the clip open. Exit preview to edit artwork.") if motion_visible() else (L10n.t("Групповой ключ: запишите или отмените черновик; затем Завершить.") if host.group_keys.active else (L10n.t("Ключ формы: правьте ненулевую позу; В основу завершает режим.") if host.keys.editing() else L10n.t("Ключ удержан или открыт предпросмотр. Здесь только просмотр."))) if locked else (L10n.pair("FK · примените или сбросьте позу. При смене экрана, сцены или сохранении поза сбрасывается.","FK · Apply or Reset before switching tools. Changing screen, scene or saving resets the preview.") if preview else L10n.t("Общий проект и история · Перо, примитивы, узлы, связь с узлом, цепь, rest, привязка и FK. Warp, сетка, связи и температуры, стыки, AutoPatch, поверхность, ключи формы и общие параметры. Моторчики, клипы и поле XY используют общие дорожки и предпросмотр. Мягкий контур пока 2D.")))
 	notice.tooltip_text=notice.text
-	if not locked and not preview:notice.text=L10n.t("%d объектов · колесо — масштаб · СКМ — панорама")%host.picking.roots.size()
+	if not locked and not preview:
+		notice.text=L10n.pair("Масштаб · колесо    Панорама · Пробел + ЛКМ или СКМ","Zoom · wheel    Pan · Space + drag or MMB")
+		notice.tooltip_text=notice.text
 	if SceneLink.selected(EditorInterface.get_edited_scene_root()):
 		notice.text=L10n.t("Связанный экземпляр · откройте оригинал или сделайте независимым (ПКМ / Библиотека)")
 		notice.tooltip_text=notice.text

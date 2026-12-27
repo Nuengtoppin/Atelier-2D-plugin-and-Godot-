@@ -16,7 +16,9 @@ func cancel():
 
 func draw(overlay,pts,m):
 	if drag>=0 and source==m:
-		var q=pts[drag]+pointer-start
+		var delta=pointer-start
+		if overlay.has_method("gesture_view"):delta=overlay.gesture_view().basis_xform(delta)
+		var q=pts[drag]+delta
 		for j in m.adjacent[drag]:overlay.draw_line(q,pts[j],Color("ffb448"),1.5,true)
 		Giz.knob(overlay,q,Color.WHITE,false,false,true)
 	var rim={}

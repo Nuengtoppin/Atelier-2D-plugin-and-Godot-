@@ -63,7 +63,17 @@ static func check(h):
 	var grid=silk.warp.grid.duplicate(true)
 	var p=warp.points()[4]
 	var q=p+Vector2(9,5)
-	drag(c,p,q)
+	var nav=preload("canvas_navigation_check.gd")
+	var ui=preload("xy_pin_check.gd")
+	var original_zoom=c.zoom
+	var original_offset=c.offset
+	ui.mouse(tree,c.global_position+p,true)
+	assert(warp.index==4)
+	nav.zoom_out(tree,c,c.global_position+p)
+	ui.mouse(tree,c.global_position+q,false)
+	assert(warp.points()[4].distance_to(q)<0.1)
+	c.zoom=original_zoom
+	c.offset=original_offset
 	assert(silk.warp.grid!=grid and M.source_state(owner)==doc and M.art_state(owner)!=initial)
 	var changed=silk.warp.grid.duplicate(true)
 	var posed=M.art_state(owner)
@@ -129,13 +139,22 @@ static func check(h):
 	var rest=owner.field.rest.duplicate()
 	wt.points.button.button_pressed=true
 	assert(wt.editing() and wt.points.button.button_pressed)
+	original_zoom=c.zoom
+	original_offset=c.offset
 	var topology_changed=false
 	for i in rest.size():
 		p=wt.xf()*owner.field.posed[i]
-		mouse(c,p,true)
-		if wt.points.drag!=i:R.key(c,KEY_ESCAPE);continue
+		if not Rect2(Vector2.ZERO,c.size).has_point(p):continue
+		ui.mouse(tree,c.global_position+p,true)
+		if wt.points.drag!=i:
+			R.key(c,KEY_ESCAPE)
+			ui.mouse(tree,c.global_position+p,false)
+			continue
+		nav.zoom_out(tree,c,c.global_position+p)
 		I.motion(c,p+Vector2(1.0,0.5),MOUSE_BUTTON_MASK_LEFT)
-		mouse(c,p+Vector2(1.0,0.5),false)
+		ui.mouse(tree,c.global_position+p+Vector2(1.0,0.5),false)
+		c.zoom=original_zoom
+		c.offset=original_offset
 		if owner.skin_data!=base:topology_changed=true;break
 	assert(topology_changed and owner.field.rest!=rest and M.source_state(owner)==doc)
 	NativeHistory.run(w)

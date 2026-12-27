@@ -18,6 +18,16 @@ var scene:Node
 var zoom=1.0
 var offset=Vector2.ZERO
 var panning=false
+var pan_button=0
+var space_down=false
+var last_pointer=Vector2.ZERO
+var held=false
+var press_camera=Transform2D.IDENTITY
+var routing=false
+var paper=Color.WHITE
+var show_grid=false
+var spacing=32
+
 var last_pan=Vector2.ZERO
 var last_stamp=[]
 var poll=0.0
@@ -42,7 +52,13 @@ func setup(plugin,owner_screen):
 	set_process(false)
 
 func camera()->Transform2D:
+	# Gesture solvers cache their inverse at press time. Only input uses
+	# that coordinate system. Painting always uses the live view.
+	if routing:return press_camera
 	return Transform2D(Vector2(zoom,0),Vector2(0,zoom),offset)
+
+func gesture_view():
+	return camera()*press_camera.affine_inverse() if held else Transform2D.IDENTITY
 
 func visible_art():
 	var list=[]
@@ -131,7 +147,6 @@ func fit_rect(box):
 	queue_redraw()
 
 func zoom_at(pos:Vector2,factor:float):
-	if screen.gesture_active():return
 	var world=camera().affine_inverse()*pos
 	zoom=clampf(zoom*factor,0.001,8.0)
 	offset=pos-world*zoom
@@ -139,13 +154,20 @@ func zoom_at(pos:Vector2,factor:float):
 	queue_redraw()
 
 func _draw():
-	draw_rect(Rect2(Vector2.ZERO,size),Color("232a35"))
-	var step=32.0*zoom
-	while step<22:step*=2
-	while step>100:step*=0.5
-	var grid_color=Color("343d4a")
-	for x in range(int(fposmod(offset.x,step)),int(size.x),maxi(1,int(step))):draw_line(Vector2(x,0),Vector2(x,size.y),grid_color,1)
-	for y in range(int(fposmod(offset.y,step)),int(size.y),maxi(1,int(step))):draw_line(Vector2(0,y),Vector2(size.x,y),grid_color,1)
+	draw_rect(Rect2(Vector2.ZERO,size),paper)
+	var contrast=Color.BLACK if paper.get_luminance()>0.45 else Color.WHITE
+	if show_grid:
+		var step=spacing*zoom
+		while step<10:step*=2
+		var grid_color=Color(contrast,0.14)
+		var x=fposmod(offset.x,step)
+		while x<size.x:
+			draw_line(Vector2(x,0),Vector2(x,size.y),grid_color,1)
+			x+=step
+		var y=fposmod(offset.y,step)
+		while y<size.y:
+			draw_line(Vector2(0,y),Vector2(size.x,y),grid_color,1)
+			y+=step
 	if not screen.active:return
 	rendered_ids=[]
 	var has_reference=screen.reference.paint(self)
@@ -155,7 +177,7 @@ func _draw():
 		rendered_ids.append(a.get_instance_id())
 	draw_set_transform_matrix(Transform2D.IDENTITY)
 	draw_pass+=1
-	if rendered_ids.is_empty() and not has_reference:draw_string(get_theme_default_font(),Vector2(22,38),L10n.pair("Файл → Открыть файл… или перетащите файл сюда","File → Open File… or drop a file here"),HORIZONTAL_ALIGNMENT_LEFT,-1,15,Color("b8c5d3"))
+	if rendered_ids.is_empty() and not has_reference:draw_string(get_theme_default_font(),Vector2(22,38),L10n.pair("Файл → Открыть файл… или перетащите файл сюда","File → Open File… or drop a file here"),HORIZONTAL_ALIGNMENT_LEFT,-1,15,Color(contrast,0.68))
 	if host.picking.canvas_scene==scene and is_instance_valid(scene):
 		var issue=selected_fill_issue()
 		if issue and issue.preview.size()>1:Giz.path(self,issue.preview,Giz.BAD)
@@ -179,6 +201,7 @@ func _draw():
 		host.effect_context.draw(self)
 		if screen.motion_visible():host.clips.pad.draw(self)
 		draw_fill_issue(issue)
+		screen.strip.draw_handles()
 
 # Inspect only the selected, rejected fill, using the renderer's posed samples.
 # Edge i ends at vertex i (including the closing edge at zero).
@@ -230,7 +253,11 @@ func draw_fill_issue(issue):
 	draw_multiline_string(font,pos+Vector2(0,font.get_ascent(px)),issue.message,HORIZONTAL_ALIGNMENT_LEFT,width,px,-1,Giz.ACTIVE)
 
 func cancel_interaction():
+	held=false
+	space_down=false
 	panning=false
+	pan_button=0
+	mouse_default_cursor_shape=CURSOR_ARROW
 	if is_instance_valid(host) and is_instance_valid(screen) and screen.active:screen.cancel_gestures()
 
 # FileSystem and OS drops share the same transaction. Keep existing library
@@ -248,36 +275,90 @@ func _drop_data(pos,data):
 		screen.refresh()
 		queue_redraw()
 
+func hand(on):
+	space_down=on
+	if held and on and not panning:
+		panning=true
+		pan_button=0 # Space suspended an already active left-button gesture.
+		last_pan=last_pointer
+	elif not on and pan_button==0:panning=false
+	mouse_default_cursor_shape=CURSOR_DRAG if space_down or panning else CURSOR_ARROW
+
+func _input(event):
+	if not screen or not screen.active or not is_visible_in_tree():return
+	if event is InputEventKey and event.keycode==KEY_SPACE and not event.is_command_or_control_pressed():
+		if event.pressed and (get_viewport().gui_get_focus_owner() is LineEdit or get_viewport().gui_get_focus_owner() is TextEdit or not Rect2(Vector2.ZERO,size).has_point(get_local_mouse_position())):return
+		hand(event.pressed)
+		if space_down:get_viewport().set_input_as_handled()
+
 func _gui_input(event):
 	if not screen.active:return
+	if event is InputEventMouse:last_pointer=event.position
+	if event is InputEventKey and event.keycode==KEY_SPACE:
+		hand(event.pressed)
+		accept_event()
+		return
+	if event is InputEventKey and event.pressed and event.keycode==KEY_ESCAPE:
+		held=false
+		panning=false
+		mouse_default_cursor_shape=CURSOR_ARROW
 	if event is InputEventMouseButton:
-		if event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN] and event.pressed:
-			zoom_at(event.position,1.15 if event.button_index==MOUSE_BUTTON_WHEEL_UP else 1.0/1.15)
-			accept_event()
-			return
-		if event.button_index==MOUSE_BUTTON_MIDDLE:
-			if event.pressed:
-				if screen.gesture_active():screen.cancel_gestures()
-				panning=true
-				last_pan=event.position
-				grab_focus()
-			else:panning=false
+		if event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+			if event.pressed:zoom_at(event.position,1.15 if event.button_index==MOUSE_BUTTON_WHEEL_UP else 1.0/1.15)
 			accept_event()
 			return
 		if event.pressed:grab_focus()
+		if not event.pressed and panning and pan_button==0 and event.button_index==MOUSE_BUTTON_LEFT:
+			offset+=event.position-last_pan
+			panning=false
+		if event.pressed and (event.button_index==MOUSE_BUTTON_MIDDLE or (event.button_index==MOUSE_BUTTON_LEFT and space_down)):
+			panning=true
+			pan_button=event.button_index
+			last_pan=event.position
+			mouse_default_cursor_shape=CURSOR_DRAG
+			accept_event()
+			return
+		if not event.pressed and panning and event.button_index==pan_button:
+			offset+=event.position-last_pan
+			panning=false
+			mouse_default_cursor_shape=CURSOR_DRAG if space_down else CURSOR_ARROW
+			queue_redraw()
+			accept_event()
+			return
+		if event.button_index==MOUSE_BUTTON_LEFT and event.pressed:
+			held=true
+			press_camera=camera()
 	if event is InputEventMouseMotion and panning:
-		if (event.button_mask&MOUSE_BUTTON_MASK_MIDDLE)==0:panning=false
-		else:
+		var mask=MOUSE_BUTTON_MASK_MIDDLE if pan_button==MOUSE_BUTTON_MIDDLE else MOUSE_BUTTON_MASK_LEFT
+		if event.button_mask&mask:
 			offset+=event.position-last_pan
 			last_pan=event.position
 			queue_redraw()
-		accept_event()
-		return
+			accept_event()
+			return
+		panning=false
+		mouse_default_cursor_shape=CURSOR_ARROW
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_F and not event.is_command_or_control_pressed():
 		if not screen.gesture_active():
 			if event.shift_pressed:screen.add_file.fit_selection()
 			else:fit()
 		accept_event()
 		return
-	if screen.route(event):accept_event()
+	var input_event=event
+	if held and event is InputEventMouse and not press_camera.is_equal_approx(camera()):
+		input_event=event.xformed_by(press_camera*camera().affine_inverse())
+		routing=true
+	# Some tools commit the last motion sample on release. Supply the
+	# final world coordinate if navigation changed the original view.
+	if routing and event is InputEventMouseButton and not event.pressed and event.button_index==MOUSE_BUTTON_LEFT and (host.rig.moving!=null or host.warp_tool.index>=0):
+		var final_motion=InputEventMouseMotion.new()
+		final_motion.position=input_event.position
+		final_motion.button_mask=MOUSE_BUTTON_MASK_LEFT
+		final_motion.shift_pressed=event.shift_pressed
+		screen.route(final_motion)
+	var consumed=screen.strip.input(input_event) or screen.route(input_event)
+	routing=false
+	if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT and not event.pressed:held=false
+	if event is InputEventMouseMotion and not event.button_mask&MOUSE_BUTTON_MASK_LEFT:held=false
+	if consumed:accept_event()
 	queue_redraw()

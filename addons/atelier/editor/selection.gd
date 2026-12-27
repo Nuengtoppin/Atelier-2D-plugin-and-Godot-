@@ -43,6 +43,7 @@ func is_combined():
 	return roots.size()>1 or (roots.size()==1 and not roots[0] is Art)
 
 func selection_color():
+	if host.edit_screen.active and host.edit_screen.canvas.paper.get_luminance()>0.45:return Color("a85c00") if is_combined() else Color("1258bd")
 	return GROUP_COLOR if is_combined() else Giz.SELECTED
 
 # Coordinates already include the view transform. Keep the highlight in pixels.
@@ -464,6 +465,8 @@ func select_shape(hit):
 	var picker=host.nodes.picker
 	for i in picker.item_count:
 		if picker.get_item_metadata(i)==hit[1]:
+			host.pen.path_owner=hit[0]
+			host.pen.path_id=hit[0].document.shapes[hit[1]].svg_id
 			if host.nodes.active!=hit[1]:
 				picker.select(i)
 				picker.item_selected.emit(i)
@@ -585,6 +588,7 @@ func paint(overlay):
 	watch_drawings(watched)
 	if trace.size()>1:
 		var poly=region().duplicate()
+		if overlay.has_method("gesture_view"):poly=overlay.gesture_view()*poly
 		poly.append(poly[0])
 		Giz.path(overlay,poly,Color("78f5df"),1.25)
 

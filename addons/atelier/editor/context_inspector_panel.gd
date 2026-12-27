@@ -69,6 +69,10 @@ func setup(owner,object):
 	stroke_hex.setup(stroke, L10n.t("Штрих"), apply_style)
 	width=number_field(style_box,L10n.t("Толщина"),0,256,0.1)
 	width.allow_greater=false
+	for button in [fill,stroke]:
+		button.get_popup().about_to_popup.connect(begin_color)
+		button.color_changed.connect(preview_color)
+		button.popup_closed.connect(end_color)
 	style_apply.text=L10n.t("Применить оформление")
 	style_apply.pressed.connect(apply_style)
 	style_box.add_child(style_apply)
@@ -172,6 +176,36 @@ func apply_point():
 	var next=[]
 	for i in 3:next.append(Vector2(coords[i*2].value,coords[i*2+1].value))
 	if is_instance_valid(controller):message.text=controller.commit(art,state,next,"point")
+
+var color_session={}
+
+func begin_color():
+	if not is_instance_valid(controller) or style_apply.disabled:return
+	var pen=controller.host.pen
+	if pen.style_owner()!=art or pen.style_target()!=state.shape:return
+	pen.begin_preview()
+	color_session=pen.preview
+
+func preview_color(_color):
+	if not is_instance_valid(controller) or style_apply.disabled:return
+	var pen=controller.host.pen
+	if not color_session or not is_same(pen.preview,color_session):
+		apply_style()
+		return
+	var s=color_session.shape
+	if s.closed:s.fill=fill.color
+	s.stroke=stroke.color
+	art.pen_preview=s
+	art.queue_redraw()
+	controller.host.redraw_atelier()
+
+func end_color():
+	if not is_instance_valid(controller) or not color_session:return
+	var pen=controller.host.pen
+	if is_same(color_session,pen.preview):
+		pen.finish_preview(false)
+		apply_style()
+	color_session={}
 
 func apply_style():
 	if is_instance_valid(controller):message.text=controller.commit(art,state,[fill.color,stroke.color,width.value],"style")

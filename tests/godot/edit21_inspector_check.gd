@@ -82,6 +82,21 @@ static func check(h):
 	await frames(tree)
 	p=panel(h,art)
 	assert(is_equal_approx(p.width.value,9.5))
+	var style_before=art.document
+	await T.click_button(tree,p.stroke)
+	assert(p.stroke.get_popup().visible)
+	for k in 10:
+		p.stroke.color=Color(0.2,0.1,k*0.085)
+		p.stroke.color_changed.emit(p.stroke.color)
+	assert(art.pen_preview and art.pen_preview.stroke==p.stroke.color and is_same(style_before,art.document))
+	var selected_color=p.stroke.color
+	p.stroke.get_popup().hide()
+	await frames(tree)
+	assert(art.document.shapes[h.nodes.active].stroke==selected_color and not art.pen_preview)
+	undo.undo()
+	await frames(tree)
+	assert(is_same(art.document,style_before))
+	p=panel(h,art)
 	print("PASS Edit21: native path style and canonical canvas quick controls follow each other")
 	var obsolete=p.state.duplicate()
 	var doc=art.document

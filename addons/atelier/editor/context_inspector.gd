@@ -69,7 +69,7 @@ func context(art):
 	if host.edit_screen.mode=="nodes" and n.art==art and n.toggle.button_pressed:
 		var shapes=art.document.get("shapes",[])
 		if n.active>=0 and n.active<shapes.size():shape=shapes[n.active]
-	elif host.edit_screen.mode=="pick":
+	elif host.edit_screen.mode in ["pick","rectangle","ellipse","frame","lasso","marquee"]:
 		shape=host.pen.style_target()
 	else:
 		c.reason=L10n.t("Для редактирования основы выберите Выбор или Узлы.")
@@ -112,7 +112,7 @@ func context(art):
 	elif not w.layers.pose_lock_reason().is_empty():c.reason=w.layers.pose_lock_reason()
 	elif host.group_keys.active or w.key_held() or host.keys.editing() or host.rig.has_preview() or host.edit_screen.motion_visible():c.reason=L10n.t("Сначала завершите предпросмотр или ключ.")
 	elif host.edit_screen.gesture_active():c.reason=L10n.t("Сначала завершите жест на холсте.")
-	elif host.pen.creation_kind!="" or w.layers.primitive_mode!="":c.reason=L10n.t("Сначала завершите создание формы.")
+	elif host.pen.creation_kind!="" or (w.layers.primitive_mode!="" and not w.layers.primitive_drawn):c.reason=L10n.t("Сначала завершите создание формы.")
 	return c
 
 func commit(art,expected,values,kind):
@@ -146,7 +146,6 @@ func commit(art,expected,values,kind):
 		next.stroke=stroke
 		next.width=width
 	var error=Topology.new().commit(host,art,next,L10n.t("Узел · Инспектор") if kind=="point" else L10n.t("Оформление · Инспектор"))
-	if kind=="style" and error=="":host.pen.remember_edits(c.values, [next.fill,next.stroke,next.width])
 	host.pen.style_signature=[]
 	host.pen.style_sync()
 	host.redraw_atelier()

@@ -29,7 +29,17 @@ In **Edit → File** choose **[Open File…](open-artwork.md)** to start a new t
 2. Open **Edit → Rig**. Hover over the left toolbar and click **Create Figure with skeleton**. A Figure groups drawings and a native skeleton.
 3. Choose **Draw → Pen**. Place three anchors and drag as you place one to make a curve. Click the first anchor to close the path and enable fill if needed. To keep a stroke open, press **Enter**. Select an open path in the Pen list to continue it.
 4. Press **Alt+N**. Squares are anchors and circles are Bézier handles. Drag a segment to bend it or double-click to insert a point. Right-click a point to see its available operations.
-5. In **Inspector**, change the fill or stroke and click **Apply style**. Press **Ctrl+Z** once to undo that style change. Save the scene and reopen it.
+5. Check the drawing name below the canvas. Choose **Fill** or **Stroke** beside the swatches, then click a color. For a custom color click the color well next to the matching HEX field. Drag to preview, close the picker and press **Ctrl+Z** once to undo the whole color change. Save the scene and reopen it.
+
+## Draw and restyle
+
+With **Rectangle** or **Ellipse** selected, drag twice. The name below the canvas follows the second drawing. Change its fill and width directly. The first drawing keeps its colors. **New path** sets up the next drawing. To reuse the selected solid colors and width, click **Use for new paths** at the end of the style row.
+
+Select a drawing in the bottom layer list. With multiple drawings selected, choose one before editing. For several paths in a drawing, use **Choose path** or click the path with the **Curve** target. Open strokes get a fill only after closing.
+
+For a gradient, choose the fill or stroke channel and change **Solid** to **Linear** or **Radial**. Choose a stop to adjust its color or percentage. Use **+** or **−** to add or remove a stop. Enable **Canvas handles** to drag the start and end or the center and radius. Hold **Alt** while dragging a centered radial focus. A plain swatch replaces the selected gradient with a solid color.
+
+The **Canvas** menu sets a white, gray or dark background. The adjacent color well accepts a custom color. Use **Grid** for the display interval and **Snap** for magnetism. View settings are local to the editor. They stay out of saved artwork, exports and playback.
 
 ## Read the workspace
 

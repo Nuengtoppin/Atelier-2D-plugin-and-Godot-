@@ -30,6 +30,8 @@ static func knob(o,p,color,square=true,hollow=false,large=false):
 	var u=scale_ui()
 	# Visual diameter is independent of the generous existing hit radius.
 	var r=(4.0 if large else 2.75)*u
+	if square:o.draw_rect(Rect2(p-Vector2.ONE*r,Vector2.ONE*r*2).grow(u),INK,false if hollow else true,1 if hollow else -1)
+	else:o.draw_circle(p,r+u,INK,not hollow,1 if hollow else -1,true)
 	if square:
 		var box=Rect2(p-Vector2.ONE*r,Vector2.ONE*r*2)
 		if hollow:o.draw_rect(box,color,false,1.1*u,true)

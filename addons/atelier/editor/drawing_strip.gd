@@ -1,0 +1,376 @@
+@tool
+extends HBoxContainer
+const L=preload("localization.gd")
+const C=preload("contour.gd")
+const Paint=preload("../runtime/svg_paint.gd")
+const PREF="atelier_canvas"
+var screen
+var pen
+var canvas
+var bg=ColorPickerButton.new()
+var grid=CheckButton.new()
+var step=SpinBox.new()
+var channel=OptionButton.new()
+var colors=[]
+var tiles=GridContainer.new()
+var kind=OptionButton.new()
+var bar=HBoxContainer.new()
+var ramp=TextureRect.new()
+var stops=OptionButton.new()
+var stop_color=ColorPickerButton.new()
+var location=SpinBox.new()
+var handles=Button.new()
+var drag={}
+var cached=[]
+var last=[]
+var stop_index=0
+var layers=OptionButton.new()
+
+func setup(w):
+	screen=w
+	canvas=w.canvas
+	pen=w.host.pen
+	var settings=EditorInterface.get_editor_settings()
+	canvas.paper=settings.get_project_metadata(PREF,"paper",Color.WHITE)
+	canvas.show_grid=settings.get_project_metadata(PREF,"grid",false)
+	canvas.spacing=clampi(settings.get_project_metadata(PREF,"step",32),1,1000)
+	var menu=MenuButton.new()
+	menu.text=L.pair("Холст","Canvas")
+	menu.tooltip_text=L.pair("Фон только в редакторе","Editor background only")
+	add_child(menu)
+	var popup=menu.get_popup()
+	for label in [L.pair("Белый","White"),L.pair("Серый","Gray"),L.pair("Тёмный","Dark")]:popup.add_item(label)
+	popup.index_pressed.connect(func(k):set_paper([Color.WHITE,Color("a6a8af"),Color("232a35")][k]))
+	add_child(bg)
+	bg.custom_minimum_size.x=32
+	bg.edit_alpha=false
+	bg.color=canvas.paper
+	bg.tooltip_text=menu.tooltip_text
+	bg.color_changed.connect(set_paper)
+	add_child(grid)
+	grid.text=L.pair("Сетка","Grid")
+	grid.tooltip_text=L.pair("Показать сетку независимо от привязки","Show grid independently of snapping")
+	grid.button_pressed=canvas.show_grid
+	grid.toggled.connect(func(on):
+		canvas.show_grid=on
+		step.visible=on
+		settings.set_project_metadata(PREF,"grid",on)
+		canvas.queue_redraw())
+	add_child(step)
+	step.min_value=1
+	step.max_value=1000
+	step.value=canvas.spacing
+	step.visible=canvas.show_grid
+	step.tooltip_text=L.pair("Интервал сетки","Grid spacing")
+	step.value_changed.connect(func(v):
+		canvas.spacing=int(v)
+		settings.set_project_metadata(PREF,"step",int(v))
+		canvas.queue_redraw())
+	add_child(VSeparator.new())
+	layers.fit_to_longest_item=false
+	layers.custom_minimum_size.x=126
+	layers.tooltip_text=L.t("Слои")
+	layers.item_selected.connect(func(i):
+		var n=instance_from_id(layers.get_item_metadata(i)) if i>0 else null
+		if n and not screen.gesture_active() and screen.host.picking.allowed(n):
+			screen.choose("pick")
+			screen.host.focus(n)
+			screen.refresh())
+	layers.get_popup().about_to_popup.connect(refresh_layers)
+	add_child(layers)
+	add_child(VSeparator.new())
+	add_child(channel)
+	channel.add_item(L.t("Заливка"))
+	channel.add_item(L.t("Штрих"))
+	channel.item_selected.connect(func(_i):stop_index=0;sync())
+	add_child(kind)
+	add_child(tiles)
+	tiles.add_theme_constant_override("h_separation",2)
+	tiles.add_theme_constant_override("v_separation",2)
+	screen.resized.connect(resize_palette)
+	resize_palette()
+	for value in ["12161f","414857","929aa7","d2d6dd","ffffff","ce3548","ff724b","ffae38","ffdd55","b2db51","38a364","2ec4b6","33b6e5","3478df","484db6","8b53ca","ca4ca9","f883aa","965339","dfac85"]:
+		var tile=Button.new()
+		var color=Color(value)
+		tile.custom_minimum_size=Vector2(21,22)*EditorInterface.get_editor_scale()
+		tile.focus_mode=Control.FOCUS_NONE
+		tile.tooltip_text="#"+value.to_upper()+L.pair(" · Shift — обводка"," · Shift for stroke")
+		tile.accessibility_name=tile.tooltip_text
+		for state in ["normal","hover","pressed","disabled"]:
+			var box=StyleBoxFlat.new()
+			box.bg_color=color
+			box.border_color=Color.WHITE if color.get_luminance()<0.45 else Color.BLACK
+			if state in ["hover","pressed"]:box.set_border_width_all(2)
+			tile.add_theme_stylebox_override(state,box)
+		tile.pressed.connect(func():swatch(color))
+		colors.append(tile)
+		tiles.add_child(tile)
+	resize_palette()
+	for text in [L.pair("Цвет","Solid"),L.pair("Линейный","Linear"),L.pair("Радиальный","Radial")]:kind.add_item(text)
+	kind.tooltip_text=L.pair("Градиент выбранного пути","Selected path gradient")
+	kind.item_selected.connect(change_kind)
+	screen.context_row(bar)
+	bar.add_child(ramp)
+	ramp.custom_minimum_size.x=115
+	ramp.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+	bar.add_child(stops)
+	stops.item_selected.connect(func(i):stop_index=i;sync())
+	bar.add_child(stop_color)
+	stop_color.custom_minimum_size.x=50
+	stop_color.get_popup().about_to_popup.connect(start_preview)
+	stop_color.color_changed.connect(func(color):
+		if pen.preview and paint(pen.preview.shape):
+			var g=paint(pen.preview.shape)
+			g.stops.set_color(stop_index,color)
+			show_draft())
+	stop_color.popup_closed.connect(commit_preview)
+	bar.add_child(location)
+	location.max_value=100
+	location.step=0.1
+	location.suffix="%"
+	location.value_changed.connect(func(v):change_stop(0,v*0.01))
+	screen.button(bar,"+",func():change_stop(1))
+	screen.button(bar,"−",func():change_stop(-1))
+	handles.text=L.pair("Ручки на холсте","Canvas handles")
+	handles.toggle_mode=true
+	handles.tooltip_text=L.pair("Тяните начало и конец. Для фокуса в центре удерживайте Alt.","Drag endpoints. Alt-drag a centered radial focus.")
+	handles.toggled.connect(func(on):
+		if not on:cancel()
+		canvas.queue_redraw())
+	bar.add_child(handles)
+	bar.hide()
+
+func resize_palette():
+	var scale=EditorInterface.get_editor_scale()
+	var compact=screen.size.x<1050*scale
+	tiles.columns=10 if compact else 20
+	for tile in colors:tile.custom_minimum_size=Vector2(17,16)*scale if compact else Vector2(21,27)*scale
+
+func set_paper(color):
+	canvas.paper=Color(color,1)
+	bg.color=canvas.paper
+	EditorInterface.get_editor_settings().set_project_metadata(PREF,"paper",canvas.paper)
+	canvas.queue_redraw()
+
+func paint(s):
+	return (s.fill_gradient if channel.selected==0 else s.stroke_gradient) if s else null
+
+func swatch(color):
+	var index=1 if Input.is_key_pressed(KEY_SHIFT) else channel.selected
+	var field=pen.fill if index==0 else pen.stroke
+	if field.disabled:return
+	if index!=channel.selected:
+		channel.select(index)
+		sync()
+	if paint(pen.style_target()):
+		change_kind(0,color)
+		return
+	field.color=color
+	field.color_changed.emit(color)
+
+func refresh_layers():
+	var entries=[]
+	if is_instance_valid(canvas.scene):
+		for n in screen.host.picking.artwork():entries.append([n.get_instance_id(),str(n.name)])
+	if entries!=last or layers.item_count==0:
+		last=entries
+		layers.clear()
+		layers.add_item(L.t("Слои"))
+		for row in entries:
+			layers.add_item(row[1])
+			layers.set_item_metadata(layers.item_count-1,row[0])
+	select_current()
+
+func select_current():
+	layers.select(0)
+	var owner=pen.style_owner()
+	if is_instance_valid(owner):
+		for i in last.size():
+			if last[i][0]==owner.get_instance_id():layers.select(i+1)
+
+func sync():
+	if not visible:
+		handles.button_pressed=false
+		bar.hide()
+		return
+	var owner=pen.style_owner()
+	var shape=pen.style_target()
+	if not layers.item_count or (owner and not [owner.get_instance_id(),str(owner.name)] in last):refresh_layers()
+	else:select_current()
+	layers.disabled=screen.locked or screen.gesture_active()
+	if shape and not shape.closed and channel.selected==0:channel.select(1)
+	var disabled=not screen.style_slot.visible or not pen.style_row.visible or (pen.fill.disabled if channel.selected==0 else pen.stroke.disabled)
+	for tile in colors:tile.disabled=disabled
+	kind.disabled=disabled or not shape
+	var g=paint(shape)
+	kind.select(1+g.kind if g else 0)
+	bar.visible=visible and not kind.disabled and g!=null and g.stops!=null
+	bar.get_parent().visible=bar.visible
+	if not bar.visible:
+		handles.button_pressed=false
+		return
+	if drag and (owner!=drag.owner or shape!=drag.source):cancel()
+	if drag or pen.preview:return
+	var signature=[g,stop_index,g.stops.colors,g.stops.offsets]
+	if cached==signature:return
+	cached=signature
+	var texture=GradientTexture1D.new()
+	texture.gradient=g.stops
+	ramp.texture=texture
+	stops.clear()
+	for i in g.stops.get_point_count():stops.add_item("%s %d"%[L.pair("Точка","Stop"),i+1])
+	stop_index=clampi(stop_index,0,stops.item_count-1)
+	stops.select(stop_index)
+	stop_color.color=g.stops.get_color(stop_index)
+	location.set_value_no_signal(100*g.stops.get_offset(stop_index))
+
+func change_kind(k,color=null):
+	var s=pen.style_target()
+	if not s or kind.disabled:return
+	var next=C.copy_shape(s)
+	var old=paint(s)
+	var field="fill" if channel.selected==0 else "stroke"
+	var tint=s.get(field)
+	if k==0:
+		if color==null:color=old.stops.sample(0.5)*tint if old else tint
+		next.set(field,color)
+		next.set(field+"_gradient",null)
+	else:
+		var g=Paint.new()
+		g.kind=k-1
+		g.stops=old.stops.duplicate() if old else Gradient.new()
+		if not old:
+			g.stops.colors=PackedColorArray([tint if tint.a>0 else Color.BLACK,Color.BLACK if tint.get_luminance()>0.8 and tint.a>0 else Color.WHITE])
+			next.set(field,Color.WHITE)
+		g.start=Vector2(0,0.5) if k==1 else Vector2(0.5,0.5)
+		g.end=Vector2(1,0.5) if k==1 else g.start
+		# Horizontal and vertical open strokes have a singular object box.
+		var owner=pen.style_owner()
+		var path=owner.contour(s)
+		if path.size()>1:
+			var bounds=owner.paint_bounds(path)
+			if is_zero_approx(bounds.get_area()):
+				g.object_bounds=false
+				g.start=bounds.position if k==1 else bounds.get_center()
+				g.end=bounds.end if k==1 else g.start
+				g.radius=maxf(0.001,bounds.size.length()*0.5)
+		next.set(field+"_gradient",g)
+	pen._save_style(s,next)
+	sync()
+	handles.button_pressed=k!=0
+
+func change_stop(op,value=0.0):
+	var s=pen.style_target()
+	if kind.disabled or not paint(s):return
+	var next=C.copy_shape(s)
+	var g=paint(s).duplicate(true)
+	var gradient=g.stops
+	if op==1:
+		var pos=0.5
+		var gap=0.0
+		for i in gradient.get_point_count()-1:
+			var d=gradient.get_offset(i+1)-gradient.get_offset(i)
+			if d>gap:
+				gap=d
+				pos=gradient.get_offset(i)+d*0.5
+				stop_index=i+1
+		gradient.add_point(pos,gradient.sample(pos))
+	elif op==-1:
+		if gradient.get_point_count()<=2:return
+		gradient.remove_point(stop_index)
+	else:
+		var lo=gradient.get_offset(stop_index-1) if stop_index>0 else 0.0
+		var hi=gradient.get_offset(stop_index+1) if stop_index+1<gradient.get_point_count() else 1.0
+		gradient.set_offset(stop_index,clampf(value,lo,hi))
+	next.set("fill_gradient" if channel.selected==0 else "stroke_gradient",g)
+	pen._save_style(s,next)
+	sync()
+
+func start_preview():
+	pen.begin_preview()
+	if not pen.preview:return
+	var g=paint(pen.preview.source)
+	if g:pen.preview.shape.set("fill_gradient" if channel.selected==0 else "stroke_gradient",g.duplicate(true))
+
+func show_draft():
+	pen.preview.owner.pen_preview=pen.preview.shape
+	pen.preview.owner.queue_redraw()
+	screen.host.redraw_atelier()
+
+func commit_preview():
+	var state=pen.preview
+	if not state:return
+	var valid=state.owner==pen.style_owner() and state.source==pen.style_target() and state.owner.pen_preview==state.shape
+	pen.finish_preview(false)
+	if valid and screen.host.workspace.layers.guard("fill"):
+		pen._save_style(state.source,state.shape)
+	sync()
+
+func cancel():
+	if drag:
+		drag={}
+		pen.finish_preview(false)
+	canvas.queue_redraw()
+
+func geometry():
+	if not handles.button_pressed or not bar.visible:return {}
+	var s=pen.style_target()
+	var owner=pen.style_owner()
+	if drag:s=pen.preview.get("shape")
+	var g=paint(s)
+	if not owner or not g:return {}
+	var xf=screen.host.canvas_for(owner)*s.matrix
+	if g.object_bounds:
+		var path=owner.contour(s)
+		if path.size()<2:return {}
+		var b=owner.paint_bounds(path)
+		xf=xf*Transform2D(Vector2(b.size.x,0),Vector2(0,b.size.y),b.position)
+	xf=xf*g.transform
+	if absf(xf.determinant())<0.00000001:return {}
+	var pts=[xf*g.start,xf*g.end]
+	if g.kind==1:pts.append(xf*(g.start+Vector2.RIGHT*g.radius))
+	return {"xf":xf,"pts":pts}
+
+func draw_handles():
+	var geo=geometry()
+	if not geo:return
+	for i in range(1,geo.pts.size()):
+		canvas.draw_line(geo.pts[0],geo.pts[i],Color.BLACK,3,true)
+		canvas.draw_line(geo.pts[0],geo.pts[i],Color.WHITE,1,true)
+	for i in geo.pts.size():
+		canvas.draw_circle(geo.pts[i],7-i,Color.BLACK)
+		canvas.draw_circle(geo.pts[i],5-i,[Color.WHITE,Color.ORANGE,Color.CYAN][i])
+
+func input(event):
+	if drag:
+		if event is InputEventKey and event.pressed and event.keycode==KEY_ESCAPE:
+			cancel()
+			return true
+		if event is InputEventMouseMotion or (event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT and not event.pressed):
+			if not pen.preview or drag.owner!=pen.style_owner() or drag.source!=pen.style_target() or (event is InputEventMouseMotion and not event.button_mask&MOUSE_BUTTON_MASK_LEFT):
+				cancel()
+				return true
+			var g=paint(pen.preview.shape)
+			var p=drag.inverse*event.position+drag.offset
+			if drag.index==0:
+				if g.kind==1:g.end+=p-g.start
+				g.start=p
+			elif drag.index==1:g.end=p
+			else:g.radius=maxf(0.0001,p.distance_to(g.start))
+			if event.position.distance_to(drag.press)>1:show_draft()
+			if event is InputEventMouseButton:
+				drag={}
+				commit_preview()
+			return true
+		return event is InputEventMouseButton
+	if not event is InputEventMouseButton or not event.pressed or event.button_index!=MOUSE_BUTTON_LEFT:return false
+	var geo=geometry()
+	if not geo:return false
+	for i in geo.pts.size():
+		if geo.pts[i].distance_to(event.position)>10 or (i==0 and event.alt_pressed):continue
+		start_preview()
+		if not pen.preview:return false
+		var inv=geo.xf.affine_inverse()
+		drag={"source":pen.preview.source,"owner":pen.preview.owner,"inverse":inv,"index":i,"offset":inv.basis_xform(geo.pts[i]-event.position),"press":event.position}
+		return true
+	return false

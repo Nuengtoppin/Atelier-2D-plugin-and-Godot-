@@ -10,7 +10,7 @@ Focus the canvas before pressing a shortcut. Hover over the left toolbar for too
 | --- | --- | --- | --- |
 | Select, Box select, Lasso | Top bar | Pick a drawing, path, fill, stroke or folder | Check the target selector first. Hidden or locked parents affect their children. |
 | Transform | Top bar | Move, turn or scale the selection around a pivot | Selection must be editable. |
-| Fit, zoom and pan | Top bar or canvas | Center the artwork, zoom with the wheel and pan with the middle button | Fit again if a large panel opens. |
+| Fit, zoom and pan | Top bar or canvas | Zoom around the pointer, even during a drag. Pan with Space + left drag or the middle button | Fit again if a large panel opens. |
 | Nodes | Draw | Move anchors and Bézier handles, bend segments, insert points, adjust local width | Topology changes can be blocked by shape keys or links. |
 | Pen | Draw | Enter ends an open stroke. Click the first anchor to close a path. | Choose an open path in the list to resume it. |
 | Rectangle, Ellipse | Draw | Drag out an editable path | Tiny drag boxes are rejected. |
