@@ -189,12 +189,63 @@ static func open_joins(h,tree,w,c):
 			var k=path.find(b)
 			assert(k>0 and k<path.size()-1)
 			var sides=R.affine_stroke_sides(path,width)
-			for side in [sides.left,sides.right]:
-				assert(absf(absf((side[k]-b).y)-width/2)<0.002)
-				var out=k+int(R.needs_bevel(path))
-				assert(absf(absf((side[out]-b).cross(delta.normalized()))-width/2)<0.002)
+			var mesh=R.strip_mesh(sides)
+			# A smooth miter can have one or two cross-section rows even
+			# when the old binary needs_bevel() predicate is false. Measure
+			# the real tessellated coverage, not an assumed row index.
+			var incoming=(b-path[0]).normalized()
+			var outgoing=(path[-1]-b).normalized()
+			for segment in [[path[0],b,incoming],[b,path[-1],outgoing]]:
+				var center=segment[0].lerp(segment[1],0.5)
+				var span=strip_cross_section(mesh,center,segment[2])
+				assert(span.is_finite() and absf(span.x+width*0.5)<0.002 and absf(span.y-width*0.5)<0.002,str([zoom,delta,width,span]))
+			# Joint coverage must remain continuous on both approaches,
+			# including immediately around the shared centre.
+			for unit in [incoming*-1,outgoing]:
+				for d in [0.0,width*0.02,width*0.25,width*0.5,width]:
+					var span=strip_cross_section(mesh,b+unit*d,unit)
+					assert(span.is_finite() and span.x<=0.00002 and span.y>=-0.00002,str([zoom,delta,d,span]))
+			var room=minf(path[k-1].distance_to(b),path[k+1].distance_to(b))
+			var n0=Vector2(incoming.y,-incoming.x)
+			var n1=Vector2(outgoing.y,-outgoing.x)
+			var left=PackedVector2Array()
+			var right=PackedVector2Array()
+			R.append_join(left,right,b,n0,n1,width*0.5,room)
+			var outer=left if n0.cross(n1)>0 else right
+			var inner=right if n0.cross(n1)>0 else left
+			for v in outer:
+				assert(v.is_finite() and v.distance_to(b)<=width*0.5*R.MITER_LIMIT+0.002,str([zoom,delta,v]))
+			for v in inner:
+				assert(v.is_finite() and v.distance_to(b)<=sqrt(pow(width*0.5,2)+room*room)+0.002,str([zoom,delta,v]))
 			w.pen_finish.pressed.emit()
-	print("PASS open A-B-C measured on both sides of B at 4 angles and 3 zooms")
+	print("PASS open A-B-C actual strip width, continuous centre coverage and bounded join at 4 angles and 3 zooms")
+
+# Intersect every triangle with a line normal to the segment. Merge only
+# contiguous signed intervals and return the interval containing the centre.
+# A second leg at an almost reversal can intersect the same infinite normal;
+# disconnected intervals are legitimate, never count them as extra width.
+static func strip_cross_section(mesh:Dictionary,center:Vector2,axis:Vector2)->Vector2:
+	var ranges=[]
+	var normal=axis.orthogonal()
+	for k in range(0,mesh.indices.size(),3):
+		var hits=[]
+		for j in 3:
+			var a=mesh.points[mesh.indices[k+j]]-center
+			var b=mesh.points[mesh.indices[k+(j+1)%3]]-center
+			var x=a.dot(axis)
+			var y=b.dot(axis)
+			if absf(x)<0.000001:hits.append(a.dot(normal))
+			if x*y<0.0:
+				hits.append(a.lerp(b,x/(x-y)).dot(normal))
+		if hits.size()>=2:ranges.append(Vector2(hits.min(),hits.max()))
+	ranges.sort_custom(func(a,b):return a.x<b.x)
+	var merged=[]
+	for r in ranges:
+		if merged.is_empty() or r.x>merged[-1].y+0.00002:merged.append(r)
+		else:merged[-1].y=maxf(merged[-1].y,r.y)
+	for r in merged:
+		if r.x<=0.00002 and r.y>=-0.00002:return r
+	return Vector2.INF
 
 static func unified(h,tree,w,c,root):
 	var buttons=preload("edit20_palette_check.gd")
