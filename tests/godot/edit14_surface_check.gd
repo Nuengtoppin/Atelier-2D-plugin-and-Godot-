@@ -220,7 +220,23 @@ static func check(h):
 	assert(surf.drag.is_empty() and art.get_parent().get_child_count()==count)
 	I.mouse(c,start,1,true)
 	I.motion(c,middle,1)
-	I.mouse(c,end,1,false)
+	var previous_zoom=c.zoom
+	var previous_offset=c.offset
+	var shift=Vector2(21,-17)
+	I.mouse(c,middle,MOUSE_BUTTON_WHEEL_UP,true)
+	I.mouse(c,middle,MOUSE_BUTTON_MIDDLE,true)
+	I.motion(c,middle+shift,MOUSE_BUTTON_MASK_MIDDLE|MOUSE_BUTTON_MASK_LEFT)
+	I.mouse(c,middle+shift,MOUSE_BUTTON_MIDDLE,false)
+	assert(c.held and c.zoom>previous_zoom and not surf.drag.is_empty())
+	var display=c.gesture_view()
+	assert((display*surf.drag.screen[-1]).distance_to(middle+shift)<0.2)
+	var finish=surf.xf()*field.field.map(Vector2(202,180))
+	for frame in 3:await tree.process_frame
+	assert(c.held and surf.drag.has("screen") and surf.ink.button_pressed)
+	I.mouse(c,finish,1,false)
+	assert(not c.held and surf.drag.is_empty())
+	c.zoom=previous_zoom
+	c.offset=previous_offset
 	var direct=surf.decal
 	assert(direct and direct.surface_target==art and direct.document.surface_local)
 	assert(direct.get_parent()==art.get_parent() and direct in c.visible_art())

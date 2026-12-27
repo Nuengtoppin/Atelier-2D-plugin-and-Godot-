@@ -138,6 +138,12 @@ func cancel():
 
 func sync():
 	if not is_visible_in_tree() or busy:return
+	# A deferred selection refresh can arrive one frame after entering Surface.
+	# Preserve only a live stroke on the same editable relief. sample_ink
+	# still validates the field, its stamp and the transform at each sample.
+	if drag.has("screen") and host.edit_screen.active and host.edit_screen.mode=="surface" and ink.button_pressed:
+		if edit_scene==EditorInterface.get_edited_scene_root() and edit_choice==host.chosen and drag.node==leader and leader_writable():
+			return
 	cancel()
 	leaders.clear()
 	decals.clear()
@@ -497,7 +503,9 @@ func input(e):
 
 func draw(overlay):
 	if ink.button_pressed and drag.has("screen") and drag.screen.size()>1:
-		overlay.draw_polyline(drag.screen,drag.color,maxf(1,drag.width*drag.xf.x.length()),true)
+		# Ink samples use the camera at press. Display them in the live view.
+		var view=overlay.gesture_view() if overlay.has_method("gesture_view") else Transform2D.IDENTITY
+		overlay.draw_polyline(view*drag.screen,drag.color,maxf(1,drag.width*(view*drag.xf).x.length()),true)
 	if host.edit_screen.active and is_visible_in_tree() and is_instance_valid(leader) and leader.is_visible_in_tree() and not host.workspace.layers.protected(leader) and is_instance_valid(shape) and leader.document.get("shapes",[]).has(shape):
 		var path=host.canvas_for(leader)*shape.matrix*leader.contour(shape)
 		if path.size()>1:overlay.draw_polyline(path,Color("65d9df",0.7),1.5,true)
