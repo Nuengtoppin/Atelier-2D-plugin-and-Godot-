@@ -2,6 +2,7 @@
 extends RefCounted
 const L10n = preload("localization.gd")
 
+const MaterialEdit=preload("material_edit.gd")
 const Heat=preload("../runtime/line_heat.gd")
 const Contour=preload("contour.gd")
 
@@ -10,6 +11,8 @@ var old_marks=[]
 var new_marks=[]
 var blends={}
 var inserted=-1
+var split_at=0.0
+var removed=-1
 var source_a=0
 var source_b=0
 var fraction=0.0
@@ -29,6 +32,11 @@ static func segment_length(c,j):
 	return seg.get_baked_length()
 
 func split(host,art,s,j,t):
+	var result=subdivide(s,j,t)
+	if result is String:return result
+	return commit(host,art,result,L10n.t("Вставить узел"))
+
+func subdivide(s,j,t):
 	if j<0 or j>=Heat.count(s) or t<=0.001 or t>=0.999:return L10n.t("Выберите место между узлами.")
 	var next=Contour.copy_shape(s)
 	var c=next.curve
@@ -46,6 +54,7 @@ func split(host,art,s,j,t):
 	c.set_point_out(j,u-a)
 	c.set_point_in(k,w-d)
 	inserted=j+1
+	split_at=t
 	c.add_point(p,l-p,r-p,inserted)
 	next.point_ids=next.point_ids.duplicate()
 	next.point_ids.insert(inserted,next.new_point_id())
@@ -55,20 +64,14 @@ func split(host,art,s,j,t):
 	var right=segment_length(c,j+1)
 	if minf(left,right)<0.001:return L10n.t("Слишком близко к соседнему узлу.")
 	fraction=left/(left+right)
-	# Taper is stored on material anchors, not a resampled screen-space curve.
-	# The new material anchor receives the exact interpolated width.
-	if not s.closed and not s.width_profile.is_empty() and (s.width_profile.has(s.point_ids[j]) or s.width_profile.has(s.point_ids[k])):
-		next.width_profile=s.width_profile.duplicate(true)
-		var width_value=lerpf(float(s.width_profile.get(s.point_ids[j],100.0)),float(s.width_profile.get(s.point_ids[k],100.0)),fraction)
-		if not is_equal_approx(width_value,100.0):next.width_profile[next.point_ids[inserted]]=width_value
 	old_marks=[j,j+fraction,j+1]
 	new_marks=[j,j+1,j+2]
 	if j>0:
 		old_marks.push_front(0)
 		new_marks.push_front(0)
-	return commit(host,art,next,L10n.t("Вставить узел"))
+	return next
 
-func erase(host,art,s,i):
+func erase(host,art,s,i,allow_shape_change=false):
 	var n=Contour.count(s)
 	if n<=(3 if s.closed else 2):return L10n.t("Недостаточно узлов для удаления.")
 	if i<0 or i>=n:return L10n.t("Выберите узел.")
@@ -78,7 +81,14 @@ func erase(host,art,s,i):
 	for param in art.parameters.values():
 		for values in param.tracks.get(s.svg_id,{}).values():
 			if i<values.size() and not values[i].is_zero_approx():return L10n.t("Узел участвует в ключе. Чтобы не потерять поправку, оставьте его.")
+	var recovered=MaterialEdit.reconstruct(s,i)
+	if recovered.is_empty() and not allow_shape_change:
+		return L10n.pair("Удаление изменит форму сегмента. Подтвердите правку.","Removing this point changes the curve. Confirm the edit.")
+	removed=i
 	var next=Contour.copy_shape(s)
+	if recovered:
+		next.curve.set_point_out(i-1,recovered.out)
+		next.curve.set_point_in((i+1)%s.curve.point_count,recovered["in"])
 	next.curve.remove_point(i)
 	next.point_ids=next.point_ids.duplicate()
 	next.point_ids.remove_at(i)
@@ -91,6 +101,11 @@ func erase(host,art,s,i):
 		old_marks.push_front(0)
 		new_marks.push_front(0)
 	return commit(host,art,next,L10n.t("Удалить узел"))
+
+func prepend(host,art,next,title):
+	old_marks=[0,next.curve.point_count-2]
+	new_marks=[1,next.curve.point_count-1]
+	return commit(host,art,next,title)
 
 func transfer_map(m,next):
 	var out=Heat.create(next,{})
@@ -154,16 +169,28 @@ func prepare(art,next):
 		if art.has_method("paired_target") and art.paired_target(s):return L10n.t("Опора парной зоны: сначала отключите парный режим, затем измените топологию.")
 		var id=s.svg_id
 		var n=s.curve.point_count
+		if "branch_rules" in art and inserted<0 and removed<0 and art.branch_rules.any(func(r):return id==r.limb):
+			return L10n.pair("Сначала отсоедините ветвь от ствола.","Detach the branch from the stem first.")
 		if s.point_ids.size()!=n or next.point_ids.size()!=next.curve.point_count:return L10n.t("Несовместимые ID узлов.")
 		for anchor in s.point_ids:
 			if not next.point_ids.has(anchor) and art.references_anchor(s,anchor):return L10n.t("Узел закреплён в стыке. Сначала измените границы стыка.")
+		var material_error=MaterialEdit.rest(self,s,next)
+		if material_error!="":return material_error
 		var params=art.parameters.duplicate(true)
 		var effects=art.effects.duplicate(true)
 		var patch=art.patch_rule.duplicate(true)
 		var lookup=[]
 		for token in next.point_ids:lookup.append(s.point_ids.find(token))
 		for param in params.values():
+			var line_keys=param.get("line_keys",{}).get(id,{})
+			for frame in line_keys:
+				var style_key=line_keys[frame]
+				var style_error=MaterialEdit.transfer(self,s,next,style_key.get("line_style",{}),style_key.get("width_profile",{}))
+				if style_error!="":return style_error
+			var xy_error=MaterialEdit.xy(self,s,next,param.get("xy_corners",{}).get(id,{}))
+			if xy_error!="":return xy_error
 			var handles=param.get("bezier",{}).get(id,{})
+			var original_handles=handles.duplicate()
 			for frame in handles:
 				var previous=handles[frame]
 				if previous.size()!=n*2:return L10n.t("Проверьте ключи ручек Безье.")
@@ -174,6 +201,16 @@ func prepare(art,next):
 					mapped.append(previous[idx*2] if idx>=0 else Vector2.ZERO)
 					mapped.append(previous[idx*2+1] if idx>=0 else Vector2.ZERO)
 				handles[frame]=mapped
+			var centers=param.get("bezier_centers",{}).get(id,{})
+			var original_centers=centers.duplicate()
+			for frame in centers:
+				var prior=centers[frame]
+				if prior.size()!=n:return L10n.t("Проверьте ключи ручек Безье.")
+				var moved=PackedVector2Array()
+				for idx in n:
+					if idx not in lookup and not prior[idx].is_zero_approx():return L10n.t("Узел участвует в ключе ручек.")
+				for idx in lookup:moved.append(prior[idx] if idx>=0 else Vector2.ZERO)
+				centers[frame]=moved
 			var keys=param.tracks.get(id,{})
 			for key in keys:
 				var prior=keys[key]
@@ -188,7 +225,22 @@ func prepare(art,next):
 						values.append(prior[mix[0]].lerp(prior[mix[1]],mix[2]))
 					elif i==inserted:values.append(prior[source_a].lerp(prior[source_b],fraction))
 					elif next.closed and i==lookup.size()-1:values.append(prior[0])
+					elif i==0:values.append(prior[0])
+					elif i==lookup.size()-1:values.append(prior[-1])
 					else:values.append(Vector2.ZERO)
+				if inserted>=0:
+					var cubic=param.get("cubic_keys",{}).get(id,{}).has(key) and not art.skin_owner() and not art.effects and not art.FX.has_contact(art)
+					if cubic or original_handles.has(key) or original_centers.has(key):
+						var mapped=handles.get(key,PackedVector2Array())
+						var shift=centers.get(key,PackedVector2Array())
+						MaterialEdit.split_key(self,prior,original_handles.get(key,PackedVector2Array()),values,mapped,cubic,original_centers.get(key,PackedVector2Array()),shift)
+						if shift.size():
+							if not param.has("bezier_centers"):param.bezier_centers={}
+							if not param.bezier_centers.has(id):param.bezier_centers[id]=centers
+							centers[key]=shift
+						if not param.has("bezier"):param.bezier={}
+						if not param.bezier.has(id):param.bezier[id]=handles
+						handles[key]=mapped
 				keys[key]=values
 		var rule=effects.get("slide",{})
 		if rule.get("source")==id:
@@ -211,13 +263,14 @@ func prepare(art,next):
 					src.weights=old.channels[bone]
 					result.channels[bone]=transfer_map(src,next).weights
 			maps[id]=result
-		if patch.get("source")==id:
-			if patch.count!=n:return L10n.t("Проверьте разметку автопатча.")
-			for i in patch.spans.size():
-				var span=patch.spans[i]
-				patch.spans[i]=Vector3(material_position(span.x,old_marks,new_marks),material_position(span.y,old_marks,new_marks),span.z)
-			patch.count=lookup.size()
-			patch.closed=next.closed
+		for rule_patch in [patch]+patch.get("additional",[]):
+			if rule_patch.get("source")!=id:continue
+			if rule_patch.count!=n:return L10n.t("Проверьте разметку автопатча.")
+			for i in rule_patch.spans.size():
+				var span=rule_patch.spans[i]
+				rule_patch.spans[i]=Vector3(material_position(span.x,old_marks,new_marks),material_position(span.y,old_marks,new_marks),span.z)
+			rule_patch.count=lookup.size()
+			rule_patch.closed=next.closed
 		updates.parameters=params
 		updates.effects=effects
 		updates.patch_rule=patch

@@ -47,10 +47,20 @@ static func count(s: Shape) -> int:
 
 static func connect_ends(s: Shape) -> void:
 	var c := s.curve
-	if not joined(s):
+	if not joined(s) and c.point_count>1 and c.get_point_position(0)!=c.get_point_position(c.point_count-1):
 		c.add_point(c.get_point_position(0), c.get_point_in(0))
 		c.set_point_in(0,Vector2.ZERO)
 	s.closed = true
+
+# Pen and the endpoint-pair command must restore the same deferred fill.
+static func restore_fill(s: Shape) -> void:
+	if not s.has_meta("_atelier_pen_close"):return
+	var style=s.get_meta("_atelier_pen_close")
+	s.fill=style.fill
+	if style.get("preview")==[s.stroke,s.width]:
+		s.stroke=style.stroke
+		s.width=style.width
+	s.remove_meta("_atelier_pen_close")
 
 static func incoming_index(s: Shape, i: int) -> int:
 	return s.curve.point_count - 1 if i == 0 and joined(s) else i

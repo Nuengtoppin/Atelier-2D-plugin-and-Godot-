@@ -143,7 +143,7 @@ Editor 'Links' '--links-check' 6
 Runtime 'LinksRuntime' 'links_runtime_check.gd' 1
 Editor 'Contact' '--contact-check' 11 650 0 'res://Workshop.tscn' $false
 Runtime 'ContactRuntime' 'contact_runtime_check.gd' 2
-Editor 'Mesh' '--mesh-cage-check' 5
+Editor 'Mesh' '--mesh-cage-check' 8
 Runtime 'MeshRuntime' 'mesh_cage_runtime_check.gd' 1
 Editor 'MeshAnchor' '--mesh-anchor-check' 7
 Runtime 'MeshAnchorRuntime' 'mesh_anchor_runtime_check.gd' 1
@@ -241,6 +241,16 @@ Runtime 'PoseRuntime' 'atelier_pose_runtime_check.gd' 1
 Runtime 'AnimateFrames' 'animate_frames_check.gd' 3
 Runtime 'AnimateTemplates' 'animate_templates_check.gd' 5
 Editor 'StabilityEditor' '--stability-editor-check' 3 800 0 'res://examples/Mole/Studio.tscn' $false
+Editor 'C01' '--c01-editor-check' 8 1100
+Editor 'C02' '--c02-editor-check' 10 1100
+Runtime 'LineStyle' 'line_style_runtime.gd' 8
+Editor 'C03' '--c03-editor-check' 8 1100 0 'res://examples/Sprout/Travel.tscn' $false
+Runtime 'C03Runtime' 'c03_runtime_check.gd' 2
+Editor 'C04Materials' '--c04-material-check' 3 1400 0 'res://Workshop.tscn' $false
+Editor 'C06Svg' '--c06-svg-check' 3 1000
+Editor 'LiveInk' '--live-ink-check' 4 1100 0 'res://Workshop.tscn' $false
+Editor 'LiveReopen' '--live-reopen-check' 4 1000 0 'res://examples/Willow/Studio.tscn' $false
+Runtime 'Willow' 'live_ink_runtime.gd' 5
 $results | Format-Table -AutoSize
 $results | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $logDir 'Summary.json') -Encoding UTF8
 $passes=($results|Measure-Object -Property Pass -Sum).Sum

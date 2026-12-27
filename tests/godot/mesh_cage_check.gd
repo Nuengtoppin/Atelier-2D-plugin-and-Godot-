@@ -1,6 +1,7 @@
 @tool
 extends RefCounted
 
+const I=preload("edit09_check.gd")
 const Check=preload("tie_input_check.gd")
 const Art=preload("res://addons/atelier/runtime/art.gd")
 
@@ -195,7 +196,114 @@ static func check(host):
 	f.close()
 	copy.queue_free()
 	print("PASS cage: saved scene reload and runtime contour parity")
+	await exact_weights(host,root,owner,history)
 	get_tree_quit(tree)
 
 static func get_tree_quit(tree):
 	tree.quit()
+
+static func exact_weights(host,root,owner,history):
+	var tree=host.get_tree()
+	if DisplayServer.get_name()=="headless":tree.root.size=Vector2i(1920,1080)
+	for i in 12:await tree.process_frame
+	EditorInterface.set_main_screen_editor("Edit")
+	for i in 10:await tree.process_frame
+	var w=host.edit_screen
+	var c=w.canvas
+	host.focus(owner)
+	w.modes.weights.pressed.emit()
+	c.fit_rect(Rect2(-20,-20,490,470))
+	var wt=host.weights
+	var x=wt.exact
+	wt.sync()
+	x.mode.button_pressed=true
+	for i in 4:await tree.process_frame
+	assert(wt.editing() and x.panel.is_visible_in_tree() and x.valid(wt),str([wt.editing(),x.panel.visible,wt.panel.is_visible_in_tree(),x.valid(wt),wt.active_id,wt.target,wt.host.chosen,wt.hint.text]))
+	var id=wt.active_id
+	var other=owner.field.order.filter(func(k):return k!=id)[0]
+	var before=owner.skin_data.duplicate(true)
+	var pts=wt.xf()*owner.field.posed
+	var p=0
+	var q=1
+	while pts[p].distance_to(pts[q])<12.0:q+=1
+	I.click(c,pts[p])
+	I.click(c,pts[q],true)
+	assert(x.selected.size()==2 and x.selected.has(p) and x.selected.has(q),str(x.selected.keys()))
+	var base=history.get_current_action()
+	x.amount.value=37.5
+	wt.sync()
+	assert(x.amount.value==37.5)
+	x.set_button.pressed.emit()
+	var painted=owner.skin_data.duplicate(true)
+	assert(history.get_current_action()==base+1)
+	for i in pts.size():
+		if i==p or i==q:
+			assert(is_equal_approx(painted.maps[id][i],0.375))
+			assert(is_equal_approx(painted.maps[other][i],0.625))
+		else:assert(painted.maps[id][i]==before.maps[id][i])
+	x.set_button.pressed.emit()
+	assert(history.get_current_action()==base+1,"Duplicate numeric input created an action")
+	history.undo()
+	assert(owner.skin_data==before)
+	history.redo()
+	assert(owner.skin_data==painted)
+	print("PASS weights: Shift selection, exact 37.5/62.5 values, unchanged neighbors, idempotent Set, Undo/Redo")
+	host.focus(owner)
+	w.modes.weights.pressed.emit()
+	c.fit_rect(Rect2(-20,-20,490,470))
+	wt.sync()
+	x.mode.button_pressed=true
+	pts=wt.xf()*owner.field.posed
+	I.click(c,pts[p])
+	x.pin_button.pressed.emit()
+	assert(x.pinned(owner.skin_data,p) and not x.pinned(owner.skin_data,q))
+	var area=Rect2(pts[p],Vector2.ZERO)
+	for v in pts:area=area.expand(v)
+	area=area.grow(5)
+	I.mouse(c,area.position,1,true)
+	I.motion(c,area.end,1)
+	I.mouse(c,area.end,1,false)
+	assert(x.selected.size()==pts.size())
+	x.amount.value=100
+	x.set_button.pressed.emit()
+	assert(owner.field.maps[id][p]==0.375 and owner.field.maps[id][q]==1)
+	x.amount.value=0
+	x.set_button.pressed.emit()
+	assert(owner.field.maps[id][p]==0.375 and owner.field.maps[id][q]==0 and owner.field.maps[other][q]==1)
+	wt.channel.select(1-wt.channel.selected)
+	wt.channel.item_selected.emit(wt.channel.selected)
+	assert(wt.active_id==other)
+	I.click(c,(wt.xf()*owner.field.posed)[p])
+	assert(x.amount.value==62.5 and x.set_button.disabled and not x.free_button.disabled)
+	for i in 4:await tree.process_frame
+	if DisplayServer.get_name()!="headless":
+		var image=tree.root.get_texture().get_image()
+		assert(image.save_png("res://tests/proof/C05-weights.png")==OK)
+	wt.paint.button_pressed=true
+	wt.power.value=100
+	wt.radius.value=80
+	I.click(c,(wt.xf()*owner.field.posed)[p])
+	assert(owner.field.maps[id][p]==0.375 and owner.field.maps[other][p]==0.625)
+	wt.build(true)
+	assert(owner.field.maps[id][p]==0.375 and owner.field.maps[other][p]==0.625 and x.pinned(owner.skin_data,p))
+	var locked=owner.skin_data.duplicate(true)
+	wt.build(false,true)
+	assert(owner.skin_data==locked)
+	print("PASS weights: select box, 0/100, channel readback, protected numeric, brush and automatic weights, retrace refused")
+	var pack=PackedScene.new()
+	assert(pack.pack(root)==OK)
+	var file="res://tests/proof/C05Weights.tscn"
+	assert(ResourceSaver.save(pack,file)==OK)
+	var copy=ResourceLoader.load(file,"PackedScene",ResourceLoader.CACHE_MODE_IGNORE).instantiate()
+	tree.root.add_child(copy)
+	var reload=copy.get_node(root.get_path_to(owner))
+	assert(x.pinned(reload.skin_data,p))
+	assert(reload.field.maps[id][p]==0.375 and reload.field.maps[other][p]==0.625)
+	copy.free()
+	x.mode.button_pressed=true
+	I.click(c,(wt.xf()*owner.field.posed)[p])
+	x.free_button.pressed.emit()
+	assert(not x.pinned(owner.skin_data,p))
+	history.undo()
+	assert(x.pinned(owner.skin_data,p))
+	print("PASS weights: reload attached maps and protection, Unprotect and Undo")

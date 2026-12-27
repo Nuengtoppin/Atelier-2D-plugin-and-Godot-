@@ -475,3 +475,7 @@ static func check(h):
 	NativeHistory.run(w)
 	assert(strand.contour(ink)==initial)
 	print("PASS Ink on Ellipse via Nodes context, live Travel before release and Undo")
+	# Let the final Undo settle, then finish the suite instead of idling
+	# with the simulation running until the safety frame limit.
+	for i in 12:await tree.process_frame
+	tree.quit()

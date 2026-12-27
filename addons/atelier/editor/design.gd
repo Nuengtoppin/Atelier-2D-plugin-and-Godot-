@@ -782,7 +782,7 @@ func shared_marks(n):
 	var token=str(n.get_meta(Param.ID,""))
 	for a in shared_targets(n):
 		var p=a.parameters[token]
-		for track in p.get("tracks",{}).values():
+		for track in p.get("tracks",{}).values()+p.get("line_keys",{}).values():
 			for k in track:
 				if not values.has(k):values.append(k)
 		for channel in p.get("channels",{}).values():

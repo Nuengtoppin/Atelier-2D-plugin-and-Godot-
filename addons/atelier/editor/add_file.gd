@@ -6,6 +6,7 @@ const L10n=preload("localization.gd")
 const Adapter=preload("file_adapter.gd")
 const Documents=preload("document_store.gd")
 var output=preload("artwork_output.gd").new()
+var svg_output=preload("svg_output.gd").new()
 var file_menu:PopupMenu
 var destination:=EditorFileDialog.new()
 var opening:=""
@@ -45,6 +46,7 @@ func setup(edit):
 	edit.reference.mount_footer(layers)
 	edit.add_child(self)
 	output.setup(self)
+	svg_output.setup(self)
 	add_child(destination)
 	destination.access=EditorFileDialog.ACCESS_FILESYSTEM
 	destination.file_mode=EditorFileDialog.FILE_MODE_OPEN_DIR
@@ -73,7 +75,7 @@ func setup(edit):
 	mode.item_selected.connect(func(_i):update_resolution())
 	for scale in [1,2,3,4,8]:
 		resolution.add_item(L10n.pair("Разрешение SVG · %d×","SVG resolution · %d×")%scale,scale)
-	report.title=L10n.pair("Отчёт об импорте","Import report")
+	report.title=L10n.pair("Отчёт о файле","File report")
 	edit.add_child(report)
 	report.add_child(report_text)
 	report_text.editable=false
@@ -176,7 +178,7 @@ func open(target=null):
 	if begin(target):show_picker()
 
 func busy()->bool:
-	return loading!="" or destination.visible or question.visible or picker.visible or output.busy()
+	return loading!="" or destination.visible or question.visible or picker.visible or output.busy() or svg_output.busy()
 
 func can_switch()->bool:
 	return host.workspace.library.switch_reason()=="" and not screen.motion_visible() and not host.group_keys.active and not host.workspace.key_held() and not host.keys.editing()

@@ -145,7 +145,7 @@ static func check(h):
 	pairs.widgets[HEAD].key.pressed.emit()
 	await UI.frames(tree,20)
 	assert(h.edit_screen.motion_visible())
-	tree.root.size=Vector2i(1240,650)
+	tree.root.size=Vector2i(1240,620) # Force overflow even with compact Linux fonts.
 	await UI.frames(tree,25)
 	var scroll=d.pin_layout.scroll
 	assert(scroll.visible and scroll.get_rect().end.y<=canvas.size.y)

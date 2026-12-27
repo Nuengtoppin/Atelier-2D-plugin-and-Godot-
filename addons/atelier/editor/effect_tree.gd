@@ -174,6 +174,15 @@ func open():
 	elif token is Dictionary and token.art==c.art and token.shape==c.shape:
 		c.open_tool(token.action,token.extra,token.epoch)
 
+func patch_index(a,token):
+	var entries=a.patch_entries()
+	for i in entries.size():
+		var entry=entries[i]
+		if entry.rule.source!=token.shape.svg_id:continue
+		if token.extra.has("rule") and (token.extra.rule!=entry.rule or token.extra.mask!=entry.mask):continue
+		return i
+	return -1
+
 func refusal(c,token):
 	if not token is Dictionary or token.action not in ["soft","warp","slide","surface","joins","patch"]:
 		return L.pair("Откройте инструмент для изменения назначения.","Open the tool to edit this assignment.")
@@ -186,11 +195,14 @@ func refusal(c,token):
 	var channels=[]
 	match token.action:
 		"joins":
+			if token.extra.has("branch"):
+				if a.branch_rules.any(func(r):return r.id==token.extra.branch and c.shape.svg_id in [r.stem,r.limb]):return ""
+				return L.pair("Развилка изменена","Fork changed")
 			var i=token.extra.get("join_index",-1)
 			if i<0 or i>=a.seam_rules.size() or c.join_signature(a.seam_rules[i])!=token.extra.get("join_sig",[]):
 				return L.pair("Стык изменён. Выберите его заново.","Stitch changed. Select it again.")
 		"patch":
-			if a.patch_rule.get("source")!=c.shape.svg_id:
+			if patch_index(a,token)<0:
 				return L.pair("Выберите контур маскирования.","Select the masked path.")
 		"warp":
 			if not a.warp or a.figure.find_children("*","Node2D",true,false).any(func(n):return n!=a and n is Art and n.warp==a.warp):
@@ -227,10 +239,16 @@ func erase():
 	var changes={}
 	match token.action:
 		"joins":
-			var rules=a.seam_rules.duplicate(true)
-			rules.remove_at(token.extra.join_index)
-			changes={"seam_rules":rules}
-		"patch":changes={"patch_mask":null,"patch_rule":{}}
+			if token.extra.has("branch"):
+				changes={"branch_rules":a.branch_rules.filter(func(r):return r.id!=token.extra.branch)}
+			else:
+				var rules=a.seam_rules.duplicate(true)
+				rules.remove_at(token.extra.join_index)
+				changes={"seam_rules":rules}
+		"patch":
+			var entries=a.patch_entries()
+			entries.remove_at(patch_index(a,token))
+			changes=Art.Patch.properties(entries)
 		"soft":
 			var next=a.soft_settings.duplicate(true)
 			if not next.erase(c.shape.svg_id):return

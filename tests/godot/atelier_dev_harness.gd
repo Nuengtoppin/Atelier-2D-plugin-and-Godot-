@@ -4,6 +4,14 @@ extends RefCounted
 ## recipient project. Normal EditorPlugin never imports this as a dependency.
 const Art=preload("res://addons/atelier/runtime/art.gd")
 const CHECKS={
+	"--c01-editor-check":"res://tests/godot/c01_editor_check.gd",
+	"--c02-editor-check":"res://tests/godot/c02_editor_check.gd",
+	"--c03-editor-check":"res://tests/godot/c03_editor_check.gd",
+	"--c04-material-check":"res://tests/godot/c04_material_check.gd",
+	"--c03-travel-bench-check":"res://tests/godot/c03_travel_bench.gd",
+	"--live-ink-check":"res://tests/godot/live_ink_check.gd",
+	"--c06-svg-check":"res://tests/godot/c06_svg_check.gd",
+	"--live-reopen-check":"res://tests/godot/live_reopen_check.gd",
 	"--common-tools-check":"res://tests/godot/common_tools_check.gd",
 	"--pencil-check":"res://tests/godot/pencil_check.gd",
 	"--timeline-group-clipboard-check":"res://tests/godot/timeline_group_clipboard_check.gd",

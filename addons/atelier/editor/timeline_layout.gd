@@ -4,7 +4,7 @@ const L10n = preload("localization.gd")
 
 # Keep the original controls and signals. Only one secondary row is open.
 var ui
-var header=HBoxContainer.new()
+var header=HFlowContainer.new()
 var panels={}
 var tabs={}
 var current=""
@@ -63,7 +63,8 @@ func arrange(panel,management,playback,keys):
 	nav=ui.host.workspace.desk.topic.get_parent()
 	ui.add_child(header)
 	ui.move_child(header,0)
-	header.add_theme_constant_override("separation",4)
+	header.add_theme_constant_override("h_separation",4)
+	header.add_theme_constant_override("v_separation",2)
 	ui.list.reparent(header)
 	tool("☰",L10n.pair("Библиотека клипов","Clip library"),ui.library.open_library)
 	ui.list.tooltip_text=L10n.t("Текущий клип")
@@ -161,6 +162,9 @@ func arrange(panel,management,playback,keys):
 	ui.lane.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	ui.status.hide()
 	ui.status.minimum_size_changed.connect(sync_hint)
+	# Flow can wrap after the native dock receives its final width.
+	header.resized.connect(reserve,CONNECT_DEFERRED)
+	ui.resized.connect(reserve,CONNECT_DEFERRED)
 	ui.add_theme_constant_override("separation",3)
 
 func setup_range():
@@ -277,6 +281,10 @@ func sync():
 func on_visibility():
 	if not is_instance_valid(nav):return
 	nav.visible=not ui.is_visible_in_tree()
+	var scroll=ui.host.workspace.bottom_view
+	scroll.follow_focus=not ui.is_visible_in_tree()
+	scroll.scroll_horizontal=0
+	scroll.scroll_vertical=0
 	if ui.is_visible_in_tree():
 		apply_layout()
 	else:
@@ -290,7 +298,13 @@ func apply_layout():
 	ui.status.visible=current!=""
 	update_readout()
 	if not ui.is_visible_in_tree():return
-	ui.host.workspace.bottom_view.custom_minimum_size.y=minf(reserved_height(),ui.get_viewport_rect().size.y*0.30)
+	reserve()
+
+func reserve():
+	if not is_instance_valid(ui) or not ui.is_visible_in_tree():return
+	var view=ui.host.workspace.bottom_view
+	var wanted=minf(reserved_height()+6*scale,ui.get_viewport_rect().size.y*0.32)
+	if not is_equal_approx(view.custom_minimum_size.y,wanted):view.custom_minimum_size.y=wanted
 
 # Reserve only the controls actually visible, not a 250/316 px slab.
 # The native split keeps its own drag height; this is just a minimum.

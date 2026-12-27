@@ -65,7 +65,7 @@ func reason(n,s):
 	if a.effects.get("slide",{}).get("source")==s.svg_id or a.paired_target(s):return L10n.t("Контактный шов · только просмотр")
 	for rule in a.seam_rules:
 		if rule.get("source")==s.svg_id and rule.get("enabled",true):return L10n.t("Стык управляет контуром · только просмотр")
-	if a.patch_rule.get("enabled",false):return L10n.t("Маска · только просмотр")
+	if a.masked(s):return L10n.t("Маска · только просмотр")
 	var skin=a.skin_owner()
 	if skin and (not skin.field or not skin.field.valid):return L10n.t("Сетка не готова")
 	if mode==KEY:

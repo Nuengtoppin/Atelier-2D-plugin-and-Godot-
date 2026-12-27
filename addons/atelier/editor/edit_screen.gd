@@ -7,6 +7,7 @@ const SceneLink=preload("scene_link.gd")
 const Art=preload("../runtime/art.gd")
 const Layer=preload("../runtime/layer.gd")
 const Canvas=preload("edit_canvas.gd")
+const ClipController=preload("../runtime/motion/controller.gd")
 var host
 var canvas=Canvas.new()
 var add_file=preload("add_file.gd").new()
@@ -185,7 +186,7 @@ func setup(plugin):
 	toolbar_rows.append(category_scroll)
 	var files=MenuButton.new()
 	files.text=L10n.pair("Файл","File")
-	files.tooltip_text=L10n.pair("Открыть файл или проект · Добавить слой · Экспорт PNG","Open a file or project · Add a layer · Export PNG")
+	files.tooltip_text=L10n.pair("Открыть файл или проект · Добавить слой · Экспорт PNG / SVG","Open a file or project · Add a layer · Export PNG / SVG")
 	add_icon(files,"Load")
 	tabs.add_child(files)
 	canvas.setup_view(tabs)
@@ -286,6 +287,7 @@ func setup(plugin):
 	menu.add_item(L10n.pair("Папка кадров подложки…", "Reference Folder…"),4)
 	menu.add_separator()
 	menu.add_item(L10n.pair("Экспорт PNG…","Export PNG…"),7)
+	menu.add_item(L10n.pair("Экспорт SVG…","Export SVG…"),9)
 	menu.add_item(L10n.pair("Свести в один слой · новая копия…","Flatten to One Layer · New Copy…"),8)
 	svg_button=button(row,"SVG +",choose.bind("svg"))
 	add_icon(svg_button,"Load",true)
@@ -297,8 +299,8 @@ func setup(plugin):
 	source_button.hide()
 	menu.about_to_popup.connect(func():
 		var busy=locked or gesture_active() or motion_visible() or host.rig.has_preview() or add_file.busy()
-		for id in [0,1,5,6,7,8]:
-			menu.set_item_disabled(menu.get_item_index(id),busy or (id in [0,1,7,8] and not current_scene is Node2D))
+		for id in [0,1,5,6,7,8,9]:
+			menu.set_item_disabled(menu.get_item_index(id),busy or (id in [0,1,7,8,9] and not current_scene is Node2D))
 		menu.set_item_disabled(menu.get_item_index(2),source_button.disabled)
 		for id in [3,4]:menu.set_item_disabled(menu.get_item_index(id),not reference.can_choose()))
 	menu.id_pressed.connect(func(i):
@@ -308,6 +310,7 @@ func setup(plugin):
 		elif i==3:add_file.open_reference()
 		elif i==4:reference.choose_folder()
 		elif i in [5,6]:add_file.open_document(i==6)
+		elif i==9:add_file.svg_output.choose()
 		elif i in [7,8]:add_file.output.choose(i==8))
 	row.add_child(VSeparator.new())
 	add_icon(button(row,L10n.t("Инспектор"),func():
@@ -872,7 +875,15 @@ func fit_initial():
 	if not active or not initial_fit_pending or not is_instance_valid(current_scene) or not current_scene is Node2D or not current_scene.is_inside_tree():return
 	if canvas.size.x<120 or canvas.size.y<120:return
 	initial_fit_pending=false
-	canvas.fit()
+	# Leave room for the first track in an animated scene. Only the initial
+	# framing may do this. Opening a tool never changes the artist's zoom.
+	var reserve=0.0
+	if not host.workspace.bottom_view.is_visible_in_tree():
+		for node in current_scene.find_children("*","Node",true,false):
+			if node is ClipController and node.clips:
+				reserve=minf(canvas.size.y*0.26,190*EditorInterface.get_editor_scale())
+				break
+	canvas.fit(reserve)
 
 func button(parent,text,callback)->Button:
 	var b=Button.new()
@@ -1046,19 +1057,20 @@ func leave_motion():
 func gesture_active():
 	if host.workspace.desk.pin_layout.moving!="":return true
 	if not host.workspace.layers.opacity.drag.is_empty():return true
-	return not strip.drag.is_empty() or (motion_visible() and (host.clips.pad.drag!="" or not host.clips.lane.drag.is_empty())) or not host.group_keys.drag.is_empty() or host.group_keys.scrubbing or host.keys.moving>=0 or host.keys.scrub or not host.workspace.desk.pairs.drag.is_empty() or not host.workspace.desk.shared_drag.is_empty() or not host.surface.drag.is_empty() or host.influences.scrub or host.influences.dragging or not host.influences.heat.drag.is_empty() or not host.patch_tool.drag.is_empty() or host.joins.pick.button_pressed or host.joins.edge_pick.button_pressed or host.surface.pick_decal.button_pressed or is_instance_valid(host.influences.soft.held_art) or host.warp_tool.index>=0 or host.warp_tool.handles.boxing or host.weights.cage_pose.active() or host.weights.cage_pose.handles.boxing or host.weights.points.drag>=0 or not host.weights.before.is_empty() or host.pen.draft!=null or host.workspace.layers.primitive_drag or not host.nodes.links.pending.is_empty() or host.rig.moving!=null or host.rig.anchor!=null or host.nodes.drag!=null or host.picking.dragging_frame or not host.picking.pending_frame.is_empty() or not host.picking.trace.is_empty()
+	return not host.line_style.drag.is_empty() or not strip.drag.is_empty() or (motion_visible() and (host.clips.pad.drag!="" or not host.clips.lane.drag.is_empty())) or not host.group_keys.drag.is_empty() or host.group_keys.scrubbing or host.keys.moving>=0 or host.keys.scrub or not host.workspace.desk.pairs.drag.is_empty() or not host.workspace.desk.shared_drag.is_empty() or not host.surface.drag.is_empty() or host.influences.scrub or host.influences.dragging or not host.influences.heat.drag.is_empty() or not host.patch_tool.drag.is_empty() or host.joins.pick.button_pressed or host.joins.edge_pick.button_pressed or host.joins.branch_pick.button_pressed or (is_instance_valid(host.joins.art) and not host.joins.art.branch_preview.is_empty()) or host.surface.pick_decal.button_pressed or is_instance_valid(host.influences.soft.held_art) or host.warp_tool.index>=0 or host.warp_tool.handles.boxing or host.weights.cage_pose.active() or host.weights.cage_pose.handles.boxing or host.weights.exact.start!=null or host.weights.points.drag>=0 or not host.weights.before.is_empty() or host.pen.draft!=null or host.workspace.layers.primitive_drag or not host.nodes.links.pending.is_empty() or host.rig.moving!=null or host.rig.anchor!=null or host.nodes.drag!=null or host.picking.dragging_frame or not host.picking.pending_frame.is_empty() or not host.picking.trace.is_empty()
 
-func cancel_gestures(reset_pose=false):
+func cancel_gestures(reset_pose=false,keep_motion=false):
 	color_tools.clear(self)
 	reference.cancel_sample()
 	if not is_instance_valid(host):return
+	host.line_style.cancel()
 	host.workspace.layers.opacity.cancel()
 	host.workspace.desk.pin_layout.cancel()
 	if motion_visible():
 		host.clips.pad.drag=""
 		host.clips.pad.selected=-1
 		host.clips.lane.cancel()
-		if reset_pose:leave_motion()
+		if reset_pose and not keep_motion:leave_motion()
 	var g=host.group_keys
 	if g.active:
 		g.cancel_drag()
@@ -1076,6 +1088,7 @@ func cancel_gestures(reset_pose=false):
 		host.workspace.desk.cancel_shared_drag()
 	host.warp_tool.cancel()
 	host.weights.cage_pose.stop(host.weights)
+	host.weights.exact.start=null
 	host.weights.points.cancel()
 	host.weights.cancel()
 	host.influences.cancel_scrub()
@@ -1087,6 +1100,7 @@ func cancel_gestures(reset_pose=false):
 	strip.cancel()
 	if reset_pose:
 		host.joins.pick.button_pressed=false
+		host.joins.cancel_branch()
 		host.joins.clear_edges()
 	if host.rig.mode.selected!=host.rig.OFF or host.rig.has_preview():host.rig.cancel(reset_pose)
 	host.pen._cancel()
@@ -1355,6 +1369,8 @@ func refresh():
 			b.tooltip_text+=" · "+host.workspace.layers.erase_target().svg_id
 	rig_hint.tooltip_text=rig_hint.text
 	host.brush_quick.refresh()
+	host.line_keys.refresh()
+	host.line_style.refresh()
 	sync_context_rows()
 	updating=false
 	canvas.queue_redraw()
@@ -1480,13 +1496,22 @@ func route(e):
 			return true
 		return false
 	if mode=="fx" and host.influences.panel.is_visible_in_tree():
-		if host.influences.editing() and host.influences.input(e):refresh();return true
+		if host.influences.editing() and host.influences.input(e):
+			if not e is InputEventMouseMotion:refresh()
+			else:canvas.queue_redraw()
+			return true
 		return false
 	if mode=="joins" and host.joins.is_visible_in_tree():
-		if host.joins.input(e):refresh();return true
+		if host.joins.input(e):
+			if not e is InputEventMouseMotion:refresh()
+			else:canvas.queue_redraw()
+			return true
 		return false
 	if mode=="patch" and host.patch_tool.panel.is_visible_in_tree():
-		if host.patch_tool.editing() and host.patch_tool.input(e):refresh();return true
+		if host.patch_tool.editing() and host.patch_tool.input(e):
+			if not e is InputEventMouseMotion:refresh()
+			else:canvas.queue_redraw()
+			return true
 		return false
 	if mode in KEY_MODES:return false
 	if mode=="surface" and host.surface.is_visible_in_tree():
@@ -1524,6 +1549,7 @@ func route(e):
 			host.nodes.cancel_drag()
 			refresh()
 			return true
+		if host.line_style.input(e):return true
 		if host.nodes._forward_canvas_gui_input(e):refresh();return true
 		if host.picking.passive(e,true):refresh();return true
 		return false

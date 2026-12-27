@@ -130,6 +130,9 @@ func draw_colored_polygon(points:PackedVector2Array,color:Color):
 # CanvasItem tint therefore apply in Edit, on the stage and at runtime.
 func paint_mesh(ink:Dictionary,color:Color,paint:Resource,bounds:Rect2):
 	var colors:=PackedColorArray([color*tint])
+	if ink.get("profile",false):
+		colors=ink.colors.duplicate()
+		for i in colors.size():colors[i]*=tint
 	if not paint or not paint.stops:
 		RenderingServer.canvas_item_add_triangle_array(item.get_canvas_item(),ink.indices,ink.points,colors)
 		return
@@ -199,6 +202,9 @@ func line_fringe(points,xf,color,paint,bounds,winding):
 
 func paint_gradient_ink(ink,outlines,color,paint,bounds):
 	paint_mesh(ink,color,paint,bounds)
+	if ink.get("profile",false):
+		profile_fringe(ink,outlines,paint,bounds)
+		return
 	var xf=to_screen*active
 	if not aa or not can_screen() or absf(xf.determinant())<0.00000001:return
 	for outline in outlines:
@@ -215,6 +221,9 @@ func shade_triangles(indices:PackedInt32Array,points:PackedVector2Array,colors:P
 # only along its exterior edges, never along triangle joins.
 func shade_ink(ink:Dictionary,outlines:Array):
 	shade_triangles(ink.indices,ink.points,ink.colors)
+	if ink.get("profile",false):
+		profile_fringe(ink,outlines,null,Rect2())
+		return
 	if not aa or not can_screen() or ink.colors.is_empty():return
 	var c:Color=ink.colors[0]*tint
 	var xf:=to_screen*active
@@ -223,13 +232,13 @@ func shade_ink(ink:Dictionary,outlines:Array):
 		var poly:=PackedVector2Array()
 		for i in outline:poly.append(xf*ink.points[i])
 		emit_fringe(poly,c)
-func emit_fringe(points:PackedVector2Array,c:Color,winding:=0.0,feather:=FRINGE):
-	var ring:=fringe_mesh(points,c,winding,feather)
+func emit_fringe(points:PackedVector2Array,c:Color,winding:=0.0,feather:=FRINGE,limit_turns:=false):
+	var ring:=fringe_mesh(points,c,winding,feather,limit_turns)
 	if ring.is_empty():return
 	item.draw_set_transform_matrix(to_screen.affine_inverse())
 	RenderingServer.canvas_item_add_triangle_array(item.get_canvas_item(),ring.indices,ring.points,ring.colors)
 	item.draw_set_transform_matrix(active)
-static func fringe_mesh(points:PackedVector2Array,c:Color,winding:=0.0,feather:=FRINGE)->Dictionary:
+static func fringe_mesh(points:PackedVector2Array,c:Color,winding:=0.0,feather:=FRINGE,limit_turns:=false)->Dictionary:
 	# Strip lies outside the original fill; translucent fills don't get a
 	# second blend over their interior. Degenerate edges are skipped.
 	var p:=PackedVector2Array()
@@ -253,6 +262,13 @@ static func fringe_mesh(points:PackedVector2Array,c:Color,winding:=0.0,feather:=
 		var m:Vector2=(n0+n1).normalized()
 		if m.is_zero_approx():m=n1
 		var out:=m*feather/maxf(0.5,m.dot(n1))
+		if limit_turns and a.cross(b)*sign_w<0:
+			# At a reentrant corner the outward offset runs along each
+			# adjacent edge. Keep both ends within their half of the same
+			# edge so neighboring fringes cannot fold through each other.
+			var reach=maxf(absf(out.dot(a)),absf(out.dot(b)))
+			var span=minf(p[i].distance_to(p[posmod(i-1,p.size())]),p[i].distance_to(p[(i+1)%p.size()]))
+			if reach>span*0.5:out*=span*0.5/reach
 		verts.append(p[i]);verts.append(p[i]+out)
 		colors.append(c);colors.append(transparent)
 	for i in p.size():
@@ -260,3 +276,67 @@ static func fringe_mesh(points:PackedVector2Array,c:Color,winding:=0.0,feather:=
 		var k:=2*((i+1)%p.size())
 		ids.append_array([j,j+1,k,k,j+1,k+1])
 	return {"points":verts,"colors":colors,"indices":ids}
+
+
+# A union is already in one coordinate system and has positive directed
+# exterior rings. Do not cover the original triangles individually.
+func shade_union(ink:Dictionary,color:Color):
+	paint_mesh(ink,color,null,Rect2())
+	if not aa or not can_screen():return
+	var outlines=preload("stroke_union.gd").extract(ink)
+	var xf=to_screen*active
+	for outline in outlines:
+		var poly=PackedVector2Array()
+		for idx in outline:poly.append(xf*ink.points[idx])
+		emit_fringe(poly,color*tint,signf(xf.determinant()),FRINGE,true)
+
+# Follow the triangle facing along each boundary, including the inner side of
+# a closed ring. Fade per vertex instead of reusing the start color for every
+# edge. Build all dash fringes together to avoid a draw per visible span.
+func profile_fringe(ink:Dictionary,outlines:Array,paint,bounds:Rect2):
+	if not aa or not can_screen() or outlines.is_empty():return
+	var xf=to_screen*active
+	if absf(xf.determinant())<0.00000001:return
+	var xy=xf*ink.points
+	var signs={}
+	var orientation=ink.get("coverage_sign",0.0)*signf(xf.determinant())
+	for i in range(0,ink.indices.size() if orientation==0 else 0,3):
+		var a=ink.indices[i]
+		var b=ink.indices[i+1]
+		var c=ink.indices[i+2]
+		var direction=signf((xy[b]-xy[a]).cross(xy[c]-xy[a]))
+		signs[Vector2i(a,b)]=direction
+		signs[Vector2i(b,c)]=direction
+		signs[Vector2i(c,a)]=direction
+	var vertices=PackedVector2Array()
+	var colors=PackedColorArray()
+	var indices=PackedInt32Array()
+	for outline in outlines:
+		var n=outline.size()-1
+		if n<3 or outline[0]!=outline[-1]:continue
+		var first=outline[0]
+		var second=outline[1]
+		var sign_w=orientation if orientation!=0 else signs.get(Vector2i(first,second),-signs.get(Vector2i(second,first),0.0))
+		var start=vertices.size()
+		for i in n:
+			var idx=outline[i]
+			var p=xy[idx]
+			var n0=(p-xy[outline[posmod(i-1,n)]]).normalized().orthogonal()*sign_w
+			var n1=(xy[outline[i+1]]-p).normalized().orthogonal()*sign_w
+			var m=(n0+n1).normalized()
+			if m.is_zero_approx():m=n1
+			vertices.append(p)
+			vertices.append(p+m*FRINGE/maxf(0.5,m.dot(n1)))
+			var col=ink.colors[idx]*tint
+			colors.append(col)
+			colors.append(Color(col,0.0))
+			var j=start+i*2
+			var k=start+2*((i+1)%n)
+			indices.append_array([j,j+1,k,k,j+1,k+1])
+	if indices.is_empty():return
+	var local=xf.affine_inverse()*vertices
+	if paint and paint.stops:
+		var field=paint.coordinates(local,bounds)
+		RenderingServer.canvas_item_add_triangle_array(item.get_canvas_item(),indices,local,colors,field.uv,PackedInt32Array(),PackedFloat32Array(),field.texture.get_rid())
+	else:
+		RenderingServer.canvas_item_add_triangle_array(item.get_canvas_item(),indices,local,colors)

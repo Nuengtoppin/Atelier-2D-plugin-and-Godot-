@@ -306,7 +306,7 @@ func rebuild():
 func thumbnail_key(art):
 	var revision=[art.preserve_stroke_width,art.edge_smoothing]
 	for s in art.document.shapes:
-		revision.append([s.svg_id,s.matrix,s.closed,s.fill,s.stroke,s.width,s.width_profile,s.point_ids,s.curve_smoothing,s.compound_owner,s.compound_closed,s.even_odd,hash(s.png)])
+		revision.append([s.svg_id,s.matrix,s.closed,s.fill,s.stroke,s.width,s.width_profile,s.line_style,s.contour_name,s.ink_visible,s.point_ids,s.curve_smoothing,s.compound_owner,s.compound_closed,s.even_odd,hash(s.png)])
 		for paint in [s.fill_gradient,s.stroke_gradient]:
 			revision.append(paint.signature() if paint else null)
 		for curve in [s.curve]+Array(s.compound_curves):

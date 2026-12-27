@@ -199,9 +199,9 @@ func depth(n):
 func screen_ink(xf,ink):
 	return {"points":xf*ink.points,"indices":ink.indices,"outlines":ink.outlines}
 
-func stroke_geometry(art,s,run,marks,xf,index):
+func stroke_geometry(art,s,run,marks,xf,index,run_style={}):
 	if run.size()<2:return []
-	var r=art.stroke_representation(s,run,marks)
+	var r=art.stroke_representation(s,run,marks,run_style)
 	if r.kind=="none":return []
 	if r.kind=="mesh":
 		return [xf*run,false,0.0,index,screen_ink(xf,Art.VariableStroke.editor_ink(r.ink))]
@@ -219,13 +219,18 @@ func geometry(art,include_unfilled=false):
 		if boundary.size()>2:paths.append([art_canvas(art)*boundary,true,0.0,-1])
 		return paths
 	for i in art.document.shapes.size():
-		var s=art.document.shapes[i]
+		var material=art.document.shapes[i]
+		var s=art.styled_shape(material)
+		if not s.ink_visible:continue
 		if s.compound_owner!="" and s.compound_owner!=s.svg_id:continue
 		if not s.curve or (art.preview_layer!="" and (s.layers.is_empty() or s.layers[0]!=art.preview_layer)):continue
 		var xf=art_canvas(art)*s.matrix
-		var varied=not s.closed and not s.width_profile.is_empty()
-		var widths=[] if varied else null
-		var points=art.rendered_contour(s,widths,xf)
+		var varied=not s.line_style.is_empty() or (not s.closed and not s.width_profile.is_empty())
+		var plan=Art.Patch.prepare(art,s) if not art.patch_rule.is_empty() or not art.patch_preview.is_empty() else []
+		var widths=[] if varied or plan else null
+		var points=art.rendered_contour(material,widths,xf)
+		if not s.line_style.get("corners",{}).is_empty():
+			points=Art.VariableStroke.fillet(s,points,widths)
 		if points.size()<2:continue
 		if s.compound_owner!="" or not s.compound_curves.is_empty():
 			var more=art.subpaths(s)
@@ -240,16 +245,7 @@ func geometry(art,include_unfilled=false):
 			var polygon=points.duplicate()
 			if polygon[0]==polygon[-1]:polygon.resize(polygon.size()-1)
 			if polygon.size()>=3 and not Geometry2D.triangulate_polygon(polygon).is_empty():
-				# Exactly the same fill-band branch as Art.render_to:
-				# a legal clip may remove the *whole* polygon. Hole/invalid
-				# clips deliberately keep the original visible fill.
-				var pieces=[polygon]
-				var rule=art.patch_rule
-				if rule.get("band",false) and rule.enabled and rule.source==s.svg_id and rule.count==s.curve.point_count:
-					var fill_mask=art.mask_for(s)
-					if fill_mask.size()>=3:
-						var cut=Art.Seams.clip_band(polygon,fill_mask)
-						if cut.error=="":pieces=cut.pieces
+				var pieces=art.clip_patches(polygon,plan).pieces
 				for piece in pieces:paths.append([xf*piece,true,0.0,i])
 			elif s.has_meta("svg_fill_rule"):
 				var ink=art.compound_ink(s,points,[])
@@ -258,17 +254,15 @@ func geometry(art,include_unfilled=false):
 		if s.closed and points[0]!=points[-1]:points.append(points[0])
 		var runs=[points]
 		var run_marks=[widths]
-		if art.masked(s):
-			var mask=art.mask_for(s)
-			if mask.size()>=3:
-				var marks=[]
-				var path=art.contour(s,marks)
-				var result=Art.Patch.cut(path,marks,art.patch_rule.spans,mask)
-				if result.removed>0:
-					runs=result.runs
-					run_marks=result.run_marks
+		var styles=[]
+		if plan:
+			var result=art.cut_patches(s,points,widths,plan)
+			if result.removed>0:
+				runs=result.runs
+				run_marks=result.run_marks
+				styles=result.styles
 		for ri in runs.size():
-			var path=stroke_geometry(art,s,runs[ri],run_marks[ri],xf,i)
+			var path=stroke_geometry(art,s,runs[ri],run_marks[ri],xf,i,styles[ri] if styles else {})
 			if not path.is_empty():paths.append(path)
 	return paths
 

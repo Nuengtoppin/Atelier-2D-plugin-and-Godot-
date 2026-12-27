@@ -12,6 +12,8 @@ var patch_tool=preload('editor/patch_tool.gd').new()
 var keys=preload('editor/keys.gd').new()
 var group_keys=preload('editor/group_keys.gd').new()
 var weights=preload("editor/weights.gd").new()
+var line_keys=preload("editor/line_keys.gd").new()
+var line_style=preload("editor/line_style.gd").new()
 var pen=preload("editor/pen.gd").new()
 var snap=preload("editor/snap.gd").new()
 var brush_quick=preload("editor/quick_brush.gd").new()
@@ -101,6 +103,9 @@ func _enter_tree():
 	edit_screen.visibility_changed.connect(_queue_edit_visibility_check)
 	EditorInterface.get_editor_main_screen().add_child(edit_screen)
 	edit_screen.setup(self)
+	line_keys.setup(self)
+	line_style.setup(self)
+	nodes.picker.item_selected.connect(_path_changed)
 	context_inspector.setup(self)
 	add_inspector_plugin(context_inspector)
 	frame.viewport_adapter=viewport_for
@@ -130,18 +135,29 @@ func _enter_tree():
 	get_undo_redo().version_changed.connect(history_changed)
 	EditorInterface.get_selection().selection_changed.connect(sync)
 	scene_changed.connect(_on_scene_changed)
+	scene_saved.connect(_restore_saved_timeline)
 	edit_screen_ready=true
 	_request_edit_screen(edit_screen_requested)
 	_queue_edit_visibility_check()
 	sync.call_deferred()
 	if dev_harness:dev_harness.late()
 
+func _path_changed(_idx):
+	var a=nodes.art
+	if not is_instance_valid(a) or nodes.active<0 or nodes.active>=a.document.shapes.size():return
+	var s=a.document.shapes[nodes.active]
+	workspace.layers.ink_rows.focus_effects(self,a,s,false)
+	workspace.layers.schedule()
+	if edit_screen.active:edit_screen.refresh()
+
 func _exit_tree():
+	line_style.close()
 	remove_inspector_plugin(context_inspector)
 	context_inspector.close()
 	edit_screen_ready=false
 	edit_screen_requested=false
 	edit_visibility_pending=false
+	if scene_saved.is_connected(_restore_saved_timeline):scene_saved.disconnect(_restore_saved_timeline)
 	if scene_changed.is_connected(_on_scene_changed):scene_changed.disconnect(_on_scene_changed)
 	if main_screen_changed.is_connected(_on_main_screen_changed):
 		main_screen_changed.disconnect(_on_main_screen_changed)
@@ -218,6 +234,7 @@ func _set_window_layout(config:ConfigFile):
 # change. Observe only our own actual visibility and scene readiness. Never
 # select a workspace, inspect Godot's internal tabs, or infer from a config.
 func _on_scene_changed(_node):
+	saved_cursor={}
 	sync.call_deferred()
 	_queue_edit_visibility_check()
 
@@ -257,17 +274,40 @@ func redraw_atelier():
 # Native forwarding-always remains enabled independently of _handles.
 func _handles(object):return edit_screen.active and object is Node2D
 
+# Serialization must see the neutral drawing. Seek only after Godot has
+# finished writing this scene and only if the same clock is still selected.
+var saved_cursor={}
+
+func _restore_saved_timeline(path):
+	if saved_cursor.is_empty():return
+	var mark=saved_cursor
+	saved_cursor={}
+	_resume_saved_timeline.call_deferred(path,mark)
+
+func _resume_saved_timeline(path,mark):
+	if not is_inside_tree() or not is_instance_valid(clips) or not clips.is_visible_in_tree():return
+	var scene=EditorInterface.get_edited_scene_root()
+	if scene==null or scene!=mark.scene or scene.scene_file_path!=path:return
+	if not is_instance_valid(clips.motor) or clips.motor!=mark.motor or clips.selected!=mark.clip or clips.motor.player:return
+	if edit_screen.active and edit_screen.motion_visible() and not edit_screen.gesture_active():
+		clips.seek(mark.time)
+		clips.restore_cursor(mark.time)
+
 func _apply_changes():
 	if is_instance_valid(workspace):
 		workspace.desk.pairs.cancel()
 		workspace.desk.stop_xy()
 	if is_instance_valid(clips):clips.clear_parameter_preview()
 	if is_instance_valid(clips) and clips.is_visible_in_tree() and is_instance_valid(clips.motor) and clips.motor.player:
+		if clips.source.selected!=1 and clips.selected!="" and not is_zero_approx(clips.seconds.value):
+			saved_cursor={"scene":EditorInterface.get_edited_scene_root(),"motor":clips.motor,"clip":clips.selected,"time":clips.seconds.value}
+		else:saved_cursor={}
 		clips.stop()
 	# Godot calls this before editor save / scene change. Temporary Edit FK
 	# must never leak into a serialized scene without the explicit Apply.
 	if is_instance_valid(edit_screen) and edit_screen.active and (rig.has_preview() or edit_screen.motion_visible() or edit_screen.gesture_active() or (group_keys.active and group_keys.pending())):
-		edit_screen.cancel_gestures(true)
+		# Saving must reset transient pose data, but the timeline remains the active tool.
+		edit_screen.cancel_gestures(true,true)
 		edit_screen.refresh()
 
 func history_changed():

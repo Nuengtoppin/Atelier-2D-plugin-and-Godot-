@@ -26,6 +26,191 @@ var preview=false
 var cursor=0
 var consume_release=false
 
+# Open-path junctions are authored independently from a deforming edge seam.
+var branch_pick=Button.new()
+var branch_list=OptionButton.new()
+var branch_merge=CheckBox.new()
+var branch_width=CheckBox.new()
+var branch_length=SpinBox.new()
+var branch_done=Button.new()
+var branch_remove=Button.new()
+var branch_bar=HBoxContainer.new()
+var branch_from={}
+var branch_draft={}
+var branch_updating=false
+
+func setup_branches():
+	add_child(branch_bar)
+	branch_pick.text=L10n.pair("Развилка T/Y","T/Y fork")
+	branch_pick.toggle_mode=true
+	branch_pick.toggled.connect(func(on):
+		if not on:cancel_branch();return
+		cancel_preview()
+		branch_pick.set_pressed_no_signal(true)
+		branch_list.select(0)
+		show_branch_hint()
+		host.effect_context.effects.overlay.button_pressed=true
+		host.redraw_atelier())
+	branch_bar.add_child(branch_pick)
+	dropdown(branch_bar,branch_list,154)
+	branch_list.item_selected.connect(select_branch)
+	branch_merge.text=L10n.pair("Силуэт","Unite")
+	branch_merge.tooltip_text=L10n.pair("Один силуэт без удвоения прозрачности. При несовместимых стилях остаётся касание.","One silhouette without alpha overlap. Incompatible styles fall back to contact.")
+	branch_merge.toggled.connect(func(_value):preview_branch())
+	branch_bar.add_child(branch_merge)
+	branch_width.text=L10n.pair("Подогнать ширину","Match width")
+	branch_width.tooltip_text=L10n.pair("Меняется только толщина у корня ветви.","Only the width at the branch root is matched.")
+	branch_width.toggled.connect(func(on):
+		branch_length.visible=on
+		preview_branch())
+	branch_bar.add_child(branch_width)
+	branch_length.min_value=0.1
+	branch_length.max_value=10000
+	branch_length.step=0.1
+	branch_length.value=25.0
+	branch_length.prefix=L10n.pair("Длина","Length")
+	branch_length.custom_minimum_size.x=125
+	branch_length.visible=false
+	branch_length.value_changed.connect(func(_v):preview_branch())
+	branch_bar.add_child(branch_length)
+	branch_done.text=L10n.pair("Применить","Apply")
+	branch_done.pressed.connect(save_branch)
+	branch_bar.add_child(branch_done)
+	branch_remove.text=L10n.pair("Снять","Detach")
+	branch_remove.pressed.connect(remove_branch)
+	branch_bar.add_child(branch_remove)
+	branch_bar.hide()
+
+func refresh_branches():
+	branch_list.clear()
+	branch_list.add_item(L10n.pair("+ Новая развилка","+ New fork"))
+	branch_bar.visible=is_instance_valid(art) and (art.branch_rules or art.document.get("shapes",[]).filter(Art.Branch.eligible).size()>1)
+	if not branch_bar.visible:return
+	for r in art.branch_rules:
+		branch_list.add_item(r.limb+" → "+r.stem)
+	branch_list.select(0)
+	branch_done.disabled=true
+	branch_remove.disabled=true
+
+func select_branch(i):
+	cancel_branch()
+	branch_list.select(i)
+	if not writable() or i<1 or i>art.branch_rules.size():return
+	branch_updating=true
+	branch_draft=art.branch_rules[i-1].duplicate(true)
+	branch_merge.button_pressed=branch_draft.get("merge",false)
+	branch_width.button_pressed=branch_draft.get("match_width",false)
+	branch_length.set_value_no_signal(branch_draft.get("length",25.0))
+	branch_updating=false
+	branch_remove.disabled=false
+	branch_done.disabled=false
+	show_branch_hint()
+
+func cancel_branch():
+	if is_instance_valid(art) and not art.branch_preview.is_empty():art.branch_preview=[]
+	branch_pick.set_pressed_no_signal(false)
+	branch_done.disabled=true
+	branch_remove.disabled=true
+	branch_from={}
+	branch_draft={}
+	if branch_list.item_count>0:branch_list.select(0)
+
+func show_branch_hint():
+	if branch_draft:
+		var reason=Art.Branch.reason(art,branch_draft,art.branch_rules)
+		status.text=reason if reason!="" else art.branch_warning if art.branch_warning!="" else L10n.pair("Проверьте стык. Применить сохраняет, Esc отменяет.","Check the fork. Apply to save, Esc to cancel.")
+	elif branch_from:
+		status.text=L10n.pair("2/2 · Щёлкните узел ствола на другом контуре.","2/2 · Click a stem node on another path.")
+	else:status.text=L10n.pair("1/2 · Щёлкните конец ветки. Esc отменяет.","1/2 · Click a branch endpoint. Esc cancels.")
+
+func preview_branch():
+	if branch_updating or not writable() or not branch_draft:return
+	branch_draft["merge"]=branch_merge.button_pressed
+	branch_draft.match_width=branch_width.button_pressed
+	branch_draft.length=branch_length.value
+	var why=Art.Branch.reason(art,branch_draft,art.branch_rules)
+	if why!="":
+		status.text=why
+		branch_done.disabled=true
+		art.branch_preview=[]
+		return
+	var next=art.branch_rules.duplicate(true)
+	var i=next.find_custom(func(r):return r.id==branch_draft.id)
+	if i<0:next.append(branch_draft)
+	else:next[i]=branch_draft
+	branch_done.disabled=false
+	art.branch_preview=next
+	show_branch_hint()
+	host.redraw_atelier()
+
+func save_branch():
+	if not writable() or not branch_draft:return
+	preview_branch()
+	if not art.branch_preview:return
+	var next=art.branch_preview.duplicate(true)
+	cancel_branch()
+	host.change(art,"branch_rules",art.branch_rules,next,L10n.pair("Развилка T/Y","T/Y fork"))
+	sync()
+
+func remove_branch():
+	if not writable() or not branch_draft:return
+	var next=art.branch_rules.duplicate(true)
+	var i=next.find_custom(func(r):return r.id==branch_draft.id)
+	if i<0:return
+	next.remove_at(i)
+	cancel_branch()
+	host.change(art,"branch_rules",art.branch_rules,next,L10n.pair("Снять развилку","Detach fork"))
+	sync()
+
+func candidates_for_branch():
+	var options=[]
+	if not writable():return options
+	for s in art.document.get("shapes",[]):
+		if not Art.Branch.eligible(s) or s.svg_id==branch_from.get("id","") or not art.styled_shape(s).ink_visible:continue
+		if art.preview_layer!="" and not art.preview_layer in s.layers:continue
+		var data=Art.Branch.pose(art,s)
+		var xf=host.canvas_for(art)*s.matrix
+		for i in s.point_ids.size():
+			if not branch_from and i not in [0,s.point_ids.size()-1]:continue
+			var point=Art.Branch.anchor_at(data,i)
+			if point.is_finite():options.append({"id":s.svg_id,"point":s.point_ids[i],"pos":xf*point})
+	return options
+
+func branch_input(e):
+	if e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE or e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_RIGHT:
+		cancel_preview()
+		return true
+	if e is InputEventMouseMotion and branch_from and not branch_draft:
+		host.redraw_atelier()
+		return true
+	if not e is InputEventMouseButton or e.button_index!=MOUSE_BUTTON_LEFT:return false
+	if not e.pressed or branch_draft:return true
+	var closest={}
+	var radius=15.0*Giz.scale_ui()
+	for option in candidates_for_branch():
+		var d=option.pos.distance_to(e.position)
+		if d<=radius:closest=option;radius=d
+	if not closest:return true
+	if not branch_from:
+		branch_from=closest
+		show_branch_hint()
+	else:
+		branch_draft={"id":Resource.generate_scene_unique_id(),"stem":closest.id,"anchor":closest.point,"limb":branch_from.id,"end":branch_from.point}
+		preview_branch()
+	host.redraw_atelier()
+	return true
+
+func draw_branch(overlay):
+	if not writable():return
+	if branch_draft:
+		show_branch_hint()
+		return
+	for p in candidates_for_branch():
+		Giz.ring(overlay,p.pos,Giz.B if branch_from else Giz.A,7)
+	if branch_from:
+		Giz.ring(overlay,branch_from.pos,Giz.A,8)
+		overlay.draw_dashed_line(branch_from.pos,overlay.get_local_mouse_position(),Giz.LINK,1.5,5)
+
 func row():
 	var r=HBoxContainer.new()
 	add_child(r)
@@ -39,12 +224,13 @@ func dropdown(r,p,w):
 func spin(r,p,text,limit):
 	p.prefix=text
 	p.max_value=limit
-	p.custom_minimum_size.x=96
+	p.custom_minimum_size.x=140 if p==priority or p==travel else 105
 	r.add_child(p)
 	p.value_changed.connect(func(_v):host.redraw_atelier())
 
 func setup(plugin):
 	host=plugin
+	setup_branches()
 	var a=row()
 	dropdown(a,rules,190)
 	dropdown(a,sources,174)
@@ -133,6 +319,7 @@ func sync():
 	pick.button_pressed=false
 	for p in [sources,guides,rules]:p.clear()
 	art=host.chosen if host.chosen is Art else null
+	refresh_branches()
 	if not art or not is_instance_valid(art.figure):
 		status.text=L10n.t("Выберите замкнутый рисунок в дереве.")
 		return
@@ -294,6 +481,9 @@ func points(side):
 func draw(overlay):
 	if not host.effect_context.overlay_visible():return
 	if not is_visible_in_tree():return
+	if branch_pick.button_pressed or branch_draft:
+		draw_branch(overlay)
+		return
 	if edge_pick.button_pressed:
 		if stage==1:Giz.path(overlay,edge_path(pair(0),int(nums[0].value)-1),Giz.A,3.0)
 		if hover:Giz.path(overlay,hover.path,Giz.A if stage==0 else Giz.B,4.0)
@@ -358,6 +548,7 @@ static func sample_at(path,f):
 
 func input(e):
 	if e is InputEventMouse and not host.effect_context.overlay_visible():return false
+	if branch_pick.button_pressed or branch_draft:return branch_input(e)
 	if consume_release and e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT and not e.pressed:
 		consume_release=false
 		return true
@@ -392,6 +583,7 @@ func input(e):
 	return true
 
 func clear_edges():
+	cancel_branch()
 	edge_pick.set_pressed_no_signal(false)
 	hover={}
 	stage=0
@@ -407,6 +599,7 @@ func cancel_preview():
 	host.redraw_atelier()
 
 func begin_edges(on):
+	cancel_branch()
 	if not on or not writable():
 		cancel_preview()
 		return

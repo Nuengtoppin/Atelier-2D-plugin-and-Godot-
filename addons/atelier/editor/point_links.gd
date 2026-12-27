@@ -83,6 +83,10 @@ func valid_targets(mode,a):
 func start(a,s,i,mode):
 	cancel()
 	if not current(a,s) or not nodes.usable() or not host.workspace.layers.pose_lock_reason().is_empty() or i<0 or i>=s.point_ids.size() or s.point_ids.count(s.point_ids[i])!=1 or absf(nodes.matrix().determinant())<0.000001:return
+	for r in a.branch_rules:
+		if r.limb==s.svg_id and r.end==s.point_ids[i]:
+			nodes.info.text=L10n.pair("Этим концом управляет развилка T/Y. Сначала снимите её.","This endpoint is attached to a T/Y fork. Detach it first.")
+			return
 	if a.effects.has("slide"):
 		nodes.info.text=L10n.t("У рисунка уже есть точечная связь. Снимите её во «Влияниях».")
 		return
