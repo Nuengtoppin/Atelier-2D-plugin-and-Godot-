@@ -23,7 +23,7 @@ Import the extracted `project.godot`. Open [Willow](examples/Willow/Studio.tscn)
 
 [Illustrated step-by-step guide / Наглядная инструкция](docs/willow-workflows.md) · [Correct current pose](docs/pose-correction.md) · [Windows acceptance](docs/windows-acceptance.md).
 
-For the earlier published source and its results see [Windows acceptance](docs/windows-acceptance.md). For current source checks start with [CONTRIBUTING](CONTRIBUTING.md). The older Beta 2 release ZIPs are unchanged.
+For the earlier published source and its results see [Windows acceptance](docs/windows-acceptance.md). See the [local engineering results](docs/engineering-checks.md) for paired Windows measurements and [CONTRIBUTING](CONTRIBUTING.md) to run the checks. The older Beta 2 release ZIPs are unchanged.
 
 ## Try Sprout in Godot 4.7.2
 
@@ -106,7 +106,7 @@ Use **Save Scene As…** before editing a sample. The Tie stripe can fall back t
 В [Willow](docs/live-ink.md) можно менять ширину и прозрачность линии, настраивать маски и швы, двигать ветви параметром Wind. [Весь контур](docs/temperature-b2.md) задаёт общую температуру с сохранением локальной раскраски. В [Wave](docs/q09-wave.md) два экземпляра одного рисунка позволяют сравнить анимацию с исходной позой.
 
 
-**Обновление Willow:** прямые ручки ширины/альфы, заострения и радиусы, шов к произвольной точке, свободная физическая нить с отдельным сопротивлением растяжению, Bézier Warp (12 ручек), ручная сетка и «Поправка текущей позы». [Наглядная инструкция с реальными кадрами редактора](docs/willow-workflows.md#кратко-по-русски). [Как проверить текущий исходный код](CONTRIBUTING.md#коротко-по-русски) · [Прежние проверки на Windows](docs/windows-acceptance.md).
+**Обновление Willow:** прямые ручки ширины/альфы, заострения и радиусы, шов к произвольной точке, свободная физическая нить с отдельным сопротивлением растяжению, Bézier Warp (12 ручек), ручная сетка и «Поправка текущей позы». [Наглядная инструкция с реальными кадрами редактора](docs/willow-workflows.md#кратко-по-русски). [Замеры и проверка редактора](docs/engineering-checks.md) · [Как проверить исходный код](CONTRIBUTING.md#коротко-по-русски) · [Прежние проверки на Windows](docs/windows-acceptance.md).
 
 ### Пример Sprout
 
