@@ -265,6 +265,7 @@ Runtime 'ProfileArcCache' 'profile_arc_cache_check.gd' 2 900
 Runtime 'RenderSegmentCache' 'render_segment_cache_check.gd' 1 900
 Runtime 'WarpSubdivision' 'warp_subdivision_check.gd' 2 900
 Runtime 'LineHandles' 'line_handle_projection_check.gd' 2 900
+Runtime 'FringeMesh' 'fringe_mesh_check.gd' 2 900
 Editor 'C03' '--c03-editor-check' 11 1100 0 'res://examples/Sprout/Travel.tscn' $false
 Runtime 'C03Runtime' 'c03_runtime_check.gd' 4
 Editor 'C04Materials' '--c04-material-check' 3 1400 0 'res://Workshop.tscn' $false

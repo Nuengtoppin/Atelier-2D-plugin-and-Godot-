@@ -289,45 +289,71 @@ func emit_fringe(points:PackedVector2Array,c:Color,winding:=0.0,feather:=FRINGE,
 	item.draw_set_transform_matrix(to_screen.affine_inverse())
 	RenderingServer.canvas_item_add_triangle_array(item.get_canvas_item(),ring.indices,ring.points,ring.colors)
 	item.draw_set_transform_matrix(active)
-static func fringe_mesh(points:PackedVector2Array,c:Color,winding:=0.0,feather:=FRINGE,limit_turns:=false)->Dictionary:
-	# Strip lies outside the original fill; translucent fills don't get a
-	# second blend over their interior. Degenerate edges are skipped.
-	var p:=PackedVector2Array()
-	for v in points:
-		if p.is_empty() or p[-1].distance_squared_to(v)>0.000001:p.append(v)
-	if p.size()>2 and p[0].distance_squared_to(p[-1])<=0.000001:p.resize(p.size()-1)
-	if p.size()<3:return {}
-	var area:=0.0
-	for i in p.size():area+=(p[i]-p[0]).cross(p[(i+1)%p.size()]-p[0])
-	if absf(area)<0.00001 and winding==0.0:return {}
-	var sign_w:=winding if winding!=0.0 else (1.0 if area>0.0 else -1.0)
-	var verts:=PackedVector2Array()
-	var colors:=PackedColorArray()
-	var ids:=PackedInt32Array()
-	var transparent:=Color(c.r,c.g,c.b,0.0)
-	for i in p.size():
-		var a:Vector2=(p[i]-p[posmod(i-1,p.size())]).normalized()
-		var b:Vector2=(p[(i+1)%p.size()]-p[i]).normalized()
-		var n0:=Vector2(a.y,-a.x)*sign_w
-		var n1:=Vector2(b.y,-b.x)*sign_w
-		var m:Vector2=(n0+n1).normalized()
-		if m.is_zero_approx():m=n1
-		var out:=m*feather/maxf(0.5,m.dot(n1))
-		if limit_turns and a.cross(b)*sign_w<0:
-			# At a reentrant corner the outward offset runs along each
-			# adjacent edge. Keep both ends within their half of the same
-			# edge so neighboring fringes cannot fold through each other.
-			var reach=maxf(absf(out.dot(a)),absf(out.dot(b)))
-			var span=minf(p[i].distance_to(p[posmod(i-1,p.size())]),p[i].distance_to(p[(i+1)%p.size()]))
-			if reach>span*0.5:out*=span*0.5/reach
-		verts.append(p[i]);verts.append(p[i]+out)
-		colors.append(c);colors.append(transparent)
-	for i in p.size():
-		var j:=2*i
-		var k:=2*((i+1)%p.size())
-		ids.append_array([j,j+1,k,k,j+1,k+1])
-	return {"points":verts,"colors":colors,"indices":ids}
 
+static func fringe_mesh(points:PackedVector2Array,c:Color,winding:=0.0,feather:=FRINGE,limit_turns:=false)->Dictionary:
+	# Omit repeated vertices before computing normals. The entire feather
+	# sits outside the fill, including when the fill itself is translucent.
+	var p := PackedVector2Array()
+	for v in points:
+		if p.is_empty() or p[-1].distance_squared_to(v) > 0.000001:
+			p.append(v)
+	if p.size() > 2 and p[0].distance_squared_to(p[-1]) <= 0.000001:
+		p.resize(p.size() - 1)
+	var count := p.size()
+	if count < 3:
+		return {}
+	var sign_w := winding
+	if sign_w == 0.0:
+		var area := 0.0
+		for i in count:
+			area += (p[i] - p[0]).cross(p[(i + 1) % count] - p[0])
+		if absf(area) < 0.00001:
+			return {}
+		sign_w = signf(area)
+
+	# Every corner contributes one inner and one outer vertex. Reuse the
+	# outgoing unit edge at the next corner and fill both triangles directly.
+	var verts := PackedVector2Array()
+	var colors := PackedColorArray()
+	var ids := PackedInt32Array()
+	verts.resize(2 * count)
+	colors.resize(2 * count)
+	ids.resize(6 * count)
+	var transparent := Color(c, 0.0)
+	var a := (p[0] - p[-1]).normalized()
+	var n0 := Vector2(a.y, -a.x) * sign_w
+	for i in count:
+		var next := (i + 1) % count
+		var b := (p[next] - p[i]).normalized()
+		var n1 := Vector2(b.y, -b.x) * sign_w
+		var m := (n0 + n1).normalized()
+		if m.is_zero_approx():
+			m = n1
+		var out := m * feather / maxf(0.5, m.dot(n1))
+		if limit_turns and a.cross(b) * sign_w < 0:
+			# Limit reentrant corners to half of each edge to prevent
+			# the adjacent strips folding through each other.
+			var reach := maxf(absf(out.dot(a)), absf(out.dot(b)))
+			var span := minf(p[i].distance_to(p[i - 1]), p[i].distance_to(p[next]))
+			if reach > span * 0.5:
+				out *= span * 0.5 / reach
+
+		var j := 2 * i
+		var k := 2 * next
+		verts[j] = p[i]
+		verts[j + 1] = p[i] + out
+		colors[j] = c
+		colors[j + 1] = transparent
+		var t := 6 * i
+		ids[t] = j
+		ids[t + 1] = j + 1
+		ids[t + 2] = k
+		ids[t + 3] = k
+		ids[t + 4] = j + 1
+		ids[t + 5] = k + 1
+		a = b
+		n0 = n1
+	return {"points": verts, "colors": colors, "indices": ids}
 
 # A union is already in one coordinate system and has positive directed
 # exterior rings. Do not cover the original triangles individually.
