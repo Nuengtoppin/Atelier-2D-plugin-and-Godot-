@@ -217,6 +217,19 @@ static func check(host):
 	var version := history.get_version()
 	at = drag_with_zoom(host)
 	assert(snapshot(art) != original)
+	# A mouse is already captured. Exercise the preset signal without
+	# synthesizing a second pointer release over the toolbar.
+	var moving := snapshot(art)
+	var camera: Transform2D = canvas.get_global_transform_with_canvas() * canvas.camera()
+	for view in ["motion", "rig", "deform", "draw"]:
+		screen.category_buttons[view].pressed.emit()
+		await Buttons.frames(tree, 3)
+		assert(screen.category == view and screen.mode == "nodes" and not screen.motion_visible())
+		assert(host.chosen == art and canvas.held and host.nodes.drag != null)
+		assert(snapshot(art) == moving and history.get_version() == version)
+		var actual: Transform2D = canvas.get_global_transform_with_canvas() * canvas.camera()
+		assert(actual.is_equal_approx(camera), str([view, camera, actual, canvas.get_global_rect()]))
+		assert(anchor(host, 1).distance_to(at) < 0.1)
 	key(KEY_ESCAPE)
 	button(at, false)
 	await Buttons.frames(tree, 4)

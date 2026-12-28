@@ -138,10 +138,9 @@ static func check(h):
 	var picked_layers = h.picking.roots.duplicate()
 	for category in ["rig", "deform", "motion", "draw"]:
 		await Buttons.click_button(tree, screen.category_buttons[category], screen.category_scroll)
-		# Browsing Motion from Pick opens the timeline. Leaving restores Pick.
 		assert(screen.category == category and h.rig.root == figure)
-		assert(screen.mode == ("clips" if category == "motion" else "pick"))
-		assert(screen.opened_timeline == (category == "motion"))
+		assert(screen.mode == "pick" and not screen.locked)
+		assert(not screen.motion_visible() and not screen.timeline_button.button_pressed)
 		assert(EditorInterface.get_selection().get_selected_nodes() == selected_nodes and h.picking.roots == picked_layers)
 		assert(l.items[arts[5]].is_selected(0) and l.items[arts[3]].is_selected(0) and not l.items[arts[4]].is_selected(0))
 		assert(history.get_version() == version)

@@ -92,7 +92,7 @@ var category_buttons={}
 var category_rows={}
 var done_button:Button
 var cancel_button:Button
-var opened_timeline=false
+var timeline_button: Button
 var persistent_tools=GridContainer.new()
 var family_tools=HBoxContainer.new()
 var family_scroll:ScrollContainer
@@ -191,6 +191,10 @@ func _build_menu_bar(header: HBoxContainer, tabs: HBoxContainer, files: MenuButt
 
 func _build_view_tools(top: HBoxContainer):
 	family_scroll=toolbar_rows.back()
+	# A row of icons and an empty row must occupy the same vertical space,
+	# even during a captured drag where the camera cannot be recentered.
+	family_tools.custom_minimum_size.y = 34 * EditorInterface.get_editor_scale()
+	family_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_RESERVE
 	top.add_child(family_tools)
 	next_colors.setup(host)
 	top.add_child(next_colors)
@@ -342,7 +346,7 @@ func _build_categories(header: HBoxContainer, tabs: HBoxContainer, exits: HBoxCo
 		on.set_corner_radius_all(3)
 		tab.add_theme_stylebox_override("pressed",on)
 		add_icon(tab,{"draw":"Curve2D","rig":"Bone2D","deform":"MeshInstance2D","motion":"AnimationPlayer"}[id])
-		tab.tooltip_text=L10n.t("Показать инструменты · ")+CATEGORIES[id]+L10n.t(". Выбор объекта и текущий жест сохраняются.")
+		tab.tooltip_text = L10n.pair("Вид %s · сохраняет инструмент, выделение и жест", "View %s · keeps the tool, selection and gesture") % CATEGORIES[id]
 		tab.set_meta("wide_icon",tab.icon)
 		category_buttons[id]=tab
 	mode_caption.clip_text=true
@@ -655,6 +659,9 @@ func _build_status_bar():
 	notice.custom_minimum_size.x=120*EditorInterface.get_editor_scale()
 	footer.add_child(mode_caption)
 	footer.add_child(notice)
+	timeline_button = button(footer, L10n.pair("Таймлайн", "Timeline"), show_timeline)
+	timeline_button.toggle_mode = true
+	_style_timeline_button()
 	mode_caption.add_theme_color_override("font_color",Color("77ddc6"))
 	for label in [notice,mode_caption]:
 		label.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -782,34 +789,46 @@ func finish_context(discard:bool):
 			host.rig.cancel(true)
 			if mode=="joins":host.joins.cancel_preview()
 		choose("pick")
-	show_category("draw")
 	canvas.grab_focus()
 
 func show_timeline():
-	if not active or category!="motion" or mode!="pick" or locked or gesture_active() or host.rig.has_preview() or motion_protected("clips"):return
-	if host.clips.has_method("open_timeline"):
-		opened_timeline=host.clips.open_timeline()
-		refresh()
-	else:
-		choose("clips")
-		opened_timeline=host.clips.is_visible_in_tree()
-		refresh()
+	if not active:
+		return
+	if host.clips.is_visible_in_tree():
+		leave_motion()
+	elif not locked and not gesture_active() and not host.rig.has_preview() and not motion_protected("clips"):
+		host.clips.open_timeline()
+	refresh()
 
-func show_category(id:String,update=true):
-	# Resolve pending tool changes before accepting an explicit tab press.
-	if update and active and not updating:refresh()
-	if not category_rows.has(id):return
-	if update and active and not updating and not motion_exiting:
-		if id=="motion":show_timeline.call_deferred()
-		elif opened_timeline and host.clips.is_visible_in_tree() and not gesture_active():leave_motion()
-	if category!=id:
-		family_scroll.scroll_horizontal=0
-		color_tools.clear(self)
-	category=id
-	for key in category_rows:
-		category_rows[key].visible=key==id
-		category_buttons[key].set_pressed_no_signal(key==id)
-	if update and active and not updating:refresh()
+func _style_timeline_button():
+	var accent = Color("77ddc6") if category == "motion" else get_theme_color("font_color", "Button")
+	timeline_button.add_theme_color_override("font_color", accent)
+
+func _sync_timeline(state: ToolAvailability):
+	var opened: bool = host.clips.is_visible_in_tree()
+	timeline_button.set_pressed_no_signal(opened)
+	timeline_button.disabled = not opened and (locked or state.gesture or state.preview or motion_protected("clips", state))
+	if opened:
+		timeline_button.tooltip_text = L10n.pair("Закрыть таймлайн и вернуть исходную позу", "Close the timeline and restore the source pose")
+	elif state.gesture or state.preview or locked:
+		timeline_button.tooltip_text = L10n.pair("Завершите правку или выйдите из просмотра", "Finish editing or exit preview first")
+	elif timeline_button.disabled:
+		timeline_button.tooltip_text = L10n.pair("Выберите доступную Figure", "Select an unlocked Figure")
+	else:
+		timeline_button.tooltip_text = L10n.pair("Открыть клипы и предпросмотр", "Open clips and preview")
+
+# A preset changes presentation only. Never call refresh(), which resolves
+# pending editor transitions, or enter/exit a tool from this signal.
+func show_category(id: String, update := true):
+	if not category_buttons.has(id):
+		return
+	category = id
+	for key in category_buttons:
+		category_rows[key].visible = key == id
+		category_buttons[key].set_pressed_no_signal(key == id)
+	_style_timeline_button()
+	if update and active:
+		canvas.queue_redraw()
 
 func fit_common_tools():
 	Palette.fit(persistent_tools, palette_scroll)
@@ -1115,7 +1134,6 @@ func motion_protected(id = "", state: ToolAvailability = null):
 func leave_motion():
 	if motion_exiting or not motion_visible():return
 	motion_exiting=true
-	opened_timeline=false
 	if host.clips.has_method("suspend_timeline"):host.clips.suspend_timeline()
 	host.workspace.desk.pairs.cancel()
 	host.workspace.desk.stop_xy()
@@ -1131,7 +1149,6 @@ func leave_motion():
 	host.workspace.pages.current_tab=host.pen.panel.get_index()
 	mode="pick"
 	host.picking.mode="pick"
-	if category=="motion":show_category("draw",false)
 	motion_exiting=false
 	host.workspace.desk.schedule()
 	refresh()
@@ -1246,8 +1263,6 @@ func choose(id):
 		hand_tool.set_pressed_no_signal(false)
 		toggle_hand()
 	if host.rig.has_preview():return
-	if opened_timeline and id in ["keys","group_keys","pick","marquee","lasso","frame","nodes","pen","pencil","rectangle","ellipse"] and not gesture_active():
-		leave_motion()
 	if id in MOTION_MODES and motion_visible():
 		if motion_protected(id):leave_motion();refresh();return
 		leave_motion()
@@ -1283,7 +1298,6 @@ func choose(id):
 	elif host.pen.enabled.button_pressed:mode="pen"
 	elif host.workspace.layers.primitive_mode!="":mode=host.workspace.layers.primitive_mode
 	elif id in ["pick","lasso","marquee","frame"] and host.picking.mode==id:mode=id
-	if MODE_CATEGORY.has(id) and MODE_CATEGORY.get(mode,"")==MODE_CATEGORY[id]:show_category(MODE_CATEGORY[id],false)
 	refresh()
 	canvas.grab_focus()
 
@@ -1332,7 +1346,6 @@ class ToolAvailability:
 	var rigged: bool
 	var rig_locked: bool
 	var preview: bool
-	var base_locked: bool
 	var linked: bool
 	var gesture: bool
 	var protected_layer: bool
@@ -1372,9 +1385,6 @@ func _availability(rig) -> ToolAvailability:
 	state.rig_locked = not is_instance_valid(rig.root) or layers.protected(rig.root, true)
 	state.protected_layer = is_instance_valid(chosen) and layers.protected(chosen)
 	state.can_edit = not locked and chosen is Art and not chosen.has_meta("atelier_image") and host.picking.allowed(chosen)
-	# Auto-opened Timeline can restore the base pose on tool change. Explicit
-	# clip previews, key drafts and live gestures still need an explicit exit.
-	state.base_locked = locked and not (opened_timeline and host.clips.is_visible_in_tree() and not state.gesture)
 	return state
 
 func _sync_modes(state: ToolAvailability):
@@ -1384,15 +1394,15 @@ func _sync_modes(state: ToolAvailability):
 	for id in modes:
 		var control: Button = modes[id]
 		control.set_pressed_no_signal(mode == id)
-		var unavailable_now := state.base_locked if persistent_tools.is_ancestor_of(control) else bool(locked)
+		var unavailable_now := bool(locked)
 		if id in ["nodes", "pen"]:
 			unavailable_now = unavailable_now or not chosen is Art or not host.picking.allowed(chosen)
 		elif id in RIG_MODES:
 			unavailable_now = unavailable_now or not state.rigged or (id != "bind" and state.rig_locked)
 		control.disabled = preview or unavailable_now
 	if not chosen is Art:
-		modes.pen.disabled = state.base_locked or preview or state.protected_layer
-	modes.frame.disabled = state.base_locked or preview or not host.picking.frame_allowed()
+		modes.pen.disabled = locked or preview or state.protected_layer
+	modes.frame.disabled = locked or preview or not host.picking.frame_allowed()
 	transform_button.disabled = modes.frame.disabled or mode not in ["pick", "frame"]
 	document_button.disabled = locked or preview or not state.rigged
 	bones_button.disabled = not state.rigged
@@ -1403,8 +1413,8 @@ func _sync_modes(state: ToolAvailability):
 		var subject = host.influences.target_art() if id == "fx" else chosen
 		var protected_art = state.protected_layer if subject == chosen else layers.protected(subject)
 		modes[id].disabled = locked or preview or not subject is Art or protected_art or subject.has_meta("atelier_image")
-	modes.keys.disabled = (locked and not opened_timeline) or preview or not chosen is Art or state.protected_layer
-	modes.group_keys.disabled = (locked and not opened_timeline) or preview or host.picking.roots.is_empty()
+	modes.keys.disabled = locked or preview or not chosen is Art or state.protected_layer
+	modes.group_keys.disabled = locked or preview or host.picking.roots.is_empty()
 	if is_instance_valid(chosen) and chosen.has_meta("atelier_image"):
 		for id in ["pen", "nodes", "keys"] + FX_MODES:
 			modes[id].disabled = true
@@ -1455,9 +1465,7 @@ func _resolve_mode():
 	if mode=="nodes" and (not host.chosen is Art or not host.nodes.toggle.button_pressed):mode="pick"
 	if mode!=last_mode:
 		last_mode=mode
-		if MODE_CATEGORY.has(mode):
-			show_category(MODE_CATEGORY[mode],false)
-			reveal_mode.call_deferred(mode)
+		reveal_mode.call_deferred(mode)
 	for id in ["pencil","rectangle","ellipse"]:draw_buttons[id].set_pressed_no_signal(mode==id)
 	var tool=modes.get(mode,draw_buttons.get(mode))
 	mode_caption.text=(tool.accessibility_name if tool and tool.accessibility_name!="" else mode)
@@ -1465,6 +1473,7 @@ func _resolve_mode():
 
 func _sync_commands(state: ToolAvailability):
 	var preview := state.preview
+	_sync_timeline(state)
 	end_motion_button.visible=motion_visible()
 	end_key_button.visible=host.keys.editing() or host.workspace.key_held()
 	resume_key_button.visible=host.workspace.key_held()
@@ -1480,7 +1489,7 @@ func _sync_commands(state: ToolAvailability):
 	var source=host.reimporter.source_for(host.chosen)
 	source_button.disabled=locked or preview or state.gesture or not is_instance_valid(source) or host.workspace.layers.protected(source,true)
 	source_button.tooltip_text=(L10n.t("Обновить источник · ")+str(source.svg_source.file)) if is_instance_valid(source) else L10n.t("Выберите импортированный рисунок или его папку. Для обычной Texture2D нет исходных кривых.")
-	for id in draw_buttons:draw_buttons[id].disabled=state.base_locked or preview or state.protected_layer
+	for id in draw_buttons:draw_buttons[id].disabled=locked or preview or state.protected_layer
 	targets.select(host.picking.target_kind)
 	targets.disabled=locked or mode=="frame" or mode in RIG_MODES or mode in ["warp","weights"]+FX_MODES+KEY_MODES+MOTION_MODES
 
@@ -1500,8 +1509,8 @@ func _sync_node_controls(node, state: ToolAvailability):
 	fill_button.accessibility_description=fill_button.tooltip_text
 	width_tool.disabled=not state.can_edit
 	width_tool.set_pressed_no_signal(mode=="nodes" and host.line_style.canvas_mode)
-	next_colors.visible=category=="draw"
-	next_colors.sync(state.base_locked or state.preview)
+	next_colors.visible = mode in ["pick", "marquee", "lasso", "frame", "nodes", "pen", "pencil", "rectangle", "ellipse"]
+	next_colors.sync(locked or state.preview)
 
 func _sync_history():
 	# Native editor menu/shortcut owns committed history. These controls
@@ -1566,11 +1575,11 @@ func _sync_pose_controls(node):
 
 func _sync_paint_controls(pen, state: ToolAvailability):
 	var drawing: bool = mode in ["nodes", "pen", "pencil", "rectangle", "ellipse"]
-	var selection: bool = mode in ["pick", "frame", "marquee", "lasso"] and category == "draw"
+	var selection: bool = mode in ["pick", "frame", "marquee", "lasso"]
 	var show_style: bool = color_tools.active == "bucket" or drawing or (selection and (host.chosen is Art or host.picking.roots.size() > 1))
 	var editing: bool = not (host.nodes.in_pose() and node_tools.visible) and not locked
 	style_slot.visible = editing and show_style
-	strip.visible = editing and (category == "draw" or drawing)
+	strip.visible = editing and (selection or drawing)
 	if style_slot.visible or strip.visible:
 		pen.style_sync()
 	strip.sync()
@@ -1616,7 +1625,7 @@ func _sync_feedback(state: ToolAvailability):
 	draw_buttons.erase_path.disabled = state.linked or locked or state.preview or state.gesture or host.workspace.layers.erase_reason() != ""
 	if host.chosen is Art and (host.chosen.symbol != null or host.chosen.has_meta("atelier_image")):
 		draw_buttons.pencil.disabled = true
-	color_tools.sync(self, state.preview, state.base_locked)
+	color_tools.sync(self, state.preview, locked)
 	for id in commands:
 		var b=commands[id]
 		var why=unavailable(id)

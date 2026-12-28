@@ -104,7 +104,7 @@ static func check(h):
 	key.keycode=KEY_N
 	c.grab_focus()
 	c._gui_input(key)
-	assert(w.mode=="nodes" and w.category=="draw" and h.chosen==art)
+	assert(w.mode=="nodes" and w.category=="rig" and h.chosen==art)
 	key.alt_pressed=true
 	key.keycode=KEY_V
 	c._gui_input(key)
@@ -113,8 +113,8 @@ static func check(h):
 	key.keycode=KEY_N
 	c.grab_focus()
 	c._gui_input(key)
-	assert(w.mode=="nodes" and w.category=="draw" and w.modes.nodes.is_visible_in_tree())
-	print("PASS Edit19: existing Nodes and shortcut routes show relevant palette/context without changing authoring state")
+	assert(w.mode=="nodes" and w.category=="rig" and w.modes.nodes.is_visible_in_tree())
+	print("PASS Edit19: Nodes and selection shortcuts preserve the chosen view")
 	w.modes.pick.pressed.emit()
 	w.category_buttons.motion.pressed.emit()
 	w.modes.motors.pressed.emit()

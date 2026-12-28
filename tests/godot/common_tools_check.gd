@@ -159,7 +159,7 @@ static func check(h):
 				assert(w.palette_scroll.get_global_rect().encloses(tool.get_global_rect()),str([id,key,tool.get_global_rect(),w.palette_scroll.get_global_rect()]))
 	await Buttons.click_button(tree,w.category_buttons.motion,w.category_scroll)
 	await UI.frames(tree)
-	assert(w.opened_timeline)
+	assert(w.category == "motion" and not w.motion_visible() and not w.timeline_button.button_pressed)
 	await Buttons.click_button(tree,w.modes.nodes,w.palette_scroll)
 	assert(w.mode=="nodes" and not w.motion_visible() and h.chosen==second)
 	await Buttons.click_button(tree,w.modes.pick,w.palette_scroll)

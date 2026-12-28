@@ -115,8 +115,8 @@ static func check(h):
 	c.grab_focus()
 	c._gui_input(key)
 	await frames(tree)
-	assert(w.category=="draw" and w.mode=="nodes" and h.chosen==art and undo.get_version()==version)
-	print("PASS Edit20: actual native clicks select mode and nodes, browsing another palette preserves tool/selection; shortcut reveals its palette")
+	assert(w.category=="deform" and w.mode=="nodes" and h.chosen==art and undo.get_version()==version)
+	print("PASS Edit20: native clicks and shortcuts keep the selected view and drawing")
 	for dim in [Vector2i(1920,1080),Vector2i(1366,768),Vector2i(1024,600)]:
 		tree.root.size=dim
 		await frames(tree,25)

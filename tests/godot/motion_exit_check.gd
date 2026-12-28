@@ -34,9 +34,22 @@ static func check(h):
 	var prior=fig.get_node("AtelierMotion").clips.duplicate(true)
 	await click(tree,w.category_buttons.motion)
 	await UI.frames(tree,12)
-	assert(w.opened_timeline and c.is_visible_in_tree() and w.mode=="clips" and h.chosen==art)
-	await click(tree,w.category_buttons.draw)
-	assert(not w.motion_visible() and w.mode=="pick" and h.chosen==art and c.motor.clips==prior)
+	assert(w.category == "motion" and w.mode == "pick" and not w.motion_visible())
+	assert(h.chosen == art and fig.get_node("AtelierMotion").clips == prior)
+	await click(tree, w.timeline_button)
+	assert(w.timeline_button.button_pressed and c.is_visible_in_tree() and w.mode == "clips")
+	var selected = c.selected
+	var cursor = c.seconds.value
+	for view in ["draw", "deform", "rig", "motion"]:
+		await click(tree, w.category_buttons[view])
+		assert(w.category == view and w.mode == "clips" and w.locked and h.chosen == art)
+		assert(c.is_visible_in_tree() and c.selected == selected and c.seconds.value == cursor)
+		assert(w.timeline_button.button_pressed and w.modes.nodes.disabled)
+	await click(tree, w.timeline_button)
+	assert(w.category == "motion" and not w.timeline_button.button_pressed)
+	assert(not w.motion_visible() and w.mode == "pick" and h.chosen == art and c.motor.clips == prior)
+	await click(tree, w.category_buttons.draw)
+	print("PASS Motion is passive, Timeline is explicit and browsing preserves the active clip cursor")
 	await click(tree,d.create_control)
 	g.title.text="321"
 	await click(tree,g.begin_button)
