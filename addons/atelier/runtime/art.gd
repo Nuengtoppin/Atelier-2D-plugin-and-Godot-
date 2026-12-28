@@ -672,74 +672,102 @@ func keyform_curve(shape,c,delta):
 		delta[i]-=shift[i]
 	return curve
 
-func raw_posed_contour(shape,marks=null,override_delta=null):
-	var c=pose_curve(shape)
-	var heat={}
-	var requested=marks
-	var delta=override_delta
-	if delta==null:
-		if effects.has("slide") and effects.slide.source==shape.svg_id:
-			heat=FX.solve(self,shape)
-			delta=heat.get("before",heat.delta)
-			if heat.has("line"):marks=[]
-		else:delta=offsets(shape)
-		if pose_draft.get("shape")==shape and not pose_draft.delta.is_empty():
-			delta=delta.duplicate()
-			for i in pose_draft.delta:delta[i]+=pose_draft.delta[i]
-	delta=delta.duplicate()
-	c=drawing_curve(keyform_curve(shape,c,delta))
-	var changed=false
+func raw_posed_contour(shape, marks = null, override_delta = null):
+	var c: Curve2D = pose_curve(shape)
+	var heat := {}
+	var requested = marks
+	var delta = override_delta
+	if delta == null:
+		if effects.has("slide") and effects.slide.source == shape.svg_id:
+			heat = FX.solve(self, shape)
+			delta = heat.get("before", heat.delta)
+			if heat.has("line"):
+				marks = []
+		else:
+			delta = offsets(shape)
+	# Keyform extraction and in-flight node edits modify a local copy.
+	delta = delta.duplicate()
+	if override_delta == null and pose_draft.get("shape") == shape:
+		for i in pose_draft.delta:
+			delta[i] += pose_draft.delta[i]
+	c = drawing_curve(keyform_curve(shape, c, delta))
+	var changed := false
 	for v in delta:
 		if not v.is_zero_approx():
-			changed=true
+			changed = true
 			break
-	var bones=LineSkin.available(self,shape)
-	var layer=skin_owner() if bones else null
-	var local=Transform2D.IDENTITY
+
+	var bones: Dictionary = LineSkin.available(self, shape)
+	var layer = skin_owner() if bones else null
+	var local := Transform2D.IDENTITY
 	if bones:
-		local=layer.global_transform.affine_inverse()*global_transform*shape.matrix
-		if absf(local.determinant())<0.000001:bones={}
-		if marks==null:marks=[]
-	if not changed and marks==null:
-		var path=c.tessellate(8,0.65) if has_warp() and warp.grid.get("smooth",false) else c.tessellate(6,2.0)
-		if path.size()>1 and shape.closed and path[0]!=path[-1]:path.append(path[0])
-		return project_path(shape,path)
-	var out=PackedVector2Array()
-	var n=c.point_count
-	var close=shape.closed and n>1 and c.get_point_position(0)!=c.get_point_position(n-1)
-	for j in range(1,n+int(close)):
-		var k=j%n
-		var segment=Curve2D.new()
-		segment.add_point(c.get_point_position(j-1),Vector2.ZERO,c.get_point_out(j-1))
-		segment.add_point(c.get_point_position(k),c.get_point_in(k))
-		var original=segment.tessellate(8,0.65) if has_warp() and warp.grid.get("smooth",false) else segment.tessellate(6,2.0)
-		var indices=[] if marks!=null else null
-		var path=project_path(shape,original,indices)
-		if path.size()<2:continue
-		if marks!=null:
-			# Fraction of the undeformed segment, including cuts made by skinning.
-			var arc=[0.0]
-			for i in range(1,original.size()):arc.append(arc[-1]+original[i-1].distance_to(original[i]))
-			var coords=[]
-			for i in path.size():
-				var t=float(indices[i]) if not indices.is_empty() else float(i)
-				var a=mini(floori(t),arc.size()-2)
-				coords.append(j-1+lerpf(arc[a],arc[a+1],t-a)/maxf(arc[-1],0.000001))
+		local = layer.global_transform.affine_inverse() * global_transform * shape.matrix
+		if absf(local.determinant()) < 0.000001:
+			bones = {}
+		if marks == null:
+			marks = []
+	var smooth: bool = has_warp() and warp.grid.get("smooth", false)
+	if not changed and marks == null:
+		var path := c.tessellate(8, 0.65) if smooth else c.tessellate(6, 2.0)
+		if path.size() > 1 and shape.closed and path[0] != path[-1]:
+			path.append(path[0])
+		return project_path(shape, path)
+	var out := PackedVector2Array()
+	var n := c.point_count
+	var close: bool = shape.closed and n > 1 and c.get_point_position(0) != c.get_point_position(n - 1)
+	var segment := Curve2D.new()
+	for j in range(1, n + int(close)):
+		var k := j % n
+		segment.clear_points()
+		segment.add_point(c.get_point_position(j - 1), Vector2.ZERO, c.get_point_out(j - 1))
+		segment.add_point(c.get_point_position(k), c.get_point_in(k))
+		var original := segment.tessellate(8, 0.65) if smooth else segment.tessellate(6, 2.0)
+		var indices = [] if marks != null else null
+		var path: PackedVector2Array = project_path(shape, original, indices)
+		if path.size() < 2:
+			continue
+		if marks != null:
+			var arc := _segment_lengths(original)
+			var coords := _segment_marks(j - 1, path.size(), indices, arc)
 			if bones:
-				var dense=LineSkin.segment(bones,layer.field,local,original,path,coords,arc)
-				path=dense.path
-				coords=dense.marks
-			if not out.is_empty():coords.pop_front()
+				var dense: Dictionary = LineSkin.segment(bones, layer.field, local, original, path, coords, arc)
+				path = dense.path
+				coords = dense.marks
+			if not out.is_empty():
+				coords.pop_front()
 			marks.append_array(coords)
-		var part=Param.displace(path,delta[j-1],delta[k]) if changed else path
-		if not out.is_empty():part.remove_at(0)
+		var part: PackedVector2Array = Param.displace(path, delta[j - 1], delta[k]) if changed else path
+		if not out.is_empty():
+			part.remove_at(0)
 		out.append_array(part)
 	if heat.has("line"):
-		var expanded=FX.Heat.expand(out,marks,heat.line,heat.shift,heat.anchor,heat.gates)
-		out=expanded.path
-		if requested!=null:requested.append_array(expanded.marks)
-	if shape.closed and out.size()>1:out[-1]=out[0]
+		var expanded: Dictionary = FX.Heat.expand(out, marks, heat.line, heat.shift, heat.anchor, heat.gates)
+		out = expanded.path
+		if requested != null:
+			requested.append_array(expanded.marks)
+	if shape.closed and out.size() > 1:
+		out[-1] = out[0]
 	return out
+
+static func _segment_lengths(points: PackedVector2Array) -> PackedFloat64Array:
+	var arc := PackedFloat64Array()
+	arc.resize(points.size())
+	for i in range(1, points.size()):
+		arc[i] = arc[i - 1] + points[i - 1].distance_to(points[i])
+	return arc
+
+# Map any cuts introduced by skinning back to the original segment.
+static func _segment_marks(start: int, count: int, indices: Array, arc: PackedFloat64Array) -> Array:
+	var coords := []
+	coords.resize(count)
+	var total := maxf(arc[-1], 0.000001)
+	var projected := not indices.is_empty()
+	for i in count:
+		var t := float(indices[i]) if projected else float(i)
+		var a := mini(floori(t), arc.size() - 2)
+		coords[i] = start + lerpf(arc[a], arc[a + 1], t - a) / total
+	return coords
+
 var preview_layer := "":
 	set(value):
 		preview_layer = value
