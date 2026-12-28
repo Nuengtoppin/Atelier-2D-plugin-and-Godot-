@@ -339,20 +339,13 @@ static func fringe_mesh(points:PackedVector2Array,c:Color,winding:=0.0,feather:=
 				out *= span * 0.5 / reach
 
 		var j := 2 * i
-		var k := 2 * next
 		verts[j] = p[i]
 		verts[j + 1] = p[i] + out
 		colors[j] = c
 		colors[j + 1] = transparent
-		var t := 6 * i
-		ids[t] = j
-		ids[t + 1] = j + 1
-		ids[t + 2] = k
-		ids[t + 3] = k
-		ids[t + 4] = j + 1
-		ids[t + 5] = k + 1
 		a = b
 		n0 = n1
+	_ring_indices(ids, 0, count)
 	return {"points": verts, "colors": colors, "indices": ids}
 
 # A union is already in one coordinate system and has positive directed
@@ -367,53 +360,95 @@ func shade_union(ink:Dictionary,color:Color):
 		for idx in outline:poly.append(xf*ink.points[idx])
 		emit_fringe(poly,color*tint,signf(xf.determinant()),FRINGE,true)
 
-# Follow the triangle facing along each boundary, including the inner side of
-# a closed ring. Fade per vertex instead of reusing the start color for every
-# edge. Build all dash fringes together to avoid a draw per visible span.
-func profile_fringe(ink:Dictionary,outlines:Array,paint,bounds:Rect2):
-	if not aa or not can_screen() or outlines.is_empty():return
-	var xf=to_screen*active
-	if absf(xf.determinant())<0.00000001:return
-	var xy=xf*ink.points
-	var signs={}
-	var orientation=ink.get("coverage_sign",0.0)*signf(xf.determinant())
-	for i in range(0,ink.indices.size() if orientation==0 else 0,3):
-		var a=ink.indices[i]
-		var b=ink.indices[i+1]
-		var c=ink.indices[i+2]
-		var direction=signf((xy[b]-xy[a]).cross(xy[c]-xy[a]))
-		signs[Vector2i(a,b)]=direction
-		signs[Vector2i(b,c)]=direction
-		signs[Vector2i(c,a)]=direction
-	var vertices=PackedVector2Array()
-	var colors=PackedColorArray()
-	var indices=PackedInt32Array()
+# Faces are consistently wound, but editor_ink can trace a boundary in
+# either direction. Only triangles touching the first vertex of an outline
+# can determine its direction. Keep both directed edges for mirrored art.
+static func _boundary_signs(xy: PackedVector2Array, faces: PackedInt32Array, starts: Dictionary) -> Dictionary:
+	var signs := {}
+	for i in range(0, faces.size(), 3):
+		var a := faces[i]
+		var b := faces[i + 1]
+		var c := faces[i + 2]
+		if not (starts.has(a) or starts.has(b) or starts.has(c)):
+			continue
+		var direction := signf((xy[b] - xy[a]).cross(xy[c] - xy[a]))
+		signs[Vector2i(a, b)] = direction
+		signs[Vector2i(b, c)] = direction
+		signs[Vector2i(c, a)] = direction
+	return signs
+
+# Inner and outer vertices are interleaved. Emit exactly two triangles for
+# each edge and wrap to this ring's first vertex, including dashed profiles.
+static func _ring_indices(ids: PackedInt32Array, start: int, count: int):
+	var t := 3 * start
+	for i in count:
+		var j := start + 2 * i
+		var k := start + 2 * ((i + 1) % count)
+		ids[t] = j
+		ids[t + 1] = j + 1
+		ids[t + 2] = k
+		ids[t + 3] = k
+		ids[t + 4] = j + 1
+		ids[t + 5] = k + 1
+		t += 6
+
+# Fade the per-vertex color on both the inner and outer boundaries.
+# All rings share one draw call, including disconnected dash spans.
+func profile_fringe(ink: Dictionary, outlines: Array, paint, bounds: Rect2):
+	if not aa or not can_screen() or outlines.is_empty():
+		return
+	var xf: Transform2D = to_screen * active
+	if absf(xf.determinant()) < 0.00000001:
+		return
+	var rings := []
+	var starts := {}
+	var count := 0
 	for outline in outlines:
-		var n=outline.size()-1
-		if n<3 or outline[0]!=outline[-1]:continue
-		var first=outline[0]
-		var second=outline[1]
-		var sign_w=orientation if orientation!=0 else signs.get(Vector2i(first,second),-signs.get(Vector2i(second,first),0.0))
-		var start=vertices.size()
+		if outline.size() >= 4 and outline[0] == outline[-1]:
+			rings.append(outline)
+			starts[outline[0]] = true
+			count += outline.size() - 1
+	if count == 0:
+		return
+
+	var xy: PackedVector2Array = xf * ink.points
+	var source: PackedColorArray = ink.colors
+	var orientation: float = ink.get("coverage_sign", 0.0) * signf(xf.determinant())
+	var signs := _boundary_signs(xy, ink.indices, starts) if orientation == 0 else {}
+	var vertices := PackedVector2Array()
+	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
+	vertices.resize(2 * count)
+	colors.resize(2 * count)
+	indices.resize(6 * count)
+	var start := 0
+	for outline in rings:
+		var n: int = outline.size() - 1
+		var first: int = outline[0]
+		var second: int = outline[1]
+		var sign_w := orientation
+		if sign_w == 0:
+			sign_w = signs.get(Vector2i(first, second), -signs.get(Vector2i(second, first), 0.0))
+		var n0 := (xy[first] - xy[outline[n - 1]]).normalized().orthogonal() * sign_w
 		for i in n:
-			var idx=outline[i]
-			var p=xy[idx]
-			var n0=(p-xy[outline[posmod(i-1,n)]]).normalized().orthogonal()*sign_w
-			var n1=(xy[outline[i+1]]-p).normalized().orthogonal()*sign_w
-			var m=(n0+n1).normalized()
-			if m.is_zero_approx():m=n1
-			vertices.append(p)
-			vertices.append(p+m*FRINGE/maxf(0.5,m.dot(n1)))
-			var col=ink.colors[idx]*tint
-			colors.append(col)
-			colors.append(Color(col,0.0))
-			var j=start+i*2
-			var k=start+2*((i+1)%n)
-			indices.append_array([j,j+1,k,k,j+1,k+1])
-	if indices.is_empty():return
-	var local=xf.affine_inverse()*vertices
+			var idx: int = outline[i]
+			var p := xy[idx]
+			var n1 := (xy[outline[i + 1]] - p).normalized().orthogonal() * sign_w
+			var m := (n0 + n1).normalized()
+			if m.is_zero_approx():
+				m = n1
+			var j := start + i * 2
+			vertices[j] = p
+			vertices[j + 1] = p + m * FRINGE / maxf(0.5, m.dot(n1))
+			var col := source[idx] * tint
+			colors[j] = col
+			colors[j + 1] = Color(col, 0.0)
+			n0 = n1
+		_ring_indices(indices, start, n)
+		start += 2 * n
+	var local := xf.affine_inverse() * vertices
 	if paint and paint.stops:
-		var field=paint.coordinates(local,bounds)
-		RenderingServer.canvas_item_add_triangle_array(item.get_canvas_item(),indices,local,colors,field.uv,PackedInt32Array(),PackedFloat32Array(),field.texture.get_rid())
+		var field = paint.coordinates(local, bounds)
+		RenderingServer.canvas_item_add_triangle_array(item.get_canvas_item(), indices, local, colors, field.uv, PackedInt32Array(), PackedFloat32Array(), field.texture.get_rid())
 	else:
-		RenderingServer.canvas_item_add_triangle_array(item.get_canvas_item(),indices,local,colors)
+		RenderingServer.canvas_item_add_triangle_array(item.get_canvas_item(), indices, local, colors)

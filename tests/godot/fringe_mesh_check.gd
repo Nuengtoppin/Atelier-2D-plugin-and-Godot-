@@ -35,4 +35,21 @@ func _initialize():
 	assert(Renderer.fringe_mesh(flat, FILL).is_empty())
 	assert(Renderer.fringe_mesh(PackedVector2Array([Vector2.ZERO, Vector2.ZERO]), FILL).is_empty())
 	print("PASS folded fringe limits short turns and rejects degenerate outlines")
+
+	# An outline may be traced in either direction and can start on the
+	# second or third vertex of a face. Other islands must remain separate.
+	var island := PackedVector2Array([Vector2.ZERO, Vector2.RIGHT, Vector2.UP])
+	island.append_array(PackedVector2Array([Vector2(3, 0), Vector2(4, 0), Vector2(4, 1)]))
+	var faces := PackedInt32Array([0, 1, 2, 3, 4, 5])
+	var signs := Renderer._boundary_signs(island, faces, {2: true})
+	assert(signs[Vector2i(2, 0)] == -1.0 and not signs.has(Vector2i(3, 4)))
+	var mirrored := Renderer._boundary_signs(Transform2D.FLIP_X * island, faces, {1: true, 5: true})
+	assert(mirrored[Vector2i(2, 0)] == 1.0 and mirrored[Vector2i(4, 5)] == -1.0)
+	var strips := PackedInt32Array()
+	strips.resize(42)
+	Renderer._ring_indices(strips, 0, 3)
+	Renderer._ring_indices(strips, 6, 4)
+	assert(strips.slice(12, 18) == PackedInt32Array([4, 5, 0, 0, 5, 1]))
+	assert(strips.slice(36, 42) == PackedInt32Array([12, 13, 6, 6, 13, 7]))
+	print("PASS mirrored profile boundaries keep each dash ring independent")
 	quit()
