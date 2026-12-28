@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ROOT_FILES = {"README.md", "LICENSE", ".gitattributes", ".gitignore", "project.godot", "Workshop.tscn"}
 FOLDERS = {"addons", "examples", "samples", "docs", "tools"}
 OPTIONAL = {"tests", "dist", "Documentation"}
+REPOSITORY = {".github", "CONTRIBUTING.md"}
 LOCAL = {".git", ".godot", ".import", ".idea", ".vs"}
 errors = []
 
@@ -43,7 +44,7 @@ def main():
     names = {path.name for path in ROOT.iterdir()}
     for missing in sorted((ROOT_FILES | FOLDERS) - names):
         errors.append(f"Missing root entry: {missing}")
-    for extra in sorted(names - ROOT_FILES - FOLDERS - OPTIONAL - LOCAL):
+    for extra in sorted(names - ROOT_FILES - FOLDERS - OPTIONAL - LOCAL - REPOSITORY):
         if not (extra.endswith(".log") and (ROOT / extra).is_file()):
             errors.append(f"Unexpected root entry: {extra}")
     for name in sorted(names & (OPTIONAL | {"docs", "tools"})):
@@ -51,7 +52,8 @@ def main():
 
     files = {f.relative_to(ROOT).as_posix() for folder in FOLDERS | {"tests"}
              for f in (ROOT / folder).rglob("*") if f.is_file()}
-    files |= {f for f in ROOT_FILES if (ROOT / f).is_file()}
+    files |= {f for f in ROOT_FILES | REPOSITORY if (ROOT / f).is_file()}
+    files |= {f.relative_to(ROOT).as_posix() for f in (ROOT / ".github").rglob("*") if f.is_file()}
     # Compare exact spelling even on Windows, where exists() ignores case.
     public = {p for p in files if p.split("/")[0] in {"addons", "examples", "samples"}} | ROOT_FILES
     check_plugin_dependencies(files)
@@ -75,7 +77,7 @@ def main():
             for dep in set(deps):
                 require(dep in public, f"{name} references missing or private file: {dep}")
             scenes += name.endswith(".tscn")
-        if name == "README.md" or (name.startswith("docs/") and path.suffix == ".md" and path.parent == ROOT / "docs"):
+        if name in {"README.md", "CONTRIBUTING.md"} or (name.startswith("docs/") and path.suffix == ".md" and path.parent == ROOT / "docs"):
             for raw in re.findall(r'\]\(([^)]+)\)', path.read_text(encoding="utf-8")):
                 link = unquote(raw.split("#")[0])
                 if link and not link.startswith(("https://", "http://", "mailto:")):

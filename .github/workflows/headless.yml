@@ -1,0 +1,60 @@
+name: Atelier headless checks
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      - development/edit
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: atelier-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  headless:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [en, ru]
+    env:
+      GODOT_VERSION: 4.7.2-stable
+      GODOT_SHA256: cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Check paths, runtime dependencies and test selection
+        run: |
+          python3 --version
+          python3 -B tools/check_layout.py
+          python3 -B -m unittest discover -s tests -p test_runner.py -v
+
+      - name: Verify the Standard editor archive
+        working-directory: ${{ runner.temp }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          binary="Godot_v${GODOT_VERSION}_linux.x86_64"
+          curl --fail --location --retry 3 --output godot.zip \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/${binary}.zip"
+          printf '%s  godot.zip\n' "$GODOT_SHA256" | sha256sum --check -
+          unzip -q godot.zip "$binary"
+          chmod +x "$binary"
+          "./$binary" --version
+          echo "GODOT=$RUNNER_TEMP/$binary" >> "$GITHUB_ENV"
+
+      - name: Run editor, runtime and bridge checks
+        env:
+          LANGUAGE_CODE: ${{ matrix.language }}
+        run: |
+          python3 -B tools/run_checks.py --godot "$GODOT" \
+            --language "$LANGUAGE_CODE" --out "$RUNNER_TEMP/atelier-$LANGUAGE_CODE"
