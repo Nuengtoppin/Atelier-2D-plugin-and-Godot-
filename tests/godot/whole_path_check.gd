@@ -33,7 +33,37 @@ static func scroll_to(tree,c):
 	assert(c.is_visible_in_tree() and c.get_global_rect().size.x>12)
 	assert(Rect2(Vector2.ZERO,tree.root.size).has_point(c.get_global_rect().get_center()),str(c.get_global_rect()))
 
+# A material map can have a different sample spacing on every segment.
+# Compare the batched displacement to scalar queries, including a cut
+# between knots, a pinned knot, a gate and an anchored whole-path value.
+static func check_expanded_weights():
+	var path := PackedVector2Array([Vector2.ZERO, Vector2(3, 0), Vector2(16, 0)])
+	var coords := [0.0, 0.375, 2.0]
+	var m := {
+		"starts": [0, 2, 6], "knots": [0.0, 0.5, 1.0, 1.25, 1.5, 1.75, 2.0],
+		"arc": [0, 4, 8, 10, 12, 14, 16], "closed": false,
+		"weights": [0.0, 0.5, 0.0, 1.0, 0.25, 0.5, 0.75], "pins": {},
+	}
+	assert(Heat.weight(m, 0.375) == 0.375 and Heat.weight(m, 1.375) == 0.625)
+	var gates := [0.25, 0.5, 1.0]
+	var shift := Vector2(-4.5, 7.25)
+	for anchor in [-1, 1]:
+		for whole in [false, true]:
+			m.whole_path = whole
+			m.path_value = 0.25
+			for pins in [{}, {3: 4.0}]:
+				m.pins = pins
+				var dense = Heat.expand(path, coords, m, shift, anchor, gates)
+				assert(dense.marks == [0.0, 0.375, 0.5, 1.0, 1.25, 1.5, 1.75, 2.0])
+				for i in dense.marks.size():
+					var u: float = dense.marks[i]
+					var j := mini(1, floori(u))
+					var gate := lerpf(gates[j], gates[j + 1], u - j)
+					var rest := Vector2(u * 8, 0)
+					assert(dense.path[i] == rest + shift * Heat.weight(m, u, anchor) * gate)
+
 static func check(h):
+	check_expanded_weights()
 	var tree=h.get_tree()
 	for i in 300:
 		await tree.process_frame

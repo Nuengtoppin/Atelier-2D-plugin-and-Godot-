@@ -10,7 +10,36 @@ func compare(warp: Warp, path: PackedVector2Array, xf: Transform2D, gain: float)
 	assert(warp.deform(path, null, xf, {}, gain) == expected)
 	assert(warp.deform(path, null, xf, {}, gain) == expected)
 
+# Cross a diagonal at 3/8 and an x/y/diagonal junction at 7/8.
+# Coincident cuts must emit a single point with the same material mark.
+func check_intersections():
+	var world := PackedVector2Array([Vector2(2.125, 1.125), Vector2(3.125, 2.125)])
+	var expected := [2.0, 2.375, 2.875, 3.0]
+	var mask := {"starts": [0, 1, 2, 3], "weights": [0.0, 0.5, 1.0, 0.25], "pins": {}}
+	var mirrored := Transform2D(Vector2.LEFT, Vector2.DOWN, Vector2(6, 0))
+	for smooth in [true, false]:
+		var warp = Warp.new()
+		var size := 64 if smooth else 16
+		var grid = Cage.grid(Rect2(0, 0, size, size))
+		grid.smooth = smooth
+		grid.delta[4] = Vector2(1, -0.5)
+		warp.grid = grid
+		assert(warp.active and not warp.limited and warp.field.cells.x == size)
+		for xf: Transform2D in [Transform2D.IDENTITY, mirrored]:
+			var inverse := xf.affine_inverse()
+			for gain in [0.0, 0.8]:
+				var marks := [2.0, 3.0]
+				var points = warp.deform(inverse * world, marks, xf, mask, gain)
+				assert(marks == expected and points.size() == marks.size())
+				for i in marks.size():
+					var t: float = expected[i] - 2
+					var p := world[0].lerp(world[1], t)
+					var w := lerpf(1.0, 0.25, t)
+					assert(points[i] == inverse * p.lerp(warp.map(p), gain * w))
+		assert(warp._subdivisions.is_empty())
+
 func _initialize():
+	check_intersections()
 	var warp = Warp.new()
 	var grid = Cage.grid(Rect2(10, -20, 200, 190))
 	grid.smooth = true

@@ -129,49 +129,71 @@ func mapped_split(gain:float)->PackedVector2Array:
 		out.append(q)
 	return out
 
-func deform(path,marks,xf:Transform2D,mask={},gain=1.0):
-	if not active or path.size()<2 or absf(xf.determinant())<0.000001:return path
-	var world:PackedVector2Array=xf*path
-	var cacheable=marks==null and not mask and grid.get("smooth",false) and not limited and world.size()<=4096
+# Add only interior crossings. Endpoints are emitted by the next segment
+# or by the final sample so the last material mark survives short edges.
+static func _add_cuts(cuts: Array[float], start: float, end: float, limit: int):
+	var first := maxi(0, floori(minf(start, end)) + 1)
+	var stop := mini(ceili(maxf(start, end)), limit + 1)
+	for k in range(first, stop):
+		cuts.append(inverse_lerp(start, end, k))
+
+func deform(path, marks, xf: Transform2D, mask = {}, gain = 1.0):
+	if not active or path.size() < 2 or absf(xf.determinant()) < 0.000001:
+		return path
+	var world: PackedVector2Array = xf * path
+	var smooth: bool = grid.get("smooth", false) and not limited
+	var cacheable: bool = marks == null and not mask and smooth and world.size() <= 4096
 	if cacheable and _select_split(world):
 		return xf.affine_inverse() * mapped_split(gain)
-	var out=PackedVector2Array()
-	var ids=[]
-	var keep=marks!=null and marks.size()==path.size()
-	var scale=Vector2(field.cells)/field.bounds.size
-	for i in range(1,world.size()):
-		var a=(world[i-1]-field.bounds.position)*scale
-		var b=(world[i]-field.bounds.position)*scale
-		var cuts=[0.0]
-		for axis in [Vector2.RIGHT,Vector2.DOWN,Vector2.ONE]:
-			var u=a.dot(axis)
-			var v=b.dot(axis)
-			for k in range(maxi(0,floori(minf(u,v))+1),mini(ceili(maxf(u,v)),int(axis.dot(Vector2(field.cells)))+1)):
-				cuts.append(inverse_lerp(u,v,k))
-		cuts.sort()
+
+	var cells: Vector2i = field.cells
+	var box: Rect2 = field.bounds
+	var posed: PackedVector2Array = field.posed
+	var scale := Vector2(cells) / box.size
+	var out := PackedVector2Array()
+	var ids := []
+	var keep: bool = marks != null and marks.size() == path.size()
+	var cuts: Array[float] = [0.0]
+	var a := (world[0] - box.position) * scale
+	for i in range(1, world.size()):
+		var b := (world[i] - box.position) * scale
+		cuts.resize(1)
+		_add_cuts(cuts, a.x, b.x, cells.x)
+		_add_cuts(cuts, a.y, b.y, cells.y)
+		_add_cuts(cuts, a.dot(Vector2.ONE), b.dot(Vector2.ONE), cells.x + cells.y)
+		if cuts.size() > 2:
+			cuts.sort()
+		a = b
 		for t in cuts:
-			var p=world[i-1].lerp(world[i],t)
+			var p := world[i - 1].lerp(world[i], t)
 			if cacheable:
 				if split.size() + world.size() + 1 >= MAX_SPLIT_POINTS:
 					cacheable = false
 					split = PackedVector2Array()
 				else:
 					split.append(p)
-			var q=map(p)
-			if gain!=1.0 or mask:q=p.lerp(q,gain*(Heat.weight(mask,lerpf(marks[i-1],marks[i],t)) if mask and keep else 1.0))
-			if not out.is_empty() and out[-1].distance_squared_to(q)<0.00000001:continue
+			var q: Vector2 = map_smooth(p, box, cells, posed) if smooth else map(p)
+			var mark := lerpf(marks[i - 1], marks[i], t) if keep else 0.0
+			if gain != 1.0 or mask:
+				var weight: float = Heat.weight(mask, mark) if mask and keep else 1.0
+				q = p.lerp(q, gain * weight)
+			if not out.is_empty() and out[-1].distance_squared_to(q) < 0.00000001:
+				continue
 			out.append(q)
-			if keep:ids.append(lerpf(marks[i-1],marks[i],t))
+			if keep:
+				ids.append(mark)
 	if cacheable:
 		split.append(world[-1])
 		_remember_split()
-	var last=map(world[-1])
-	if gain!=1.0 or mask:last=world[-1].lerp(last,gain*(Heat.weight(mask,marks[-1]) if mask and keep else 1.0))
-	if out.size()>1 and out[-1].distance_squared_to(last)<0.00000001:
-		out.resize(out.size()-1)
-		if keep:ids.pop_back()
+	var last: Vector2 = map(world[-1])
+	if gain != 1.0 or mask:
+		last = world[-1].lerp(last, gain * (Heat.weight(mask, marks[-1]) if mask and keep else 1.0))
+	if out.size() > 1 and out[-1].distance_squared_to(last) < 0.00000001:
+		out.resize(out.size() - 1)
+		if keep:
+			ids.pop_back()
 	out.append(last)
 	if keep:
 		ids.append(marks[-1])
 		marks.assign(ids)
-	return xf.affine_inverse()*out
+	return xf.affine_inverse() * out
