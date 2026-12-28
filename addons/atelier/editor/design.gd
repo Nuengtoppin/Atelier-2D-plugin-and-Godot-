@@ -26,7 +26,8 @@ var widgets={}
 var saved={}
 var queued=false
 var alive=false
-var drag=""
+var drag: String:
+	get: return host.keys.scrub_track if is_instance_valid(host) else ""
 var signature=""
 var visible_tracks=[]
 var browser=preload("figure_browser.gd").new()
@@ -36,11 +37,13 @@ var shared_widgets={}
 # external edit can invalidate that preview without granting it a new owner.
 class SharedDrag:
 	var source: Param.Shared
+	var slider: ParameterSlider
 	var start: float
 	var last: float
 
-	func begin(control: Param.Shared):
+	func begin(control: Param.Shared, sender: ParameterSlider):
 		source = control
+		slider = sender
 		start = control.value
 		last = start
 
@@ -49,6 +52,7 @@ class SharedDrag:
 
 	func clear():
 		source = null
+		slider = null
 		start = 0.0
 		last = 0.0
 
@@ -311,10 +315,9 @@ func select_track(t):
 	return false
 
 func start(t):
-	if drag!="" or not select_track(t):return
-	drag=t.key
-	host.keys.initial=host.keys.read_raw()
-	host.keys.scrub=true
+	if not drag.is_empty() or not select_track(t):
+		return
+	host.keys.start_scrub(t.key, widgets[t.key][1])
 
 func adjust(v,t):
 	if drag=="" and not select_track(t):return
@@ -325,7 +328,6 @@ func adjust(v,t):
 func finish(_changed,t):
 	if drag==t.key:
 		host.keys.finish_scrub()
-		drag=""
 		schedule()
 
 func revert(t):
@@ -372,7 +374,8 @@ func add_track(t):
 	slider.step=1
 	slider.tooltip_text=L10n.pair("Бирюзовая риска — основа, жёлтые — ключи","Mint marks the rest pose, gold marks the keys")
 	slider.drag_started.connect(start.bind(t))
-	slider.value_changed.connect(adjust.bind(t))
+	slider.edit_requested.connect(adjust.bind(t))
+	slider.edit_cancelled.connect(host.keys.cancel_scrub)
 	slider.drag_ended.connect(finish.bind(t))
 	group.add_child(slider)
 	var value=Label.new()
@@ -680,12 +683,12 @@ func shared_edit(control):
 	var g=host.group_keys
 	if g.open_for_source(control):g.begin()
 
-func shared_start(control):
+func shared_start(control, slider: ParameterSlider = null):
 	if not shared_ok(control) or not shared_drag.is_empty():return
 	if host.group_keys.active:
-		host.group_keys.start_scrub()
+		host.group_keys.start_scrub(slider)
 	else:
-		shared_drag.begin(control)
+		shared_drag.begin(control, slider)
 
 func shared_adjust(value,control):
 	if not shared_ok(control):
@@ -695,6 +698,9 @@ func shared_adjust(value,control):
 	if host.group_keys.active:
 		host.group_keys.set_pose(value)
 	elif not shared_drag.is_empty() and shared_drag.source==control:
+		if not is_equal_approx(control.value, shared_drag.last):
+			cancel_shared_drag()
+			return
 		control.value=value
 		shared_drag.last=control.value
 	else:host.change(control,"value",control.value,float(value),L10n.t("Общий параметр ")+control.parameter_title)
@@ -720,10 +726,20 @@ func _make_slider(source: Param.Shared) -> ParameterSlider:
 	var slider := ParameterSlider.new()
 	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	slider.configure(source)
-	slider.drag_started.connect(shared_start.bind(source))
-	slider.value_changed.connect(shared_adjust.bind(source))
+	slider.drag_started.connect(shared_start.bind(source, slider))
+	slider.edit_requested.connect(shared_adjust.bind(source))
+	slider.edit_cancelled.connect(_cancel_shared_slider.bind(source))
 	slider.drag_ended.connect(shared_finish.bind(source))
 	return slider
+
+func _cancel_shared_slider(source: Param.Shared):
+	var group = host.group_keys
+	if group.active and group.bone == source:
+		group.cancel_scrub()
+		group.refresh()
+	elif shared_drag.source == source:
+		cancel_shared_drag()
+	schedule()
 
 func _sync_slider(source: Param.Shared, slider: ParameterSlider, caption: Label) -> Array:
 	# A domain edit keeps the source node. Refresh limits in place while
@@ -1371,6 +1387,7 @@ func gesture_active() -> bool:
 func cancel_shared_drag():
 	if shared_drag.is_empty():return
 	var n=shared_drag.source
+	var slider = shared_drag.slider
 	var start=shared_drag.start
 	var last=shared_drag.last
 	shared_drag.clear()
@@ -1378,6 +1395,8 @@ func cancel_shared_drag():
 	if is_instance_valid(n) and is_equal_approx(n.value,last):
 		n.value=start
 		for a in shared_targets(n):a.refresh_values()
+	if is_instance_valid(slider):
+		slider.discard_drag(n.value if is_instance_valid(n) else slider.value)
 	if is_instance_valid(host):host.redraw_atelier()
 	refresh_effect_preview(n)
 
