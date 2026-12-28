@@ -418,6 +418,12 @@ func setup(plugin):
 		choose(idx))
 	sources.item_selected.connect(_side_changed)
 	guides.item_selected.connect(_side_changed)
+	# A picker can be toggled directly in the context row as well as by
+	# its palette shortcut. Let the original handler finish before syncing.
+	for button in [pick, edge_pick, branch_pick]:
+		button.toggled.connect(func(_value):
+			if host.edit_screen.active:
+				host.edit_screen.refresh.call_deferred())
 	host.workspace.add_page(self,L10n.t("Стыки"))
 	visibility_changed.connect(func():
 		if is_visible_in_tree():
@@ -859,6 +865,12 @@ func begin_edges(on):
 	hover={}
 	status.text=L10n.pair("1/2 · Нажмите на край выбранной формы. Esc — отмена.","1/2 · Click an edge of the selected shape. Esc cancels.")
 	host.redraw_atelier()
+
+func has_preview() -> bool:
+	# Selecting a saved fork populates branch_draft for inspection. Only
+	# a live change should intercept the next scene Undo.
+	return preview or (is_instance_valid(art) and not art.branch_preview.is_empty())
+
 
 func preview_ready():
 	return preview and valid() and writable()

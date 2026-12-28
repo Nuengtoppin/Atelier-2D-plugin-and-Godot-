@@ -1163,7 +1163,7 @@ func choose(id):
 # dispatched by Godot's editor shortcut, not the underlying UndoRedo object:
 # the latter bypasses the EditorUndoRedoManager's saved-version state.
 func _stitch_preview() -> bool:
-	return mode == "joins" and (host.joins.preview or not host.joins.branch_draft.is_empty())
+	return mode == "joins" and host.joins.has_preview()
 
 
 func transient_history():

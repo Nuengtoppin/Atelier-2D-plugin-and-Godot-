@@ -176,6 +176,8 @@ static func check(h):
 	before = history.get_current_action()
 	for cancel in [true, false]:
 		await UI.click_button(tree, joins.edge_pick)
+		assert(w.commands.stitch_edges.button_pressed and w.commands.stitch_edges.is_visible_in_tree())
+		assert(not w.commands.joins.button_pressed)
 		click(right)
 		click(left)
 		assert(joins.preview_ready() and joins.pair(1)[0] == rect, joins.status.text)

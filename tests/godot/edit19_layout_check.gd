@@ -42,10 +42,17 @@ static func check(h):
 	for dock in [h.workspace.layers.dock,h.workspace.library.dock,h.workspace.desk.dock,h.effect_context.dock]:
 		assert(dock.get_combined_minimum_size().y<=100)
 	var shared := {}
+	var fx = h.influences
+	var labels := {}
+	for label in [h.joins.status, fx.hint]:
+		labels[label] = [label.size_flags_horizontal, label.mouse_filter, label.visible]
 	for item in [h.pen.primitive_destination, h.snap.magnet, h.snap.radius, h.snap.options,
 			h.pen.style_title, h.pen.apply_style, h.pen.fill_hex, h.pen.stroke_hex,
 			h.group_keys.finish_button, h.weights.points.button, h.patch_tool.brush,
-			h.joins.pick, h.surface.brush, h.warp_tool.menu_button]:
+			h.joins.pick, h.joins.flip, h.joins.status, h.surface.brush, h.warp_tool.menu_button,
+			fx.hint, fx.shapes, fx.edit, fx.guide, fx.mode, fx.row, fx.earlier, fx.later, fx.enabled,
+			fx.soft.active, fx.soft.grab, fx.soft.materials, fx.heat.button, fx.heat.target,
+			h.keys.track, h.keys.source, h.keys.auto, h.clips.strip.exit_button, h.clips.frame_box]:
 		shared[item] = [item.get_parent(), item.get_index(), item.custom_minimum_size]
 	EditorInterface.set_main_screen_editor("Edit")
 	await frames(tree,40)
@@ -171,6 +178,9 @@ static func check(h):
 	await frames(tree,15)
 	assert(not w.active and not w.visible and h.pen.style_row.get_parent()!=w.style_slot and h.brush_quick.bar.get_parent()!=w.brush_slot)
 	assert(undo.get_version()==v)
+	for label in labels:
+		assert([label.size_flags_horizontal, label.mouse_filter, label.visible] == labels[label])
+	assert(h.workspace.desk.part[0].get_parent().visible)
 	for item in shared:
 		assert([item.get_parent(), item.get_index(), item.custom_minimum_size] == shared[item], str(item))
 	print("PASS Edit19: More uses the original fields and releases every borrowed control at its native index")

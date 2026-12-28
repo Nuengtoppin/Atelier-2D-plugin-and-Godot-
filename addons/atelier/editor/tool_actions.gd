@@ -154,6 +154,7 @@ func open_stitch(picker: Button):
 		screen.refresh()
 		screen.report_unavailable(L.pair("Укажите обе стороны стыка", "Choose both sides of the stitch"))
 		return
+	host.effect_context.effects.overlay.button_pressed = true
 	picker.button_pressed = true
 	screen.refresh()
 	screen.canvas.grab_focus()
@@ -180,7 +181,7 @@ func sync(state):
 	for id in ["soft", "heat", "slide"]:
 		commands[id].disabled = commands.fx.disabled
 	var joins = host.joins
-	var pending: bool = screen.mode == "joins" and (joins.preview or not joins.branch_draft.is_empty())
+	var pending: bool = screen.mode == "joins" and joins.has_preview()
 	var blocked: bool = commands.joins.disabled or pending
 	commands.stitch_fork.disabled = blocked or not joins.has_fork_pair(art)
 	commands.stitch_edges.disabled = blocked or not joins.has_stitch_sides(art)
@@ -210,7 +211,7 @@ func disabled_hint(id: String) -> String:
 		"stitch_edges", "stitch_points", "stitch_fork":
 			if screen.commands.joins.disabled:
 				return ""
-			if host.joins.preview or not host.joins.branch_draft.is_empty():
+			if host.joins.has_preview():
 				return L.pair("Запишите или отмените стык", "Save or cancel the stitch")
 			if id == "stitch_fork":
 				return L.pair("Нужны два открытых пути на одном слое", "Use two open paths on one layer")
