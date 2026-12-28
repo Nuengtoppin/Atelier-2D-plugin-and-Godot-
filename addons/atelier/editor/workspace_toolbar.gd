@@ -116,6 +116,7 @@ func setup(owner):
 	pencil_options.pressed.connect(_open_pencil_options)
 	pencil_options.hide()
 	row.add_child(more)
+	more.focus_mode = Control.FOCUS_ACCESSIBILITY
 	more.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	more.text = L.pair("Ещё", "More")
 	more.tooltip_text = L.pair("Дополнительные настройки и панели", "More settings and panels")

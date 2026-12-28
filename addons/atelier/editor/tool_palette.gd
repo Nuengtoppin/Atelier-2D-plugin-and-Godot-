@@ -223,7 +223,10 @@ func _build_menu(group: Family):
 	arrow.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	arrow.tooltip_text = group.title
 	arrow.accessibility_name = group.title
-	arrow.focus_mode = Control.FOCUS_ALL
+	# A tall menu near the bottom can be clamped over its own arrow.
+	# Opening on press would deliver the same click's release to an item.
+	arrow.action_mode = BaseButton.ACTION_MODE_BUTTON_RELEASE
+	arrow.focus_mode = Control.FOCUS_ACCESSIBILITY
 	arrow.flat = false
 	_style(arrow)
 	var menu := arrow.get_popup()

@@ -570,17 +570,22 @@ func request_cut():
 		confirm(L10n.pair("Открыть контур?","Open path?"),L10n.pair("Заливка станет невидимой до повторного замыкания.","The fill will be hidden until the path is closed again."),"cut")
 	else:cut_current()
 
+func _cancel_join():
+	if pending_join.is_empty():
+		return
+	pending_join = {}
+	info.text = L10n.pair("Соединение отменено", "Join cancelled")
+	update_overlays()
+
 func join_input(e):
 	if pending_join.is_empty():return false
 	if not context_valid() or e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE:
-		pending_join={}
-		update_overlays()
+		_cancel_join()
 		return true
 	if not e is InputEventMouseButton:return false
 	if not e.pressed:return true
 	if e.button_index==MOUSE_BUTTON_RIGHT:
-		pending_join={}
-		update_overlays()
+		_cancel_join()
 		return true
 	if e.button_index!=MOUSE_BUTTON_LEFT:return false
 	var data=pending_join
@@ -923,7 +928,7 @@ func preview(pos: Vector2,detach_handle=false):
 	update_overlays()
 
 func cancel_drag():
-	pending_join={}
+	_cancel_join()
 	if drag==area_gesture:
 		drag=null
 		area={}
@@ -961,4 +966,3 @@ func commit_drag():
 
 func _apply_changes():
 	commit_drag()
-

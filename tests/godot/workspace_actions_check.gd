@@ -285,13 +285,40 @@ static func edit_nodes(h, art, history: UndoRedo):
 	var tip = art.document.shapes[0]
 	assert(tip.width_profile[tip.point_ids[0]] == 0 and history.get_current_action() == action + 4)
 	assert(Events.snapshot(art) == before_tip)
+	# At 720p Godot can clamp a tall menu over its own arrow. Releasing
+	# the opening click must not run Stitches, the first available item.
+	var window_size = tree.root.size
+	tree.root.size = Vector2i(1280, 720)
+	await UI.frames(tree, 20)
+	var version := history.get_version()
+	var preset: String = w.category
 	await tool(h, "join")
-	assert(not h.nodes.pending_join.is_empty())
-	Events.key(KEY_ESCAPE)
-	await UI.frames(tree, 5)
-	assert(h.nodes.pending_join.is_empty() and Events.snapshot(art) == before_tip)
-	assert(history.get_current_action() == action + 4)
-	print("PASS zero width changes no Bezier handles, Escape cancels the independent join command")
+	var pending = h.nodes.pending_join.duplicate()
+	assert(not pending.is_empty() and w.gesture_active() and w.transient_history())
+	assert(w.timeline_button.disabled and not w.undo_button.disabled)
+	var caption: String = h.nodes.info.text
+	await UI.click_button(tree, w.category_buttons.motion, w.category_scroll)
+	for button in [w.tool_palette.groups.motion.arrow, w.tool_palette.groups.connections.arrow, w.toolbar_view.more]:
+		await UI.click_button(tree, button, w.palette_scroll if button is MenuButton else null)
+		var popup = button.get_popup() if button is MenuButton else w.toolbar_view.popup
+		assert(popup.visible and h.nodes.pending_join == pending and w.mode == "nodes")
+		await UI.menu_key(tree, KEY_ESCAPE)
+		await UI.frames(tree, 6)
+		assert(not popup.visible and h.nodes.pending_join == pending and w.gesture_active())
+		assert(c.has_focus() and h.nodes.info.text == caption and history.get_version() == version)
+	await UI.click_button(tree, w.category_buttons[preset], w.category_scroll)
+	for cancel_key in [KEY_ESCAPE, KEY_Z]:
+		if cancel_key == KEY_Z:
+			await tool(h, "join")
+		assert(w.gesture_active() and h.nodes.pending_join == pending)
+		Events.key(cancel_key, cancel_key == KEY_Z)
+		await UI.frames(tree, 5)
+		assert(h.nodes.pending_join.is_empty() and not w.transient_history() and h.nodes.info.text != caption)
+		assert(Events.snapshot(art) == before_tip and history.get_version() == version)
+		assert(history.get_current_action() == action + 4)
+	tree.root.size = window_size
+	await UI.frames(tree, 20)
+	print("PASS taper keeps tangents, menus and presets preserve an armed join, Escape or Ctrl+Z cancels without scene Undo")
 
 	await tool(h, "magnet")
 	assert(h.snap.magnet.button_pressed and w.snap_button == h.snap.magnet)

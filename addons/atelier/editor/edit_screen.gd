@@ -1013,7 +1013,7 @@ func _drawing_gesture() -> bool:
 	var nodes = host.nodes
 	return (layers.primitive_drag or not layers.opacity.drag.is_empty()
 		or host.pen.draft != null or not strip.drag.is_empty()
-		or nodes.drag != null or not nodes.links.pending.is_empty()
+		or nodes.drag != null or not nodes.pending_join.is_empty() or not nodes.links.pending.is_empty()
 		or host.line_style.drag != null or host.picking.gesture_active())
 
 func _rig_gesture() -> bool:
