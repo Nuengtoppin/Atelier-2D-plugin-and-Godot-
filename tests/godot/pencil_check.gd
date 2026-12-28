@@ -22,6 +22,14 @@ static func check(h):
 	var initial=history.get_version()
 	await Buttons.click_button(tree,w.draw_buttons.pencil,w.palette_scroll)
 	assert(w.mode=="pencil" and w.strip.channel.selected==1 and not h.pen.stroke.disabled)
+	assert(not h.pen.fill.visible and not h.pen.fill_switch.visible and h.pen.width.visible)
+	var options = layers.pencil_options
+	await Buttons.click_button(tree, w.toolbar_view.pencil_options, w.toolbar_view.scroll)
+	assert(options.dialog.visible and options.modes.selected == options.preset)
+	await Buttons.menu_key(tree, KEY_ESCAPE)
+	await Buttons.frames(tree, 8)
+	assert(not options.dialog.visible and w.mode == "pencil" and history.get_version() == initial)
+	print("PASS Pencil row opens the existing smoothing dialog and Escape returns to the same stroke settings")
 	await Buttons.click_button(tree,w.strip.colors[5])
 	h.pen.width.value=6.5
 	var color=h.pen.stroke.color

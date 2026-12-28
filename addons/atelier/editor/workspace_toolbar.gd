@@ -28,6 +28,9 @@ var row := HBoxContainer.new()
 var fields := HBoxContainer.new()
 var target := Label.new()
 var more := Button.new()
+var pencil_options := Button.new()
+var fill_controls: Array[Control] = []
+var stroke_controls: Array[Control] = []
 var popup := PopupPanel.new()
 var details := VBoxContainer.new()
 var panels := HBoxContainer.new()
@@ -74,6 +77,11 @@ func setup(owner):
 	scroll = screen.scroll_wrap(fields, row)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_RESERVE
 	screen.toolbar_rows.append(scroll)
+	fields.add_child(pencil_options)
+	pencil_options.text = L.pair("Сглаживание…", "Smoothing…")
+	pencil_options.tooltip_text = L.pair("Точность, сглаживание и углы следующего штриха. ПКМ на холсте.", "Precision, smoothing and corners for the next stroke. Also on canvas right-click.")
+	pencil_options.pressed.connect(_open_pencil_options)
+	pencil_options.hide()
 	row.add_child(more)
 	more.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	more.text = L.pair("Ещё", "More")
@@ -104,6 +112,12 @@ func section(id: String) -> HBoxContainer:
 	return group
 
 
+func _open_pencil_options():
+	var layers = screen.host.workspace.layers
+	if layers.primitive_mode == "pencil" and not layers.primitive_drag and layers.pencil_options:
+		layers.pencil_options.open(layers.box)
+
+
 func open_more():
 	popup.reset_size()
 	var corner := more.get_screen_position() + Vector2(more.size.x, more.size.y + 2 * scale)
@@ -120,6 +134,12 @@ func enter():
 		return
 	var host = screen.host
 	var pen = host.pen
+	for control in [pen.fill_switch, pen.fill, pen.fill_hex]:
+		if control.visible:
+			fill_controls.append(control)
+	for control in [pen.stroke_switch, pen.stroke, pen.stroke_hex, pen.width]:
+		if control.visible:
+			stroke_controls.append(control)
 	for control in [pen.style_title, pen.apply_style, pen.copy_defaults]:
 		borrow(control, colors)
 	for pair in [[pen.fill_switch, pen.fill_hex], [pen.stroke_switch, pen.stroke_hex]]:
@@ -127,6 +147,10 @@ func enter():
 		label.text = pair[0].text
 		codes.add_child(label)
 		borrow(pair[1], codes)
+		if pair[0] == pen.fill_switch:
+			fill_controls.append(label)
+		else:
+			stroke_controls.append(label)
 	for control in pen.style_row.get_children():
 		if control is VSeparator:
 			borrow(control, colors)
@@ -149,6 +173,10 @@ func enter():
 func leave():
 	popup.hide()
 	_restore_fields()
+	for control in fill_controls + stroke_controls:
+		control.show()
+	fill_controls.clear()
+	stroke_controls.clear()
 	screen.host.workspace.desk.topic.get_parent().visible = navigation_visible
 	screen.host.keys.track.custom_minimum_size = track_minimum
 	screen.host.keys.source.custom_minimum_size = source_minimum
@@ -199,6 +227,15 @@ func sync():
 	snap.visible = mode == "pen" or (mode == "nodes" and not host.nodes.in_pose())
 	magnet.visible = snap.visible
 	advanced.visible = mode == "nodes" and not host.nodes.in_pose()
+	pencil_options.visible = mode == "pencil"
+	pencil_options.disabled = host.workspace.layers.primitive_drag or screen.locked
+	var pen = host.pen
+	var stroke_only: bool = mode == "pencil" or (mode == "pen" and pen.creation_kind == "line")
+	var fill_only: bool = screen.color_tools.active == "bucket"
+	for control in fill_controls:
+		control.visible = not stroke_only
+	for control in stroke_controls:
+		control.visible = not fill_only
 	colors.visible = screen.style_slot.visible
 	codes.visible = colors.visible
 	defaults.visible = drawing and not screen.locked
@@ -302,7 +339,10 @@ func fit():
 	var compact := width < 900.0
 	var tiny := width < 580.0
 	var caption: Label = screen.mode_caption
-	caption.custom_minimum_size.x = (62 if compact else 102) * scale
+	var font := caption.get_theme_font("font")
+	var label_width := font.get_string_size(caption.text, HORIZONTAL_ALIGNMENT_LEFT, -1, caption.get_theme_font_size("font_size")).x
+	var limit := 110 if tiny else (164 if compact else 218)
+	caption.custom_minimum_size.x = clampf(ceilf(label_width) + 18 * scale, 62 * scale, limit * scale)
 	var button: Button = screen.host.snap.magnet
 	if not borrowed.is_empty():
 		screen.host.keys.track.custom_minimum_size.x = (131 if compact else 190) * scale
@@ -310,7 +350,7 @@ func fit():
 		button.icon = preload("tabler_icons.gd").icon("magnet", 20, Color.WHITE, scale)
 		button.text = "" if compact else magnet_text
 		button.accessibility_name = magnet_text
-		screen.host.pen.primitive_destination.custom_minimum_size.x = (110 if compact else 170) * scale
+		screen.host.pen.primitive_destination.custom_minimum_size.x = 170 * scale
 	caption.visible = not tiny or not screen.exit_scroll.visible
 	var pose = screen.host.nodes.pose
 	var pose_width := 223 if pose.mode == pose.CORRECTION else 156

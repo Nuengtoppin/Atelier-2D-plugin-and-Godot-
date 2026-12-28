@@ -223,8 +223,8 @@ Editor 'WindowArtistReopen' '--atelier-window-artist-check' 1 800 0 'res://tests
 Runtime 'WindowArtistRuntime' 'window_artist_runtime.gd' 2 900
 Editor 'DrawingHierarchy' '--drawing-hierarchy-check' 6 1200 0 'res://Workshop.tscn' $false
 Check 'DrawingPrefs' @('--editor','res://Workshop.tscn','--quit-after','650','--','--drawing-hierarchy-check','--reopen') 1
-Editor 'CommonTools' '--common-tools-check' 9 1600 0 'res://Workshop.tscn' $false
-Editor 'Pencil' '--pencil-check' 6 1200 0 'res://Workshop.tscn' $false
+Editor 'CommonTools' '--common-tools-check' 10 1600 0 'res://Workshop.tscn' $false
+Editor 'Pencil' '--pencil-check' 7 1200 0 'res://Workshop.tscn' $false
 Runtime 'PencilRuntime' 'pencil_runtime.gd' 1
 Editor 'CurveUX' '--curve-ux-check' 8 1000 0 'res://Workshop.tscn' $false
 Runtime 'CurveUXRuntime' 'curve_ux_runtime.gd' 3

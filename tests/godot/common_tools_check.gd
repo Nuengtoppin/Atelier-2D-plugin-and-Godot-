@@ -82,6 +82,7 @@ static func check(h):
 	await Buttons.click_button(tree,w.strip.colors[13])
 	assert(history.get_version()==before and w.bucket.button_pressed and not w.modes.pick.button_pressed)
 	assert(h.pen.stroke.disabled and not h.pen.fill.disabled)
+	assert(not h.pen.stroke.visible and not h.pen.width.visible and h.pen.fill.visible)
 	var saved_color=first.document.shapes[0].fill
 	first.set_meta("_edit_lock_",true)
 	UI.click(tree,a)
@@ -96,6 +97,7 @@ static func check(h):
 	print("PASS Bucket paints a transparent closed path once and keeps selected drawing and IDs")
 	await Buttons.click_button(tree,w.modes.pick,w.palette_scroll)
 	await Buttons.click_button(tree,w.dropper,w.palette_scroll)
+	assert(h.pen.stroke.visible and h.pen.fill.visible and h.pen.width.visible)
 	var original=second.document.shapes[0].fill
 	var sample_version=history.get_version()
 	assert(w.category == "rig" and w.dropper.button_pressed and h.chosen == second)
