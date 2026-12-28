@@ -10,7 +10,8 @@ from run_checks import base, prepare_project
 PROBES = {
     "runtime/art.gd": [
         ("render_to", "sink,record_overlay", "render", False),
-        ("rendered_contour", "shape,marks,screen_xf", "contour", True),
+        ("_can_refine_layer", "", "contour", True),
+        ("_rendered_contour", "shape,marks,screen_xf,allow_refine", "contour", True),
         ("_process", "delta", "tick", False),
         ("refresh_values", "", "parameters", False),
     ],

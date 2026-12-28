@@ -59,7 +59,53 @@ func compare(art,s,xf:Transform2D):
 	assert(art.rendered_contour(s,null,xf)==expected)
 	return expected
 
+class ContourSink:
+	var paths: Array[PackedVector2Array] = []
+	var view := Transform2D.IDENTITY.scaled(Vector2(8.0, 8.0))
+
+	func screen_transform(xf: Transform2D) -> Transform2D:
+		return view * xf
+
+	func draw_set_transform_matrix(_xf: Transform2D):
+		pass
+
+	func draw_polyline(path: PackedVector2Array, _color: Color, _width: float, _aa: bool):
+		paths.append(path)
+
+func check_render_pass():
+	var figure := Node2D.new()
+	var drawing := Art.new()
+	var other := Art.new()
+	for layer in [drawing, other]:
+		figure.add_child(layer)
+		layer.figure = figure
+	var plain = make_shape()
+	plain.fill = Color.TRANSPARENT
+	plain.line_style = {}
+	var corrected = plain.duplicate(true)
+	corrected.svg_id = "corrected"
+	corrected.curve_smoothing = {corrected.point_ids[0]: 0.6}
+	drawing.document = {"shapes": [plain, corrected]}
+	var sink := ContourSink.new()
+	var smooth = reference(drawing, plain, [], sink.view)
+	var material = drawing.contour(plain)
+	assert(smooth != material and drawing.can_refine(plain) and not drawing.can_refine(corrected))
+	# Guide membership changes on a sibling without modifying this drawing.
+	for linked in [false, true, false]:
+		other.surface_target = drawing if linked else null
+		assert(drawing.can_refine(plain) == (not linked))
+		sink.paths.clear()
+		drawing.render_to(sink, true)
+		assert(sink.paths.size() == 2 and drawing.overlay_paths.size() == 2)
+		assert(sink.paths[0] == (material if linked else smooth))
+		assert(sink.paths[1] == drawing.contour(corrected))
+		for i in 2:
+			assert(drawing.overlay_paths[i][1] == sink.paths[i])
+	figure.free()
+	print("PASS each draw rechecks guides and keeps per-path smoothing and hit geometry")
+
 func _initialize():
+	check_render_pass()
 	var art=Art.new()
 	var s=make_shape()
 	art.document={"shapes":[s]}

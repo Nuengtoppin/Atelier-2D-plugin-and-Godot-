@@ -929,20 +929,46 @@ func emit_stroke(sink,shape,path,marks,shape_index,record_overlay,run_style:Dict
 # Rendering tolerance is separate from the solver's material topology. Plain
 # rigid or point-keyed curves can be resampled safely. Constraints/skin/warp
 # continue to use their existing material path and anchor IDs.
-func can_refine(shape)->bool:
-	if patch_mask==self or self in patch_masks:return false
+func can_refine(shape) -> bool:
+	return _can_refine_shape(shape) and _can_refine_layer()
+
+func _can_refine_shape(shape: Shape) -> bool:
+	if not shape.curve or shape.curve.point_count < 2:
+		return false
+	if not shape.curve_smoothing.is_empty() or dynamic(shape):
+		return false
 	for branch in live_branches():
-		if branch.stem==shape.svg_id or branch.limb==shape.svg_id:return false
-	if not shape.curve or shape.curve.point_count<2:return false
-	if skin_owner()!=null or has_surface() or has_warp() or dynamic(shape) or not seam_preview.is_empty() or not seam_rules.is_empty() or masked(shape) or not effects.is_empty() or FX.has_contact(self) or not shape.curve_smoothing.is_empty() or not relief.is_empty():return false
+		if branch.stem == shape.svg_id or branch.limb == shape.svg_id:
+			return false
+	return (patch_rule.is_empty() and patch_preview.is_empty()) or not masked(shape)
+
+# These constraints apply to every path in the drawing. Recheck on each
+# render, including after Undo or after another layer changes its guides.
+func _can_refine_layer() -> bool:
+	if patch_mask == self or self in patch_masks:
+		return false
+	if skin_owner() != null or has_surface() or has_warp() or not relief.is_empty():
+		return false
+	if not seam_preview.is_empty() or not seam_rules.is_empty():
+		return false
+	if not effects.is_empty() or FX.has_contact(self):
+		return false
 	if is_instance_valid(figure):
-		for n in figure.find_children("*","Node2D",true,false):
-			if n==self or not n.has_method("contour"):continue
-			if n.slide_guide==self or n.patch_mask==self or self in n.patch_masks or n.surface_target==self or self in n.seam_guides:return false
+		for node in figure.find_children("*", "Node2D", true, false):
+			if node == self or not node.has_method("contour"):
+				continue
+			if node.slide_guide == self or node.patch_mask == self or self in node.patch_masks:
+				return false
+			if node.surface_target == self or self in node.seam_guides:
+				return false
 	return true
 
-func rendered_contour(shape,marks,screen_xf:Transform2D)->PackedVector2Array:
-	if not can_refine(shape):return contour(shape,marks)
+func rendered_contour(shape, marks, screen_xf: Transform2D) -> PackedVector2Array:
+	return _rendered_contour(shape, marks, screen_xf, _can_refine_layer())
+
+func _rendered_contour(shape, marks, screen_xf: Transform2D, allow_refine: bool) -> PackedVector2Array:
+	if not allow_refine or not _can_refine_shape(shape):
+		return contour(shape, marks)
 	var c=pose_curve(shape)
 	var delta=offsets(shape)
 	if pose_draft.get("shape")==shape and not pose_draft.delta.is_empty():
@@ -1004,11 +1030,12 @@ func render_to(sink, record_overlay = false):
 	refresh_values()
 	var shapes := _visible_shapes()
 	var merged = Branch.plan(self, shapes) if not live_branches().is_empty() else {}
+	var allow_refine: bool = sink.has_method("screen_transform") and _can_refine_layer()
 	for index in shapes.size():
 		if merged.has(index):
 			Branch.emit(self, merged[index], sink, record_overlay)
 		else:
-			_render_shape(sink, shapes[index], index, record_overlay)
+			_render_shape(sink, shapes[index], index, record_overlay, allow_refine)
 	sink.draw_set_transform_matrix(Transform2D.IDENTITY)
 	if record_overlay:
 		overlay_ready = true
@@ -1025,7 +1052,7 @@ func _visible_shapes() -> Array:
 		shapes[index] = pen_preview
 	return shapes
 
-func _render_shape(sink, material: Shape, index: int, record_overlay: bool):
+func _render_shape(sink, material: Shape, index: int, record_overlay: bool, allow_refine: bool):
 	# A transient width draft is already styled. Deform the source curve and
 	# use the same material marks for the visible stroke and the hit overlay.
 	var draft := material == pen_preview and bool(material.get_meta(&"_line_width_draft", false))
@@ -1043,7 +1070,7 @@ func _render_shape(sink, material: Shape, index: int, record_overlay: bool):
 	var marks = [] if varied or plan else null
 	var points: PackedVector2Array
 	if sink.has_method("screen_transform"):
-		points = rendered_contour(material, marks, sink.screen_transform(shape.matrix))
+		points = _rendered_contour(material, marks, sink.screen_transform(shape.matrix), allow_refine)
 	else:
 		points = contour(material, marks)
 	if points.size() < 2:
