@@ -76,7 +76,7 @@ static func check(h):
 	await frames(tree)
 	assert(p.style_target()!=null and p.style_target().svg_id==a_id)
 	print("PASS A1 stable path paint, hidden target refusal, multi-path protection and Undo")
-	
+
 	doc=path({},[Vector2(260,40),Vector2(360,40),Vector2(360,140),Vector2(260,140)],true,Color.GOLD)
 	doc=path(doc,[Vector2(285,65),Vector2(335,65),Vector2(335,115),Vector2(285,115)],true,Color.TRANSPARENT)
 	doc.shapes[0].compound_owner=doc.shapes[0].svg_id

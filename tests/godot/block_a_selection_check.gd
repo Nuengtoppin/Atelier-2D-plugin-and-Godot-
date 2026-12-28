@@ -221,4 +221,3 @@ static func check(h):
 	assert(history.get_version()==version and a.document==original_doc and a.get_parent()==part)
 	print("PASS Block A selection: Warp/Mesh/bone guard rejects narrow scope without Undo; explicit parent scope deduplicates members")
 	tree.quit()
-
