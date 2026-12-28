@@ -24,6 +24,8 @@ var range_span=Vector2.ZERO
 var track_types=MenuButton.new()
 var transport=[]
 var exit_button:Button
+var previous: Button
+var next: Button
 var nav
 var row_for_channels
 var scale=1.0
@@ -73,7 +75,7 @@ func arrange(panel,management,playback,keys):
 	var actions={}
 	for child in playback.get_children():
 		if child is Button:actions[child.text]=child
-	tool("−1",L10n.t("Предыдущий кадр"),step.bind(-1))
+	previous = tool("−1",L10n.t("Предыдущий кадр"),step.bind(-1))
 	for text in ["◀","▶",L10n.t("Пауза"),L10n.t("К основе")]:
 		var b=actions[text]
 		b.reparent(header)
@@ -84,7 +86,7 @@ func arrange(panel,management,playback,keys):
 	transport[3].text=L10n.pair("Стоп","Stop")
 	transport[3].tooltip_text=L10n.pair("Сбросить пробную позу и оставить клип открытым","Reset the preview pose and keep the clip open")
 	exit_button=tool(L10n.pair("Выйти","Exit"),L10n.pair("Закрыть клип и вернуться к рисунку","Close the clip and return to the drawing"),ui.exit_timeline)
-	tool("+1",L10n.t("Следующий кадр"),step.bind(1))
+	next = tool("+1",L10n.t("Следующий кадр"),step.bind(1))
 	tool(L10n.pair("Весь клип","Fit clip"),L10n.pair("Ctrl + колесо: масштаб. Shift + колесо: прокрутка.","Ctrl + wheel to zoom. Shift + wheel to pan."),fit_clip)
 	auto_key_xy.text=L10n.pair("Автоключ XY","Auto-key XY")
 	auto_key_xy.tooltip_text=L10n.pair("Записывать обе оси XY в текущем кадре при отпускании. Отмена жеста ключей не создаёт.","Key both XY axes at the current frame when the gesture ends. A cancelled gesture leaves no keys.")
@@ -280,7 +282,7 @@ func sync():
 
 func on_visibility():
 	if not is_instance_valid(nav):return
-	nav.visible=not ui.is_visible_in_tree()
+	nav.visible = not ui.is_visible_in_tree() and not ui.host.edit_screen.active
 	var scroll=ui.host.workspace.bottom_view
 	scroll.follow_focus=not ui.is_visible_in_tree()
 	scroll.scroll_horizontal=0

@@ -58,6 +58,10 @@ var magnet_disabled: bool
 var magnet_name: String
 var destination_minimum: Vector2
 var navigation_visible: bool
+var exit_label: String
+var exit_hint: String
+var exit_visible: bool
+var phase_minimum: Vector2
 var track_minimum: Vector2
 var source_minimum: Vector2
 
@@ -168,6 +172,7 @@ func enter():
 	track_minimum = host.keys.track.custom_minimum_size
 	source_minimum = host.keys.source.custom_minimum_size
 	_mount_operations(host)
+	_mount_motion(host)
 
 
 func leave():
@@ -185,6 +190,10 @@ func leave():
 	screen.host.pen.primitive_destination.custom_minimum_size = destination_minimum
 	screen.host.snap.magnet.text = magnet_text
 	screen.host.snap.magnet.icon = magnet_icon
+	screen.end_motion_button.text = exit_label
+	screen.end_motion_button.tooltip_text = exit_hint
+	screen.end_motion_button.visible = exit_visible
+	screen.host.motors.phase.custom_minimum_size = phase_minimum
 	# Indices were recorded at removal time, so undo placements in reverse.
 	while not borrowed.is_empty():
 		var entry: Placement = borrowed.pop_back()
@@ -216,12 +225,31 @@ func _mount_operations(host):
 		borrow(control, sections.surface)
 
 
+func _mount_motion(host):
+	var strip = host.clips.strip
+	exit_label = strip.exit_button.text
+	exit_hint = strip.exit_button.tooltip_text
+	exit_visible = strip.exit_button.visible
+	borrow(strip.exit_button, exits)
+	strip.exit_button.tooltip_text = L.pair("Вернуть рисунок и закрыть просмотр. Esc на холсте.", "Restore the drawing and leave preview. Esc on the canvas.")
+	borrow(strip.previous, sections.clips)
+	for control in strip.transport:
+		borrow(control, sections.clips)
+	borrow(strip.next, sections.clips)
+	borrow(host.clips.frame_box, sections.clips)
+	borrow(host.clips.loop, sections.clips)
+	phase_minimum = host.motors.phase.custom_minimum_size
+	host.motors.phase.custom_minimum_size.x = 130 * scale
+	borrow(host.motors.phase.get_parent(), sections.motors)
+
+
 func sync():
 	var host = screen.host
 	var mode: String = screen.mode
 	var drawing: bool = mode in ["pick", "frame", "marquee", "lasso", "pen", "nodes", "pencil", "rectangle", "ellipse"]
 	for id in sections:
 		sections[id].visible = mode == id
+	sections.clips.visible = host.clips.is_visible_in_tree()
 	sections.keys.visible = mode == "keys" and host.keys.panel.is_visible_in_tree() and not host.workspace.key_held()
 	select.visible = mode in ["pick", "frame", "marquee", "lasso"] and screen.color_tools.active != "bucket"
 	snap.visible = mode == "pen" or (mode == "nodes" and not host.nodes.in_pose())
@@ -351,7 +379,7 @@ func fit():
 		button.text = "" if compact else magnet_text
 		button.accessibility_name = magnet_text
 		screen.host.pen.primitive_destination.custom_minimum_size.x = 170 * scale
-	caption.visible = not tiny or not screen.exit_scroll.visible
+	caption.visible = width >= 430.0 or not screen.exit_scroll.visible
 	var pose = screen.host.nodes.pose
 	var pose_width := 223 if pose.mode == pose.CORRECTION else 156
 	screen.pose_mode.custom_minimum_size.x = (102 if compact and pose.mode == 0 else pose_width) * scale

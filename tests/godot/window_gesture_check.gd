@@ -430,10 +430,20 @@ static func check_panel_input(host, art, history: UndoRedo):
 	await Buttons.click_button(tree, w.timeline_button)
 	assert(w.motion_visible())
 	var timeline: ScrollContainer = host.workspace.bottom_view
+	# Moving the playback row to Edit lets an empty timeline fit at 720p.
+	# At the smallest default window Godot can use either scroll axis.
+	tree.root.size = Vector2i(1024, 600)
+	await Buttons.frames(tree, 24)
+	var x := timeline.get_h_scroll_bar()
+	var y := timeline.get_v_scroll_bar()
+	assert((x.visible and x.max_value > x.page) or (y.visible and y.max_value > y.page),
+		str([timeline.size, x.visible, x.max_value, x.page, y.visible, y.max_value, y.page]))
+	timeline.scroll_horizontal = 0
 	var before: Transform2D = c.camera()
 	timeline.scroll_vertical = 0
 	await scroll_panel(tree, timeline)
-	assert(timeline.scroll_vertical > 0 and c.camera() == before)
+	assert((timeline.scroll_horizontal > 0 or timeline.scroll_vertical > 0) and c.camera() == before,
+		str([timeline.scroll_horizontal, timeline.scroll_vertical, tree.root.gui_get_hovered_control(), before, c.camera()]))
 	await Buttons.click_button(tree, w.timeline_button)
 	assert(not w.motion_visible() and snapshot(art) == original and history.get_version() == version and history.has_redo())
 	print("PASS ordinary wheel scrolls Timeline while the canvas and native history stay put")

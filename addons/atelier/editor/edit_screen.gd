@@ -369,8 +369,7 @@ func _build_palette(exits: HBoxContainer):
 		host.workspace.run("pick")
 		refresh())
 	resume_key_button=button(exits,L10n.t("К ключу"),func():host.workspace.resume_key();refresh())
-	end_motion_button=button(exits,L10n.pair("Выйти из просмотра","Exit preview"),leave_motion)
-	end_motion_button.tooltip_text=L10n.pair("Вернуть рисунок и закрыть режим движения. Esc на холсте.","Restore the drawing and leave motion editing. Esc on the canvas.")
+	end_motion_button = host.clips.strip.exit_button
 
 func _mount_canvas():
 	canvas.setup(host,self)
@@ -472,7 +471,7 @@ func _build_pen_tools(pen):
 		route(escape)
 		canvas.grab_focus())
 	strip.setup(self)
-	for id in ["warp", "weights", "joins", "patch", "surface", "keys"]:
+	for id in ["warp", "weights", "joins", "patch", "surface", "keys", "clips", "motors"]:
 		view.section(id)
 	view.fields.add_child(brush_slot)
 
@@ -564,7 +563,8 @@ func fit_header():
 	var compact=width<900
 	for tab in category_buttons.values():
 		tab.icon=tab.get_meta("wide_icon") if width>=700 else null
-	end_motion_button.text=L10n.pair("Выйти","Exit") if compact else L10n.pair("Выйти из просмотра","Exit preview")
+	if end_motion_button.get_parent() == toolbar_view.exits:
+		end_motion_button.text = L10n.pair("Выйти", "Exit") if compact else L10n.pair("Выйти из просмотра", "Exit preview")
 	exit_scroll.custom_minimum_size.x = minf(toolbar_view.exits.get_combined_minimum_size().x, maxf(0, width - 58) * scale)
 	toolbar_view.fit()
 

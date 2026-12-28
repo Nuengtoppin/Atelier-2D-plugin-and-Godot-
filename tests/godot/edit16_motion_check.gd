@@ -100,9 +100,9 @@ static func check(h):
 	assert(is_equal_approx(m.preview.bank.phase(m.entries[m.picked].uid),0.5))
 	assert(is_equal_approx(silk.parameter_value("warp",100),25.0))
 	assert(shot(silk)!=base and silk.document==doc and silk.warp.grid==grid and undo.get_version()==version)
-	UI.press(m,LocaleText.t("▶  Пуск"))
+	UI.press(w.toolbar_view.sections.motors,LocaleText.t("▶  Пуск"))
 	assert(m.preview.bank.states[m.entries[m.picked].uid].playing)
-	UI.press(m,LocaleText.t("Пауза"))
+	UI.press(w.toolbar_view.sections.motors,LocaleText.t("Пауза"))
 	assert(not m.preview.bank.states[m.entries[m.picked].uid].playing)
 	w.end_motion_button.pressed.emit()
 	assert(not w.motion_visible() and not is_instance_valid(m.preview) and silk.driven.is_empty() and shot(silk)==base)
@@ -148,9 +148,9 @@ static func check(h):
 	for t in [0.0,0.5,0.75,1.5]:
 		clips.timeline.value=t
 		cases[t]=[shot(silk),shot(light)]
-	UI.press(clips,"▶")
+	UI.press(w.toolbar_view.sections.clips,"▶")
 	assert(owner.player.clocks.main.playing)
-	UI.press(clips,LocaleText.t("Пауза"))
+	UI.press(w.toolbar_view.sections.clips,LocaleText.t("Пауза"))
 	assert(not owner.player.clocks.main.playing)
 	assert(silk.document==doc and silk.warp.grid==grid)
 	print("PASS Edit16: actual timed keys, track diamond drag, track scrub and play/pause use shared controller")

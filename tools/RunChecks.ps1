@@ -136,7 +136,7 @@ Runtime 'TurnVariantsRuntime' 'turn_variants_runtime.gd' 2
 Editor 'KeyformsRig' '--keyforms-check' 1 820 0 'res://examples/Daisy/Studio.tscn' $false
 Editor 'KeyformsSurface' '--keyforms-check' 1 650 0 'res://examples/Studies/GlobeXY.tscn' $false
 Check 'KeyformsPlayground' @('--script','res://tests/godot/keyforms_runtime.gd','--quit-after','180','--','--example') 5
-Editor 'MotionExit' '--motion-exit-check' 7 1100 0 'res://examples/Look/Studio.tscn' $false
+Editor 'MotionExit' '--motion-exit-check' 9 1100 0 'res://examples/Look/Studio.tscn' $false
 Editor 'ClipLibrary' '--clip-library-check' 6 850 0 'res://examples/Look/Studio.tscn' $false
 Runtime 'ClipLibraryRuntime' 'clip_library_runtime.gd' 2
 Editor 'AuthoringWorkspace' '--authoring-workspace-check' 6 1100 0 'res://examples/Look/Studio.tscn' $false
