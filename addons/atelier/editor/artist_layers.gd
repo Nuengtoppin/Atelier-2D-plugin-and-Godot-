@@ -42,6 +42,8 @@ var edit_more:MenuButton
 var edit_controls=false
 var layer_filter=LineEdit.new()
 var filter_collapsed={}
+var filter_scope:Node
+var focus_back=Button.new()
 var scene
 var items={}
 var ink_rows=preload("ink_rows.gd").new()
@@ -63,6 +65,10 @@ var primitive_start=Vector2.ZERO
 var primitive_end=Vector2.ZERO
 var primitive_scene
 var primitive_parent
+var primitive_parent_required=false
+var primitive_append=false
+var primitive_append_explicit=false
+var primitive_target:Art
 var samples=PackedVector2Array()
 var ink_owner
 var ink_color:Color
@@ -84,6 +90,7 @@ const DELETE_IMAGE=911
 const ADD_REFERENCE=912
 const FIT_REFERENCE=913
 const MOVE_PARENT=914
+const FOCUS_GROUP=915
 const DrawOrderGroup=preload("draw_order_group.gd")
 var rename_dialog=ConfirmationDialog.new()
 var rename_field=LineEdit.new()
@@ -144,6 +151,9 @@ func add_layer_commands(menu):
 	menu.add_item(L10n.pair("Сгруппировать  Ctrl+G","Group  Ctrl+G"),GROUP_LAYERS)
 	menu.add_item(L10n.pair("Разгруппировать  Ctrl+Shift+G","Ungroup  Ctrl+Shift+G"),UNGROUP_LAYERS)
 	menu.add_item(L10n.pair("Вынести из группы","Move to parent"),MOVE_PARENT)
+	menu.add_item(L10n.pair("Войти в группу","Focus group"),FOCUS_GROUP)
+	var choice=EditorInterface.get_selection().get_selected_nodes()
+	menu.set_item_disabled(menu.get_item_index(FOCUS_GROUP),not edit_controls or choice.size()!=1 or not is_folder(choice[0]))
 	menu.add_check_item(L10n.pair("Папка как один слой","Folder as a single layer"),DRAW_ORDER_GROUP)
 	var current=EditorInterface.get_selection().get_selected_nodes()
 	var index=menu.get_item_index(DRAW_ORDER_GROUP)
@@ -179,7 +189,7 @@ func layer_key(e):
 	if e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_LEFT and list.get_button_id_at_position(e.position)==2:
 		list.accept_event()
 		var item=list.get_item_at_position(e.position)
-		if item:show_links(item.get_metadata(0),e.position)
+		if item and (not focused_scope() or host.picking.inside(item.get_metadata(0))):show_links(item.get_metadata(0),e.position)
 		return
 	# Tree.item_mouse_selected is not emitted for every right click on a
 	# previously selected row. Handle the hit and empty space identically.
@@ -187,6 +197,10 @@ func layer_key(e):
 		list.accept_event()
 		if list.get_item_at_position(e.position):on_mouse(e.position,e.button_index)
 		else:on_empty_mouse(e.position,e.button_index)
+		return
+	if e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_ESCAPE and focused_scope():
+		list.accept_event()
+		leave_focus()
 		return
 	if e is InputEventKey and group_shortcut(e):
 		list.accept_event()
@@ -207,6 +221,7 @@ func refresh_order_group_menu():
 	var folder=current[0] if current.size()==1 else null
 	menu.set_item_disabled(index,not (folder is Layer and not folder is Art))
 	menu.set_item_checked(index,is_instance_valid(folder) and folder.has_meta(DrawOrderGroup.KEY))
+	menu.set_item_disabled(menu.get_item_index(FOCUS_GROUP),not edit_controls or not is_instance_valid(folder) or not is_folder(folder))
 	for id in [REPLACE_IMAGE,DUPLICATE_IMAGE,DELETE_IMAGE]:
 		var row=menu.get_item_index(id)
 		if row>=0:menu.remove_item(row)
@@ -239,6 +254,9 @@ func move_to_parent():
 	if not folder is Layer or folder is Art or picked.any(func(n):return not n is Layer or n.get_parent()!=folder):
 		status.text=L10n.pair("Выберите слои одной вложенной папки.","Choose layers in one nested folder.")
 		return false
+	if focused_scope() and not host.picking.inside(folder.get_parent()):
+		status.text=L10n.pair("Выйдите из фокуса перед переносом в родительскую папку.","Leave focus before moving into the parent folder.")
+		return false
 	return host.tree_tools.relocate_layers(Array(picked),folder.get_parent())
 
 func group_selection(ungroup=false):
@@ -251,14 +269,56 @@ func activate_layer():
 	var row=list.get_selected()
 	if row and list.get_selected_column()==0:
 		var n=row.get_metadata(0)
-		if ink_rows.selected(n,row):return
+		if ink_rows.selected(n,row):
+			if edit_controls:ink_rows.activate(self,row,12)
+			return
 		if is_instance_valid(n) and SceneLink.root(n,scene):
 			host.workspace.library.open_original(n.scene_file_path)
 			return
 		if is_instance_valid(n) and is_folder(n):
-			row.collapsed=not row.collapsed
+			if edit_controls:enter_focus(n)
+			else:row.collapsed=not row.collapsed
+			return
+		if edit_controls and n is Art and not is_image(n):
+			enter_focus(n)
 			return
 	activate_name()
+func focused_scope():
+	var scope=host.picking.scope
+	return scope if edit_controls and host.picking.valid(scope) else null
+
+func focus_guard()->bool:
+	var why=pose_lock_reason()
+	if why=="" and (host.rig.has_preview() or host.edit_screen.gesture_active()):
+		why=L10n.pair("Завершите жест или предпросмотр.","Finish the gesture or preview first.")
+	if why!="":status.text=why
+	return why==""
+
+func enter_focus(n):
+	if not edit_controls or not focus_guard() or not host.picking.allowed(n) or not host.picking.inside(n) or SceneLink.root(n,scene):return
+	apply_selection()
+	host.picking.enter(n)
+	schedule()
+
+func leave_focus():
+	if not focused_scope() or not focus_guard():return
+	host.picking.leave()
+	schedule()
+
+func update_focus_bar(scope):
+	focus_back.visible=scope!=null
+	if not scope:return
+	var names=PackedStringArray()
+	var parents=host.picking.ancestry(scope)
+	parents.reverse()
+	for n in parents:names.append(str(n.name))
+	names.append(str(scope.name))
+	var path=" / ".join(names)
+	focus_back.text="‹ "+path
+	focus_back.tooltip_text=L10n.pair("Выйти на уровень выше · ","Leave focus · ")+path
+	focus_back.accessibility_name=L10n.pair("Выйти из фокуса","Leave focus")
+	focus_back.disabled=pose_lock_reason()!="" or host.rig.has_preview() or host.edit_screen.gesture_active()
+
 func activate_name():
 	if list.get_selected_column()==0:begin_rename.call_deferred()
 
@@ -269,7 +329,14 @@ func layer_target():
 	var sel=EditorInterface.get_selection().get_selected_nodes()
 	return sel[0] if sel.size()==1 and items.has(sel[0]) else null
 
+func whole_layer_reason()->String:
+	if edit_controls and host.picking.path_intent():
+		return L10n.pair("Выбран контур. Для операции со слоем явно выберите слой в дереве.","A path is selected. Select its layer in the tree for a layer operation.")
+	return ""
+
 func layer_problem(n):
+	var scope_reason=whole_layer_reason()
+	if scope_reason!="":return scope_reason
 	var why=pose_lock_reason()
 	if why!="":return why
 	if host.rig.has_preview() or host.edit_screen.gesture_active():
@@ -377,27 +444,39 @@ func drop_plan(pos,data):
 	var item=list.get_item_at_position(pos)
 	var root=picked[0].figure
 	var nested=is_instance_valid(root) and not protected(root) and picked.all(func(n):return n.figure==root and n.get_parent()!=root)
-	var to_root={"reparent":picked,"destination":root}
+	var focus=focused_scope()
+	var to_root=reparent_drop(picked,root) if nested and not focus else {}
 	if not item:
+		if focus:return {"why":L10n.pair("Выйдите из фокуса для переноса в корень Figure.","Leave focus to move to the Figure root.")}
 		return to_root if nested and Rect2(Vector2.ZERO,list.size).has_point(pos) else {}
 	if not item.is_visible_in_tree():return {}
 	var target=item.get_metadata(0)
 	var section=list.get_drop_section_at_position(pos)
-	if not is_instance_valid(target):return {}
-	if nested:
+	if not is_instance_valid(target) or ink_rows.selected(target,item):return {}
+	if focus and not host.picking.inside(target):return {"why":L10n.pair("Назначение за пределами фокуса.","Destination outside the focused group.")}
+	if nested and not focus:
 		if target==root or (section!=0 and target.get_parent()==root):return to_root
 		if section>0 and target is Layer and target.figure==root and not item.get_next_visible():return to_root
 	if section==0:
 		if not is_folder(target) or protected(target) or picked.any(func(n):return n==target or n.is_ancestor_of(target) or n.get_parent()==target):return {}
 		var figure=target.figure if target is Layer else target
 		if picked.any(func(n):return not n is Layer or n.figure!=figure):return {"why":L10n.pair("Перенос только внутри одной Figure.","Move within one Figure only.")}
-		return {"reparent":picked,"destination":target}
+		return reparent_drop(picked,target)
 	return LayerStack.plan(self,picked,target,section>0)
+
+func reparent_drop(picked,dest):
+	# Preview only local constraints. The full transaction revalidates links,
+	# inherited transforms and global visual ordering once, upon actual drop.
+	var why=host.tree_tools.reparent_problem(picked,dest)
+	return {"reparent":picked,"destination":dest} if why=="" else {"why":why}
 
 func can_drop_layer(pos,data):
 	if accepts_files(data):
 		list.drop_mode_flags=Tree.DROP_MODE_ON_ITEM
 		var parent=file_target(pos)
+		if focused_scope() and (not is_instance_valid(parent) or not host.picking.inside(parent)):
+			status.text=L10n.pair("Выберите папку внутри фокуса или выйдите из него.","Choose a folder inside focus or leave focus first.")
+			return false
 		if is_instance_valid(parent) and protected(parent):
 			status.text=L10n.pair("Выберите открытую незаблокированную группу.","Choose a visible, unlocked group.")
 			return false
@@ -406,7 +485,7 @@ func can_drop_layer(pos,data):
 	list.drop_mode_flags=Tree.DROP_MODE_INBETWEEN|Tree.DROP_MODE_ON_ITEM
 	var plan=drop_plan(pos,data)
 	if plan.has("reparent"):
-		status.text=L10n.pair("Перенести в ","Move into ")+str(plan.destination.name)+L10n.pair(" · сохранить порядок"," · keep draw order")
+		status.text=L10n.pair("Перенести в ","Move into ")+str(plan.destination.name)+L10n.pair(" · связи и порядок проверяются при отпускании"," · links/order checked on drop")
 	if not plan.has("changes") and not plan.has("reparent"):
 		status.text=plan.get("why",L10n.pair("Перетащите между слоями или на папку.","Drop between layers or onto a folder."))
 	return plan.has("changes") or plan.has("reparent")
@@ -419,13 +498,16 @@ func drop_layer(pos,data):
 	var plan=drop_plan(pos,data)
 	if plan.has("changes"):apply_order(plan)
 	elif plan.has("reparent"):host.tree_tools.relocate_layers(plan.reparent,plan.destination)
+	elif plan.has("why"):status.text=plan.why
 
 func accepts_files(data):
 	return alive and is_instance_valid(files) and data is Dictionary and data.get("type")=="files" and (data.get("files") is PackedStringArray or data.get("files") is Array) and not data.files.is_empty()
 
 func file_target(pos):
 	var item=list.get_item_at_position(pos)
-	if not item:return null
+	if not item:
+		var scope=focused_scope()
+		return scope if is_instance_valid(scope) and is_folder(scope) else null
 	var n=item.get_metadata(0)
 	if not is_instance_valid(n):return null
 	return n if is_folder(n) else n.get_parent()
@@ -511,6 +593,10 @@ func _setup_layer_controls():
 	edit_row.add_child(edit_more)
 	setup_layer_commands()
 	edit_row.get_parent().hide()
+	focus_back.clip_text=true
+	focus_back.pressed.connect(leave_focus)
+	box.add_child(focus_back)
+	focus_back.hide()
 	layer_filter.placeholder_text=L10n.t("Поиск слоя…")
 	layer_filter.accessibility_name=L10n.t("Фильтр художественных слоёв")
 	layer_filter.tooltip_text=L10n.t("Фильтр по именам, сохраняет текущее выделение и его родителей. Сцена и Z-порядок не меняются.")
@@ -600,40 +686,60 @@ func set_edit_controls(on:bool):
 		apply_filter()
 	schedule()
 
-# Search is a presentation filter of the existing TreeItem hierarchy, not a
-# second layer model. Keep selected rows visible and preserve folding state.
+# Search and focus project the existing TreeItem hierarchy. Keep global rows,
+# ordering and relations intact; ancestors are breadcrumbs, never edit targets.
 func apply_filter():
 	if not alive:return
 	var query=layer_filter.text.strip_edges().to_lower() if edit_controls else ""
+	var scope=focused_scope()
+	var changed=scope!=filter_scope
 	var was_syncing=syncing
 	syncing=true
-	if query.is_empty():
-		for n in items:
-			items[n].visible=true
-			if filter_collapsed.has(n):items[n].collapsed=filter_collapsed[n]
+	if changed:
+		for n in filter_collapsed:
+			if items.has(n):items[n].collapsed=filter_collapsed[n]
 		filter_collapsed.clear()
-	else:
-		var matched={}
-		var shown={}
-		var expanded={}
-		var selection=EditorInterface.get_selection().get_selected_nodes()
+		filter_scope=scope
+	var active_filter=scope!=null or not query.is_empty()
+	var matched={}
+	var shown={}
+	var expanded={}
+	var selection=EditorInterface.get_selection().get_selected_nodes()
+	if active_filter:
 		for row in rows:
 			var n=row[0]
 			var parent=row[1]
 			if not filter_collapsed.has(n):filter_collapsed[n]=items[n].collapsed
-			var child_match=n is Art and n.document.get("shapes",[]).any(func(s):return (s.contour_name+" "+s.svg_id).to_lower().contains(query))
+			if scope and not host.picking.inside(n):continue
+			var child_match=not query.is_empty() and n is Art and n.document.get("shapes",[]).any(func(s):return (s.contour_name+" "+s.svg_id).to_lower().contains(query))
 			if child_match:expanded[n]=true
-			matched[n]=child_match or str(n.name).to_lower().contains(query) or matched.get(parent,false) or (not is_folder(n) and relations.matches(n,query))
-			shown[n]=matched[n] or n in selection
+			matched[n]=query.is_empty() or child_match or str(n.name).to_lower().contains(query) or matched.get(parent,false) or (not is_folder(n) and relations.matches(n,query))
+			shown[n]=matched[n] or n in selection or n==scope
 		for i in range(rows.size()-1,-1,-1):
 			var n=rows[i][0]
 			var parent=rows[i][1]
 			if shown.get(n,false) and parent:
 				shown[parent]=true
-				expanded[parent]=true
-		for n in items:
-			items[n].visible=shown.get(n,false)
-			items[n].collapsed=false if expanded.get(n,false) else filter_collapsed.get(n,false)
+				if not query.is_empty() or (scope and not host.picking.inside(parent)):expanded[parent]=true
+		if scope:expanded[scope]=true
+	for n in items:
+		var item=items[n]
+		var ancestor=scope!=null and n!=scope and n.is_ancestor_of(scope)
+		item.visible=not active_filter or shown.get(n,false)
+		item.set_selectable(0,not ancestor)
+		if ancestor and item.is_selected(0):item.deselect(0)
+		var linked=SceneLink.root(n,scene)!=null
+		for id in [0,1]:
+			var index=item.get_button_by_id(1,id)
+			if index>=0:item.set_button_disabled(1,index,linked or ancestor)
+		var link_index=item.get_button_by_id(0,2)
+		if link_index>=0:item.set_button_disabled(0,link_index,ancestor)
+		if ancestor:item.set_custom_color(0,Color("8593a6"))
+		if expanded.get(n,false):item.collapsed=false
+		elif not active_filter or not query.is_empty() or changed:
+			if filter_collapsed.has(n):item.collapsed=filter_collapsed[n]
+	if not active_filter:filter_collapsed.clear()
+	update_focus_bar(scope)
 	syncing=was_syncing
 
 func open_workshop():
@@ -741,6 +847,7 @@ func refresh():
 	scene=next
 	if not same:
 		filter_collapsed.clear()
+		filter_scope=null
 		layer_filter.text=""
 	var rank := _collect_layers()
 	var requested := EditorInterface.get_selection().get_selected_nodes()
@@ -793,7 +900,8 @@ func _sync_tree_selection(requested: Array):
 		item.set_icon_modulate(0,host.picking.selection_color() if highlighted else tint)
 		item.set_custom_color(0,host.picking.selection_color() if highlighted else (Color("8593a6") if not n.is_visible_in_tree() else list.get_theme_color("font_color")))
 		_sync_relation_button(n, item, highlighted)
-		if n in requested:
+		var path_owner=host.picking.has_selected_paths_for(n)
+		if n in requested and not path_owner:
 			if not item.is_selected(0):item.select(0)
 		elif item.is_selected(0):item.deselect(0)
 	selected=requested.filter(func(n):return items.has(n))
@@ -804,7 +912,7 @@ func _sync_tree_selection(requested: Array):
 		while parent and parent!=list.get_root():
 			parent.collapsed=false
 			parent=parent.get_parent()
-		list.set_selected(row,0)
+		if not host.picking.has_selected_paths_for(reveal_target):list.set_selected(row,0)
 		list.scroll_to_item(row)
 	reveal_target=null
 
@@ -824,7 +932,8 @@ func _sync_relation_button(n: Node, item: TreeItem, highlighted: bool):
 
 func _sync_layer_actions(requested: Array):
 	var first=selected[0] if selected.size()==1 else null
-	opacity.sync(first if requested.size()==1 else null)
+	var layer_scope=whole_layer_reason()
+	opacity.sync(first if requested.size()==1 and layer_scope=="" else null)
 	fit_button.disabled=selected.is_empty()
 	var pause_hint=L10n.pair("Перо на паузе. Покажите слой.","Pen paused. Show the layer to resume.")
 	if host.pen.enabled.button_pressed and is_instance_valid(first) and first==host.pen.target and not first.is_visible_in_tree():
@@ -838,10 +947,11 @@ func _sync_layer_actions(requested: Array):
 	fill_button.disabled=not lock.is_empty() or not is_instance_valid(shape) or protected(first)
 	fill_button.text=(L10n.t("Без заливки") if shape.fill.a>0 else L10n.t("Залить")) if is_instance_valid(shape) else L10n.t("Заливка")
 	fill_button.tooltip_text=L10n.t("У замкнутого рисунка можно отдельно переключить заливку. Если кривых несколько, выберите нужную в «Узлах».") if fill_button.disabled else L10n.t("Переключить заливку, не меняя контур и связи.")
-	earlier.disabled=not lock.is_empty() or not before.has("changes")
-	later.disabled=not lock.is_empty() or not after.has("changes")
-	earlier.tooltip_text=lock if not lock.is_empty() else before.get("why",L10n.t("Поднять на один видимый уровень"))
-	later.tooltip_text=lock if not lock.is_empty() else after.get("why",L10n.t("Опустить на один видимый уровень"))
+	var layer_lock=lock if lock!="" else layer_scope
+	earlier.disabled=layer_lock!="" or not before.has("changes")
+	later.disabled=layer_lock!="" or not after.has("changes")
+	earlier.tooltip_text=layer_lock if layer_lock!="" else before.get("why",L10n.t("Поднять на один видимый уровень"))
+	later.tooltip_text=layer_lock if layer_lock!="" else after.get("why",L10n.t("Опустить на один видимый уровень"))
 	_sync_help(first, lock)
 
 func _sync_help(first, lock: String):
@@ -885,7 +995,10 @@ func build_group(parent,tree_parent,children,rank,old):
 		if not n.is_visible_in_tree():tip+=L10n.t(" · скрыт")
 		if effective_locked(n):tip+=L10n.t(" · защищён")
 		if linked:tip+=L10n.pair(" · Двойной щелчок открывает оригинал"," · Double-click to open the original")
-		else:tip+=L10n.pair(" · F2 или двойной щелчок — переименовать"," · F2 or double-click to rename") if n is Art else L10n.pair(" · Двойной щелчок — раскрыть / свернуть; F2 — имя"," · Double-click to expand/collapse; F2 to rename")
+		else:
+			if edit_controls and (not n is Art or not is_image(n)):
+				tip+=L10n.pair(" · Двойной щелчок — войти; F2 — имя"," · Double-click to focus; F2 to rename")
+			else:tip+=L10n.pair(" · F2 или двойной щелчок — переименовать"," · F2 or double-click to rename") if n is Art else L10n.pair(" · Двойной щелчок — раскрыть / свернуть; F2 — имя"," · Double-click to expand/collapse; F2 to rename")
 		if n is Art and not linked:item.set_metadata(1,tip)
 		else:item.set_tooltip_text(0,tip)
 		item.set_selectable(1,false)
@@ -915,13 +1028,12 @@ func protected(n,descendants=false):
 	return false
 
 func closed_shape(n):
-	if not is_instance_valid(n) or not n is Art:return null
-	var shapes=n.document.get("shapes",[])
-	if host.nodes.art==n and host.nodes.toggle.button_pressed and host.nodes.active>=0 and host.nodes.active<shapes.size():
-		var s=shapes[host.nodes.active]
-		return s if s.curve and s.closed else null
-	var closed=shapes.filter(func(s):return s.curve and s.closed)
-	return closed[0] if closed.size()==1 else null
+	if not is_instance_valid(n) or not n is Art or host.pen.style_owner()!=n or host.pen.editing_line_key():return null
+	# Paint uses the same explicit visible contour, including a compound
+	# owner, as the Pen swatches and Inspector. Do not select an arbitrary
+	# closed path from a layer whose selected contour happens to be open.
+	var shape=host.pen.style_target()
+	return shape if shape and shape.closed and host.pen.paintable_shape(n,shape.svg_id)==shape else null
 
 func toggle_fill():
 	if not guard("fill"):return
@@ -975,6 +1087,7 @@ func on_layer_button(item,_column,id,mouse_button):
 	if mouse_button!=MOUSE_BUTTON_LEFT:return
 	var n=item.get_metadata(0)
 	if not is_instance_valid(n) or not items.has(n) or SceneLink.root(n,scene):return
+	if focused_scope() and not host.picking.inside(n):return
 	if ink_rows.selected(n,item):
 		ink_rows.activate.call_deferred(self,item,id)
 		return
@@ -1029,15 +1142,21 @@ func apply_selection():
 		schedule()
 		return
 	var line=list.get_selected()
-	if line and ink_rows.selected(line.get_metadata(0),line) and line.is_selected(0):
-		syncing=true
-		line.deselect(0)
-		syncing=false
-		ink_rows.activate(self,line)
-		return
+	if line and ink_rows.selected(line.get_metadata(0),line):
+		var paths=ink_rows.selected_targets(self)
+		if paths.size()==1 and line.is_selected(0):
+			ink_rows.activate(self,line)
+			schedule()
+			return
+		if not paths.is_empty():
+			if pose_lock_reason()!="" or host.edit_screen.gesture_active():
+				status.text=L10n.pair("Завершите жест или предпросмотр.","Finish the gesture or preview first.")
+			else:host.picking.select_path_targets(paths)
+			schedule()
+			return
 	var targets=[]
 	for n in items:
-		if is_instance_valid(n) and items[n].is_selected(0):targets.append(n)
+		if is_instance_valid(n) and items[n].is_selected(0) and (not focused_scope() or host.picking.inside(n)):targets.append(n)
 	host.picking.select_nodes(targets)
 	schedule()
 
@@ -1049,7 +1168,7 @@ func on_mouse(_position,mouse_button):
 		status.text=L10n.t("Завершите или отмените правку ключа.")
 		return
 	var n=at.get_metadata(0)
-	if not is_instance_valid(n):return
+	if not is_instance_valid(n) or (focused_scope() and not host.picking.inside(n)):return
 	var sel=EditorInterface.get_selection().get_selected_nodes()
 	# Right-click a member of the current selection without collapsing it.
 	pending_selection=false
@@ -1061,7 +1180,7 @@ func on_empty_mouse(_position,mouse_button):
 	if mouse_button!=MOUSE_BUTTON_RIGHT or not alive:return
 	context.clear()
 	commands.clear()
-	context_parent=null
+	context_parent=focused_scope() if is_instance_valid(focused_scope()) and is_folder(focused_scope()) else null
 	add_file_commands(context)
 	context.popup(Rect2i(Vector2i(host.get_tree().root.get_mouse_position()),Vector2i.ZERO))
 
@@ -1206,6 +1325,10 @@ func on_command(id):
 		return
 	if id==DRAW_ORDER_GROUP:toggle_draw_order_group();return
 	if id==MOVE_PARENT:move_to_parent();return
+	if id==FOCUS_GROUP:
+		var n=layer_target()
+		if is_instance_valid(n) and is_folder(n):enter_focus(n)
+		return
 	if id==GROUP_LAYERS:group_selection();return
 	if id==UNGROUP_LAYERS:group_selection(true);return
 	if id==RENAME:begin_rename.call_deferred();return
@@ -1338,13 +1461,68 @@ func run(id):
 const FreehandOptions=preload("freehand_options.gd")
 var pencil_options
 
+# Creating another path and creating another independent layer are separate
+# destinations of the same tools. Keep their old defaults (Pencil appends to
+# a selected Art, primitives create independent layers) and make the choice
+# explicit; never infer or broaden an armed target on release.
+func primitive_candidate()->Art:
+	var nodes=EditorInterface.get_selection().get_selected_nodes()
+	if nodes.size()!=1 or not nodes[0] is Art:return null
+	var n:Art=nodes[0]
+	if is_image(n) or n.symbol or protected(n) or not host.picking.allowed(n) or not host.picking.inside(n):return null
+	return n
+
+func primitive_new_parent():
+	var chosen=host.chosen
+	if is_instance_valid(chosen) and chosen is Art:
+		var parent=chosen.get_parent()
+		if is_instance_valid(parent) and is_folder(parent):return parent
+	return host.destination()
+
+func capture_primitive_parent():
+	primitive_parent=primitive_new_parent()
+	primitive_parent_required=is_instance_valid(primitive_parent)
+
+func primitive_target_reason()->String:
+	if EditorInterface.get_selection().get_selected_nodes().size()>1:return L10n.pair("Выберите один слой или группу.","Select one layer or group.")
+	if primitive_append:
+		if not is_instance_valid(primitive_target) or primitive_candidate()!=primitive_target:
+			return L10n.pair("Целевой слой изменился. Выберите его заново.","The target layer changed. Choose it again.")
+	elif primitive_parent_required:
+		if not is_instance_valid(primitive_parent) or not primitive_parent.is_inside_tree() or protected(primitive_parent) or not host.picking.inside(primitive_parent):
+			return L10n.pair("Целевая группа недоступна. Выберите её заново.","The target group is unavailable. Choose it again.")
+	elif is_instance_valid(host.picking.scope):
+		return L10n.pair("Выйдите из локального контура для создания слоя.","Leave the local contour to create a layer.")
+	return ""
+
+func set_primitive_append(on:bool)->bool:
+	if primitive_mode=="" or primitive_drag or host.edit_screen.gesture_active():return false
+	var candidate=primitive_candidate()
+	if on and not candidate:
+		status.text=L10n.pair("Для добавления контура выберите один независимый векторный слой.","Select one independent vector layer to append a path.")
+		return false
+	primitive_append=on
+	primitive_append_explicit=true
+	primitive_target=candidate if on else null
+	capture_primitive_parent()
+	primitive_drawn=false
+	host.picking.clear_path_targets()
+	host.pen.style_signature=[]
+	host.pen.style_sync()
+	host.update_overlays()
+	return true
+
 func begin_primitive(id):
 	if not guard(id):return
 	host.workspace.run("pick")
 	primitive_mode=id
 	primitive_drawn=false
 	primitive_scene=EditorInterface.get_edited_scene_root()
-	primitive_parent=host.destination()
+	primitive_append=id=="pencil" and host.chosen is Art
+	primitive_append_explicit=false
+	primitive_target=primitive_candidate() if primitive_append else null
+	capture_primitive_parent()
+	host.picking.clear_path_targets()
 	host.pen.style_sync()
 	if id=="pencil":
 		if not pencil_options:pencil_options=FreehandOptions.new()
@@ -1362,16 +1540,33 @@ func cancel_primitive():
 	primitive_drag=false
 	primitive_scene=null
 	primitive_parent=null
+	primitive_parent_required=false
+	primitive_append=false
+	primitive_append_explicit=false
+	primitive_target=null
 	if alive:host.update_overlays()
 
 func primitive_input(e):
-	if EditorInterface.get_edited_scene_root()!=primitive_scene or not guard(primitive_mode) or (is_instance_valid(primitive_parent) and protected(primitive_parent)):
+	if EditorInterface.get_edited_scene_root()!=primitive_scene or not guard(primitive_mode):
 		cancel_primitive()
 		return false
 	if e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE:
 		cancel_primitive()
 		status.text=L10n.t("Создание фигуры отменено.")
 		return true
+	var problem=primitive_target_reason()
+	if problem!="":
+		if e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_RIGHT:
+			cancel_primitive()
+			return true
+		if primitive_drag:
+			primitive_drag=false
+			samples.clear()
+			ink_owner=null
+			host.snap.clear()
+			host.update_overlays()
+		status.text=problem
+		return e is InputEventMouse
 	if primitive_mode=="pencil" and not primitive_drag and e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_RIGHT:
 		pencil_options.open(box)
 		return true
@@ -1434,11 +1629,11 @@ func draw_primitive(overlay):
 # Gesture coordinates stay in the press camera while the shared canvas pans or zooms.
 func pencil_input(e):
 	if e is InputEventMouseButton and e.pressed:
-		ink_owner=host.chosen if host.chosen is Art else null
-		if EditorInterface.get_selection().get_selected_nodes().size()>1 or (ink_owner and ink_owner.symbol):
-			status.text=L10n.pair("Выберите один независимый рисунок","Select one independent drawing")
+		var problem=primitive_target_reason()
+		if problem!="":
+			status.text=problem
 			return true
-		primitive_parent=host.destination()
+		ink_owner=primitive_target if primitive_append else null
 		var base=ink_owner if ink_owner else (primitive_parent if primitive_parent else primitive_scene)
 		if not is_instance_valid(base) or not base is Node2D:return true
 		ink_frame=host.canvas_for(base)
@@ -1468,9 +1663,10 @@ func simplify_ink() -> PackedVector2Array:
 	return pencil_options.simplify(samples)
 
 func finish_pencil():
-	if ink_owner!=null:
-		if not is_instance_valid(ink_owner) or ink_owner!=host.chosen or ink_owner.symbol or protected(ink_owner):return
-	elif primitive_parent!=host.destination() or host.chosen is Art:return
+	var problem=primitive_target_reason()
+	if problem!="" or (primitive_append and ink_owner!=primitive_target):
+		status.text=problem if problem!="" else L10n.pair("Целевой слой изменился.","The target layer changed.")
+		return
 	var contour=preload("contour.gd")
 	var shape=contour.fresh(ink_owner.document if ink_owner else {})
 	shape.fill=Color.TRANSPARENT
@@ -1482,6 +1678,7 @@ func finish_pencil():
 	pencil_options.build(shape.curve,points,inverse)
 	shape.ensure_ids()
 	var title=L10n.pair("Нарисовать штрих","Draw stroke")
+	var appended=ink_owner!=null
 	if ink_owner:
 		var error=preload("topology.gd").new().commit(host,ink_owner,shape,title)
 		if error!="":
@@ -1491,17 +1688,21 @@ func finish_pencil():
 		ink_owner=host.item("Ink",null,true)
 		ink_owner.document=contour.replace({},shape)
 		_insert_drawing(ink_owner, title)
-	host.pen.path_owner=ink_owner
-	host.pen.path_id=shape.svg_id
+		if not primitive_append_explicit:
+			primitive_append=true
+			primitive_target=ink_owner
+	_select_created_path(ink_owner,shape,appended,true)
 	status.text=L10n.pair("Штрих · ","Stroke · ")+shape.svg_id
 
 func erase_target():
 	var art=host.pen.style_owner()
-	if not is_instance_valid(art):return null
+	if not is_instance_valid(art) or host.pen.selected_path_count()>1:return null
+	if host.pen.selected_path_count()==1:
+		var ref=host.picking.path_primary()
+		if ref.get("art")!=art:return null
+		return ref.get("shape")
 	if primitive_mode=="pencil" and art==host.pen.path_owner:
-		for shape in art.document.get("shapes",[]):
-			if shape.svg_id==host.pen.path_id:return shape
-		return null
+		return host.pen.paintable_shape(art,host.pen.path_id)
 	return host.pen.style_target()
 
 func erase_reason():
@@ -1541,14 +1742,26 @@ func erase_path():
 # The same insertion path owns a finished stroke and a closed primitive.
 func _insert_drawing(art: Art, title: String):
 	primitive_parent = host.insert_layer(primitive_parent, art, title)
+	primitive_parent_required=is_instance_valid(primitive_parent)
 	host.focus(art)
+
+func _select_created_path(art:Art,shape,explicit:bool,remember=false):
+	# A fresh independent layer is selected as a layer, so its single
+	# contour may be skinned/warped as a whole. Appending a path explicitly
+	# selects the newly created contour within the existing layer.
+	if not explicit:host.picking.clear_path_targets()
+	host.pen.path_owner=art
+	host.pen.path_id=shape.svg_id if explicit or remember else ""
+	if explicit:host.picking.select_path_targets([{"art":art,"id":shape.svg_id}])
 
 func create_primitive(mode: String, rect: Rect2):
 	if not guard(mode) or not is_instance_valid(primitive_scene) or primitive_scene != EditorInterface.get_edited_scene_root():
 		return
-	if not is_instance_valid(primitive_parent) or not primitive_parent.is_inside_tree():
-		primitive_parent = host.destination()
-	var space = primitive_parent if is_instance_valid(primitive_parent) else primitive_scene
+	var problem=primitive_target_reason()
+	if problem!="":
+		status.text=problem
+		return
+	var space = primitive_target if primitive_append else (primitive_parent if is_instance_valid(primitive_parent) else primitive_scene)
 	if not space is Node2D or not space.is_inside_tree() or protected(space):
 		return
 	var xf: Transform2D = host.canvas_for(space)
@@ -1567,10 +1780,23 @@ func create_primitive(mode: String, rect: Rect2):
 		shape.set_meta("_atelier_fill_alpha", pen.prior_fill_alpha)
 	if shape.stroke.a == 0:
 		shape.set_meta("_atelier_stroke_alpha", pen.prior_stroke_alpha)
-	var art = host.item("Rectangle" if mode == "rectangle" else "Ellipse", null, true)
-	art.document = Contour.replace({}, shape)
-	_insert_drawing(art, L10n.t("Создать векторную фигуру"))
+	var art:Art
+	if primitive_append:
+		art=primitive_target
+		# Contour.primitive creates its curve independently with a default ID.
+		# Obtain a fresh ID from the selected layer so it cannot replace an
+		# existing pen-1 contour.
+		shape.svg_id=Contour.fresh(art.document).svg_id
+		var error=preload("topology.gd").new().commit(host,art,shape,L10n.pair("Добавить векторный контур","Append vector path"))
+		if error!="":
+			status.text=error
+			return
+	else:
+		art = host.item("Rectangle" if mode == "rectangle" else "Ellipse", null, true)
+		art.document = Contour.replace({}, shape)
+		_insert_drawing(art, L10n.t("Создать векторную фигуру"))
 	primitive_drawn = true
+	_select_created_path(art,shape,primitive_append)
 	pen.style_sync()
 	status.text = L10n.pair("Фигура создана. Протяните следующую, Esc — завершить.", "Shape created. Drag another, Esc to finish.")
 

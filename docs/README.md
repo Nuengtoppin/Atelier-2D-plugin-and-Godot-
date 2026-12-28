@@ -49,6 +49,8 @@ The **Canvas** menu sets a white, gray or dark background. The adjacent color we
 
 ## Read the workspace
 
+[Artwork layers, selection, fill and Library / Слои, выделение, заливка и библиотека](artwork-layers.md)
+
 Use **Layers** to select a drawing by name or reveal a hidden parent. Use the Godot **Scene** tree for nodes and their hierarchy. Choose the selection target next to the top-left tools if a click selects a whole drawing when you need a single curve. A parent lock also protects its children.
 
 Choose **Atelier Layers → + Add → [Add File…](add-file.md)** for SVG, PNG/JPEG or Animate artwork. Use **Reference…** for a drawing guide that stays out of the game. The **Library** also places scenes, saved drawings and SVGs. Keep SVG IDs stable across revisions and review **Update SVG…** before applying changes.

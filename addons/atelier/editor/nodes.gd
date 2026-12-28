@@ -315,6 +315,11 @@ func usable() -> bool:
 	if not bar.visible or not toggle.button_pressed or not is_instance_valid(art) or not art.is_visible_in_tree() or host.workspace.layers.protected(art):
 		return false
 	sync_document()
+	if host.edit_screen.active and host.picking.path_intent():
+		var paths=host.picking.selected_paths()
+		var primary=host.picking.path_primary()
+		if paths.size()!=host.picking.path_targets.size() or primary.is_empty() or primary.art!=art or primary.index!=active:
+			return false
 	return active>=0
 
 func matrix() -> Transform2D:

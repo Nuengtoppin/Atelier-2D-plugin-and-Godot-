@@ -527,6 +527,8 @@ func add_tree(parent,n,title,world=null):
 	h.commit_action()
 
 func focus(node):
+	# An explicit layer focus is a new selection depth, even on the same Art.
+	if is_instance_valid(picking):picking.clear_path_targets()
 	var sel=EditorInterface.get_selection()
 	sel.clear()
 	sel.add_node(node)

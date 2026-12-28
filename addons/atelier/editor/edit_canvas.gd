@@ -307,12 +307,22 @@ func observe(items):
 func source_drawn():
 	if screen.active:queue_redraw()
 
+# Scope is editor presentation only. Never feed this tint to exported artwork,
+# hit testing or the scene's saved modulate. Outside geometry stays as context
+# and the active rig/seam overlay continues to show its actual anchors.
+func focus_tint_for(art):
+	var tint=tint_for(art)
+	if host.picking.canvas_scene==scene and host.picking.valid(host.picking.scope):
+		var linked=SceneLink.root(art,scene)
+		if not host.picking.inside(linked if linked else art):tint.a*=0.35
+	return tint
+
 func _view_stamp(items: Array) -> Array:
 	var stamp := [camera_outline()] if guides.camera else []
 	for art in items:
 		stamp.append([
 			art.get_instance_id(), art.motion_version, art.global_transform,
-			tint_for(art), art.preview_layer, art.smoothing_enabled()
+			focus_tint_for(art), art.preview_layer, art.smoothing_enabled()
 		])
 	return stamp
 
@@ -395,7 +405,7 @@ func _draw():
 	var has_reference=screen.reference.paint(self)
 	var items = visible_art()
 	for a in items:
-		var sink=Sink.new(self,camera()*a.global_transform,tint_for(a),a.smoothing_enabled())
+		var sink=Sink.new(self,camera()*a.global_transform,focus_tint_for(a),a.smoothing_enabled())
 		var preview=screen.mode=="joins" and a==host.joins.art and host.joins.preview_ready()
 		if preview:a.seam_preview=host.joins.draft()
 		a.render_to(sink,true)

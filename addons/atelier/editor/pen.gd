@@ -28,6 +28,7 @@ var brush = [Color("#f09353"), Color("#512f46"), 4.0]
 var fill := ColorPickerButton.new()
 var style_row:=HFlowContainer.new()
 var style_title:=Label.new()
+var primitive_destination:=OptionButton.new()
 var fill_switch:=Button.new()
 var stroke_switch:=Button.new()
 var apply_style:=Button.new()
@@ -97,10 +98,31 @@ func setup(plugin):
 	style_title.custom_minimum_size.x=130
 	style_title.add_theme_color_override("font_color",Color("79ddca"))
 	style_title.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	primitive_destination.add_item(L10n.pair("Новый слой","New layer"))
+	primitive_destination.add_item(L10n.pair("В выбранный слой","Into selected layer"))
+	primitive_destination.fit_to_longest_item=false
+	primitive_destination.clip_text=true
+	primitive_destination.allow_reselect=true
+	primitive_destination.custom_minimum_size.x=105*EditorInterface.get_editor_scale()
+	primitive_destination.tooltip_text=L10n.pair("Куда добавить следующий контур: отдельный слой или выбранный слой.","Where to place the next path: a separate layer or the selected layer.")
+	primitive_destination.item_selected.connect(func(i):
+		if not host.workspace.layers.set_primitive_append(i==1):
+			primitive_destination.select(int(host.workspace.layers.primitive_append))
+		if host.edit_screen.active:host.edit_screen.refresh())
+	style_row.add_child(primitive_destination)
+	primitive_destination.hide()
 	style_path.custom_minimum_size.x=115
 	style_path.fit_to_longest_item=false
 	style_path.item_selected.connect(func(idx):
-		path_id=style_path.get_item_metadata(idx)
+		var owner=style_owner()
+		var requested:String=style_path.get_item_metadata(idx)
+		if host.picking.has_method("select_path_targets"):
+			if requested=="":
+				host.picking.clear_path_targets()
+			elif is_instance_valid(owner) and not host.picking.select_path_targets([{"art":owner,"id":requested}]):
+				style_sync()
+				return
+		path_id=requested
 		style_sync()
 		if host.edit_screen.active:host.edit_screen.refresh()
 		host.redraw_atelier())
@@ -139,6 +161,7 @@ func setup(plugin):
 	width.value = brush[2]
 	width.value_changed.connect(func(value):
 		if style_busy or not width.editable:return
+		stroke_switch.set_pressed_no_signal(stroke.color.a>0 and value>0)
 		if style_target()!=null:
 			if not preview and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 				begin_preview()
@@ -411,25 +434,68 @@ func key_sample(owner,s):
 		style_key={"stamp":stamp,"data":owner.parameters,"source":s,"paint":value if value!=s else s.duplicate(false)}
 	return style_key.paint
 
+# A contour address is Art + SVG ID, not its index or the resource instance
+# replaced by Undo/style edits. A compound hole has geometry of its own,
+# but its enclosing contour owns the visible paint.
+func selected_path_count()->int:
+	return host.picking.path_targets.size() if host.picking.has_method("selected_paths") else 0
+
+func vector_style_path(s)->bool:
+	return is_instance_valid(s) and s.ink_visible and s.curve!=null and s.png.is_empty()
+
+func visible_path_for(owner,s)->bool:
+	return vector_style_path(s) and (owner.preview_layer=="" or (not s.layers.is_empty() and s.layers[0]==owner.preview_layer))
+
+func paintable_shape(owner,id:String)->Shape:
+	if not is_instance_valid(owner) or id=="":return null
+	var shapes=owner.document.get("shapes",[])
+	var paths=shapes.filter(func(s):return s.svg_id==id)
+	if paths.size()!=1 or not visible_path_for(owner,paths[0]):return null
+	var s:Shape=paths[0]
+	if s.compound_owner!="" and s.compound_owner!=s.svg_id:
+		paths=shapes.filter(func(p):return p.svg_id==s.compound_owner)
+		if paths.size()!=1 or not visible_path_for(owner,paths[0]):return null
+		s=paths[0]
+		if s.compound_owner!="" and s.compound_owner!=s.svg_id:return null
+	return s
+
+func paint_target_for(owner,id:String)->Shape:
+	var s=paintable_shape(owner,id)
+	if s and editing_line_key():return key_sample(owner,s)
+	return s
+
 func style_target():
 	var n=style_owner()
-	if creating() or not is_instance_valid(n):return null
-	if enabled.button_pressed and n==target and _shape():return _shape()
-	if enabled.button_pressed and n==target and active=="":return null
+	if creating() or not is_instance_valid(n) or selected_path_count()>1:return null
+	if enabled.button_pressed and n==target:
+		return paint_target_for(n,active)
 	var shapes=n.document.get("shapes",[])
+	if selected_path_count()>0:
+		var rows=host.picking.selected_paths()
+		if rows.size()!=1 or rows[0].art!=n:return null
+		return paint_target_for(n,rows[0].id)
 	if host.nodes.art==n and host.nodes.toggle.button_pressed and host.nodes.active>=0 and host.nodes.active<shapes.size():
-		var s=shapes[host.nodes.active]
-		if editing_line_key():return key_sample(n,s)
-		if s.compound_owner!="" and s.compound_owner!=s.svg_id:
-			for parent in shapes:
-				if parent.svg_id==s.compound_owner:return parent
-		return s if s.curve else null
-	var curves=shapes.filter(func(s):return s.curve and s.png.is_empty() and (s.compound_owner=="" or s.compound_owner==s.svg_id))
-	if curves.size()==1:return curves[0]
-	if n==path_owner and path_id!="":
-		for s in curves:
-			if s.svg_id==path_id:return s
-	return null
+		return paint_target_for(n,shapes[host.nodes.active].svg_id)
+	# If the remembered target became unavailable, do not silently recolor a
+	# different visible path merely because it is now the sole candidate.
+	if n==path_owner and path_id!="":return paint_target_for(n,path_id)
+	var curves=shapes.filter(func(s):return visible_path_for(n,s) and (s.compound_owner=="" or s.compound_owner==s.svg_id))
+	return paint_target_for(n,curves[0].svg_id) if curves.size()==1 else null
+
+func contour_caption(s)->String:
+	return s.contour_name if s.contour_name!="" else s.svg_id
+
+func creation_caption()->String:
+	var layers=host.workspace.layers
+	if layers.primitive_mode!="":
+		if layers.primitive_append:
+			var owner=layers.primitive_target
+			var label=L10n.pair("Новый штрих → ","New stroke → ") if layers.primitive_mode=="pencil" else L10n.pair("Новый контур → ","New path → ")
+			return label+(str(owner.name) if is_instance_valid(owner) else L10n.pair("Выберите слой","Choose a layer"))
+		var parent=layers.primitive_parent
+		return L10n.pair("Новый слой → ","New layer → ")+(str(parent.name) if is_instance_valid(parent) else L10n.pair("Новая Figure","New Figure"))
+	if not is_instance_valid(target):return L10n.pair("Новый слой","New layer")
+	return L10n.pair("Новый контур → ","New path → ")+str(target.name)
 
 func remember(channel, value):
 	if brush[channel] == value: return
@@ -459,18 +525,18 @@ func use_brush(new_path=false):
 	# Start open paths with visible ink, without changing the shared fill-only
 	# brush or overriding a later explicit zero on this path.
 	temporary_ink=[]
-	if new_path and creation_kind in ["","line"]:
+	if new_path and creation_kind in ["","line","outline"]:
 		var settings=EditorInterface.get_editor_settings()
 		if width.value<=0:
 			width.set_value_no_signal(settings.get_project_metadata("atelier_pen","last_width",4.0))
 		if stroke.color.a<=0:
 			stroke.color.a=settings.get_project_metadata("atelier_pen","last_stroke_alpha",1.0)
-		if creation_kind=="line":fill.color.a=0
+		if creation_kind in ["line","outline"]:fill.color.a=0
 		elif brush[1].a==0 or brush[2]==0:temporary_ink=[stroke.color,width.value]
 	prior_fill_alpha = fill.color.a if fill.color.a > 0 else 1.0
 	prior_stroke_alpha = stroke.color.a if stroke.color.a > 0 else 1.0
 	fill_switch.set_pressed_no_signal(fill.color.a > 0)
-	stroke_switch.set_pressed_no_signal(stroke.color.a > 0)
+	stroke_switch.set_pressed_no_signal(stroke.color.a > 0 and width.value > 0)
 	fill_hex.sync_color()
 	stroke_hex.sync_color()
 
@@ -484,7 +550,7 @@ func load_style(s):
 	prior_fill_alpha=clampf(float(s.get_meta("_atelier_fill_alpha",s.fill.a if s.fill.a>0 else 1.0)),0.01,1.0)
 	prior_stroke_alpha=clampf(float(s.get_meta("_atelier_stroke_alpha",s.stroke.a if s.stroke.a>0 else 1.0)),0.01,1.0)
 	fill_switch.set_pressed_no_signal(fill.color.a>0)
-	stroke_switch.set_pressed_no_signal(stroke.color.a>0)
+	stroke_switch.set_pressed_no_signal(stroke.color.a>0 and width.value>0)
 	style_busy=false
 
 func style_sync():
@@ -495,24 +561,38 @@ func style_sync():
 	var drawing=w.enabled.button_pressed and (host.edit_screen.active or host.menu.visible) and host.rig.mode.selected==host.rig.OFF and not w.key_held() and not host.keys.editing() and not host.warp_tool.active and not host.weights.editing() and not host.influences.editing() and not host.patch_tool.editing() and not host.surface.active() and w.layers.pose_lock_reason().is_empty()
 	style_row.visible=drawing
 	if not drawing:return
+	primitive_destination.visible=w.layers.primitive_mode in ["pencil","rectangle","ellipse"]
+	if primitive_destination.visible:
+		primitive_destination.set_item_disabled(1,w.layers.primitive_candidate()==null)
+		primitive_destination.select(int(w.layers.primitive_append))
+		primitive_destination.disabled=host.edit_screen.gesture_active()
+		primitive_destination.tooltip_text=creation_caption()+"\n"+L10n.pair("Куда добавить следующий контур.","Where to place the next path.")
 	var owner=style_owner()
 	if owner!=path_owner:
 		path_owner=owner
 		path_id=""
 	var choices=[]
+	var choice_labels=[]
 	if is_instance_valid(owner) and not creating() and not enabled.button_pressed and not host.nodes.toggle.button_pressed:
 		for item in owner.document.get("shapes",[]):
-			if item.curve and item.png.is_empty() and item.compound_owner in ["",item.svg_id]:choices.append(item.svg_id)
+			if visible_path_for(owner,item) and item.compound_owner in ["",item.svg_id]:
+				choices.append(item.svg_id)
+				var label=contour_caption(item)
+				choice_labels.append(label+(" · "+item.svg_id if label!=item.svg_id else ""))
 	style_path.visible=choices.size()>1
-	if style_path.visible and style_path.get_meta("choices",[])!=choices:
-		style_path.set_meta("choices",choices)
+	if style_path.visible and style_path.get_meta("choices",[])!=[choices,choice_labels]:
+		style_path.set_meta("choices",[choices,choice_labels])
 		style_path.clear()
 		style_path.add_item(L10n.pair("Выбор пути","Choose path"))
 		style_path.set_item_metadata(0,"")
-		for id in choices:
-			style_path.add_item(id)
-			style_path.set_item_metadata(style_path.item_count-1,id)
-	if style_path.visible:style_path.select(choices.find(path_id)+1)
+		for i in choices.size():
+			style_path.add_item(choice_labels[i])
+			style_path.set_item_metadata(style_path.item_count-1,choices[i])
+	if style_path.visible:
+		var explicit=host.picking.path_primary() if selected_path_count()==1 else {}
+		var address=explicit.get("id",path_id)
+		var paintable=paintable_shape(owner,address) if address!="" else null
+		style_path.select(choices.find(paintable.svg_id if paintable else address)+1)
 	var s=style_target()
 	if preview and (owner!=preview.owner or s!=preview.source):finish_preview(false)
 	var signature=[owner,s.svg_id,s.fill,s.stroke,s.width] if s else [owner,creation_kind,w.layers.primitive_mode,host.edit_screen.color_tools.active=="bucket"]
@@ -523,22 +603,30 @@ func style_sync():
 		elif w.layers.primitive_mode!="":use_brush(w.layers.primitive_mode=="pencil")
 		else:
 			fill_switch.set_pressed_no_signal(fill.color.a>0)
-			stroke_switch.set_pressed_no_signal(stroke.color.a>0)
+			stroke_switch.set_pressed_no_signal(stroke.color.a>0 and width.value>0)
+	var path_count=selected_path_count()
 	var mixed=EditorInterface.get_selection().get_selected_nodes().size()>1
-	var reason=""
-	if mixed:reason=L10n.pair("Выберите один слой","Select one layer")
-	elif owner and (SceneLink.root(owner,EditorInterface.get_edited_scene_root()) or (owner.symbol and not owner.symbol_master)):reason=L10n.pair("Откройте оригинал","Edit the original")
-	elif host.workspace.layers.protected(owner):reason=L10n.pair("Слой закрыт","Layer locked")
-	elif not s and not creating():reason=L10n.pair("Выберите путь","Choose a path")
-	var protected=reason!=""
-	style_title.text=reason if protected else (str(owner.name) if s else L10n.t("Новый контур"))
-	if not protected and s and editing_line_key():style_title.text="◆ "+style_title.text
-	style_title.tooltip_text=reason if protected else (str(owner.name)+" / "+s.svg_id if s else L10n.pair("Цвета следующего пути","Colors for the next path"))
 	var bucket=host.edit_screen.color_tools.active=="bucket"
+	var reason=""
+	# Bucket uses a separate explicit hit under the pointer; its brush does
+	# not edit the previous selection. Other paint controls require one target.
+	if not bucket:
+		if path_count>1:reason=L10n.pair("Выберите один контур","Select one contour")
+		elif mixed:reason=L10n.pair("Выберите один слой","Select one layer")
+		elif owner and (SceneLink.root(owner,EditorInterface.get_edited_scene_root()) or (owner.symbol and not owner.symbol_master)):reason=L10n.pair("Откройте оригинал","Edit the original")
+		elif host.workspace.layers.protected(owner) or (owner and not host.picking.inside(owner)):reason=L10n.pair("Слой закрыт или вне группы","Layer locked or outside group")
+		elif not s and not creating():reason=L10n.pair("Выберите видимый контур","Choose a visible contour")
+	var protected=reason!=""
+	var caption=str(owner.name)+" / "+contour_caption(s) if s else creation_caption()
+	style_title.text=reason if protected else caption
+	if not protected and s and editing_line_key():style_title.text="◆ "+style_title.text
+	style_title.tooltip_text=reason if protected else (str(owner.name)+" / "+s.svg_id if s else caption)
+	if not protected and s and w.layers.primitive_mode in ["rectangle","ellipse"] and w.layers.primitive_drawn:
+		style_title.tooltip_text+="\n"+L10n.pair("Оформление выбранного контура. Следующая фигура использует цвета кисти.","Selected contour paint. The next shape uses the brush colors.")+"\n"+creation_caption()
 	if bucket and not protected:
-		style_title.text=L10n.pair("Заливка","Bucket")
+		style_title.text=L10n.pair("Заливка · под курсором","Bucket · under pointer")
 		style_title.tooltip_text=L10n.pair("Цвет для закрытого контура под курсором","Fill color for the closed path under the pointer")
-	style_path.disabled=mixed or host.workspace.layers.protected(owner) or (owner!=null and owner.symbol!=null and not owner.symbol_master)
+	style_path.disabled=mixed or path_count>1 or host.workspace.layers.protected(owner) or (owner!=null and owner.symbol!=null and not owner.symbol_master)
 	copy_defaults.visible=s!=null
 	copy_defaults.disabled=protected or not s or s.fill_gradient!=null or s.stroke_gradient!=null
 	fill_switch.text=L10n.pair("Тон заливки","Fill tint") if s and s.fill_gradient else L10n.t("Заливка")
@@ -561,7 +649,7 @@ func style_changed(is_fill,c):
 		fill_switch.set_pressed_no_signal(c.a>0)
 		if c.a>0:prior_fill_alpha=c.a
 	else:
-		stroke_switch.set_pressed_no_signal(c.a>0)
+		stroke_switch.set_pressed_no_signal(c.a>0 and width.value>0)
 		if c.a>0:prior_stroke_alpha=c.a
 	if preview:
 		show_preview()
@@ -670,7 +758,9 @@ func apply_sample(is_fill:bool,color:Color)->String:
 
 func _save_style(s,next)->String:
 	var owner=style_owner()
-	if not is_instance_valid(owner):return L10n.t("Рисунок защищён или скрыт.")
+	if not is_instance_valid(owner) or host.workspace.layers.protected(owner) or not host.picking.inside(owner):return L10n.t("Рисунок защищён или скрыт.")
+	if selected_path_count()>1:return L10n.pair("Выберите один контур","Select one contour")
+	if not creating() and style_target()!=s:return L10n.pair("Выбор контура изменился.","The selected path changed.")
 	var error=""
 	if editing_line_key():
 		if s!=style_target() or style_key.get("paint")!=s:return L10n.pair("Выбор ключа изменился.","The selected key changed.")
@@ -678,8 +768,8 @@ func _save_style(s,next)->String:
 		host.line_style.refresh()
 		host.line_style.feedback(error)
 		host.redraw_atelier()
-	elif not owner.document.get("shapes",[]).has(s):
-		return L10n.pair("Выбор контура изменился.","The selected path changed.")
+	elif not owner.document.get("shapes",[]).has(s) or paintable_shape(owner,s.svg_id)!=s:
+		return L10n.pair("Выбор или видимость контура изменились.","The selected path or its visibility changed.")
 	else:
 		error=preload("topology.gd").new().commit(host,owner,next,L10n.t("Оформление контура"))
 		# A swatch, gradient stop or width edit replaces the Shape but keeps its ID.

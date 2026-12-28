@@ -55,12 +55,15 @@ func refresh():
 	panels=survivors
 
 func context(art):
-	var c={"reason":L10n.t("Выберите рисунок в Edit."),"token":[],"shape":null,"point":-1,"values":[],"effects":false}
+	var c={"reason":L10n.t("Выберите рисунок в Edit."),"style_reason":"","token":[],"shape":null,"point":-1,"values":[],"effects":false}
 	if not alive or not is_instance_valid(art) or not host.edit_screen.active:return c
 	var scene=EditorInterface.get_edited_scene_root()
 	var selected=EditorInterface.get_selection().get_selected_nodes()
 	if selected.size()!=1 or selected[0]!=art or EditorInterface.get_inspector().get_edited_object()!=art or not host.picking.valid(art):
 		c.reason=L10n.t("Выберите один рисунок. Закреплённый инспектор не меняет другой объект.")
+		return c
+	if host.pen.selected_path_count()>1:
+		c.reason=L10n.pair("Выберите один контур для правки свойств.","Select one contour to edit its properties.")
 		return c
 	c.effects=true
 	var w=host.workspace
@@ -69,13 +72,18 @@ func context(art):
 	if host.edit_screen.mode=="nodes" and n.art==art and n.toggle.button_pressed:
 		var shapes=art.document.get("shapes",[])
 		if n.active>=0 and n.active<shapes.size():shape=shapes[n.active]
+		if host.pen.selected_path_count()==1:
+			var row=host.picking.path_primary()
+			if row.get("art")!=art or not shape or row.get("id","")!=shape.svg_id:
+				c.reason=L10n.pair("Выбор контура изменился. Выберите его заново.","Path selection changed. Select it again.")
+				return c
 	elif host.edit_screen.mode in ["pick","rectangle","ellipse","frame","lasso","marquee"]:
 		shape=host.pen.style_target()
 	else:
 		c.reason=L10n.t("Для редактирования основы выберите Выбор или Узлы.")
 		return c
-	if shape==null or shape.curve==null or not shape.png.is_empty():
-		c.reason=L10n.t("Выберите конкретную кривую в режиме Узлы.")
+	if not host.pen.vector_style_path(shape):
+		c.reason=L10n.pair("Выберите видимую кривую.","Choose a visible curve.")
 		return c
 	var occurrences=0
 	for s in art.document.get("shapes",[]):
@@ -106,8 +114,10 @@ func context(art):
 	if index>=0:
 		c.values.append_array([shape.curve.get_point_position(index),shape.curve.get_point_in(Contour.incoming_index(shape,index)),shape.curve.get_point_out(index)])
 	c.reason=""
+	if shape.compound_owner!="" and shape.compound_owner!=shape.svg_id:
+		c.style_reason=L10n.pair("Оформление принадлежит внешнему контуру ","Paint belongs to the enclosing path ")+shape.compound_owner+L10n.pair(". Выберите его.",". Select that path.")
 	if n.in_pose():c.reason=L10n.t("В позе правьте узлы и ручки на холсте.")
-	elif w.layers.protected(art) or not host.picking.allowed(art):c.reason=L10n.t("Рисунок скрыт или защищён.")
+	elif w.layers.protected(art) or not host.picking.allowed(art) or not host.picking.inside(art):c.reason=L10n.t("Рисунок скрыт или защищён.")
 	elif art.symbol and not art.symbol_master:c.reason=L10n.t("Откройте оригинал или отвяжите экземпляр.")
 	elif not w.layers.pose_lock_reason().is_empty():c.reason=w.layers.pose_lock_reason()
 	elif host.group_keys.active or w.key_held() or host.keys.editing() or host.rig.has_preview() or host.edit_screen.motion_visible():c.reason=L10n.t("Сначала завершите предпросмотр или ключ.")
@@ -118,6 +128,7 @@ func context(art):
 func commit(art,expected,values,kind):
 	var c=context(art)
 	if c.reason!="":return c.reason
+	if kind!="point" and c.style_reason!="":return c.style_reason
 	if c.token!=expected.token or c.values!=expected.values or c.shape!=expected.shape:
 		return L10n.t("Выбор или данные изменились. Проверьте новые значения.")
 	if not host.workspace.layers.guard("nodes" if kind=="point" else "fill"):return L10n.t("Правка основы заблокирована.")
@@ -140,8 +151,8 @@ func commit(art,expected,values,kind):
 		if not is_finite(width) or width<0 or width>256:return L10n.t("Недопустимая ширина.")
 		if not next.closed:fill=next.fill
 		if [fill,stroke,width]==c.values.slice(0,3):return ""
-		if fill.a==0:next.set_meta("_atelier_fill_alpha",clampf(float(next.get_meta("_atelier_fill_alpha",next.fill.a)),0.01,1.0))
-		if stroke.a==0:next.set_meta("_atelier_stroke_alpha",clampf(float(next.get_meta("_atelier_stroke_alpha",next.stroke.a)),0.01,1.0))
+		if fill.a==0:next.set_meta("_atelier_fill_alpha",clampf(next.fill.a if next.fill.a>0 else float(next.get_meta("_atelier_fill_alpha",1.0)),0.01,1.0))
+		if stroke.a==0:next.set_meta("_atelier_stroke_alpha",clampf(next.stroke.a if next.stroke.a>0 else float(next.get_meta("_atelier_stroke_alpha",1.0)),0.01,1.0))
 		next.fill=fill
 		next.stroke=stroke
 		next.width=width

@@ -44,6 +44,17 @@ static func check(h):
 	c.zoom_at(c.size*0.5,1.15)
 	var doc=M.source_state(owner)
 	var initial=M.art_state(owner)
+	# An individual contour must never implicitly receive a shared whole-layer cage.
+	h.focus(silk)
+	h.picking.select_shape([silk,0])
+	assert(h.picking.path_intent() and h.picking.selected_paths().size()==1)
+	var before_scope=h.get_undo_redo().get_history_undo_redo(h.get_undo_redo().get_object_history_id(root)).get_version()
+	assert(h.workspace.path_scope_reason("warp")!="" and h.workspace.path_scope_reason("weights")!="" and h.workspace.path_scope_reason("bind")!="")
+	w.choose("warp")
+	assert(not silk.warp and not h.warp_tool.active and h.picking.path_intent())
+	assert(h.get_undo_redo().get_history_undo_redo(h.get_undo_redo().get_object_history_id(root)).get_version()==before_scope)
+	h.picking.select_nodes([])
+	print("PASS Edit12: selected contour does not silently broaden to whole-layer Warp/Mesh/bone binding")
 	# Choose two actual groups through Edit clicks, not native tree rows.
 	w.targets.select(4)
 	w.targets.item_selected.emit(4)

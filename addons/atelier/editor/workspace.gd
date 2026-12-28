@@ -355,7 +355,26 @@ func stop():
 	host.rig.select(host.rig.OFF)
 	host.update_overlays()
 
-func run(id):
+# Scope belongs to selection, never to the button that happens to invoke it.
+# The shared whole-Art tools cannot silently expand a contour selection.
+# Existing Effects cards may explicitly enter their already assigned cage.
+func path_scope_reason(id,existing_warp=false)->String:
+	if not host.edit_screen.active or not host.picking.path_intent():return ""
+	if id not in ["warp","weights","bind"]:return ""
+	if id=="warp" and existing_warp:
+		var members=host.warp_tool.drawings()
+		if not members.is_empty():
+			var cage=members[0].warp
+			var anchor=members[0].warp_space
+			if cage and is_instance_valid(anchor) and anchor.is_inside_tree() and members.all(func(a):return a.warp==cage and a.warp_space==anchor):
+				return ""
+	return L10n.pair("Этот инструмент действует на целые слои. Выберите слой или группу, а не отдельный контур.","This tool affects whole layers. Select a layer or group, not an individual path.")
+
+func run(id,existing_warp=false):
+	var scope_reason=path_scope_reason(id,existing_warp)
+	if scope_reason!="":
+		layers.status.text=scope_reason
+		return
 	# A deliberate navigation from a motion panel is a return to the
 	# undriven source before opening the next existing panel.
 	if host.edit_screen.active and host.edit_screen.motion_visible() and id in ["motors","clips","keys","pick","select","marquee","lasso"]:
@@ -393,6 +412,7 @@ func run(id):
 	stop()
 	match id:
 		"select":
+			host.picking.clear_path_targets()
 			host.picking.outside()
 			if pages.is_visible_in_tree():host.hide_bottom_panel()
 		"pick","lasso","marquee":
