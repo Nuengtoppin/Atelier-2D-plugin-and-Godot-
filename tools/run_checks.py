@@ -95,7 +95,11 @@ def run_suites(opt, work, out, env):
     # Preserve the manifest order even when requesting only the last stage.
     selected={name for name,*_ in manifest if re.search(opt.filter,name)}
     if opt.play_willow:selected.update(['LiveInk','LiveReopen'])
-    for child,parent in [('Q09Actors','Q09Reopen'),('Q09Reopen','Q09Wave'),
+    if not selected:
+        raise ValueError(f"No suite matches {opt.filter!r}")
+    for child,parent in [('WarpLinksB2','RevisionEffectsRig'),('BezierWarpRuntime','BezierWarp'),
+                         ('TemperatureB2Runtime','TemperatureB2'),('MeshRuntime','Mesh'),('MeshAnchorRuntime','MeshAnchor'),
+                         ('Q09Actors','Q09Reopen'),('Q09Reopen','Q09Wave'),
                          ('Q02Reopen','Q02'),('Q02Runtime','Q02'),('Q05Reopen','Q05'),('Q05Runtime','Q05'),
                          ('Q07Reopen','Q07Ribbon'),('Q07Runtime','Q07Ribbon'),
                          ('Q12Reopen','Q12Document'),('Q12Runtime','Q12Document'),('Q12LibraryReopen','Q12Library'),

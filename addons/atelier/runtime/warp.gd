@@ -79,13 +79,40 @@ func map(p):
 # Adapted from Release01/folder.gd. Split on both axes and every triangle
 # diagonal before mapping. Opposite traversals use the same material edges.
 const Heat=preload("line_heat.gd")
-# Cache only the material subdivision of a repeated contour. Grid deltas,
-# gain and vertex positions remain live. Paths with marks, masks or a legacy
-# grid always use the general path below. The single entry is scene-local.
-var last_input:=PackedVector2Array()
-var last_bounds:=Rect2()
-var last_cells:=Vector2i()
-var split:=PackedVector2Array()
+# A shared Warp visits several paths per frame. Cache only the exact
+# subdivision in grid space. Gain, posed vertices, and the inverse transform
+# stay live. Marked, masked and legacy paths always take the full route.
+const MAX_SPLITS := 64
+const MAX_SPLIT_POINTS := 65536
+var _subdivisions: Dictionary[PackedVector2Array, PackedVector2Array] = {}
+var _stored_points := 0
+var last_input := PackedVector2Array()
+var last_bounds := Rect2()
+var last_cells := Vector2i()
+var split := PackedVector2Array()
+
+func _select_split(world: PackedVector2Array) -> bool:
+	if field.cells != last_cells or field.bounds != last_bounds:
+		_subdivisions.clear()
+		_stored_points = 0
+		last_cells = field.cells
+		last_bounds = field.bounds
+	last_input = world
+	# Never clear a shared packed array in place. It may still belong to a
+	# different contour on this same resource.
+	split = _subdivisions.get(world, PackedVector2Array())
+	return not split.is_empty()
+
+func _remember_split():
+	var cost := last_input.size() + split.size()
+	if cost > MAX_SPLIT_POINTS:
+		return
+	while _subdivisions.size() >= MAX_SPLITS or _stored_points + cost > MAX_SPLIT_POINTS:
+		var oldest: PackedVector2Array = _subdivisions.keys().front()
+		_stored_points -= oldest.size() + _subdivisions[oldest].size()
+		_subdivisions.erase(oldest)
+	_subdivisions[last_input] = split
+	_stored_points += cost
 
 func mapped_split(gain:float)->PackedVector2Array:
 	var out:=PackedVector2Array()
@@ -106,13 +133,8 @@ func deform(path,marks,xf:Transform2D,mask={},gain=1.0):
 	if not active or path.size()<2 or absf(xf.determinant())<0.000001:return path
 	var world:PackedVector2Array=xf*path
 	var cacheable=marks==null and not mask and grid.get("smooth",false) and not limited and world.size()<=4096
-	if cacheable:
-		if world==last_input and field.cells==last_cells and field.bounds==last_bounds and not split.is_empty():
-			return xf.affine_inverse()*mapped_split(gain)
-		last_input=world
-		last_cells=field.cells
-		last_bounds=field.bounds
-		split.clear()
+	if cacheable and _select_split(world):
+		return xf.affine_inverse() * mapped_split(gain)
 	var out=PackedVector2Array()
 	var ids=[]
 	var keep=marks!=null and marks.size()==path.size()
@@ -129,13 +151,20 @@ func deform(path,marks,xf:Transform2D,mask={},gain=1.0):
 		cuts.sort()
 		for t in cuts:
 			var p=world[i-1].lerp(world[i],t)
-			if cacheable:split.append(p)
+			if cacheable:
+				if split.size() + world.size() + 1 >= MAX_SPLIT_POINTS:
+					cacheable = false
+					split = PackedVector2Array()
+				else:
+					split.append(p)
 			var q=map(p)
 			if gain!=1.0 or mask:q=p.lerp(q,gain*(Heat.weight(mask,lerpf(marks[i-1],marks[i],t)) if mask and keep else 1.0))
 			if not out.is_empty() and out[-1].distance_squared_to(q)<0.00000001:continue
 			out.append(q)
 			if keep:ids.append(lerpf(marks[i-1],marks[i],t))
-	if cacheable:split.append(world[-1])
+	if cacheable:
+		split.append(world[-1])
+		_remember_split()
 	var last=map(world[-1])
 	if gain!=1.0 or mask:last=world[-1].lerp(last,gain*(Heat.weight(mask,marks[-1]) if mask and keep else 1.0))
 	if out.size()>1 and out[-1].distance_squared_to(last)<0.00000001:
