@@ -34,6 +34,16 @@ def disposable(work):
     return work
 
 
+def comparison_paths(changes):
+    paths = {Path(p.decode()) for p in changes.split(b"\0") if p}
+    # This notice lists the bundled glyphs. It is not a scene input. Retain
+    # the current MIT notice in the disposable project for both revisions.
+    paths.discard(Path("addons/atelier/editor/TABLER-LICENSE.txt"))
+    if any(not p.name.endswith((".gd", ".gd.uid")) for p in paths):
+        raise ValueError("The reference must use the same scenes, resources, inputs and project settings")
+    return paths
+
+
 @contextmanager
 def historical_sources(work, commit):
     """Use one temporary project and the same harness for both revisions."""
@@ -47,9 +57,7 @@ def historical_sources(work, commit):
     reference = git("rev-parse", "--verify", commit + "^{commit}").decode().strip()
     changes = git("diff", "--no-renames", "--name-only", "-z", reference, "--",
                   "addons/atelier", "examples", "project.godot", "Workshop.tscn", "samples")
-    paths = {Path(p.decode()) for p in changes.split(b"\0") if p}
-    if any(not p.name.endswith((".gd", ".gd.uid")) for p in paths):
-        raise ValueError("The reference must use the same scenes, resources, inputs and project settings")
+    paths = comparison_paths(changes)
     paths.update(Path("addons/atelier") / path for path in PROBES)
     originals = {}
     try:
@@ -141,7 +149,7 @@ def compare_frames(before, current, expected):
     print(f"{current.name}: {expected} matching frames", flush=True)
 
 
-def profile(work, out, env, godot, position, editor=False, window_input=False, frames=False):
+def profile(work, out, env, godot, position, editor=False, window_input=False, frames=False, fixed_canvas=False):
     args = [godot, "--path", str(work), "--rendering-method", "gl_compatibility", "--windowed",
             "--single-window", "--position", position, "--resolution", "1920x1080",
             "--disable-vsync", "--audio-driver", "Dummy", "--language", "en", "--quit-after", "2600"]
@@ -151,6 +159,8 @@ def profile(work, out, env, godot, position, editor=False, window_input=False, f
         args += ["--editor", "res://examples/Willow/Studio.tscn", "--", "--atelier-profile-check", f"--atelier-test-position={position}"]
         if window_input:
             args.append("--window-input")
+        if fixed_canvas:
+            args.append("--fixed-canvas")
     else:
         args += ["--fixed-fps", "60", "--script", "res://tests/godot/profile_runtime.gd"]
     name = "editor" if editor else "runtime"
@@ -176,7 +186,7 @@ def profile(work, out, env, godot, position, editor=False, window_input=False, f
         raise RuntimeError(f"Check {log}")
 
 
-def collect(work, out, env, godot, position, window_input, frames=False):
+def collect(work, out, env, godot, position, window_input, frames=False, fixed_canvas=False):
     if not frames:
         instrument(work)
     log = out / ("import-frames.log" if frames else "import.log")
@@ -188,7 +198,8 @@ def collect(work, out, env, godot, position, window_input, frames=False):
     if errors.search(log.read_text(encoding="utf-8", errors="replace")):
         raise RuntimeError(f"Check {log}")
     profile(work, out, env, godot, position, frames=frames)
-    profile(work, out, env, godot, position, editor=True, window_input=window_input, frames=frames)
+    profile(work, out, env, godot, position, editor=True, window_input=window_input, frames=frames,
+            fixed_canvas=fixed_canvas)
 
 
 def conditions(path):
@@ -196,21 +207,49 @@ def conditions(path):
     return [s for s in lines if s.startswith(("Godot Engine ", "OpenGL API ", "DEVICE ", "SCENE ", "MESH "))]
 
 
-def compare(work, out, env, godot, position, window_input, against, frames):
+@contextmanager
+def profile_scan(work):
+    """Skip unrelated suite scripts during the editor's filesystem scan.
+
+    A test for a new tool can preload a script missing in the reference.
+    Both revisions run the same explicit profiles by path. Keep the add-on
+    and all scene inputs in the normal scan and restore the runner on exit.
+    """
+    work = disposable(work)
+    tests = work / "tests"
+    if tests.resolve() != tests or not tests.is_dir():
+        raise ValueError("Expected the disposable test directory")
+    marker = tests / ".gdignore"
+    if marker.exists():
+        yield
+        return
+    marker.touch(exist_ok=False)
+    try:
+        yield
+    finally:
+        marker.unlink()
+
+
+def compare(work, out, env, godot, position, window_input, against, frames, fixed_canvas=False):
+    with profile_scan(work):
+        _compare(work, out, env, godot, position, window_input, against, frames, fixed_canvas)
+
+
+def _compare(work, out, env, godot, position, window_input, against, frames, fixed_canvas):
     before = out / "before"
     before.mkdir()
     with historical_sources(work, against) as reference:
         print("Profiling reference", reference, flush=True)
         (before / "commit.txt").write_text(reference + "\n", encoding="ascii")
         if frames:
-            collect(work, before, env, godot, position, window_input, frames=True)
-        collect(work, before, env, godot, position, window_input)
+            collect(work, before, env, godot, position, window_input, frames=True, fixed_canvas=fixed_canvas)
+        collect(work, before, env, godot, position, window_input, fixed_canvas=fixed_canvas)
     print("Profiling current sources", flush=True)
     if frames:
-        collect(work, out, env, godot, position, window_input, frames=True)
+        collect(work, out, env, godot, position, window_input, frames=True, fixed_canvas=fixed_canvas)
         for name, count in (("runtime-frames.log", 84), ("editor-frames.log", 42)):
             compare_frames(before / name, out / name, count)
-    collect(work, out, env, godot, position, window_input)
+    collect(work, out, env, godot, position, window_input, fixed_canvas=fixed_canvas)
     for name in ("runtime.log", "editor.log"):
         if conditions(before / name) != conditions(out / name):
             raise RuntimeError(f"Different benchmark conditions in {name}")
@@ -222,6 +261,8 @@ def main():
     parser.add_argument("--godot", default="godot")
     parser.add_argument("--position", default="0,0")
     parser.add_argument("--window-input", action="store_true", help="send editor events through Input instead of Control")
+    parser.add_argument("--fixed-canvas", action="store_true",
+                        help="pin the Edit canvas to 1152x640, rulers off, in both 1920x1080 windows")
     parser.add_argument("--against", help="trusted local commit hash with identical scenes and compatible APIs")
     parser.add_argument("--compare-frames", action="store_true", help="compare uninstrumented GPU frames with --against")
     opt = parser.parse_args()
@@ -232,9 +273,10 @@ def main():
     out = opt.out.resolve()
     work, env = prepare_project(out)
     if opt.against:
-        compare(work, out, env, opt.godot, opt.position, opt.window_input, opt.against, opt.compare_frames)
+        compare(work, out, env, opt.godot, opt.position, opt.window_input, opt.against, opt.compare_frames,
+                fixed_canvas=opt.fixed_canvas)
     else:
-        collect(work, out, env, opt.godot, opt.position, opt.window_input)
+        collect(work, out, env, opt.godot, opt.position, opt.window_input, fixed_canvas=opt.fixed_canvas)
 
 
 if __name__ == "__main__":

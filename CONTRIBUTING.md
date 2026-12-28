@@ -58,9 +58,13 @@ python -B tools/run_checks.py --godot godot --gpu --language ru --out ../qa-rend
 
 Use [profile_matrix.py](tools/profile_matrix.py) with a real display. It adds probes only in its disposable project. `--window-input` includes window dispatch. Omit it for direct Control timing. For a paired comparison, add `--against` with a **trusted local commit hash** that has the same scenes, resources and APIs. It reads that code from Git, uses the current test harness for both sides, restores the temporary scripts and runs the current sources. It never switches branches.
 
+During a comparison, the runner uses the project's normal `tests/.gdignore` convention for both revisions. Only the requested profiles and their dependencies load by explicit path. This keeps unrelated modern tests from depending on tools absent from an older revision. The marker is restored on exit. Run the full suites separately. The comparison accepts changed add-on scripts, script UIDs and the Tabler glyph license notice. A changed input scene, resource or project file stops the run.
+
 ```sh
 python -B tools/profile_matrix.py --godot godot --out ../qa-profile --window-input
 ```
+
+When toolbar layouts differ, use `--fixed-canvas` on the same display backend at 100% editor scale. It allocates a 1152 × 640 region at (416, 215) inside the 1920 × 1080 editor, turns off rulers and checks the rectangle during every drag. The original Edit canvas receives the events. The task fails if either layout cannot accommodate that region. Omit the option for everyday performance at the default layout. Keep the two kinds of timing separate.
 
 With a compatible local reference, append `--against <commit> --compare-frames` to the profile command. This adds separate, uninstrumented processes for 84 runtime image and geometry pairs and 42 cropped editor images. The command fails on missing, duplicate or different frame records. Only compare exact pixels on the same display backend, layout and driver. Changes to intentionally revised artwork need a different test.
 

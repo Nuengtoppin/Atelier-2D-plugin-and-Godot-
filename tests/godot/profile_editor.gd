@@ -25,6 +25,37 @@ static func button(canvas: Control, at: Vector2, pressed: bool):
 	event.pressed = pressed
 	send(canvas, event)
 
+# Compare different toolbar layouts at the same physical drawing bounds.
+# The editor still routes input to its original canvas. This spacer and
+# the ruler setting exist only in the opt-in profiling process.
+const FIXED_AREA := Rect2(416, 215, 1152, 640)
+
+
+static func install_spacer(canvas) -> MarginContainer:
+	var body: Container = canvas.get_parent()
+	var spacer := MarginContainer.new()
+	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_child(spacer)
+	body.move_child(spacer, canvas.get_index())
+	canvas.reparent(spacer, false)
+	canvas.custom_minimum_size = FIXED_AREA.size
+	canvas.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	canvas.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	canvas.guides.rulers = false
+	return spacer
+
+
+static func align_canvas(spacer: MarginContainer, canvas: Control):
+	assert(spacer.get_global_rect().encloses(FIXED_AREA), str(spacer.get_global_rect()))
+	var offset := FIXED_AREA.position - spacer.global_position
+	spacer.add_theme_constant_override("margin_left", roundi(offset.x))
+	spacer.add_theme_constant_override("margin_top", roundi(offset.y))
+	await UI.frames(canvas.get_tree(), 5)
+	assert(canvas.get_global_rect() == FIXED_AREA, str(canvas.get_global_rect()))
+
+
 static func check(host):
 	var tree = host.get_tree()
 	for i in 300:
@@ -44,6 +75,12 @@ static func check(host):
 	assert(host.rig.root == figure)
 	screen.choose("pen")
 	await UI.frames(tree, 8)
+	var spacer: MarginContainer
+	if "--fixed-canvas" in OS.get_cmdline_user_args():
+		spacer = install_spacer(canvas)
+		await UI.frames(tree, 6)
+		await align_canvas(spacer, canvas)
+		print("SCENE Fixed Edit region ", FIXED_AREA, " rulers=false")
 	var art = host.chosen
 	assert(art and host.pen.target == art and art.figure == figure)
 	if "--window-input" not in OS.get_cmdline_user_args():
@@ -70,6 +107,8 @@ static func check(host):
 		host.nodes.sync_document()
 		screen.refresh()
 		await UI.frames(tree, 12)
+		if spacer:
+			await align_canvas(spacer, canvas)
 		for zoom in [1.0, 3.98, 6.96]:
 			canvas.zoom = zoom
 			canvas.offset = Vector2(250, 220) - (art.global_transform * shape.matrix * shape.curve.get_point_position(1)) * zoom
@@ -85,6 +124,8 @@ static func check(host):
 
 	screen.choose("joint")
 	await UI.frames(tree, 8)
+	if spacer:
+		await align_canvas(spacer, canvas)
 	var rig = host.rig
 	var bone = rig.bones()[-1]
 	var original = rig.end(bone)
@@ -116,6 +157,7 @@ static func drag_series(canvas, view: RID, test: String, point: Vector2, zoom: f
 	assert(active.call())
 	var rows := []
 	var last = point
+	var fixed := "--fixed-canvas" in OS.get_cmdline_user_args()
 	var compare := Meter.comparing_frames()
 	for i in (28 if compare else 120):
 		var pos = point + Vector2(sin(i * 0.13) * 35, cos(i * 0.13) * 20)
@@ -147,6 +189,7 @@ static func drag_series(canvas, view: RID, test: String, point: Vector2, zoom: f
 		elif i >= 20:
 			rows.append(Meter.sample(view, Time.get_ticks_usec() - start))
 		assert(active.call(), str([i, test, zoom, canvas.held, canvas.has_focus(), canvas.screen.mode]))
+		assert(not fixed or canvas.get_global_rect() == FIXED_AREA)
 		if i % 10 == 8:
 			assert(is_equal_approx(canvas.zoom, minf(8.0, zoom * 1.15) / 1.15))
 		elif i % 10 == 3:

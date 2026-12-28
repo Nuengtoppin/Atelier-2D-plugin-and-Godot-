@@ -124,6 +124,34 @@ class RunnerTest(unittest.TestCase):
                 if name.endswith("/edit_canvas.gd"):
                     self.assertIn("ink_geometry_us=ink_mid-ink_start", measure_ink.instrument_canvas(original))
 
+    def test_comparison_scan_restores_temporary_ignore_on_error_and_preserves_existing_marker(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp).resolve()
+            (work / "tests").mkdir()
+            marker = work / "tests/.gdignore"
+            with self.assertRaisesRegex(RuntimeError, "profile failed"):
+                with profile_matrix.profile_scan(work):
+                    self.assertTrue(marker.exists())
+                    raise RuntimeError("profile failed")
+            self.assertFalse(marker.exists())
+            marker.write_bytes(b"existing")
+            with profile_matrix.profile_scan(work):
+                self.assertEqual(marker.read_bytes(), b"existing")
+            self.assertEqual(marker.read_bytes(), b"existing")
+        with self.assertRaises(ValueError):
+            with profile_matrix.profile_scan(profile_matrix.base):
+                self.fail("Never run a comparison in the working tree")
+
+    def test_reference_allows_only_the_non_executable_icon_notice_besides_scripts(self):
+        script = b"addons/atelier/editor/keys.gd"
+        notice = b"addons/atelier/editor/TABLER-LICENSE.txt"
+        self.assertEqual(profile_matrix.comparison_paths(script + b"\0" + notice + b"\0"),
+                         {Path(script.decode())})
+        for path in (b"project.godot", b"samples/input.svg", b"examples/Look/Studio.tscn",
+                     b"addons/atelier/runtime/TABLER-LICENSE.txt", b"addons/atelier/editor/settings.txt"):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                profile_matrix.comparison_paths(notice + b"\0" + path)
+
     def test_compare_frames_detects_dropped_duplicate_and_changed_samples(self):
         with tempfile.TemporaryDirectory() as output:
             before, after = Path(output) / "before", Path(output) / "after"
