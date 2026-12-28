@@ -177,6 +177,9 @@ static func inspect_paths(h, art, history: UndoRedo):
 	assert(panel and panel.style_apply.disabled and not panel.style_box.visible)
 	assert(h.picking.selected_paths().map(func(row): return row.id) == [original[0][0], original[2][0]])
 	check_summary(w, panel.note.text)
+	assert(w.commands.keys.disabled and not w.unavailable("keys").is_empty())
+	h.workspace.run("keys")
+	assert(w.mode == "pick" and h.picking.selected_paths().size() == 2 and not h.keys.panel.is_visible_in_tree())
 	click(point(h, art, 2, 1))
 	await UI.frames(tree, 10)
 	panel = Inspector.panel(h, art)
@@ -184,6 +187,17 @@ static func inspect_paths(h, art, history: UndoRedo):
 	assert(panel.stroke.color == original[2][3] and h.pen.stroke.color == panel.stroke.color)
 	assert(w.style_slot.visible and history.get_version() == version and paths(art) == original)
 	print("PASS Shift-selected paths show common and mixed paint in the native Inspector, single-path fields return without an edit")
+	await tool(h, "keys")
+	var key = h.keys
+	assert(w.mode == "keys" and key.track.selected == 2 and key.shape == art.document.shapes[2])
+	assert(key.track.is_visible_in_tree() and w.toolbar_view.scroll.is_ancestor_of(key.track))
+	assert(not h.workspace.desk.topic.get_parent().is_visible_in_tree() and w.end_key_button.is_visible_in_tree())
+	await option(h, key.track, 1, w.toolbar_view.scroll)
+	assert(key.shape == art.document.shapes[1] and h.picking.path_primary().id == original[1][0])
+	await UI.click_button(tree, w.end_key_button, w.exit_scroll)
+	assert(h.picking.path_primary().id == original[1][0] and w.mode == "pick")
+	assert(history.get_version() == version and not w.exit_scroll.visible)
+	print("PASS shape key rejects multiple paths, opens the selected third path, keeps explicit second track through exit without Undo")
 
 
 static func edit_nodes(h, art, history: UndoRedo):
@@ -338,7 +352,7 @@ static func shape_key(h, second, history: UndoRedo):
 	await tool(h, "keys")
 	var key = h.keys
 	assert(key.ready() and key.art == second and key.track.item_count == 1)
-	await option(h, key.source, key.source.item_count - 1, h.workspace.bottom_view)
+	await option(h, key.source, key.source.item_count - 1, w.toolbar_view.scroll)
 	assert(key.id == "@manual" and not key.bound())
 	var assign: Button
 	for control in key.panel.find_children("*", "Button", true, false) + w.toolbar_view.row.find_children("*", "Button", true, false):

@@ -217,7 +217,7 @@ Editor 'WindowGestures' '--window-gesture-check' 11 1900 0 'res://Workshop.tscn'
 Editor 'WindowManual' '--window-parameter-check' 3 900 0 'res://examples/Studies/Petals.tscn' $false
 Editor 'WindowBone' '--window-parameter-check' 3 900 0 'res://examples/Studies/Keys.tscn' $false
 Editor 'WindowShared' '--window-parameter-check' 2 900 0 'res://examples/ParameterStudio.tscn' $false
-Editor 'WorkspaceActions' '--workspace-actions-check' 14 2400 0 'res://Workshop.tscn' $false
+Editor 'WorkspaceActions' '--workspace-actions-check' 15 2400 0 'res://Workshop.tscn' $false
 Editor 'WindowArtist' '--atelier-window-artist-check' 9 1700 0 'res://Workshop.tscn' $false
 Editor 'WindowArtistReopen' '--atelier-window-artist-check' 1 800 0 'res://tests/proof/WindowArtist.tscn' $false
 Runtime 'WindowArtistRuntime' 'window_artist_runtime.gd' 2 900

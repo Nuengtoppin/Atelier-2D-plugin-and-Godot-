@@ -54,7 +54,7 @@ func setup(plugin):
 		picker.fit_to_longest_item=false
 		picker.custom_minimum_size.x=170
 		row.add_child(picker)
-	track.item_selected.connect(func(_i):choose())
+	track.item_selected.connect(_track_chosen)
 	source.item_selected.connect(func(_i):choose())
 	title.placeholder_text=L10n.t("Имя параметра")
 	title.custom_minimum_size.x=130
@@ -131,8 +131,7 @@ func setup(plugin):
 	plugin.workspace.add_page(panel,L10n.t("Ключи"))
 	panel.visibility_changed.connect(func():
 		if panel.is_visible_in_tree():
-			sync()
-			choose()
+			sync(true)
 		else:
 			host.workspace.capture_key()
 			stop())
@@ -257,12 +256,39 @@ func jump(i):
 			return
 	hint.text=L10n.t("Проверьте исходную кость и контур этой дорожки.")
 
-func sync():
+# When a path is explicit, the picker uses that exact validated resource.
+# A missing or ambiguous target must not fall through to the first path.
+func _select_path():
+	if not host.edit_screen.active or not host.picking.path_intent() or host.workspace.key_held():
+		return
+	var target = host.picking.path_primary().get("shape") if host.pen.selected_path_count() == 1 else null
+	for i in track.item_count:
+		if track.get_item_metadata(i) == target:
+			track.select(i)
+			return
+	track.select(-1)
+
+
+func _track_chosen(i: int):
+	if host.edit_screen.active and host.picking.path_intent():
+		var path = track.get_item_metadata(i)
+		if not host.picking.select_path_targets([{"art": art, "id": path.svg_id}]):
+			_select_path()
+			hint.text = L10n.pair("Проверьте видимость и доступность контура.", "Check path visibility and access.")
+			return
+	choose()
+
+
+func sync(entering := false):
 	var next=host.chosen if host.chosen is Art and is_instance_valid(host.rig.root) else null
 	var bones=host.rig.bones() if next else []
 	var sig=str([next,bones,next.document.get("shapes",[]) if next else []])
-	if sig==signature:
-		refresh()
+	if sig == signature:
+		if entering:
+			_select_path()
+			choose()
+		else:
+			refresh()
 		return
 	stop()
 	signature=sig
@@ -284,6 +310,8 @@ func sync():
 			if art.parameters.has(token):
 				source.select(i)
 				break
+	if panel.is_visible_in_tree():
+		_select_path()
 	choose()
 
 func choose():
@@ -527,4 +555,3 @@ func input(e):
 	if gesture.is_empty():return false
 	moving=hit.get("point",0)
 	return true
-

@@ -54,6 +54,9 @@ var magnet_icon: Texture2D
 var magnet_disabled: bool
 var magnet_name: String
 var destination_minimum: Vector2
+var navigation_visible: bool
+var track_minimum: Vector2
+var source_minimum: Vector2
 
 
 func setup(owner):
@@ -136,12 +139,19 @@ func enter():
 	for control in [host.snap.radius, host.snap.options, host.snap.grid_step]:
 		borrow(control, magnet)
 	borrow(screen.strip.width_policy, defaults)
+	navigation_visible = host.workspace.desk.topic.get_parent().visible
+	host.workspace.desk.topic.get_parent().hide()
+	track_minimum = host.keys.track.custom_minimum_size
+	source_minimum = host.keys.source.custom_minimum_size
 	_mount_operations(host)
 
 
 func leave():
 	popup.hide()
 	_restore_fields()
+	screen.host.workspace.desk.topic.get_parent().visible = navigation_visible
+	screen.host.keys.track.custom_minimum_size = track_minimum
+	screen.host.keys.source.custom_minimum_size = source_minimum
 	screen.host.snap.magnet.disabled = magnet_disabled
 	screen.host.snap.magnet.accessibility_name = magnet_name
 	screen.host.pen.primitive_destination.custom_minimum_size = destination_minimum
@@ -162,6 +172,8 @@ func _mount_operations(host):
 	var joins = host.joins
 	var patch = host.patch_tool
 	var group = host.group_keys
+	for control in [host.keys.track, host.keys.source, host.keys.edit, host.keys.auto]:
+		borrow(control, sections.keys)
 	for control in [group.commit_button, group.discard_button, group.finish_button]:
 		borrow(control, key_actions)
 	for control in [warp.menu_button, warp.smooth, warp.lock]:
@@ -182,6 +194,7 @@ func sync():
 	var drawing: bool = mode in ["pick", "frame", "marquee", "lasso", "pen", "nodes", "pencil", "rectangle", "ellipse"]
 	for id in sections:
 		sections[id].visible = mode == id
+	sections.keys.visible = mode == "keys" and host.keys.panel.is_visible_in_tree() and not host.workspace.key_held()
 	select.visible = mode in ["pick", "frame", "marquee", "lasso"] and screen.color_tools.active != "bucket"
 	snap.visible = mode == "pen" or (mode == "nodes" and not host.nodes.in_pose())
 	magnet.visible = snap.visible
@@ -218,7 +231,10 @@ func _sync_target(host, mode: String):
 	var pen = host.pen
 	target.tooltip_text = ""
 	target.text = ""
-	if mode in ["keys", "group_keys"] or pen.editing_line_key():
+	if mode == "keys":
+		if host.workspace.key_held():
+			target.text = L.pair("Удержан", "Held")
+	elif mode == "group_keys" or pen.editing_line_key():
 		target.text = L.pair("Ключ", "Key")
 	elif mode in screen.MOTION_MODES:
 		target.text = L.pair("Просмотр", "Preview")
@@ -289,6 +305,8 @@ func fit():
 	caption.custom_minimum_size.x = (62 if compact else 102) * scale
 	var button: Button = screen.host.snap.magnet
 	if not borrowed.is_empty():
+		screen.host.keys.track.custom_minimum_size.x = (131 if compact else 190) * scale
+		screen.host.keys.source.custom_minimum_size.x = (136 if compact else 174) * scale
 		button.icon = preload("tabler_icons.gd").icon("magnet", 20, Color.WHITE, scale)
 		button.text = "" if compact else magnet_text
 		button.accessibility_name = magnet_text

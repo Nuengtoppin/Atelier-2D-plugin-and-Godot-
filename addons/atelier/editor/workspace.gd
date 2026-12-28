@@ -360,6 +360,11 @@ func stop():
 # Existing Effects cards may explicitly enter their already assigned cage.
 func path_scope_reason(id,existing_warp=false)->String:
 	if not host.edit_screen.active or not host.picking.path_intent():return ""
+	if id == "keys" and not key_held():
+		if host.pen.selected_path_count() != 1:
+			return L10n.pair("Для ключа формы выберите один контур.", "Select one path for a shape key.")
+		if not host.chosen is Art or host.picking.path_primary().get("art") != host.chosen:
+			return L10n.pair("Выберите контур заново.", "Reselect the path.")
 	if id not in ["warp","weights","bind"]:return ""
 	if id=="warp" and existing_warp:
 		var members=host.warp_tool.drawings()
@@ -527,4 +532,3 @@ func close():
 	bottom_view.queue_free()
 	host.remove_control_from_container(EditorPlugin.CONTAINER_CANVAS_EDITOR_SIDE_LEFT,side)
 	side.queue_free()
-

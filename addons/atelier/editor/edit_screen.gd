@@ -472,7 +472,7 @@ func _build_pen_tools(pen):
 		route(escape)
 		canvas.grab_focus())
 	strip.setup(self)
-	for id in ["warp", "weights", "joins", "patch", "surface"]:
+	for id in ["warp", "weights", "joins", "patch", "surface", "keys"]:
 		view.section(id)
 	view.fields.add_child(brush_slot)
 
@@ -842,7 +842,7 @@ func toggle_hand():
 
 func unavailable(id):
 	if not commands.has(id):return ""
-	if id in ["warp", "weights", "bind"]:
+	if id in ["warp", "weights", "bind", "keys"]:
 		var scope: String = host.workspace.path_scope_reason(id)
 		if not scope.is_empty():return scope
 	if not commands[id].disabled:return ""
@@ -1283,7 +1283,7 @@ func _sync_modes(state: ToolAvailability):
 	var roots: Array = host.picking.roots
 	if roots.size() == 2 and not host.picking.path_intent():
 		modes.patch.disabled = locked or preview or not roots.all(_patch_member)
-	modes.keys.disabled = locked or preview or not chosen is Art or state.protected_layer
+	modes.keys.disabled = locked or preview or not chosen is Art or state.protected_layer or not host.workspace.path_scope_reason("keys").is_empty()
 	modes.group_keys.disabled = locked or preview or host.picking.roots.is_empty()
 	if is_instance_valid(chosen) and chosen.has_meta("atelier_image"):
 		for id in ["pen", "nodes", "keys"] + FX_MODES:
@@ -1342,7 +1342,7 @@ func _sync_commands(state: ToolAvailability):
 	var preview := state.preview
 	_sync_timeline(state)
 	end_motion_button.visible=motion_visible()
-	end_key_button.visible=host.keys.editing() or host.workspace.key_held()
+	end_key_button.visible = mode == "keys"
 	resume_key_button.visible=host.workspace.key_held()
 	done_button.visible=MODE_CATEGORY.get(mode,"") in ["rig","deform"]
 	cancel_button.visible=done_button.visible

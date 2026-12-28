@@ -100,6 +100,10 @@ func context(art):
 		c.reason += L10n.pair("Выберите один контур для правки свойств.","Select one contour to edit its properties.")
 		return c
 	c.effects=true
+	if host.keys.panel.is_visible_in_tree() and host.keys.art == art and host.keys.ready():
+		c.summary_title = L10n.t("Контур · ") + host.pen.contour_caption(host.keys.shape)
+		c.reason = L10n.pair("Дорожка ключа формы. Вернитесь в основу для правки оформления.", "Shape key track. Return to the base to edit its paint.")
+		return c
 	var w=host.workspace
 	var n=host.nodes
 	var shape=null
