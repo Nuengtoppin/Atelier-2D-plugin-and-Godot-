@@ -20,6 +20,7 @@ var hint=Label.new()
 var lock=CheckBox.new()
 var smooth=CheckBox.new()
 var create
+var pick_button: Button
 var controls=[]
 var active=false
 var warp
@@ -47,6 +48,8 @@ func setup(plugin):
 	handles.setup(panel,host)
 	bar.add_child(menu_button)
 	menu_button.text=L10n.pair("Режим ▾","Mode ▾")
+	menu_button.action_mode = BaseButton.ACTION_MODE_BUTTON_RELEASE
+	menu_button.tooltip_text = handles.level.tooltip_text
 	mode_menu=menu_button.get_popup()
 	mode_menu.about_to_popup.connect(refresh_menu)
 	mode_menu.id_pressed.connect(select_mode)
@@ -75,7 +78,7 @@ func setup(plugin):
 	bar.add_child(lock)
 	controls.append(button(L10n.t("Сбросить изгиб"),reset))
 	controls.append(button(L10n.t("Снять Warp"),remove))
-	button(L10n.t("К выделению"),func():host.workspace.run("pick"))
+	pick_button = button(L10n.t("К выделению"), func(): host.workspace.run("pick"))
 	hint.clip_text=true
 	panel.add_child(hint)
 	plugin.workspace.add_page(panel,"Warp")
@@ -99,6 +102,7 @@ func refresh_menu():
 	mode_menu.add_radio_check_item("Bézier",10)
 	mode_menu.set_item_checked(mode_menu.item_count-1,cubic.button_pressed)
 	mode_menu.set_item_disabled(mode_menu.item_count-1,not cubic_allowed())
+	mode_menu.set_item_tooltip(mode_menu.item_count - 1, cubic.tooltip_text)
 
 func select_mode(id):
 	if not valid():return
@@ -136,6 +140,21 @@ func refresh_cubic():
 	lock.visible=not on
 	lock.disabled=not valid() or on
 	controls[3].disabled=not valid() or stored
+	arrange_controls()
+
+
+# The shared menu already selects every handle level and Bézier. Keep the
+# native panel's original shortcuts only when the menu returns to its bar.
+func arrange_controls():
+	var native: bool = menu_button.get_parent() == bar
+	var numeric: bool = not cubic.button_pressed
+	cubic.visible = native
+	pick_button.visible = native
+	handles.bar.visible = native or numeric
+	handles.level.visible = native and numeric
+	for item in [handles.radius, handles.strength, handles.falloff]:
+		item.visible = numeric
+
 
 func remove_cubic():
 	if not active or not valid() or index>=0 or not warp.grid.has(Bezier.KEY):return

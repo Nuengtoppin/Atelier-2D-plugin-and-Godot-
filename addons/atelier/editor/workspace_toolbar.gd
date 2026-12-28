@@ -10,15 +10,21 @@ class Placement:
 	var item: Control
 	var parent: Node
 	var index: int
+	var previous_width := -1.0
 
-	func _init(control: Control, destination: Container):
+	func _init(control: Control, destination: Container, width := 0.0):
 		item = control
 		parent = item.get_parent()
 		index = item.get_index()
+		if width > 0.0:
+			previous_width = item.custom_minimum_size.x
+			item.custom_minimum_size.x = width
 		item.reparent(destination, false)
 
 	func restore():
 		if is_instance_valid(item) and is_instance_valid(parent):
+			if previous_width >= 0.0:
+				item.custom_minimum_size.x = previous_width
 			item.reparent(parent, false)
 			parent.move_child(item, mini(index, parent.get_child_count() - 1))
 
@@ -159,8 +165,8 @@ func open_more():
 	popup.popup(Rect2i(Vector2i(corner), popup.size))
 
 
-func borrow(item: Control, place: Container):
-	borrowed.append(Placement.new(item, place))
+func borrow(item: Control, place: Container, logical_width := 0.0):
+	borrowed.append(Placement.new(item, place, logical_width * scale))
 
 
 func enter():
@@ -231,6 +237,7 @@ func leave():
 	while not borrowed.is_empty():
 		var entry: Placement = borrowed.pop_back()
 		entry.restore()
+	screen.host.warp_tool.arrange_controls()
 	for group in influence_rows:
 		sections.fx.remove_child(group)
 		group.queue_free()
@@ -250,8 +257,12 @@ func _mount_operations(host):
 		borrow(control, sections.keys)
 	for control in [group.commit_button, group.discard_button, group.finish_button]:
 		borrow(control, key_actions)
-	for control in [warp.menu_button, warp.smooth, warp.lock]:
+	for control in [warp.menu_button, warp.clear_cubic, warp.smooth, warp.lock]:
 		borrow(control, sections.warp)
+	borrow(warp.handles.radius, sections.warp, 148)
+	borrow(warp.handles.strength, sections.warp, 158)
+	borrow(warp.handles.falloff, sections.warp)
+	warp.arrange_controls()
 	for control in [weights.points.button, weights.cage_pose.button, weights.paint, weights.heat, weights.grid]:
 		borrow(control, sections.weights)
 	for control in [joins.edge_pick, joins.pick, joins.sources, joins.guides, joins.flip, joins.branch_pick]:
