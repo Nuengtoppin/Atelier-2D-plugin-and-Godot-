@@ -112,11 +112,18 @@ static func check(h):
 	await UI.click_button(tree,w.undo_button,w.category_scroll)
 	await UI.frames(tree,8)
 	assert(Events.snapshot(art)==boundary and Actions.paths(art)==paint)
-	if not w.bucket.button_pressed:
-		await Actions.tool(h,"bucket")
+	# Undo restores the previous edit's path selection as well as geometry.
+	await Actions.tool(h,"pick")
+	if w.targets.selected!=0:
+		await Actions.option(h,w.targets,0,w.toolbar_view.scroll)
+	Actions.click(points[2].lerp(points[3],0.5))
+	await UI.frames(tree,6)
+	assert(h.chosen==art and not h.picking.path_intent())
+	await Actions.tool(h,"bucket")
+	await UI.click_button(tree,w.strip.colors[13],w.toolbar_view.palette)
 	Actions.click(inside)
 	await UI.frames(tree,8)
-	assert(art.document.shapes.size()==5 and art.document.shapes[0].fill==color)
+	assert(art.document.shapes.size()==5 and art.document.shapes[0].fill==color,str([w.color_tools.feedback,art.document.shapes.size(),h.pen.fill.color]))
 	assert(Events.snapshot(art).slice(1)==boundary and Actions.paths(art).slice(1)==paint)
 	print("PASS visible Nodes gap refuses fill without history; Undo restores the boundary and the bucket succeeds")
 	var complete := Events.snapshot(art)
