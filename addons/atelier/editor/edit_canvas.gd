@@ -595,6 +595,44 @@ func _pan_to(at: Vector2):
 	last_pan = at
 	queue_redraw()
 
+# Godot sends wheel events to the control holding LMB/MMB, even when
+# the pointer has crossed a panel. Only scroll the panel under the pointer.
+# Do not replay a mouse event into the Viewport or change keyboard focus.
+func _captured_panel_wheel(event: InputEventMouseButton) -> bool:
+	if not (held or panning) or Rect2(Vector2.ZERO, size).has_point(event.position):
+		return false
+	var index := event.button_index
+	if index not in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN, MOUSE_BUTTON_WHEEL_LEFT, MOUSE_BUTTON_WHEEL_RIGHT]:
+		return false
+	if not event.pressed:
+		return true
+	var control := get_viewport().gui_get_hovered_control()
+	while control:
+		if control is ScrollContainer and (screen.is_ancestor_of(control) or control == host.workspace.bottom_view or control == EditorInterface.get_inspector()):
+			if _scroll_panel(control, event):
+				break
+		control = control.get_parent_control()
+	return true
+
+
+static func _scroll_panel(panel: ScrollContainer, event: InputEventMouseButton) -> bool:
+	var horizontal := event.button_index in [MOUSE_BUTTON_WHEEL_LEFT, MOUSE_BUTTON_WHEEL_RIGHT]
+	if panel.scroll_horizontal_by_default != event.shift_pressed:
+		horizontal = not horizontal
+	var x := panel.get_h_scroll_bar()
+	var y := panel.get_v_scroll_bar()
+	var bar: ScrollBar = x if horizontal else y
+	if not bar.visible:
+		bar = y if horizontal else x
+	if not bar.visible:
+		return false
+	var previous := bar.value
+	var backwards := event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_LEFT]
+	# Same one-eighth-page wheel step as Godot's ScrollContainer.
+	bar.value += (-1.0 if backwards else 1.0) * bar.page * event.factor / 8.0
+	return bar.value != previous
+
+
 func _navigation_button(event: InputEventMouseButton) -> bool:
 	var button := event.button_index
 	if button in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
@@ -650,6 +688,9 @@ func _stationary_interruption(event: InputEventMouseMotion) -> bool:
 
 func _gui_input(event: InputEvent):
 	if not screen.active:
+		return
+	if event is InputEventMouseButton and _captured_panel_wheel(event):
+		accept_event()
 		return
 	if event is InputEventMouseMotion and _stationary_interruption(event):
 		accept_event()

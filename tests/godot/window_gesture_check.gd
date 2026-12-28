@@ -345,4 +345,95 @@ static func check(host):
 	await Buttons.frames(tree, 4)
 	assert((canvas.global_position + host.rig.canvas() * host.rig.end(bone)).distance_to(endpoint) < 0.1)
 	print("PASS joint ignores a stationary click and records a fast drag with only press and release")
+	await check_panel_input(host, art, history)
 	tree.quit()
+
+
+static func scroll_panel(tree: SceneTree, panel: ScrollContainer, mask := 0):
+	var at := panel.get_global_rect().get_center()
+	if not mask:
+		motion(at - Vector2.ONE, at, 0)
+		await Buttons.frames(tree, 2)
+	for down in [true, false]:
+		button(at, down, MOUSE_BUTTON_WHEEL_DOWN, mask)
+	await Buttons.frames(tree, 5)
+
+
+static func check_panel_input(host, art, history: UndoRedo):
+	var tree = host.get_tree()
+	var w = host.edit_screen
+	var c = w.canvas
+	tree.root.size = Vector2i(1280, 720)
+	host.focus(art)
+	await Buttons.frames(tree, 14)
+	await Buttons.click_button(tree, w.commands.nodes, w.palette_scroll)
+	var inspector := EditorInterface.get_inspector()
+	var dock: Node = inspector
+	while dock and not dock is EditorDock:
+		dock = dock.get_parent()
+	assert(dock is EditorDock)
+	dock.make_visible()
+	await Buttons.frames(tree)
+	c.fit()
+	var version := history.get_version()
+	var original := snapshot(art)
+	var at := anchor(host, 1)
+	button(at, true)
+	motion(at, at + Vector2(17, 15))
+	await Buttons.frames(tree, 3)
+	assert(c.held and host.nodes.drag != null)
+	var view: Transform2D = c.camera()
+	var preview := snapshot(art)
+	assert(preview != original)
+	var context: ScrollContainer = w.toolbar_view.scroll
+	inspector.scroll_vertical = 0
+	context.scroll_horizontal = 0
+	for panel in [inspector, w.palette_scroll, context]:
+		await scroll_panel(tree, panel, MOUSE_BUTTON_MASK_LEFT)
+		assert(c.held and host.nodes.drag != null and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT))
+		assert(c.camera() == view and snapshot(art) == preview)
+	assert(inspector.scroll_vertical > 0 and context.scroll_horizontal > 0)
+	key(KEY_ESCAPE)
+	button(at, false)
+	await Buttons.frames(tree, 5)
+	assert(snapshot(art) == original and history.get_version() == version and history.has_redo())
+	print("PASS captured wheel scrolls Inspector and settings, palette leaves camera, preview, pointer and Redo intact")
+
+	context.ensure_control_visible(host.pen.width)
+	await Buttons.frames(tree, 7)
+	var field: LineEdit = host.pen.width.get_line_edit()
+	var number: float = host.pen.width.value
+	for down in [true, false]:
+		button(field.get_global_rect().get_center(), down)
+	await Buttons.frames(tree, 4)
+	assert(field.has_focus())
+	var text := field.text
+	key(KEY_A, true)
+	for code in [KEY_3, KEY_1]:
+		for down in [true, false]:
+			var e := InputEventKey.new()
+			e.keycode = code
+			e.unicode = code
+			e.pressed = down
+			Input.parse_input_event(e)
+	# LineEdit records the completed text edit on the next deferred update.
+	await Buttons.frames(tree, 4)
+	assert(field.text == "31" and host.pen.width.value == number)
+	key(KEY_Z, true)
+	await Buttons.frames(tree, 4)
+	assert(field.text == text and field.has_focus(), str([text, field.text, field.has_focus(), history.get_version(), version]))
+	key(KEY_ESCAPE)
+	await Buttons.frames(tree, 3)
+	assert(w.mode == "nodes" and host.pen.width.value == number and history.get_version() == version)
+	print("PASS number entry and local Ctrl+Z stay in the focused field without undoing a scene command")
+
+	await Buttons.click_button(tree, w.timeline_button)
+	assert(w.motion_visible())
+	var timeline: ScrollContainer = host.workspace.bottom_view
+	var before: Transform2D = c.camera()
+	timeline.scroll_vertical = 0
+	await scroll_panel(tree, timeline)
+	assert(timeline.scroll_vertical > 0 and c.camera() == before)
+	await Buttons.click_button(tree, w.timeline_button)
+	assert(not w.motion_visible() and snapshot(art) == original and history.get_version() == version and history.has_redo())
+	print("PASS ordinary wheel scrolls Timeline while the canvas and native history stay put")
