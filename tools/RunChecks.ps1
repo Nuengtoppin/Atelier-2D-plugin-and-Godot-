@@ -102,6 +102,7 @@ function Runtime([string]$Name,[string]$Script,[int]$Minimum,[int]$Frames=1000){
 # Complete initial import before an editor callback tries to access the scene.
 Check 'WarmImport' @('--import') 0
 if(!$results[0].OK){throw 'Initial editor import failed; see WarmImport.log'}
+Runtime 'ShippedAssets' 'shipped_assets.gd' 2 300
 Editor 'Localization' '--localization-check' 3 600 0 'res://examples/Mole/Studio.tscn' $false
 Editor 'Core' '--workshop-check' 16
 Editor 'Drawing' '--workshop-drawing' 10
