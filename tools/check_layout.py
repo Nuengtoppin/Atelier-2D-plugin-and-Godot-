@@ -1,5 +1,7 @@
 """Check source paths before testing or packaging. Run with Python 3.10+."""
+from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
+import posixpath
 import re
 import sys
 from urllib.parse import unquote
@@ -17,12 +19,33 @@ def require(condition, message):
         errors.append(message)
 
 
+def check_plugin_dependencies(files):
+    """Check literal GDScript references, including relative paths in the add-on."""
+    graph = TopologicalSorter()
+    scripts = {f for f in files if f.startswith("addons/atelier/") and f.endswith(".gd")}
+    for name in sorted(scripts):
+        graph.add(name)
+        body = (ROOT / name).read_text(encoding="utf-8-sig")
+        for raw in re.findall(r"""(?:\b(?:preload|load)\(\s*|^extends\s+)["']([^"'\n]+\.gd)["']""", body, re.M):
+            path = raw.removeprefix("res://") if raw.startswith("res://") else posixpath.join(posixpath.dirname(name), raw)
+            dep = posixpath.normpath(path)
+            require(dep in scripts, f"{name} references missing or non-plugin script: {dep}")
+            if name.startswith("addons/atelier/runtime/"):
+                require(dep.startswith("addons/atelier/runtime/"), f"Runtime depends on editor: {name} -> {dep}")
+            graph.add(name, dep)
+    try:
+        graph.prepare()
+    except CycleError as error:
+        errors.append("Circular plugin dependency: " + " -> ".join(error.args[1]))
+
+
 def main():
     names = {path.name for path in ROOT.iterdir()}
     for missing in sorted((ROOT_FILES | FOLDERS) - names):
         errors.append(f"Missing root entry: {missing}")
     for extra in sorted(names - ROOT_FILES - FOLDERS - OPTIONAL - LOCAL):
-        errors.append(f"Unexpected root entry: {extra}")
+        if not (extra.endswith(".log") and (ROOT / extra).is_file()):
+            errors.append(f"Unexpected root entry: {extra}")
     for name in sorted(names & (OPTIONAL | {"docs", "tools"})):
         require((ROOT / name / ".gdignore").is_file(), f"Missing {name}/.gdignore")
 
@@ -31,6 +54,7 @@ def main():
     files |= {f for f in ROOT_FILES if (ROOT / f).is_file()}
     # Compare exact spelling even on Windows, where exists() ignores case.
     public = {p for p in files if p.split("/")[0] in {"addons", "examples", "samples"}} | ROOT_FILES
+    check_plugin_dependencies(files)
     uids = {}
     scenes = 0
     for name in sorted(files):
