@@ -638,6 +638,7 @@ func change_part(i):
 	if i!=2:f.heat.stop(f)
 	if i!=3:f.soft.stop()
 	fx_mode=i
+	f.sync_action_buttons()
 	for j in part.size():
 		part[j].set_pressed_no_signal(i==j)
 		part[j].flat=i!=j

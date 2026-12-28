@@ -7,6 +7,7 @@ const Heat=preload("../runtime/line_heat.gd")
 
 signal cancel_requested
 
+var heading: Label
 var whole=Button.new()
 var cold=Button.new()
 var hot=Button.new()
@@ -20,9 +21,9 @@ var aborted=false
 func setup(ui,soft=false):
 	direct=soft
 	if direct:
-		var label=Label.new()
-		label.text=L.pair("Температура","Temperature")
-		add_child(label)
+		heading = Label.new()
+		heading.text = L.pair("Температура", "Temperature")
+		add_child(heading)
 	whole.text=L.pair("Весь контур","Whole path")
 	whole.toggle_mode=true
 	whole.tooltip_text=L.pair("Одно значение для выбранного контура. Отключите, чтобы вернуть раскраску. Крепления сохраняются.","Set one value for this path. Switch off to restore painted values. Pins stay in place.")

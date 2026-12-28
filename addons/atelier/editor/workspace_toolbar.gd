@@ -321,6 +321,8 @@ func leave():
 		view.free()
 	page_details.clear()
 	exact_line.free()
+	_set_inline_influences(false)
+	screen.host.influences.assign_button.show()
 	screen.host.influences.apply_button.show()
 	screen.host.warp_tool.arrange_controls()
 	screen.host.weights.pose_button.visible = pose_shortcut_visible
@@ -451,25 +453,40 @@ func show_page(panel: Control) -> bool:
 	return true
 
 
+# Edit already names the active tool. Preserve the full spoken label while
+# keeping the temperature scale and material menu together at normal width.
+func _set_inline_influences(inline: bool):
+	var fx = screen.host.influences
+	fx.soft.active.accessibility_name = L.t("Мягкий контур") if inline else ""
+	fx.soft.active.text = L.t("Вкл") if inline else L.t("Мягкий контур")
+	fx.soft.level.heading.visible = not inline
+
+
 func _mount_influences(host):
 	var fx = host.influences
+	_set_inline_influences(true)
 	var navigation = host.workspace.desk.part[0].get_parent()
 	influence_navigation = navigation.visible
 	navigation.hide()
-	for field in [fx.shapes, fx.edit]:
-		borrow(field, sections.fx)
+	borrow(fx.shapes, sections.fx, 138)
+	borrow(fx.edit, sections.fx)
 	# Same order as Design.partition. Other settings stay in More.
 	for controls in [
 		[fx.row, fx.earlier, fx.later, fx.enabled],
-		[fx.guide, fx.mode, fx.travel_label, fx.travel],
-		[fx.heat.target, fx.heat.button],
-		[fx.soft.active, fx.soft.grab, fx.soft.materials],
+		[fx.guide, fx.mode, fx.assign_button, fx.travel_label, fx.travel],
+		[fx.heat.target, fx.heat.button, fx.heat.level, fx.heat.pin_toggle, fx.heat.brush_fields],
+		[fx.soft.active, fx.soft.grab, fx.soft.level, fx.soft.paint, fx.soft.pin, fx.soft.materials],
 	]:
 		var group := HBoxContainer.new()
 		sections.fx.add_child(group)
 		influence_rows.append(group)
 		for field in controls:
-			borrow(field, group, 148 if field == fx.travel else 0)
+			var width := 0.0
+			if field == fx.travel:
+				width = 148
+			elif field == fx.heat.target:
+				width = 108
+			borrow(field, group, width)
 	borrow(fx.apply_button, sections.fx)
 
 
@@ -499,8 +516,6 @@ func sync():
 		sections[id].visible = mode == id
 	for index in influence_rows.size():
 		influence_rows[index].visible = host.workspace.desk.fx_mode == index
-	if not borrowed.is_empty():
-		host.influences.apply_button.visible = host.workspace.desk.fx_mode == 0 or host.influences.pair_bar.visible
 	sections.clips.visible = host.clips.is_visible_in_tree()
 	sections.keys.visible = mode == "keys" and host.keys.panel.is_visible_in_tree() and not host.workspace.key_held()
 	select.visible = mode in ["pick", "frame", "marquee", "lasso"] and screen.color_tools.active != "bucket"

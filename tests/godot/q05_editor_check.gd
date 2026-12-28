@@ -7,7 +7,6 @@ const Buttons=preload("edit20_palette_check.gd")
 const Links=preload("edit13_links_check.gd")
 const UI=preload("effect_context_check.gd")
 const H=preload("native_history_check_helper.gd")
-const L=preload("res://addons/atelier/editor/localization.gd")
 const FX=preload("res://addons/atelier/runtime/effects.gd")
 const P=preload("q05_probe.gd")
 
@@ -107,7 +106,28 @@ static func guide(h,a,stem,mode):
 	f.index=0
 	f.lo.value=0.0
 	f.hi.value=100.0
-	UI.press(f.panel,L.t("Назначить шов"))
+	var tree = h.get_tree()
+	var bar = h.edit_screen.toolbar_view
+	await frames(tree, 8)
+	assert(bar.scroll.is_ancestor_of(f.assign_button) and not f.apply_button.is_visible_in_tree())
+	await Buttons.click_button(tree, f.assign_button, bar.scroll)
+	assert(not f.assign_button.is_visible_in_tree() and f.apply_button.is_visible_in_tree())
+	var assigned = a.effects.duplicate(true)
+	assert(H.native(h.edit_screen))
+	await frames(tree, 8)
+	assert(a.slide_guide == null and f.assign_button.is_visible_in_tree() and not f.apply_button.is_visible_in_tree())
+	assert(H.native(h.edit_screen, true))
+	await frames(tree, 8)
+	assert(assigned == a.effects and f.apply_button.is_visible_in_tree() and not f.assign_button.is_visible_in_tree())
+	await Buttons.click_button(tree, bar.more)
+	assert(f.lo.is_visible_in_tree())
+	f.lo.value = 3
+	await Buttons.menu_key(tree, KEY_ESCAPE)
+	await frames(tree, 5)
+	await Buttons.click_button(tree, f.apply_button, bar.scroll)
+	assert(a.effects.slide.lo == 3 and H.native(h.edit_screen))
+	await frames(tree, 8)
+	assert(a.effects == assigned and f.lo.value == 0)
 	assert(a.slide_guide==stem and a.effects.slide.mode==mode,f.hint.text)
 
 static func reopen(h,root):
@@ -305,8 +325,8 @@ static func check(h):
 	assert(FX.solve(zone,zone.document.shapes[0]).contact)
 	assert(P.check(zone,stem,shot(tree,"09-zone-contact"),screen(c),"zone contact"))
 	print("PASS Q05 zone interior stays free, outside projects onto boundary during drag and after release")
-	guide(h,nearest,stem,0)
-	guide(h,bud,stem,2)
+	await guide(h,nearest,stem,0)
+	await guide(h,bud,stem,2)
 	w.choose("pick")
 	h.focus(fig)
 	await frames(tree)

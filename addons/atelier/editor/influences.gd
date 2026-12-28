@@ -16,6 +16,7 @@ var mode=OptionButton.new()
 var row=OptionButton.new()
 var earlier: Button
 var later: Button
+var assign_button: Button
 var apply_button: Button
 var blend=OptionButton.new()
 var priority=SpinBox.new()
@@ -97,7 +98,7 @@ func setup(plugin):
 	pick(a,mode,171)
 	for item in [L10n.t("Ближайшая точка"),L10n.t("По ходу"),L10n.t("Выпуклая форма"),L10n.t("Узел → узел"),L10n.t("Свободная зона")]:mode.add_item(item)
 	mode.add_item(L10n.t("Внутри треугольника"))
-	btn(a,L10n.t("Назначить шов"),bind_slide)
+	assign_button = btn(a, L10n.t("Назначить шов"), bind_slide)
 	btn(a,L10n.t("Снять шов"),detach)
 	var b=line()
 	spin(b,lo,L10n.t("От %"),100,0)
@@ -304,6 +305,7 @@ func refresh():
 	heat.refresh(self)
 	row.clear()
 	edit.disabled=not ready()
+	assign_button.disabled = edit.disabled
 	guide.disabled = guide.item_count == 0
 	if guide.selected < 0:
 		guide.text = L10n.pair("Нет пути", "No guide") if guide.disabled else L10n.pair("Выберите путь", "Choose guide")
@@ -345,7 +347,19 @@ func refresh():
 		if token==FX.SEAM or token=="":row.select(row.item_count-1)
 	select_row()
 
+# Assignment and property edits share the selected row. Re-evaluate on
+# bind, undo, and tool changes even when the editor selection stays put.
+func sync_action_buttons():
+	if not host.edit_screen.active:
+		return
+	var part: int = host.workspace.desk.fx_mode
+	var assigned: bool = part == 1 and has_slide()
+	assign_button.visible = not assigned
+	apply_button.visible = part == 0 or (assigned and token == FX.SEAM)
+
+
 func _rule_availability():
+	sync_action_buttons()
 	var empty: bool = row.selected < 0
 	row.disabled = empty
 	if empty:
@@ -381,6 +395,28 @@ func preview_parameter_values():
 	if has_slide() and channel_owner("slide")!="":travel.set_value_no_signal(travel_value())
 	inspect()
 
+func _idle_hint() -> String:
+	if host.edit_screen.active:
+		match host.workspace.desk.fx_mode:
+			0:
+				if row.disabled:
+					return L10n.pair("У контура нет назначений.", "This path has no influences.")
+				return L10n.pair("Выберите влияние и нажмите «Применить».", "Choose an influence and click Apply.")
+			1:
+				if has_slide():
+					return L10n.pair("«Ещё» — пределы шва. «Применить» сохраняет настройки.", "More opens seam limits. Apply saves the settings.")
+				return L10n.pair("Выберите узел и направляющую. Нажмите «Назначить шов».", "Pick a node and guide, then click Assign seam.")
+			2:
+				if heat.level.whole.button_pressed:
+					return heat.level.whole.tooltip_text
+				return L10n.pair("Выберите канал и включите кисть.", "Choose a channel and enable the brush.")
+			3:
+				if soft.level.whole.button_pressed:
+					return soft.level.slider.tooltip_text
+				return L10n.pair("«Весь контур» — одна температура. «Кисть» — местная правка.", "Whole path sets a single temperature. Brush edits local values.")
+	return L10n.t("ЛКМ — выбрать узел. «Назначить шов» сохраняет точку, путь и пределы. «Применить» — настройки влияния.")
+
+
 func inspect():
 	host.workspace.desk.schedule()
 	host.effect_context.schedule()
@@ -401,7 +437,7 @@ func inspect():
 		text+=L10n.t("  ·  Линия %d%%") % roundi(100*FX.Heat.weight(m,index,heat.anchor(self)))
 	trace.text=text
 	trace.tooltip_text=text
-	hint.text=info.warning if info.warning!="" else L10n.t("ЛКМ — выбрать узел. «Назначить шов» сохраняет точку, путь и пределы. «Применить» — настройки влияния.")
+	hint.text = info.warning if not info.warning.is_empty() else _idle_hint()
 	if soft.grab.button_pressed:
 		hint.text=L10n.t("Тяните линию ЛКМ и отпускайте. Жёлтый — шов, белый — крепление. Esc при захвате — сброс.")
 	elif heat.button.button_pressed:

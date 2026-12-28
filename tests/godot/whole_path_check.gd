@@ -3,6 +3,7 @@ extends RefCounted
 
 const UI=preload("xy_pin_check.gd")
 const Buttons=preload("motion_exit_check.gd")
+const Palette = preload("edit20_palette_check.gd")
 const History=preload("native_history_check_helper.gd")
 const Live=preload("live_ink_check.gd")
 const Heat=preload("res://addons/atelier/runtime/line_heat.gd")
@@ -104,6 +105,9 @@ static func check(h):
 	assert(f.shape==line and f.soft.active.button_pressed and f.writable())
 	await check_layers_retarget(h,scene,silk,line,leaf,undo)
 	var bar=f.soft.level
+	var toolbar = w.toolbar_view
+	assert(toolbar.scroll.is_ancestor_of(bar) and not toolbar.popup.visible)
+	assert(not bar.heading.visible and not f.hint.text.contains(f.assign_button.text))
 	assert(bar.is_visible_in_tree() and not bar.whole.button_pressed)
 	assert(silk.effects==initial)
 	await Buttons.click(tree,bar.whole)
@@ -172,6 +176,8 @@ static func check(h):
 	await Live.shot(h,"temperature")
 	await Buttons.click(tree,f.soft.pin)
 	assert(f.heat.pin_only and f.heat.button.button_pressed and f.heat.level.whole.button_pressed)
+	assert(f.heat.level.is_visible_in_tree() and toolbar.scroll.is_ancestor_of(f.heat.level))
+	assert(not bar.is_visible_in_tree() and not toolbar.popup.visible)
 	var mid_pin=c.global_position+f.heat.geometry(f,f.heat.profile(f)).samples[saved.starts[1]]
 	UI.click(tree,mid_pin)
 	await UI.frames(tree,6)
@@ -243,17 +249,23 @@ static func check(h):
 	f.shapes.item_selected.emit(0)
 	await UI.frames(tree,8)
 	assert(f.shape==line)
-	await scroll_to(tree,f.soft.free_rope)
-	await Buttons.click(tree,f.soft.free_rope)
+	var advanced = toolbar.page_details[f.panel]
+	assert(advanced.is_ancestor_of(f.soft.free_rope) and not f.soft.free_rope.is_visible_in_tree())
+	await Palette.click_button(tree, toolbar.more)
+	await Palette.click_button(tree, f.soft.free_rope, advanced)
 	assert(silk.soft_settings[id].free_rope and f.soft.stretch.editable and not f.soft.elastic.editable)
 	f.soft.stretch.value=75
 	await UI.frames(tree,5)
 	assert(is_equal_approx(silk.soft_settings[id].stretch,0.75))
+	assert(f.soft.stretch.is_visible_in_tree())
+	await Palette.menu_key(tree, KEY_ESCAPE)
+	await UI.frames(tree, 5)
+	assert(not toolbar.popup.visible and bar.is_visible_in_tree() and not silk.line_preview)
 	EditorInterface.save_scene_as("res://tests/proof/FreeRope.tscn",false)
 	var rope_copy=ResourceLoader.load("res://tests/proof/FreeRope.tscn","PackedScene",ResourceLoader.CACHE_MODE_IGNORE).instantiate()
 	assert(rope_copy.get_node("Figure/Silk").soft_settings[id].free_rope and is_equal_approx(rope_copy.get_node("Figure/Silk").soft_settings[id].stretch,0.75))
 	rope_copy.free()
-	await Buttons.click(tree,f.soft.free_rope)
+	await Palette.more_action(tree, w, f.panel, f.soft.free_rope.text)
 	assert(not silk.soft_settings[id].has("free_rope") and f.soft.elastic.editable)
 	print("PASS free rope editor checkbox, separate stretch, saved reopen, legacy mode restored")
 	await Buttons.click(tree,f.soft.grab)

@@ -82,6 +82,7 @@ static func check(h):
 	var second = await use_presets(h, art, history)
 	await stitch_paths(h, art, second, history)
 	var track_id = await shape_key(h, second, history)
+	await seam_and_key(h, art, second, history)
 	await save_and_reload(h, art, second, history, track_id, first_paths)
 	tree.quit()
 
@@ -517,6 +518,39 @@ static func shape_key(h, second, history: UndoRedo):
 	assert(w.mode == "pick" and not w.locked and second.parameters["@manual"].tracks[track_id].has(45))
 	print("PASS explicit manual shape key at 45, passive preset and pinned exit leave the base points unchanged")
 	return track_id
+
+
+static func seam_and_key(h, art, second, history: UndoRedo):
+	var tree = h.get_tree()
+	var w = h.edit_screen
+	var f = h.influences
+	var scroll = w.toolbar_view.scroll
+	var base := Events.snapshot(second)
+	var manual = second.parameters["@manual"].tracks.duplicate(true)
+	var effects = second.effects.duplicate(true)
+	var action := history.get_current_action()
+	await tool(h, "slide")
+	assert(f.editing() and f.art == second and f.guide.get_item_metadata(0)[0] == art)
+	await option(h, f.guide, 0, scroll)
+	await option(h, f.mode, 1, scroll)
+	click(w.canvas.global_position + f.anchor_pixels()[1])
+	await UI.frames(tree, 6)
+	assert(f.index == 1 and history.get_current_action() == action)
+	await UI.click_button(tree, f.assign_button, scroll)
+	assert(second.slide_guide == art and second.effects.slide.index == 1)
+	assert(f.apply_button.is_visible_in_tree() and not f.assign_button.is_visible_in_tree())
+	await tool(h, "fx")
+	await option(h, f.row, 0, scroll)
+	assert(f.token == "@manual" and f.row.item_count == 2)
+	await tool(h, "slide")
+	assert(f.token == f.FX.SEAM and f.apply_button.is_visible_in_tree(), f.token)
+	assert(history.get_current_action() == action + 1 and second.parameters["@manual"].tracks == manual)
+	await UI.click_button(tree, w.undo_button, w.category_scroll)
+	assert(f.assign_button.is_visible_in_tree() and not f.apply_button.is_visible_in_tree())
+	await UI.click_button(tree, w.done_button, w.exit_scroll)
+	assert(history.get_current_action() == action and second.slide_guide == null and second.effects == effects)
+	assert(Events.snapshot(second) == base and second.parameters["@manual"].tracks == manual)
+	print("PASS Sliding seam selects its own settings after a manual key row, Undo removes only the link")
 
 
 static func save_and_reload(h, art, second, history: UndoRedo, track_id: String, shape_data: Array):

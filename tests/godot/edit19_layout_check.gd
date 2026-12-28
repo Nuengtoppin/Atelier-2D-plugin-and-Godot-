@@ -92,6 +92,8 @@ static func check(h):
 		assert(dock.get_combined_minimum_size().y<=100)
 	var shared := {}
 	var fx = h.influences
+	var active = fx.soft.active
+	var native_soft = [active.text, active.accessibility_name, fx.soft.level.heading.visible]
 	var labels := {}
 	for label in [h.joins.status, fx.hint, h.surface.status, h.weights.hint, h.warp_tool.hint, h.patch_tool.hint]:
 		labels[label] = status_layout(label)
@@ -101,7 +103,8 @@ static func check(h):
 			h.joins.pick, h.joins.flip, h.joins.status, h.surface.brush, h.warp_tool.menu_button,
 			h.warp_tool.clear_cubic, h.warp_tool.handles.radius, h.warp_tool.handles.strength, h.warp_tool.handles.falloff,
 			fx.hint, fx.shapes, fx.edit, fx.guide, fx.mode, fx.row, fx.earlier, fx.later, fx.enabled,
-			fx.soft.active, fx.soft.grab, fx.soft.materials, fx.heat.button, fx.heat.target,
+			fx.soft.active, fx.soft.grab, fx.soft.materials, fx.soft.pin, fx.soft.paint, fx.soft.level, fx.assign_button,
+			fx.heat.button, fx.heat.target, fx.heat.level, fx.heat.pin_toggle, fx.heat.brush_fields,
 			h.weights.panel, h.weights.channel, h.weights.exact.panel, h.weights.draft_button,
 			h.warp_tool.panel, h.joins, h.joins.save_button, h.patch_tool.panel, fx.panel,
 			fx.travel, fx.travel_label, fx.apply_button, h.surface, h.surface.view, h.surface.pitch, h.surface.ink,
@@ -244,6 +247,7 @@ static func check(h):
 	await frames(tree,15)
 	assert(not w.active and not w.visible and h.pen.style_row.get_parent()!=w.style_slot and h.brush_quick.bar.get_parent()!=w.brush_slot)
 	assert(undo.get_version()==v)
+	assert([active.text, active.accessibility_name, fx.soft.level.heading.visible] == native_soft)
 	for label in labels:
 		assert(status_layout(label) == labels[label])
 	assert(h.workspace.desk.part[0].get_parent().visible)
