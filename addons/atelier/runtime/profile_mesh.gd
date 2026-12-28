@@ -8,6 +8,20 @@ const Profile=preload("ink_profile.gd")
 const EPS=0.00001
 const MAX_DASHES=8192
 
+class Sample:
+	var center: Vector2
+	var left: float
+	var right: float
+	var color: Color
+	var join: String
+
+	func _init(point: Vector2, width_left: float, width_right: float, tint: Color, corner: String):
+		center = point
+		left = width_left
+		right = width_right
+		color = tint
+		join = corner
+
 var points:=PackedVector2Array()
 var colors:=PackedColorArray()
 var indices:=PackedInt32Array()
@@ -21,6 +35,10 @@ var distances:=PackedFloat64Array()
 var stops:Array=[]
 var at_start:Dictionary
 var at_end:Dictionary
+var has_profile: bool
+var start_length: float
+var end_length: float
+var fork_width: Dictionary
 var offset:float
 var total:float
 var gap:float
@@ -61,6 +79,11 @@ func build(s,path,material,cut:Dictionary) -> Dictionary:
 	var dash=maxf(0,style.get("dash",0.0))
 	at_start=cut.get("start",{} if s.closed else style.get("start",{}))
 	at_end=cut.get("end",{} if s.closed else style.get("end",{}))
+	# Width and alpha both equal one past a transition's material span.
+	start_length = 0.0 if at_start.is_empty() else maxf(EPS, at_start.get("length", 12.0))
+	end_length = 0.0 if at_end.is_empty() else maxf(EPS, at_end.get("length", 12.0))
+	fork_width = style.get("fork_width", {})
+	has_profile = not style.get("profile", []).is_empty() or style.has("preset")
 	# New samples are needed on straight segments too. Retain the exact source
 	# knots, even when both geometric endpoints happen to have zero width.
 	stops=Array(distances)
@@ -74,7 +97,6 @@ func build(s,path,material,cut:Dictionary) -> Dictionary:
 		_end_stops(at_end,true,distance)
 		if cut.has("start") and not s.closed:_end_stops(style.get("start",{}),false,distance,-offset)
 		if cut.has("end") and not s.closed:_end_stops(style.get("end",{}),true,distance,total-distance-offset)
-	var fork_width=style.get("fork_width",{})
 	if not loop and fork_width:
 		var reverse=bool(fork_width.get("reverse",false))
 		_end_stops(fork_width,reverse,distance,total-distance-offset if reverse else -offset)
@@ -115,7 +137,7 @@ func build(s,path,material,cut:Dictionary) -> Dictionary:
 	return ink
 
 func _profile_stops():
-	if style.get("profile",[]).is_empty() and not style.has("preset"):return
+	if not has_profile: return
 	var xs=profile.distances
 	for i in range(1,xs.size()):
 		var subdivisions=8 if profile.smooth else 1
@@ -138,35 +160,43 @@ func _end_stops(end:Dictionary,reverse:bool,distance:float,shift:=0.0):
 		var x=distance-d+shift if reverse else d+shift
 		if x>EPS and x<distance-EPS:stops.append(x)
 
-func _sample(d:float) -> Dictionary:
-	var idx=clampi(distances.bsearch(d),1,distances.size()-1)
-	var u=clampf((d-distances[idx-1])/(distances[idx]-distances[idx-1]),0,1)
-	var p=route[idx-1].lerp(route[idx],u)
-	var t=lerpf(marks[idx-1],marks[idx],u)
-	if source.closed:t=fposmod(t,segments)
-	var level=Profile.sample(profile,t)
-	if reflected:level=Vector3(level.y,level.x,level.z)
-	var fade=Vector2.ONE
-	if not loop:
-		fade=Profile.transition(at_start,d)*Profile.transition(at_end,distances[-1]-d)
-		if not source.closed:
-			if offset>EPS:fade*=Profile.transition(style.get("start",{}),d+offset)
-			if total>offset+distances[-1]+EPS:fade*=Profile.transition(style.get("end",{}),total-offset-d)
-	var fork_width=style.get("fork_width",{})
-	if not loop and fork_width:
-		var from_root=total-offset-d if fork_width.get("reverse",false) else offset+d
-		fade.x*=Profile.transition(fork_width,from_root).x
-	var radius=Profile.legacy_width(source,t)*0.5*fade.x
-	var color:Color=source.stroke
-	color.a*=clampf(fade.y*level.z,0,1)
-	var join="miter"
-	if absf(t-roundf(t))<EPS and roundi(t)<source.point_ids.size():
-		var corner=style.get("corners",{}).get(source.point_ids[roundi(t)],{})
-		join=corner.get("join",style.get("join","miter"))
-	return {"p":p,"l":level.x*radius,"r":level.y*radius,"color":color,"join":join}
+func _sample(d: float) -> Sample:
+	var idx := clampi(distances.bsearch(d), 1, distances.size() - 1)
+	var u := clampf((d - distances[idx - 1]) / (distances[idx] - distances[idx - 1]), 0, 1)
+	var p := route[idx - 1].lerp(route[idx], u)
+	var t := lerpf(marks[idx - 1], marks[idx], u)
+	if source.closed:
+		t = fposmod(t, segments)
+	var level: Vector3 = Profile.sample(profile, t) if has_profile else Profile.DEFAULT
+	if reflected:
+		level = Vector3(level.y, level.x, level.z)
 
-func _slice(lo:float,hi:float) -> Array:
-	var result=[_sample(lo)]
+	var fade := Vector2.ONE
+	if not loop:
+		if d < start_length:
+			fade = Profile.transition(at_start, d)
+		if distances[-1] - d < end_length:
+			fade *= Profile.transition(at_end, distances[-1] - d)
+		if not source.closed:
+			if offset > EPS:
+				fade *= Profile.transition(style.get("start", {}), d + offset)
+			if total > offset + distances[-1] + EPS:
+				fade *= Profile.transition(style.get("end", {}), total - offset - d)
+		if fork_width:
+			var from_root := total - offset - d if fork_width.get("reverse", false) else offset + d
+			fade.x *= Profile.transition(fork_width, from_root).x
+	var width: float = source.width if source.width_profile.is_empty() else Profile.legacy_width(source, t)
+	var radius := width * 0.5 * fade.x
+	var tint: Color = source.stroke
+	tint.a *= clampf(fade.y * level.z, 0, 1)
+	var join := "miter"
+	if absf(t - roundf(t)) < EPS and roundi(t) < source.point_ids.size():
+		var corner: Dictionary = style.get("corners", {}).get(source.point_ids[roundi(t)], {})
+		join = corner.get("join", style.get("join", "miter"))
+	return Sample.new(p, level.x * radius, level.y * radius, tint, join)
+
+func _slice(lo: float, hi: float) -> Array[Sample]:
+	var result: Array[Sample] = [_sample(lo)]
 	var last=lo
 	for i in range(stops.bsearch(lo),stops.size()):
 		var d=stops[i]
@@ -182,33 +212,37 @@ func _vertex(pos:Vector2,c:Color) -> int:
 	colors.append(c)
 	return points.size()-1
 
-func _triangle(a:int,b:int,c:int):
-	if a==b or a==c or b==c:return
-	var area=(points[b]-points[a]).cross(points[c]-points[a])
-	if absf(area)<0.0000001:return
-	indices.append_array([a,b,c] if area<0 else [a,c,b])
+func _triangle(a: int, b: int, c: int, check_fold := false):
+	if a == b or a == c or b == c:
+		return
+	var area := (points[b] - points[a]).cross(points[c] - points[a])
+	if absf(area) < 0.0000001:
+		return
+	if check_fold and area > EPS:
+		overlap = true
+	indices.append(a)
+	indices.append(b if area < 0 else c)
+	indices.append(c if area < 0 else b)
 
 func _pair(left:Vector2,right:Vector2,c:Color) -> Vector2i:
 	var a=_vertex(left,c)
 	var b=a if left.is_equal_approx(right) else _vertex(right,c)
 	return Vector2i(a,b)
 
-func _connect(before:Vector2i,after:Vector2i):
-	if (points[before.y]-points[before.x]).cross(points[after.x]-points[before.x])>EPS or (points[after.y]-points[before.y]).cross(points[after.x]-points[before.y])>EPS:
-		overlap=true
-	_triangle(before.x,before.y,after.x)
-	_triangle(before.y,after.y,after.x)
+func _connect(before: Vector2i, after: Vector2i):
+	_triangle(before.x, before.y, after.x, true)
+	_triangle(before.y, after.y, after.x, true)
 
-func _strip(row:Array,closed:bool,start:Dictionary,end:Dictionary):
+func _strip(row: Array[Sample], closed: bool, start: Dictionary, end: Dictionary):
 	if closed:row.pop_back()
 	var n=row.size()
 	if n<2:return
 	var rows=[]
 	var welds=[]
 	for i in n:
-		var v=row[i]
-		var incoming:Vector2=v.p-row[posmod(i-1,n)].p
-		var outgoing:Vector2=row[(i+1)%n].p-v.p
+		var v: Sample = row[i]
+		var incoming:Vector2=v.center-row[posmod(i-1,n)].center
+		var outgoing:Vector2=row[(i+1)%n].center-v.center
 		var pair:Array
 		if not closed and (i==0 or i==n-1):
 			var dir=outgoing.normalized() if i==0 else incoming.normalized()
@@ -219,7 +253,7 @@ func _strip(row:Array,closed:bool,start:Dictionary,end:Dictionary):
 			var room=minf(incoming.length(),outgoing.length())
 			var turn=incoming.angle_to(outgoing)
 			var side=1 if turn>0 else 0
-			var reach=(v.r if side==1 else v.l)*tan(absf(turn)*0.5)
+			var reach=(v.right if side==1 else v.left)*tan(absf(turn)*0.5)
 			if absf(turn)<PI-0.05 and reach>room:
 				var covered=_inside_samples(row,i,reach,closed)
 				if not covered.is_empty():
@@ -239,29 +273,29 @@ func _strip(row:Array,closed:bool,start:Dictionary,end:Dictionary):
 	for i in range(0 if closed else 1,n):
 		_connect(rows[i-1][1],rows[i][0])
 
-func _inside_samples(row,index,reach,closed) -> Array:
+func _inside_samples(row: Array[Sample], index: int, reach: float, closed: bool) -> Array:
 	var result=[]
 	for direction in [-1,1]:
-		var origin=row[index].p
-		var axis=(row[posmod(index+direction,row.size())].p-origin).normalized()
+		var origin=row[index].center
+		var axis=(row[posmod(index+direction,row.size())].center-origin).normalized()
 		for step in range(1,row.size()):
 			var idx=index+direction*step
 			if not closed and (idx<0 or idx>=row.size()):return []
 			idx=posmod(idx,row.size())
-			var delta=row[idx].p-origin
+			var delta=row[idx].center-origin
 			if absf(delta.cross(axis))>0.0005 or delta.dot(axis)<0:return []
 			if delta.length()>=reach:break
 			result.append(idx)
 	return result
 
-func _corner(v,incoming:Vector2,outgoing:Vector2,room:float) -> Array:
+func _corner(v: Sample, incoming: Vector2, outgoing: Vector2, room: float) -> Array:
 	var a=incoming.normalized().orthogonal()
 	var b=outgoing.normalized().orthogonal()
 	var bisector=(a+b).normalized()
 	var cosine=clampf(bisector.dot(b),0.0,1.0)
 	var limit=clampf(style.get("limit",3.0),1,20)
 	var turn=a.angle_to(b)
-	var inward=v.r if turn>0 else v.l
+	var inward=v.right if turn>0 else v.left
 	var reach=inward*tan(absf(turn)*0.5)
 	# A hard miter/bevel switch changes the silhouette by a whole wedge at
 	# one angle or adjacent-length threshold. Collapse the bevel into a miter
@@ -274,12 +308,12 @@ func _corner(v,incoming:Vector2,outgoing:Vector2,room:float) -> Array:
 		miter_weight=angle_weight*room_weight
 	if cosine>0.99999 or miter_weight>=0.99999:
 		var normal=bisector/maxf(cosine,EPS)
-		var m=_pair(v.p+normal*v.l,v.p-normal*v.r,v.color)
+		var m=_pair(v.center+normal*v.left,v.center-normal*v.right,v.color)
 		return [m,m]
 	var sign_side=1.0 if turn>0 else -1.0
-	var outer=v.l if turn>0 else v.r
-	var apex=v.p+bisector*sign_side*minf(outer/maxf(cosine,EPS),outer*limit)
-	var anchor=v.p-bisector*sign_side*minf(inward/maxf(EPS,cosine),sqrt(inward*inward+room*room))
+	var outer=v.left if turn>0 else v.right
+	var apex=v.center+bisector*sign_side*minf(outer/maxf(cosine,EPS),outer*limit)
+	var anchor=v.center-bisector*sign_side*minf(inward/maxf(EPS,cosine),sqrt(inward*inward+room*room))
 	if reach>room+EPS or cosine<EPS:overlap=true
 	var common=_vertex(anchor,v.color)
 	var steps=1
@@ -287,7 +321,7 @@ func _corner(v,incoming:Vector2,outgoing:Vector2,room:float) -> Array:
 	var first:Vector2i
 	var previous:Vector2i
 	for j in steps+1:
-		var pos=(v.p+a.rotated(turn*float(j)/steps)*sign_side*outer).lerp(apex,miter_weight)
+		var pos=(v.center+a.rotated(turn*float(j)/steps)*sign_side*outer).lerp(apex,miter_weight)
 		var tip=_vertex(pos,v.color)
 		var pair=Vector2i(tip,common) if turn>0 else Vector2i(common,tip)
 		if j==0:first=pair
@@ -295,17 +329,17 @@ func _corner(v,incoming:Vector2,outgoing:Vector2,room:float) -> Array:
 		previous=pair
 	return [first,previous]
 
-func _cap(v,direction:Vector2,end:Dictionary,at_front:bool) -> Vector2i:
+func _cap(v: Sample, direction: Vector2, end: Dictionary, at_front: bool) -> Vector2i:
 	var cap=end.get("cap","butt")
 	var normal=direction.orthogonal()
-	var radius=(v.l+v.r)*0.5
+	var radius=(v.left+v.right)*0.5
 	var extension=radius
 	if style.get("dash",0.0)>0 and gap>0:extension=minf(radius,gap*0.5)
 	var bias=direction*(-1.0 if at_front else 1.0)*extension
-	var p=v.p+bias if cap=="square" else v.p
-	var pair=_pair(p+normal*v.l,p-normal*v.r,v.color)
+	var p=v.center+bias if cap=="square" else v.center
+	var pair=_pair(p+normal*v.left,p-normal*v.right,v.color)
 	if cap!="round" or radius<=EPS:return pair
-	var center=v.p+normal*(v.l-v.r)*0.5
+	var center=v.center+normal*(v.left-v.right)*0.5
 	var steps=clampi(ceili(PI*sqrt(maxf(2,radius)*2)),8,100)
 	steps+=steps%2
 	var prev=pair.x

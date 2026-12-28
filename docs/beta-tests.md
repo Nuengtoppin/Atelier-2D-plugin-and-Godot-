@@ -6,6 +6,8 @@
 
 In Godot’s **FileSystem**, double-click a scene and select **Scene → Save Scene As…**. Save into your own practice folder. Click **Edit** and press **F**. Use the original files again for a clean comparison.
 
+In the current development checkout, focus the canvas and press **N** to edit nodes. Open **Timeline** at the bottom of Edit to preview clips. Use the group arrows on the left to reach the tools. The steps below use the labels and shortcuts from the Beta 2 ZIP.
+
 ## Tie — rig and deformation
 
 Open `res://examples/Tie/Tie.tscn`.

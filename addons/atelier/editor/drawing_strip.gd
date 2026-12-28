@@ -12,6 +12,10 @@ var bg=ColorPickerButton.new()
 var grid=CheckButton.new()
 var step=SpinBox.new()
 var channel=OptionButton.new()
+# Bucket and open strokes may temporarily constrain paint channels. Keep the
+# artist's explicit choice separate so closing a path restores it.
+var channel_intent:=0
+var forced_channel:=-1
 var colors=[]
 var tiles=GridContainer.new()
 var kind=OptionButton.new()
@@ -35,20 +39,21 @@ func setup(w):
 	canvas.paper=settings.get_project_metadata(PREF,"paper",Color.WHITE)
 	canvas.show_grid=settings.get_project_metadata(PREF,"grid",false)
 	canvas.spacing=clampi(settings.get_project_metadata(PREF,"step",32),1,1000)
+	var paper = screen.toolbar_view.paper
 	var menu=MenuButton.new()
 	menu.text=L.pair("Холст","Canvas")
 	menu.tooltip_text=L.pair("Фон только в редакторе","Editor background only")
-	add_child(menu)
+	paper.add_child(menu)
 	var popup=menu.get_popup()
 	for label in [L.pair("Белый","White"),L.pair("Серый","Gray"),L.pair("Тёмный","Dark")]:popup.add_item(label)
 	popup.index_pressed.connect(func(k):set_paper([Color.WHITE,Color("a6a8af"),Color("232a35")][k]))
-	add_child(bg)
+	paper.add_child(bg)
 	bg.custom_minimum_size.x=32
 	bg.edit_alpha=false
 	bg.color=canvas.paper
 	bg.tooltip_text=menu.tooltip_text
 	bg.color_changed.connect(set_paper)
-	add_child(grid)
+	paper.add_child(grid)
 	grid.text=L.pair("Сетка","Grid")
 	grid.tooltip_text=L.pair("Показать сетку независимо от привязки","Show grid independently of snapping")
 	grid.button_pressed=canvas.show_grid
@@ -57,7 +62,7 @@ func setup(w):
 		step.visible=on
 		settings.set_project_metadata(PREF,"grid",on)
 		canvas.queue_redraw())
-	add_child(step)
+	paper.add_child(step)
 	step.min_value=1
 	step.max_value=1000
 	step.value=canvas.spacing
@@ -67,7 +72,7 @@ func setup(w):
 		canvas.spacing=int(v)
 		settings.set_project_metadata(PREF,"step",int(v))
 		canvas.queue_redraw())
-	add_child(VSeparator.new())
+	paper.add_child(VSeparator.new())
 	layers.fit_to_longest_item=false
 	layers.custom_minimum_size.x=126
 	layers.tooltip_text=L.t("Слои")
@@ -78,12 +83,14 @@ func setup(w):
 			screen.host.focus(n)
 			screen.refresh())
 	layers.get_popup().about_to_popup.connect(refresh_layers)
-	add_child(layers)
-	add_child(VSeparator.new())
+	paper.add_child(layers)
+	paper.add_child(VSeparator.new())
 	add_child(channel)
 	channel.add_item(L.t("Заливка"))
 	channel.add_item(L.t("Штрих"))
-	channel.item_selected.connect(func(_i):stop_index=0;sync())
+	channel.allow_reselect=true
+	channel.tooltip_text=L.pair("Куда применить цвет палитры или пипетки: заливка или штрих.","Destination for palette or eyedropper color: fill or stroke.")
+	channel.item_selected.connect(_choose_channel)
 	add_child(kind)
 	width_policy.add_item(L.pair("Масштабировать штрих","Scale stroke"))
 	width_policy.add_item(L.pair("Сохранять толщину","Preserve width"))
@@ -116,8 +123,7 @@ func setup(w):
 		tile.pressed.connect(func():swatch(color))
 		colors.append(tile)
 		tiles.add_child(tile)
-	# Keep the paint channel and all swatches within reach before optional
-	# layer and paper settings when the editor has both docks open.
+	# Keep the paint channel and the swatches first at narrow widths.
 	for control in [kind,tiles,channel]:move_child(control,0)
 	resize_palette()
 	for text in [L.pair("Цвет","Solid"),L.pair("Линейный","Linear"),L.pair("Радиальный","Radial")]:kind.add_item(text)
@@ -168,6 +174,12 @@ func set_paper(color):
 	EditorInterface.get_editor_settings().set_project_metadata(PREF,"paper",canvas.paper)
 	canvas.queue_redraw()
 
+func _choose_channel(index:int):
+	channel_intent=index
+	stop_index=0
+	sync()
+	if screen.color_tools.sampling:screen.refresh()
+
 func paint(s):
 	return (s.fill_gradient if channel.selected==0 else s.stroke_gradient) if s else null
 
@@ -214,9 +226,14 @@ func sync():
 	if not layers.item_count or (owner and not [owner.get_instance_id(),str(owner.name)] in last):refresh_layers()
 	else:select_current()
 	layers.disabled=screen.locked or screen.gesture_active()
-	channel.disabled=screen.mode=="pencil" or screen.color_tools.active=="bucket"
-	if screen.color_tools.active=="bucket":channel.select(0)
-	elif channel.disabled or (shape and not shape.closed and channel.selected==0):channel.select(1)
+	# Also accept existing callers that select the option programmatically.
+	if forced_channel<0 or channel.selected!=forced_channel:channel_intent=channel.selected
+	var bucket=screen.color_tools.active=="bucket"
+	var stroke_only=screen.mode=="pencil" or pen.creation_kind=="line" or (shape and not shape.closed)
+	forced_channel=0 if bucket else (1 if stroke_only else -1)
+	channel.disabled=screen.mode=="pencil" or bucket
+	channel.set_item_disabled(0,not bucket and stroke_only)
+	channel.select(forced_channel if forced_channel>=0 else channel_intent)
 	var disabled=not screen.style_slot.visible or not pen.style_row.visible or (pen.fill.disabled if channel.selected==0 else pen.stroke.disabled)
 	for tile in colors:tile.disabled=disabled
 	width_policy.visible=shape!=null and channel.selected==1

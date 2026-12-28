@@ -88,51 +88,66 @@ static func mask_path(owner,shape,target,name):
 		if p.size()>=3 and not Geometry2D.triangulate_polygon(p).is_empty():return p
 	return empty
 
-# Keep continuous runs so the renderer preserves stroke joins.
+# A one-axis broad phase over mask edges. Exact intersections and the
+# original boundary-distance tolerance are still evaluated on candidates.
 class EdgeBins:
-	# A one-axis broad phase over mask edges. Exact intersections and the
-	# original boundary-distance tolerance are still evaluated on candidates.
-	const N=32
-	var axis=0
-	var origin=0.0
-	var scale=0.0
-	var bins=[]
-	var lows=PackedVector2Array()
-	var highs=PackedVector2Array()
+	const N := 32
+	var axis := 0
+	var origin := 0.0
+	var scale := 0.0
+	var bins: Array[Array] = []
+	var lows := PackedVector2Array()
+	var highs := PackedVector2Array()
+
 	func _init(mask):
-		for k in N:bins.append([])
-		if mask.is_empty():return
-		var lo=mask[0]
-		var hi=lo
-		for p in mask:
-			lo=lo.min(p)
-			hi=hi.max(p)
-		axis=0 if hi.x-lo.x>=hi.y-lo.y else 1
-		origin=lo[axis]
-		scale=float(N)/maxf(0.000001,hi[axis]-origin)
+		for k in N:
+			bins.append([])
+		if mask.is_empty():
+			return
+		var lo: Vector2 = mask[0]
+		var hi := lo
+		for p: Vector2 in mask:
+			lo = lo.min(p)
+			hi = hi.max(p)
+		axis = 0 if hi.x - lo.x >= hi.y - lo.y else 1
+		origin = lo[axis]
+		scale = float(N) / maxf(0.000001, hi[axis] - origin)
 		lows.resize(mask.size())
 		highs.resize(mask.size())
 		for j in mask.size():
-			lows[j]=mask[j-1].min(mask[j])
-			highs[j]=mask[j-1].max(mask[j])
-			for k in range(index(lows[j]),index(highs[j])+1):bins[k].append(j)
-	func index(p):return clampi(floori((p[axis]-origin)*scale),0,N-1)
-	func candidates(lo,hi):
-		var a=index(lo)
-		var b=index(hi)
-		if a==b:return bins[a]
-		var seen={}
-		for k in range(a,b+1):
-			for j in bins[k]:seen[j]=true
+			lows[j] = mask[j - 1].min(mask[j])
+			highs[j] = mask[j - 1].max(mask[j])
+			for k in range(index(lows[j]), index(highs[j]) + 1):
+				bins[k].append(j)
+
+	func index(p: Vector2) -> int:
+		return clampi(floori((p[axis] - origin) * scale), 0, N - 1)
+
+	func candidates(lo: Vector2, hi: Vector2) -> Array:
+		var a := index(lo)
+		var b := index(hi)
+		if a == b:
+			return bins[a]
+		var seen := {}
+		for k in range(a, b + 1):
+			for j in bins[k]:
+				seen[j] = true
 		return seen.keys()
-	func overlaps(j,lo,hi):
-		return not (lows[j].x>hi.x or highs[j].x<lo.x or lows[j].y>hi.y or highs[j].y<lo.y)
-	func strictly_inside(p,mask):
-		if not Geometry2D.is_point_in_polygon(p,mask):return false
-		var lo=p-Vector2(0.001,0.001)
-		var hi=p+Vector2(0.001,0.001)
-		for j in candidates(lo,hi):
-			if overlaps(j,lo,hi) and Geometry2D.get_closest_point_to_segment(p,mask[j-1],mask[j]).distance_squared_to(p)<0.000001:return false
+
+	func overlaps(j: int, lo: Vector2, hi: Vector2) -> bool:
+		return lows[j].x <= hi.x and highs[j].x >= lo.x and lows[j].y <= hi.y and highs[j].y >= lo.y
+
+	func strictly_inside(p: Vector2, mask) -> bool:
+		if not Geometry2D.is_point_in_polygon(p, mask):
+			return false
+		var lo := p - Vector2(0.001, 0.001)
+		var hi := p + Vector2(0.001, 0.001)
+		for j: int in candidates(lo, hi):
+			if not overlaps(j, lo, hi):
+				continue
+			var nearest := Geometry2D.get_closest_point_to_segment(p, mask[j - 1], mask[j])
+			if nearest.distance_squared_to(p) < 0.000001:
+				return false
 		return true
 
 # Create one plan per source shape and draw. All masks sample posed geometry,
@@ -153,19 +168,25 @@ static func cut(path,marks,spans,mask):
 	output.erase("styles")
 	return output
 
-static func boundaries(cuts,a,b,d,u,v,lo,hi,entry):
+static func boundaries(cuts, a: Vector2, b: Vector2, d: Vector2, u: float, v: float,
+		lo: Vector2, hi: Vector2, entry):
 	for span in entry.rule.spans:
-		for x in [span.x,span.y]:
-			if x>u and x<v:cuts.append((x-u)/(v-u))
-	var edges=entry.edges
-	var mask=entry.poly
-	if not edges:return
-	for j in edges.candidates(lo,hi):
-		if not edges.overlaps(j,lo,hi):continue
-		var hit=Geometry2D.segment_intersects_segment(a,b,mask[j-1],mask[j])
-		if hit!=null:cuts.append(clampf((hit-a).dot(d)/d.length_squared(),0,1))
-		elif Geometry2D.get_closest_point_to_segment(mask[j],a,b).distance_squared_to(mask[j])<0.000001:
-			cuts.append(clampf((mask[j]-a).dot(d)/d.length_squared(),0,1))
+		if span.x > u and span.x < v:
+			cuts.append((span.x - u) / (v - u))
+		if span.y > u and span.y < v:
+			cuts.append((span.y - u) / (v - u))
+	var edges: EdgeBins = entry.edges
+	if not edges:
+		return
+	var mask = entry.poly
+	for j: int in edges.candidates(lo, hi):
+		if not edges.overlaps(j, lo, hi):
+			continue
+		var hit = Geometry2D.segment_intersects_segment(a, b, mask[j - 1], mask[j])
+		if hit != null:
+			cuts.append(clampf((hit - a).dot(d) / d.length_squared(), 0, 1))
+		elif Geometry2D.get_closest_point_to_segment(mask[j], a, b).distance_squared_to(mask[j]) < 0.000001:
+			cuts.append(clampf((mask[j] - a).dot(d) / d.length_squared(), 0, 1))
 
 # Split only once, against *all* crossings and material boundaries. Hide is a
 # union. Keep suppresses Hide on its own mask. The oldest rule owns a coincident
@@ -188,18 +209,20 @@ static func cut_many(path,marks,plan,metric:=Transform2D.IDENTITY,diagnostics=fa
 		return {"runs":runs,"run_marks":run_marks,"styles":styles,"pieces":pieces,"removed":removed}
 	metric.origin=Vector2.ZERO
 	for i in range(1,path.size()):
-		var a=path[i-1]
-		var b=path[i]
-		var d=b-a
-		if d.length_squared()<0.0000001:continue
-		var u=marks[i-1]
-		var v=marks[i]
-		var cuts=[0.0,1.0]
-		var lo=a.min(b)-Vector2(0.001,0.001)
-		var hi=a.max(b)+Vector2(0.001,0.001)
-		for entry in all:boundaries(cuts,a,b,d,u,v,lo,hi,entry)
+		var a: Vector2 = path[i - 1]
+		var b: Vector2 = path[i]
+		var d := b - a
+		if d.length_squared() < 0.0000001:
+			continue
+		var u: float = marks[i - 1]
+		var v: float = marks[i]
+		var cuts := [0.0, 1.0]
+		var lo := a.min(b) - Vector2(0.001, 0.001)
+		var hi := a.max(b) + Vector2(0.001, 0.001)
+		for entry in all:
+			boundaries(cuts, a, b, d, u, v, lo, hi, entry)
 		cuts.sort()
-		var length=(metric*d).length()
+		var length := (metric * d).length()
 		bounds=bounds.expand(b)
 		for j in range(1,cuts.size()):
 			var l=cuts[j-1]
@@ -213,8 +236,8 @@ static func cut_many(path,marks,plan,metric:=Transform2D.IDENTITY,diagnostics=fa
 				if mode==HIDE and (entry.rule.get("fixed",false) or (entry.poly.size()>=3 and entry.edges.strictly_inside(a.lerp(b,mid),entry.poly))):
 					hidden=entry.rule
 					break
-			var p=a.lerp(b,l)
-			var q=a.lerp(b,r)
+			var p := a.lerp(b, l)
+			var q := a.lerp(b, r)
 			if diagnostics:pieces.append([p,q,mode,not hidden.is_empty()])
 			if not hidden.is_empty():
 				if distance==0.0 and l==0.0:initial=hidden

@@ -1,0 +1,32 @@
+# Artwork layers and selection / Художественные слои и выделение
+
+Atelier uses one artwork hierarchy inside a Godot Figure. Selecting a group does not flatten its artwork or clone its paths.
+
+## Quick workflow (English)
+
+1. Select **Group**, **Layer**, or **Curve / Fill / Stroke** as the canvas selection target. Select a group for the whole assembled part, a layer for one drawing or image, or a curve for an exact editable path. Shift adds/toggles targets; Ctrl removes from an area or path selection. Group and child roots are deduplicated.
+2. Double-click an ordinary group to focus it, or use **Focus group** in Layers. The tree shows the current branch; other artwork stays visible but dimmed on the Edit canvas. **Back** restores the whole context without changing the saved scene. The disclosure arrows still expand and collapse the tree. F2 renames a layer; a linked scene opens its original.
+3. Draw with Pen, Pencil, Rectangle or Ellipse. The style caption states whether you are creating a new path or editing existing artwork. For Pencil and primitives, the destination modifier offers **New layer** or **Into selected layer**. Rectangles and ellipses create independent layers by default. Choose the append option to add a new identifiable path to one selected, unlocked vector layer. Pen's **+ Path** adds another path in the current drawing.
+4. To recolor, select the exact path or a layer with just one eligible path. Change Fill, Stroke or width. The original contour ID and anchor IDs stay intact. For a layer containing multiple paths, explicitly select a path; the editor does not choose an unrelated one. Multiple selected paths can be inspected as a selection, but an unsupported batch paint operation is refused. The compound boundary and its paint owner are distinct: a hole's geometry can be selected without treating its ignored paint as visible.
+5. For whole-artwork **Warp**, **Mesh/Weights** or direct bone binding, select the layer(s) or group(s), not the individual path. The current whole-layer implementations refuse to silently broaden a path selection. Select the whole layer deliberately in Layers. An existing assigned effect can be reopened in context via **Influences**; a shared Warp shows its actual assigned members.
+6. In **Library**, use **Assets** for artwork files, drawings, symbols, and scenes, or **Motion** for Figure clips and presets. Each tab remembers its source. Select a card for its type and full source tooltip; names are kept short unless ambiguous. The insertion buttons distinguish independent copies and linked instances. Imported Animate symbol drag creates a linked instance, while double-click opens the original. The Godot FileSystem remains the project file browser.
+
+## Filling between strokes: current supported subset
+
+The Bucket first handles an existing closed path as before. To make an independent area fill:
+
+1. Choose one ordinary independent vector layer and draw a simple closed boundary from multiple separate open stroke paths. Endpoints must actually coincide (use Snap); the tool does not guess at visible gaps.
+2. Select the layer (or explicitly select all boundary paths), choose a visible Fill color, activate **Bucket**, and click the empty area inside the boundary.
+3. The tool copies the boundary's Bézier curve into one new filled path, behind the original boundary strokes. It keeps all source ID/geometry. Ctrl+Z removes only the generated fill. The new fill is independently editable; it is not a live constraint that follows later edits of the boundary.
+
+Current region discovery deliberately refuses crossing lines, ambiguous junctions, nested loops/holes, open gaps, cross-layer boundaries, raster content, protected or hidden paths, imported/linked/animated/deformed layers and unsupported line profiles. These restrictions do not disable ordinary closed-path filling or compound-path authoring. They avoid inventing a second live deformation system or silently changing source geometry.
+
+## Быстрый маршрут (русский)
+
+- В Выделении выберите глубину: **группа → слой → контур**. Клик по группе даёт общий объект; Shift добавляет участника. Для назначения общего Warp, Mesh или кости выберите сам слой/группу, а не только контур.
+- Двойной щелчок по группе или команда **Войти в группу** фокусирует её ветку. Внешние рисунки остаются для ориентира, но приглушаются. **Назад** возвращает весь объект. Это лишь режим редактора, он не меняет игровой результат. Существующие связи сохраняются; выход из фокуса нужен для переноса или перегруппировки за его пределами.
+- **Новый слой / В выбранный слой** у карандаша и фигур определяет назначение следующего контура. Прямоугольник и эллипс по умолчанию самостоятельные. Для изменения существующего цвета выберите его конкретный контур, не создавая рисунок заново.
+- Ведро по существующей замкнутой форме работает как раньше. Для независимой области выберите простой слой с несколькими открытыми штрихами, образующими замкнутую границу, и щёлкните внутри. Получится отдельная заливка под исходными линиями; один Undo возвращает предыдущее состояние. Пересечения, зазоры, вложения, деформированные и импортированные границы пока требуют отдельной работы.
+- В библиотеке **Заготовки** и **Движения**: одна карточка, источник в подсказке, ясный выбор между независимой копией и связанным экземпляром.
+
+See [artist guide](README.md), [tools and keys](tools.md), and [engineering checks](engineering-checks.md).

@@ -203,11 +203,14 @@ func ready():
 	layers.set_edit_controls(false)
 	host.menu.visible=host.legacy_canvas_enabled()
 	side.visible=host.legacy_canvas_enabled()
-	for toggle_button in [host.nodes.toggle,host.pen.enabled,host.keys.edit,host.weights.paint,host.patch_tool.brush,host.influences.edit]:
-		toggle_button.toggled.connect(func(_on):refresh.call_deferred())
+	# Each editor can clear its sibling toggles without emitting a signal.
+	# Read the final owner after the clicked control has finished its callback.
+	var weights = host.weights
+	for button in [host.nodes.toggle, host.pen.enabled, host.keys.edit, host.patch_tool.brush,
+			host.influences.edit, host.influences.heat.button, host.surface.brush,
+			weights.points.button, weights.paint, weights.cage_pose.button, weights.exact.mode, weights.draft_button]:
+		button.toggled.connect(func(_on): refresh.call_deferred())
 	host.rig.mode.item_selected.connect(func(_i):refresh.call_deferred())
-	for b in [host.influences.heat.button,host.surface.brush,host.weights.points.button]:
-		b.toggled.connect(func(_on):refresh.call_deferred())
 	host.nodes.picker.item_selected.connect(func(_i):
 		layers.schedule()
 		host.pen.style_sync())
@@ -237,6 +240,9 @@ func add_page(panel,title):
 
 func show_page(panel):
 	if not enabled.button_pressed:enabled.button_pressed=true
+	if host.edit_screen.active and host.edit_screen.toolbar_view.show_page(panel):
+		refresh()
+		return
 	var was_drawing=pages.is_visible_in_tree() and pages.get_current_tab_control()==host.pen.panel
 	pages.current_tab=panel.get_index()
 	if panel!=host.clips:
@@ -338,7 +344,9 @@ func key_description():
 	if not is_instance_valid(k.art):return L10n.t("Исходный рисунок недоступен.")
 	return L10n.t("Ключ приостановлен · %s / %s · %s · %s%s\nПоложение не является отдельным несохраняемым предпросмотром.") % [k.art.name,k.shape,k.art.parameters.get(k.token,{}).get("title",k.token),str(k.coordinate),"%" if k.token==Art.Param.MANUAL else "°"]
 
-func stop():
+func stop(keep: Control = null):
+	if host.edit_screen.active:
+		host.edit_screen.toolbar_view.close_pages(keep)
 	desk.pairs.cancel()
 	desk.stop_xy()
 	if host.group_keys.active:host.group_keys.stop(L10n.t("Групповая правка прервана; незаписанный черновик отменён."))
@@ -355,7 +363,31 @@ func stop():
 	host.rig.select(host.rig.OFF)
 	host.update_overlays()
 
-func run(id):
+# Scope belongs to selection, never to the button that happens to invoke it.
+# The shared whole-Art tools cannot silently expand a contour selection.
+# Existing Effects cards may explicitly enter their already assigned cage.
+func path_scope_reason(id,existing_warp=false)->String:
+	if not host.edit_screen.active or not host.picking.path_intent():return ""
+	if id == "keys" and not key_held():
+		if host.pen.selected_path_count() != 1:
+			return L10n.pair("Для ключа формы выберите один контур.", "Select one path for a shape key.")
+		if not host.chosen is Art or host.picking.path_primary().get("art") != host.chosen:
+			return L10n.pair("Выберите контур заново.", "Reselect the path.")
+	if id not in ["warp","weights","bind"]:return ""
+	if id=="warp" and existing_warp:
+		var members=host.warp_tool.drawings()
+		if not members.is_empty():
+			var cage=members[0].warp
+			var anchor=members[0].warp_space
+			if cage and is_instance_valid(anchor) and anchor.is_inside_tree() and members.all(func(a):return a.warp==cage and a.warp_space==anchor):
+				return ""
+	return L10n.pair("Этот инструмент действует на целые слои. Выберите слой или группу, а не отдельный контур.","This tool affects whole layers. Select a layer or group, not an individual path.")
+
+func run(id,existing_warp=false):
+	var scope_reason=path_scope_reason(id,existing_warp)
+	if scope_reason!="":
+		layers.status.text=scope_reason
+		return
 	# A deliberate navigation from a motion panel is a return to the
 	# undriven source before opening the next existing panel.
 	if host.edit_screen.active and host.edit_screen.motion_visible() and id in ["motors","clips","keys","pick","select","marquee","lasso"]:
@@ -393,6 +425,7 @@ func run(id):
 	stop()
 	match id:
 		"select":
+			host.picking.clear_path_targets()
 			host.picking.outside()
 			if pages.is_visible_in_tree():host.hide_bottom_panel()
 		"pick","lasso","marquee":
@@ -507,4 +540,3 @@ func close():
 	bottom_view.queue_free()
 	host.remove_control_from_container(EditorPlugin.CONTAINER_CANVAS_EDITOR_SIDE_LEFT,side)
 	side.queue_free()
-

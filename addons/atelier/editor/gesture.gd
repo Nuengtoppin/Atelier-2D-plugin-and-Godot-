@@ -53,6 +53,11 @@ func begin(document: Dictionary, index: int, transform: Transform2D, hit: Array,
 	inverse = transform.affine_inverse()
 	offset = hit[2]-mouse
 
+func owns(document: Dictionary) -> bool:
+	# A press and a segment below the movement threshold show the original.
+	# Once moved, only our own draft can be written back on release.
+	return is_same(document, preview) or (not changed and is_same(document, original))
+
 func move(mouse: Vector2):
 	var p := inverse*(mouse+offset)
 	var base := source.get_point_position(point)

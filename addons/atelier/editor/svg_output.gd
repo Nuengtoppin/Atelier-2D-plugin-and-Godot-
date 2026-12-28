@@ -24,7 +24,7 @@ func setup(owner):
 	confirm.ok_button_text=L.pair("Сохранить копию…","Save a copy…")
 	var body=VBoxContainer.new()
 	confirm.add_child(body)
-	selection.text=L.pair("Только выбранный Ink","Selected Ink only")
+	selection.text=L.pair("Только выбранный слой","Selected layer only")
 	outlines.text=L.pair("Переменные штрихи в контуры · только в копии","Variable strokes to outlines · copy only")
 	body.add_child(selection)
 	body.add_child(outlines)

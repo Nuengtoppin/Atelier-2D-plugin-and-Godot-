@@ -266,12 +266,63 @@ func capture_refs()->bool:
 				tracks.append([anim,i,old,path])
 	return true
 
+# Lightweight validation of direct folder drops. Do not compute new tree paths,
+# traverse the complete scene/order, allocate a group or change a resource.
+# The same checks also run in plan() before its full reference/Z transaction.
+func direct_reparent_problem(l,selection:Array,dest)->String:
+	layers=l
+	scene=l.scene
+	if selection.is_empty() or not is_instance_valid(scene):return L10n.pair("Выберите слои.","Select layers.")
+	var first=selection[0]
+	if not is_instance_valid(first) or not first is Layer or not is_instance_valid(first.figure):return L10n.pair("Выберите слои внутри Figure.","Choose layers inside a Figure.")
+	figure=first.figure
+	if not is_instance_valid(dest) or not folder_in_figure(dest) or layers.protected(dest) or animation_boundary(dest):
+		return L10n.pair("Назначение должно быть обычной открытой папкой той же Figure.","Destination must be an ordinary unlocked folder in the same Figure.")
+	if DrawOrderGroup.active(dest):
+		return L10n.pair("Сначала отключите режим одного слоя в папке назначения.","Turn off single-layer draw order in the destination first.")
+	var names={}
+	for child in dest.get_children():names[str(child.name)]=true
+	var target_influence=influence(dest)
+	var target_color=color_chain(dest)
+	var target_z=layers.depth(dest,{})
+	if absf(dest.global_transform.determinant())<0.000001:return L10n.pair("Перенос меняет унаследованную кость, сетку, цвет или масштаб.","Move changes inherited bone, mesh, color or singular scale.")
+	for n in selection:
+		if not is_instance_valid(n) or not n is Layer or n.figure!=figure or n.owner!=scene or animation_boundary(n):
+			return L10n.pair("Слой защищён или находится в другой Figure.","The layer is protected or belongs to another Figure.")
+		if DrawOrderGroup.within(n):return L10n.pair("Сначала отключите режим одного слоя.","Turn off single-layer draw order first.")
+		if not n.z_as_relative or n==dest or n.is_ancestor_of(dest) or n.get_parent()==dest:
+			return L10n.pair("Нельзя перенести слой в себя или ту же папку.","Cannot move a layer into itself or the same folder.")
+		if selection.any(func(a):return a!=n and is_instance_valid(a) and a.is_ancestor_of(n)):
+			return L10n.pair("Выберите ветку, а не одновременно её потомка.","Select a branch, not both it and its child.")
+		if names.has(str(n.name)):return L10n.pair("В папке уже есть это имя.","A layer in the folder already has that name.")
+		names[str(n.name)]=true
+		var old=n.get_parent()
+		if influence(old)!=target_influence or not color_chain(old).is_equal_approx(target_color):
+			return L10n.pair("Перенос меняет унаследованную кость, сетку, цвет или масштаб.","Move changes inherited bone, mesh, color or singular scale.")
+		var z=layers.depth(n,{})-target_z
+		if z<RenderingServer.CANVAS_ITEM_Z_MIN or z>RenderingServer.CANVAS_ITEM_Z_MAX:return L10n.pair("Достигнут предел Z.","Z limit reached.")
+	return ""
+
 func plan(l,selection:Array,dest,make_group=false,ungroup=false,preserve_visual=true)->bool:
 	layers=l
 	scene=layers.scene
 	if selection.is_empty() or not is_instance_valid(scene):return fail("Выберите слои.","Select layers.")
+	var scope_reason=layers.whole_layer_reason()
+	if scope_reason!="":
+		problem=scope_reason
+		return false
+	var focus=layers.focused_scope()
+	if is_instance_valid(focus):
+		var target=selection[0].get_parent() if (make_group or ungroup) and is_instance_valid(selection[0]) else dest
+		if not is_instance_valid(target) or not layers.host.picking.inside(target) or selection.any(func(n):return not is_instance_valid(n) or n==focus or not layers.host.picking.inside(n)):
+			return fail("Выйдите из фокуса перед изменением родительской группы.","Leave focus before changing its parent group.")
 	var why=layers.scope_problem()
 	if why!="":problem=why;return false
+	if not make_group and not ungroup:
+		var preflight=direct_reparent_problem(l,selection,dest)
+		if preflight!="":
+			problem=preflight
+			return false
 	var first=selection[0]
 	if not first is Layer or not is_instance_valid(first.figure):return fail("Выберите слои внутри Figure.","Choose layers inside a Figure.")
 	figure=first.figure

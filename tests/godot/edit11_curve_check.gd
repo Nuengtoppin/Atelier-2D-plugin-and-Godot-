@@ -41,8 +41,12 @@ static func check(h):
 	for i in 3:assert(s.curve.get_point_position(i).is_equal_approx(coords[i]))
 	print("PASS Edit11: explicit line via shared Pen input on transformed Figure, finish leaves fill transparent")
 	# Existing Pen style controls are the real controls in this Main Screen.
+	# These three layers intentionally stay independent for cross-layer
+	# links below. The visible Pen presets add a path to the selected Art.
+	w.choose("new")
 	w.draw_buttons.outline.pressed.emit()
 	var outline=h.chosen
+	assert(outline != line and outline.document.shapes.is_empty())
 	for q in [Vector2(70,220),Vector2(145,220),Vector2(115,285)]:visible_click(c,h.canvas_for(outline)*q)
 	w.pen_finish.pressed.emit()
 	assert(outline.document.shapes[0].closed and outline.document.shapes[0].fill.a==0)
@@ -55,8 +59,10 @@ static func check(h):
 	h.pen.apply_style.pressed.emit()
 	assert(is_equal_approx(outline.document.shapes[0].width,7.5))
 	print("PASS Edit11: explicit outline, canonical fill toggles and width apply through actual style controls")
+	w.choose("new")
 	w.draw_buttons.form.pressed.emit()
 	var form=h.chosen
+	assert(form != outline and form != line and form.document.shapes.is_empty())
 	assert(w.mode=="pen" and h.pen.creation_kind=="form")
 	var points=[Vector2(290,75),Vector2(390,85),Vector2(380,190),Vector2(275,170)]
 	for p in points:visible_click(c,h.canvas_for(form)*p)

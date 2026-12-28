@@ -3,7 +3,14 @@ extends RefCounted
 ## Optional project-local development harness. Do not copy into an artist's
 ## recipient project. Normal EditorPlugin never imports this as a dependency.
 const Art=preload("res://addons/atelier/runtime/art.gd")
+const LegacyCanvas = preload("legacy_canvas_fixture.gd")
 const CHECKS={
+	"--window-parameter-check":"res://tests/godot/window_parameter_check.gd",
+	"--window-mesh-check":"res://tests/godot/window_mesh_check.gd",
+	"--workspace-actions-check":"res://tests/godot/workspace_actions_check.gd",
+	"--atelier-window-artist-check":"res://tests/godot/window_artist_check.gd",
+	"--atelier-profile-check":"res://tests/godot/profile_editor.gd",
+	"--atelier-play-check":"res://tests/godot/play_shortcuts_check.gd",
 	"--native-2d-isolation-check":"res://tests/godot/native_2d_isolation_check.gd",
 	"--pose-correction-check":"res://tests/godot/pose_correction_check.gd",
 	"--butler-input-bench-check":"res://tests/godot/butler_input_bench.gd",
@@ -40,6 +47,7 @@ const CHECKS={
 	"--revision-qa-workspace-check":"res://tests/godot/revision_qa_workspace_check.gd",
 	"--deform-ux-check":"res://tests/godot/deform_ux_check.gd",
 	"--rig-workflow-check":"res://tests/godot/rig_workflow_check.gd",
+	"--window-gesture-check":"res://tests/godot/window_gesture_check.gd",
 	"--canvas-navigation-check":"res://tests/godot/canvas_navigation_check.gd",
 	"--drawing-hierarchy-check":"res://tests/godot/drawing_hierarchy_check.gd",
 	"--curve-ux-check":"res://tests/godot/curve_ux_check.gd",
@@ -61,6 +69,10 @@ const CHECKS={
 	"--layer-rig-check":"res://tests/godot/layer_rig_check.gd",
 	"--layer-draw-order-demo-check":"res://tests/godot/layer_draw_order_demo_check.gd",
 	"--layer-stack-check":"res://tests/godot/layer_stack_check.gd",
+	"--block-a-focus-check":"res://tests/godot/block_a_focus_check.gd",
+	"--block-a-selection-check":"res://tests/godot/block_a_selection_check.gd",
+	"--block-a-drawing-target-check":"res://tests/godot/block_a_drawing_target_check.gd",
+	"--artist-region-check":"res://tests/godot/artist_region_check.gd",
 	"--localization-check":"res://tests/godot/localization_check.gd",
 	"--stability-editor-check":"res://tests/godot/stability_editor_check.gd",
 	"--layout-review-check":"res://tests/godot/workspace_review.gd",
@@ -163,8 +175,22 @@ func bootstrap(plugin):
 	if "--atelier-ball" in OS.get_cmdline_user_args():open_ball.call_deferred()
 	if "--ball-test" in OS.get_cmdline_user_args():ball_check.call_deferred()
 
+# The Windows editor can restore its own placement after parsing --position.
+# Reapply the explicitly requested test position once the initial layout settles.
+func place_test_window(arg: String):
+	var xy := arg.get_slice("=", 1).split(",")
+	if xy.size() != 2 or not xy[0].is_valid_int() or not xy[1].is_valid_int():
+		return
+	var tree = host.get_tree()
+	for i in 4:
+		await tree.process_frame
+	tree.root.position = Vector2i(int(xy[0]), int(xy[1]))
+
 func ready():
 	var args=OS.get_cmdline_user_args()
+	for arg in args:
+		if arg.begins_with("--atelier-test-position=") and DisplayServer.get_name() != "headless":
+			place_test_window(arg)
 	for flag in CHECKS:
 		var path=CHECKS[flag]
 		if flag in args and FileAccess.file_exists(path):

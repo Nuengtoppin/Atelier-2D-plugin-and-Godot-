@@ -57,6 +57,23 @@ static func check(h):
 	var pin=d.pin_widgets[src][0]
 	assert(pin.marks==d.shared_widgets[src][1].marks and pin.marks==[-1.25,0.25,0.875])
 	assert(pin.neutral==0.25 and is_equal_approx(pin.mark_ratio(-1.25),0.25))
+	# Reconfigure the same source while both controls are mounted.
+	var dock_slider = d.shared_widgets[src][1]
+	var original_domain = src.domain.duplicate()
+	var old_value = src.value
+	var history = h.get_undo_redo()
+	var range_history = history.get_history_undo_redo(history.get_object_history_id(root))
+	var before_range = range_history.get_version()
+	for limits in [[-3.0, 0.25, 4.0], original_domain]:
+		src.domain = limits
+		d.refresh_shared()
+		d.refresh_pins()
+		assert(pin == d.pin_widgets[src][0] and dock_slider == d.shared_widgets[src][1])
+		for control in [pin, dock_slider]:
+			assert(control.min_value == limits[0] and control.max_value == limits[2])
+			assert(control.step == src.increment() and control.value == src.value)
+		assert(range_history.get_version() == before_range and src.value == old_value)
+	print("PASS live range edits refresh mounted dock and pin without changing the source or history")
 	pin.value=0.875
 	assert(src.value==0.875)
 	d.shared_command(5,src)

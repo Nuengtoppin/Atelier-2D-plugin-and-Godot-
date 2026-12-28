@@ -179,6 +179,18 @@ static func check(host):
 	var control=g.bone
 	var id=g.token
 	assert(silk.parameters.has(id) and stripe.parameters.has(id))
+	# Another editor can change the source between two native slider events.
+	var previous_version = history.get_version()
+	g.pose_slider.drag_started.emit()
+	g.pose_slider.value = 25
+	control.value = 15
+	g.pose_slider.value = 50
+	g.pose_slider.value = 80
+	g.pose_slider.drag_ended.emit(true)
+	assert(not g.scrubbing and g.active and control.value == 15 and g.pose_slider.value == 15)
+	assert(history.get_version() == previous_version)
+	control.value = 0
+	g.sync()
 	# UI slider gesture coalesced into one history action.
 	g.pose_slider.drag_started.emit()
 	g.pose_slider.value=45

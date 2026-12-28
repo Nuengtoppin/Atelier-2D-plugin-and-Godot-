@@ -4,6 +4,64 @@ extends HSlider
 var neutral=0.0
 var marks=[]
 
+# HSlider can keep sending local value changes after Escape or focus loss.
+# Filter only the remaining events from that pointer. Each owner decides how
+# to restore its source and owns the single history action on release.
+signal edit_requested(next: float)
+signal edit_cancelled
+
+enum Capture { IDLE, ACTIVE, CANCELLED }
+var _capture := Capture.IDLE
+var _return_value := 0.0
+
+func _init():
+	drag_started.connect(_start_capture)
+	drag_ended.connect(_finish_capture)
+	value_changed.connect(_request_value)
+
+func _start_capture():
+	_capture = Capture.ACTIVE
+	_return_value = value
+
+func _finish_capture(_changed: bool):
+	_capture = Capture.IDLE
+
+func _request_value(next: float):
+	if _capture == Capture.CANCELLED:
+		set_value_no_signal(_return_value)
+	else:
+		edit_requested.emit(next)
+
+func discard_drag(restored: float):
+	if _capture == Capture.IDLE:
+		return
+	_capture = Capture.CANCELLED
+	_return_value = restored
+	set_value_no_signal(restored)
+
+func _interrupt():
+	if _capture == Capture.ACTIVE:
+		discard_drag(_return_value)
+		edit_cancelled.emit()
+
+func _notification(what: int):
+	if what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		_interrupt()
+
+func _gui_input(event: InputEvent):
+	if _capture != Capture.ACTIVE:
+		return
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_ESCAPE or (event.is_command_or_control_pressed() and event.keycode in [KEY_Z, KEY_Y]):
+			_interrupt()
+			accept_event()
+	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
+		_interrupt()
+		accept_event()
+	elif event is InputEventMouseMotion and not event.button_mask & MOUSE_BUTTON_MASK_LEFT \
+			and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		_interrupt()
+
 static func limits(control,low,high,increment):
 	if control.min_value==low and control.max_value==high and control.step==increment:return
 	# Range can emit value_changed when changing bounds, even during a UI refresh.

@@ -113,9 +113,10 @@ func disable():
 func refresh(c):
 	visible=is_instance_valid(controller) and controller.alive and controller.host.edit_screen.active
 	if not visible:return
-	var identity_changed=state.get("token",[])!=c.token or state.get("shape")!=c.shape or state.get("values",[])!=c.values or state.get("reason")!=c.reason
+	var identity_changed=state.get("token",[])!=c.token or state.get("shape")!=c.shape or state.get("values",[])!=c.values or state.get("reason")!=c.reason or state.get("style_reason")!=c.style_reason
 	state=c
-	path_label.text=L10n.t("Контур · ")+c.shape.svg_id if c.shape else L10n.t("Нет выбранной кривой")
+	path_label.text=L10n.t("Контур · ")+controller.host.pen.contour_caption(c.shape) if c.shape else c.get("summary_title", L10n.t("Нет выбранной кривой"))
+	path_label.tooltip_text=c.shape.svg_id if c.shape else ""
 	note.text=c.reason if c.reason!="" else (L10n.t("Координаты в системе пути; ручки — смещения от узла. Запись после «Применить».") if c.point>=0 else L10n.t("Выберите узел на холсте для его координат."))
 	refresh_links(c)
 	var n=controller.host.nodes
@@ -149,15 +150,18 @@ func refresh(c):
 	style_box.visible=not posing and c.shape!=null
 	effects_button.disabled=not c.effects
 	var editable=c.reason.is_empty()
+	var style_editable=editable and c.style_reason.is_empty()
+	if editable and not c.style_reason.is_empty():note.text+="\n"+c.style_reason
 	point_apply.disabled=not editable
 	sharp.disabled=not editable
-	style_apply.disabled=not editable
+	style_apply.disabled=not style_editable
+	style_apply.tooltip_text=c.style_reason if not c.style_reason.is_empty() else c.reason
 	var shape=c.shape
-	fill.disabled=not editable or shape==null or not shape.closed
-	stroke.disabled=not editable
+	fill.disabled=not style_editable or shape==null or not shape.closed
+	stroke.disabled=not style_editable
 	fill_hex.editable=not fill.disabled
 	stroke_hex.editable=not stroke.disabled
-	width.editable=editable
+	width.editable=style_editable
 	for spin in coords:spin.editable=editable
 	if identity_changed:
 		message.text=""

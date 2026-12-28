@@ -1,10 +1,18 @@
 @tool
 extends RefCounted
 const I=preload("edit09_check.gd")
+const Buttons = preload("edit20_palette_check.gd")
 const ReliefGeometry=preload("res://addons/atelier/runtime/relief_geometry.gd")
 
 static func frames(tree,n=12):
 	for i in n:await tree.process_frame
+
+static func status_layout(label: Label) -> Array:
+	return [
+		label.size_flags_horizontal, label.mouse_filter, label.visible, label.autowrap_mode,
+		label.clip_text, label.custom_minimum_size, label.max_lines_visible, label.text_overrun_behavior,
+	]
+
 
 static func assert_fitted(w,window):
 	var c=w.canvas
@@ -18,6 +26,48 @@ static func assert_fitted(w,window):
 		if child is Control and child.visible and child!=w.body:
 			assert(child.size.y<80,"Toolbar extends vertically instead of scrolling")
 	print("LAYOUT window ",window," screen ",w.size," canvas ",c.size)
+
+static func check_window_sizes(tree, w, split, undo):
+	var version = undo.get_version()
+	# A fitting Edit canvas alone can still leave the right dock offscreen.
+	tree.root.size = Vector2i(1920, 1080)
+	await frames(tree, 15)
+	var tab: Button = w.main_tab.button
+	var tabs = EditorInterface.get_base_control().find_child("EditorMainScreenButtons", true, false)
+	if tabs and tabs.get_parent().get_class() == "EditorTitleBar" and tabs.has_node("Edit"):
+		assert(tab == tabs.get_node("Edit"), "Expected the stock Atelier tab")
+	var caption_width := tab.get_combined_minimum_size().x if tab else 0.0
+	for d in [Vector2i(1920, 1080), Vector2i(1366, 768), Vector2i(1280, 720), Vector2i(1024, 600)]:
+		tree.root.size = d
+		await frames(tree, 40)
+		assert(tree.root.size == d)
+		assert_fitted(w, d)
+		if tab:
+			assert(split.get_global_rect().end.x <= d.x, str([d, split.get_global_rect()]))
+			assert(tab.text == "Edit" and tab.button_pressed and tab.icon)
+			assert(not tab.clip_text or not tab.tooltip_text.is_empty())
+	print("PASS Edit19 fits 1920x1080, 1366x768, 1280x720 and 1024x600 with bounded dock minima")
+	if tab:
+		EditorInterface.set_main_screen_editor("2D")
+		await frames(tree, 15)
+		assert(not tab.button_pressed and not w.active)
+		await Buttons.click_button(tree, tab)
+		assert(tab.button_pressed and w.active)
+		EditorInterface.set_main_screen_editor("2D")
+		await frames(tree, 15)
+		EditorInterface.set_main_screen_editor("Edit")
+		await frames(tree, 15)
+		assert(tab.button_pressed and w.active and undo.get_version() == version)
+	tree.root.size = Vector2i(1920, 1080)
+	await frames(tree, 25)
+	if tab:
+		assert(not tab.clip_text and tab.get_combined_minimum_size().x == caption_width)
+		assert(not tab.has_theme_constant_override("h_separation"))
+		assert(not tab.has_theme_constant_override("icon_max_width"))
+		for key in w.main_tab.STYLES:
+			assert(not tab.has_theme_stylebox_override(key))
+		print("PASS narrow Edit tab keeps the native name and click path, wide title restores all overrides")
+
 
 static func check(h):
 	var tree=h.get_tree()
@@ -40,22 +90,35 @@ static func check(h):
 	await frames(tree,20)
 	for dock in [h.workspace.layers.dock,h.workspace.library.dock,h.workspace.desk.dock,h.effect_context.dock]:
 		assert(dock.get_combined_minimum_size().y<=100)
+	var shared := {}
+	var fx = h.influences
+	var active = fx.soft.active
+	var native_soft = [active.text, active.accessibility_name, fx.soft.level.heading.visible]
+	var labels := {}
+	for label in [h.joins.status, fx.hint, h.surface.status, h.weights.hint, h.warp_tool.hint, h.patch_tool.hint]:
+		labels[label] = status_layout(label)
+	for item in [h.pen.primitive_destination, h.snap.magnet, h.snap.radius, h.snap.options,
+			h.pen.style_title, h.pen.apply_style, h.pen.fill_hex, h.pen.stroke_hex,
+			h.group_keys.finish_button, h.weights.points.button, h.patch_tool.brush,
+			h.joins.pick, h.joins.flip, h.joins.status, h.surface.brush, h.warp_tool.menu_button,
+			h.warp_tool.clear_cubic, h.warp_tool.handles.radius, h.warp_tool.handles.strength, h.warp_tool.handles.falloff,
+			fx.hint, fx.shapes, fx.edit, fx.guide, fx.mode, fx.row, fx.earlier, fx.later, fx.enabled,
+			fx.soft.active, fx.soft.grab, fx.soft.materials, fx.soft.pin, fx.soft.paint, fx.soft.level, fx.assign_button,
+			fx.heat.button, fx.heat.target, fx.heat.level, fx.heat.pin_toggle, fx.heat.brush_fields,
+			h.weights.panel, h.weights.channel, h.weights.exact.panel, h.weights.draft_button,
+			h.warp_tool.panel, h.joins, h.joins.save_button, h.patch_tool.panel, fx.panel,
+			fx.travel, fx.travel_label, fx.apply_button, h.surface, h.surface.view, h.surface.pitch, h.surface.ink,
+			h.keys.track, h.keys.source, h.keys.auto, h.clips.strip.exit_button, h.clips.frame_box]:
+		shared[item] = [item.get_parent(), item.get_index(), item.custom_minimum_size]
 	EditorInterface.set_main_screen_editor("Edit")
 	await frames(tree,40)
 	assert(c.draw_pass>0 and c.rendered_ids.has(art.get_instance_id()))
 	assert(Rect2(Vector2.ZERO,c.size).has_point(I.find_hit(h,art)),"Initial camera fit must show artwork in actual bounded canvas")
-	for d in [Vector2i(1920,1080),Vector2i(1366,768),Vector2i(1024,600)]:
-		tree.root.size=d
-		await frames(tree,40)
-		assert(tree.root.size==d)
-		assert_fitted(w,d)
-	print("PASS Edit19: actual main screen stays inside 1920x1080, 1366x768 and 1024x600; hidden Atelier docks have bounded minima")
-	tree.root.size=Vector2i(1920,1080)
-	await frames(tree,25)
+	var split = EditorInterface.get_base_control().find_child("DockHSplitMain", true, false)
+	await check_window_sizes(tree, w, split, undo)
 	# Programmatic reflow of the actual native splitter, in the disposable
 	# editor only. Production code never changes dock offsets. Physical drag
 	# remains a manual UI check.
-	var split=EditorInterface.get_base_control().find_child("DockHSplitMain",true,false)
 	assert(split is SplitContainer and split.dragging_enabled)
 	var offsets=split.split_offsets.duplicate()
 	assert(offsets.size()>=2)
@@ -89,11 +152,11 @@ static func check(h):
 	for id in w.category_buttons:
 		w.category_buttons[id].pressed.emit()
 		assert(w.category==id and w.category_buttons[id].button_pressed and h.chosen==art and w.mode=="pick")
-		for k in w.category_rows:assert(w.category_rows[k].visible==(k==id))
+		Buttons.check_groups(w)
 		assert(undo.get_version()==v)
-	print("PASS Edit19: palette tabs change visibility only, preserve selected Art and do not write history")
+	print("PASS Edit19: view presets keep all tool families mounted, preserve selected Art and do not write history")
 	w.category_buttons.draw.pressed.emit()
-	assert(w.modes.nodes.is_visible_in_tree() and w.modes.nodes.tooltip_text.contains("(N)"))
+	assert(w.modes.nodes.get_parent() == w.tool_palette.groups.nodes and w.modes.nodes.tooltip_text.contains("(N)"))
 	w.modes.nodes.pressed.emit()
 	assert(w.mode=="nodes" and w.node_tools.visible and w.category=="draw" and h.chosen==art)
 	w.category_buttons.rig.pressed.emit()
@@ -104,7 +167,7 @@ static func check(h):
 	key.keycode=KEY_N
 	c.grab_focus()
 	c._gui_input(key)
-	assert(w.mode=="nodes" and w.category=="draw" and h.chosen==art)
+	assert(w.mode=="nodes" and w.category=="rig" and h.chosen==art)
 	key.alt_pressed=true
 	key.keycode=KEY_V
 	c._gui_input(key)
@@ -113,8 +176,19 @@ static func check(h):
 	key.keycode=KEY_N
 	c.grab_focus()
 	c._gui_input(key)
-	assert(w.mode=="nodes" and w.category=="draw" and w.modes.nodes.is_visible_in_tree())
-	print("PASS Edit19: existing Nodes and shortcut routes show relevant palette/context without changing authoring state")
+	assert(w.mode=="nodes" and w.category=="rig" and w.modes.nodes.is_visible_in_tree())
+	print("PASS Edit19: Nodes and selection shortcuts preserve the chosen view")
+	var view_bar = w.toolbar_view
+	assert(view_bar.row.is_ancestor_of(h.snap.magnet) and view_bar.row.is_ancestor_of(h.pen.width))
+	assert(view_bar.row.get_global_rect().end.y <= c.get_global_rect().position.y)
+	assert(view_bar.footer.get_global_rect().position.y >= c.get_global_rect().end.y)
+	assert(view_bar.footer.is_ancestor_of(w.strip) and view_bar.footer.is_ancestor_of(w.timeline_button))
+	await Buttons.click_button(tree, view_bar.more)
+	assert(view_bar.popup.visible and view_bar.popup.is_ancestor_of(h.snap.radius))
+	assert(view_bar.popup.is_ancestor_of(h.pen.fill_hex) and h.pen.fill_hex.is_visible_in_tree())
+	view_bar.popup.hide()
+	await frames(tree, 5)
+	assert(undo.get_version() == v and w.mode == "nodes" and h.chosen == art)
 	w.modes.pick.pressed.emit()
 	w.category_buttons.motion.pressed.emit()
 	w.modes.motors.pressed.emit()
@@ -130,6 +204,26 @@ static func check(h):
 	await frames(tree,15)
 	assert(not w.motion_visible() and not w.locked and w.mode=="pick" and undo.get_version()==version and art.document==doc)
 	print("PASS Edit19: motion preview/lock survives browsing palettes; visible exit route returns to source without a write")
+	# A visible tree node may still be fully clipped after opening the lower dock.
+	tree.root.size = Vector2i(1280, 720)
+	await frames(tree, 22)
+	var origin = c.get_global_transform_with_canvas() * c.camera()
+	await Buttons.click_button(tree, w.timeline_button)
+	await frames(tree, 16)
+	var clip = w.commands.clips
+	assert(w.motion_visible() and clip.is_visible_in_tree() and clip.button_pressed)
+	var rail: Rect2 = w.palette_scroll.get_global_rect()
+	assert(rail.grow(1).encloses(clip.get_global_rect()), str([rail, clip.get_global_rect()]))
+	assert((c.get_global_transform_with_canvas() * c.camera()).is_equal_approx(origin))
+	w.palette_scroll.scroll_vertical = 0
+	await frames(tree, 5)
+	assert(w.palette_scroll.scroll_vertical == 0)
+	await Buttons.click_button(tree, w.end_motion_button, w.exit_scroll)
+	await frames(tree, 15)
+	assert(not w.motion_visible() and h.chosen == art and undo.get_version() == version)
+	tree.root.size = Vector2i(1920, 1080)
+	await frames(tree, 22)
+	print("PASS opening Timeline reveals the whole active command, leaves the view fixed and allows manual rail scroll")
 	# Native dock content, not fake placeholders, stays accessible; using the
 	# actual widgets must not return to the stale oversized minimum problem.
 	for dock in [h.workspace.layers.dock,h.workspace.library.dock,h.workspace.desk.dock,h.effect_context.dock]:
@@ -153,5 +247,13 @@ static func check(h):
 	await frames(tree,15)
 	assert(not w.active and not w.visible and h.pen.style_row.get_parent()!=w.style_slot and h.brush_quick.bar.get_parent()!=w.brush_slot)
 	assert(undo.get_version()==v)
+	assert([active.text, active.accessibility_name, fx.soft.level.heading.visible] == native_soft)
+	for label in labels:
+		assert(status_layout(label) == labels[label])
+	assert(h.workspace.desk.part[0].get_parent().visible)
+	assert(h.warp_tool.cubic.visible and h.warp_tool.handles.level.visible and h.warp_tool.pick_button.visible)
+	for item in shared:
+		assert([item.get_parent(), item.get_index(), item.custom_minimum_size] == shared[item], str(item))
+	print("PASS Edit19: More uses the original fields and releases every borrowed control at its native index")
 	print("PASS Edit19: native 2D remains usable with shared controls restored; no scene or Art edits")
 	tree.quit()

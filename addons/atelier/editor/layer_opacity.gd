@@ -7,6 +7,7 @@ const L10n=preload("localization.gd")
 var layers
 var slider=HSlider.new()
 var number=SpinBox.new()
+var empty := Label.new()
 var target:CanvasItem
 var drag={}
 var cancelled=false
@@ -36,6 +37,15 @@ func setup(panel):
 	# Include the decimal digit, suffix and step arrows at 100.0%.
 	number.custom_minimum_size.x=108*EditorInterface.get_editor_scale()
 	add_child(number)
+	empty.text = L10n.pair("Выберите слой", "Choose one layer")
+	empty.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	empty.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	empty.clip_text = true
+	empty.mouse_filter = Control.MOUSE_FILTER_PASS
+	empty.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	empty.custom_minimum_size = Vector2(114, 33) * EditorInterface.get_editor_scale()
+	add_child(empty)
+	_show_target(false)
 	for control in [slider,number]:
 		control.min_value=0
 		control.max_value=100
@@ -65,6 +75,15 @@ func display(percent):
 	slider.set_value_no_signal(percent)
 	number.set_value_no_signal(percent)
 
+func _show_target(present: bool):
+	slider.visible = present
+	number.visible = present
+	empty.visible = not present
+	if not present:
+		var why: String = layers.whole_layer_reason()
+		empty.tooltip_text = why if not why.is_empty() else empty.text
+
+
 func sync(node):
 	if target!=node:cancel()
 	target=node
@@ -75,7 +94,13 @@ func sync(node):
 	if slider.editable!=enabled:
 		slider.editable=enabled
 		number.editable=enabled
-	display(target.modulate.a*100.0 if is_instance_valid(target) else 0.0)
+	# A contour or a multi-selection does not own one layer alpha. A
+	# disabled zero would incorrectly suggest that the layer is transparent.
+	var present := is_instance_valid(target)
+	if not present or empty.visible:
+		_show_target(present)
+	if present:
+		display(target.modulate.a * 100.0)
 
 func _process(delta):
 	# Animation and Inspector changes need not change selection or undo history.

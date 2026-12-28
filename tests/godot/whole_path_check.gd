@@ -3,6 +3,7 @@ extends RefCounted
 
 const UI=preload("xy_pin_check.gd")
 const Buttons=preload("motion_exit_check.gd")
+const Palette = preload("edit20_palette_check.gd")
 const History=preload("native_history_check_helper.gd")
 const Live=preload("live_ink_check.gd")
 const Heat=preload("res://addons/atelier/runtime/line_heat.gd")
@@ -33,7 +34,37 @@ static func scroll_to(tree,c):
 	assert(c.is_visible_in_tree() and c.get_global_rect().size.x>12)
 	assert(Rect2(Vector2.ZERO,tree.root.size).has_point(c.get_global_rect().get_center()),str(c.get_global_rect()))
 
+# A material map can have a different sample spacing on every segment.
+# Compare the batched displacement to scalar queries, including a cut
+# between knots, a pinned knot, a gate and an anchored whole-path value.
+static func check_expanded_weights():
+	var path := PackedVector2Array([Vector2.ZERO, Vector2(3, 0), Vector2(16, 0)])
+	var coords := [0.0, 0.375, 2.0]
+	var m := {
+		"starts": [0, 2, 6], "knots": [0.0, 0.5, 1.0, 1.25, 1.5, 1.75, 2.0],
+		"arc": [0, 4, 8, 10, 12, 14, 16], "closed": false,
+		"weights": [0.0, 0.5, 0.0, 1.0, 0.25, 0.5, 0.75], "pins": {},
+	}
+	assert(Heat.weight(m, 0.375) == 0.375 and Heat.weight(m, 1.375) == 0.625)
+	var gates := [0.25, 0.5, 1.0]
+	var shift := Vector2(-4.5, 7.25)
+	for anchor in [-1, 1]:
+		for whole in [false, true]:
+			m.whole_path = whole
+			m.path_value = 0.25
+			for pins in [{}, {3: 4.0}]:
+				m.pins = pins
+				var dense = Heat.expand(path, coords, m, shift, anchor, gates)
+				assert(dense.marks == [0.0, 0.375, 0.5, 1.0, 1.25, 1.5, 1.75, 2.0])
+				for i in dense.marks.size():
+					var u: float = dense.marks[i]
+					var j := mini(1, floori(u))
+					var gate := lerpf(gates[j], gates[j + 1], u - j)
+					var rest := Vector2(u * 8, 0)
+					assert(dense.path[i] == rest + shift * Heat.weight(m, u, anchor) * gate)
+
 static func check(h):
+	check_expanded_weights()
 	var tree=h.get_tree()
 	for i in 300:
 		await tree.process_frame
@@ -74,6 +105,9 @@ static func check(h):
 	assert(f.shape==line and f.soft.active.button_pressed and f.writable())
 	await check_layers_retarget(h,scene,silk,line,leaf,undo)
 	var bar=f.soft.level
+	var toolbar = w.toolbar_view
+	assert(toolbar.scroll.is_ancestor_of(bar) and not toolbar.popup.visible)
+	assert(not bar.heading.visible and not f.hint.text.contains(f.assign_button.text))
 	assert(bar.is_visible_in_tree() and not bar.whole.button_pressed)
 	assert(silk.effects==initial)
 	await Buttons.click(tree,bar.whole)
@@ -142,6 +176,8 @@ static func check(h):
 	await Live.shot(h,"temperature")
 	await Buttons.click(tree,f.soft.pin)
 	assert(f.heat.pin_only and f.heat.button.button_pressed and f.heat.level.whole.button_pressed)
+	assert(f.heat.level.is_visible_in_tree() and toolbar.scroll.is_ancestor_of(f.heat.level))
+	assert(not bar.is_visible_in_tree() and not toolbar.popup.visible)
 	var mid_pin=c.global_position+f.heat.geometry(f,f.heat.profile(f)).samples[saved.starts[1]]
 	UI.click(tree,mid_pin)
 	await UI.frames(tree,6)
@@ -150,7 +186,7 @@ static func check(h):
 	assert(History.native(w))
 	await UI.frames(tree,6)
 	assert(silk.effects==before)
-	await Buttons.click(tree,h.workspace.desk.part[3])
+	await preload("workspace_actions_check.gd").tool(h, "soft")
 	assert(f.shape==line and bar.whole.button_pressed)
 	print("PASS whole path lock during live slider aborts and pin gesture preserves scalar, local values and Undo")
 	await Buttons.click(tree,f.soft.paint)
@@ -194,7 +230,7 @@ static func check(h):
 		await UI.frames(tree,5)
 		assert(not Heat.get_map(silk,line,key) and is_equal_approx(Heat.weight(Heat.get_map(silk,line,"physics"),2),v))
 	print("PASS independent seam and warp sliders, anchor override, two Undos per two commands")
-	await Buttons.click(tree,h.workspace.desk.part[3])
+	await preload("workspace_actions_check.gd").tool(h, "soft")
 	f.shapes.select(1)
 	f.shapes.item_selected.emit(1)
 	await UI.frames(tree,5)
@@ -213,17 +249,23 @@ static func check(h):
 	f.shapes.item_selected.emit(0)
 	await UI.frames(tree,8)
 	assert(f.shape==line)
-	await scroll_to(tree,f.soft.free_rope)
-	await Buttons.click(tree,f.soft.free_rope)
+	var advanced = toolbar.page_details[f.panel]
+	assert(advanced.is_ancestor_of(f.soft.free_rope) and not f.soft.free_rope.is_visible_in_tree())
+	await Palette.click_button(tree, toolbar.more)
+	await Palette.click_button(tree, f.soft.free_rope, advanced)
 	assert(silk.soft_settings[id].free_rope and f.soft.stretch.editable and not f.soft.elastic.editable)
 	f.soft.stretch.value=75
 	await UI.frames(tree,5)
 	assert(is_equal_approx(silk.soft_settings[id].stretch,0.75))
+	assert(f.soft.stretch.is_visible_in_tree())
+	await Palette.menu_key(tree, KEY_ESCAPE)
+	await UI.frames(tree, 5)
+	assert(not toolbar.popup.visible and bar.is_visible_in_tree() and not silk.line_preview)
 	EditorInterface.save_scene_as("res://tests/proof/FreeRope.tscn",false)
 	var rope_copy=ResourceLoader.load("res://tests/proof/FreeRope.tscn","PackedScene",ResourceLoader.CACHE_MODE_IGNORE).instantiate()
 	assert(rope_copy.get_node("Figure/Silk").soft_settings[id].free_rope and is_equal_approx(rope_copy.get_node("Figure/Silk").soft_settings[id].stretch,0.75))
 	rope_copy.free()
-	await Buttons.click(tree,f.soft.free_rope)
+	await Palette.more_action(tree, w, f.panel, f.soft.free_rope.text)
 	assert(not silk.soft_settings[id].has("free_rope") and f.soft.elastic.editable)
 	print("PASS free rope editor checkbox, separate stretch, saved reopen, legacy mode restored")
 	await Buttons.click(tree,f.soft.grab)

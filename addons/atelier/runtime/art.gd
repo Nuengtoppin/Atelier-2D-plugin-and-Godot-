@@ -138,15 +138,21 @@ var parameter_outputs={}
 var line_preview={}
 var textures := {}
 const Patch=preload("autopatch.gd")
+var _mask_pending := false
+
+func _patch_changed():
+	_mask_pending = true
+	mask_stamp = null
+	queue_redraw()
+
 @export var patch_mask:Node2D:
 	set(value):
-		patch_mask=value
-		queue_redraw()
+		patch_mask = value
+		_patch_changed()
 @export var patch_masks:Array[Node2D]=[]:
 	set(value):
-		patch_masks=value
-		mask_stamp=null
-		queue_redraw()
+		patch_masks = value
+		_patch_changed()
 
 # Active brush gestures never update serialized properties.
 var patch_preview:Dictionary={}:
@@ -159,13 +165,28 @@ func patch_entries(shape=null)->Array:
 
 @export_storage var patch_rule:Dictionary={}:
 	set(value):
-		patch_rule=value
-		mask_stamp=null
-		queue_redraw()
-# Retained first-mask geometry for legacy diagnostics and contact probes.
-# Multiple masks are always rendered from a per-shape plan.
-var mask_cache=PackedVector2Array()
-var mask_stamp=null
+		patch_rule = value
+		_patch_changed()
+# Retain the single-mask inspection API. Drawing already samples every
+# enabled mask in Patch.prepare, including drafts and additional masks.
+# Do not evaluate a second posed contour unless a diagnostic asks for it.
+var mask_cache: PackedVector2Array:
+	get:
+		if _mask_pending:
+			_mask_pending = false
+			mask_cache = _inspection_mask()
+		return mask_cache
+	set(value):
+		_mask_pending = false
+		mask_cache = value
+var mask_stamp = null
+
+func _inspection_mask() -> PackedVector2Array:
+	if not patch_rule.is_empty() and not patch_rule.get("fixed", false):
+		for shape in document.get("shapes", []):
+			if Patch.applies(patch_rule, shape):
+				return mask_for(shape)
+	return PackedVector2Array()
 
 func active_patches(s)->Array:
 	var entries=patch_entries(s) if patch_preview.is_empty() else Patch.entries(patch_preview.patch_rule,patch_preview.patch_mask,patch_preview.patch_masks,s)
@@ -369,11 +390,7 @@ func _process(delta):
 		var stamp=mask_state()
 		if stamp!=mask_stamp:
 			mask_stamp=stamp
-			mask_cache=PackedVector2Array()
-			for s in document.get("shapes",[]):
-				if Patch.applies(patch_rule,s) and not patch_rule.get("fixed",false):
-					mask_cache=mask_for(s)
-					break
+			_mask_pending = true
 			queue_redraw()
 
 # Transient motion never overwrites the artist's saved rest values.
@@ -655,74 +672,102 @@ func keyform_curve(shape,c,delta):
 		delta[i]-=shift[i]
 	return curve
 
-func raw_posed_contour(shape,marks=null,override_delta=null):
-	var c=pose_curve(shape)
-	var heat={}
-	var requested=marks
-	var delta=override_delta
-	if delta==null:
-		if effects.has("slide") and effects.slide.source==shape.svg_id:
-			heat=FX.solve(self,shape)
-			delta=heat.get("before",heat.delta)
-			if heat.has("line"):marks=[]
-		else:delta=offsets(shape)
-		if pose_draft.get("shape")==shape and not pose_draft.delta.is_empty():
-			delta=delta.duplicate()
-			for i in pose_draft.delta:delta[i]+=pose_draft.delta[i]
-	delta=delta.duplicate()
-	c=drawing_curve(keyform_curve(shape,c,delta))
-	var changed=false
+func raw_posed_contour(shape, marks = null, override_delta = null):
+	var c: Curve2D = pose_curve(shape)
+	var heat := {}
+	var requested = marks
+	var delta = override_delta
+	if delta == null:
+		if effects.has("slide") and effects.slide.source == shape.svg_id:
+			heat = FX.solve(self, shape)
+			delta = heat.get("before", heat.delta)
+			if heat.has("line"):
+				marks = []
+		else:
+			delta = offsets(shape)
+	# Keyform extraction and in-flight node edits modify a local copy.
+	delta = delta.duplicate()
+	if override_delta == null and pose_draft.get("shape") == shape:
+		for i in pose_draft.delta:
+			delta[i] += pose_draft.delta[i]
+	c = drawing_curve(keyform_curve(shape, c, delta))
+	var changed := false
 	for v in delta:
 		if not v.is_zero_approx():
-			changed=true
+			changed = true
 			break
-	var bones=LineSkin.available(self,shape)
-	var layer=skin_owner() if bones else null
-	var local=Transform2D.IDENTITY
+
+	var bones: Dictionary = LineSkin.available(self, shape)
+	var layer = skin_owner() if bones else null
+	var local := Transform2D.IDENTITY
 	if bones:
-		local=layer.global_transform.affine_inverse()*global_transform*shape.matrix
-		if absf(local.determinant())<0.000001:bones={}
-		if marks==null:marks=[]
-	if not changed and marks==null:
-		var path=c.tessellate(8,0.65) if has_warp() and warp.grid.get("smooth",false) else c.tessellate(6,2.0)
-		if path.size()>1 and shape.closed and path[0]!=path[-1]:path.append(path[0])
-		return project_path(shape,path)
-	var out=PackedVector2Array()
-	var n=c.point_count
-	var close=shape.closed and n>1 and c.get_point_position(0)!=c.get_point_position(n-1)
-	for j in range(1,n+int(close)):
-		var k=j%n
-		var segment=Curve2D.new()
-		segment.add_point(c.get_point_position(j-1),Vector2.ZERO,c.get_point_out(j-1))
-		segment.add_point(c.get_point_position(k),c.get_point_in(k))
-		var original=segment.tessellate(8,0.65) if has_warp() and warp.grid.get("smooth",false) else segment.tessellate(6,2.0)
-		var indices=[] if marks!=null else null
-		var path=project_path(shape,original,indices)
-		if path.size()<2:continue
-		if marks!=null:
-			# Fraction of the undeformed segment, including cuts made by skinning.
-			var arc=[0.0]
-			for i in range(1,original.size()):arc.append(arc[-1]+original[i-1].distance_to(original[i]))
-			var coords=[]
-			for i in path.size():
-				var t=float(indices[i]) if not indices.is_empty() else float(i)
-				var a=mini(floori(t),arc.size()-2)
-				coords.append(j-1+lerpf(arc[a],arc[a+1],t-a)/maxf(arc[-1],0.000001))
+		local = layer.global_transform.affine_inverse() * global_transform * shape.matrix
+		if absf(local.determinant()) < 0.000001:
+			bones = {}
+		if marks == null:
+			marks = []
+	var smooth: bool = has_warp() and warp.grid.get("smooth", false)
+	if not changed and marks == null:
+		var path := c.tessellate(8, 0.65) if smooth else c.tessellate(6, 2.0)
+		if path.size() > 1 and shape.closed and path[0] != path[-1]:
+			path.append(path[0])
+		return project_path(shape, path)
+	var out := PackedVector2Array()
+	var n := c.point_count
+	var close: bool = shape.closed and n > 1 and c.get_point_position(0) != c.get_point_position(n - 1)
+	var segment := Curve2D.new()
+	for j in range(1, n + int(close)):
+		var k := j % n
+		segment.clear_points()
+		segment.add_point(c.get_point_position(j - 1), Vector2.ZERO, c.get_point_out(j - 1))
+		segment.add_point(c.get_point_position(k), c.get_point_in(k))
+		var original := segment.tessellate(8, 0.65) if smooth else segment.tessellate(6, 2.0)
+		var indices = [] if marks != null else null
+		var path: PackedVector2Array = project_path(shape, original, indices)
+		if path.size() < 2:
+			continue
+		if marks != null:
+			var arc := _segment_lengths(original)
+			var coords := _segment_marks(j - 1, path.size(), indices, arc)
 			if bones:
-				var dense=LineSkin.segment(bones,layer.field,local,original,path,coords,arc)
-				path=dense.path
-				coords=dense.marks
-			if not out.is_empty():coords.pop_front()
+				var dense: Dictionary = LineSkin.segment(bones, layer.field, local, original, path, coords, arc)
+				path = dense.path
+				coords = dense.marks
+			if not out.is_empty():
+				coords.pop_front()
 			marks.append_array(coords)
-		var part=Param.displace(path,delta[j-1],delta[k]) if changed else path
-		if not out.is_empty():part.remove_at(0)
+		var part: PackedVector2Array = Param.displace(path, delta[j - 1], delta[k]) if changed else path
+		if not out.is_empty():
+			part.remove_at(0)
 		out.append_array(part)
 	if heat.has("line"):
-		var expanded=FX.Heat.expand(out,marks,heat.line,heat.shift,heat.anchor,heat.gates)
-		out=expanded.path
-		if requested!=null:requested.append_array(expanded.marks)
-	if shape.closed and out.size()>1:out[-1]=out[0]
+		var expanded: Dictionary = FX.Heat.expand(out, marks, heat.line, heat.shift, heat.anchor, heat.gates)
+		out = expanded.path
+		if requested != null:
+			requested.append_array(expanded.marks)
+	if shape.closed and out.size() > 1:
+		out[-1] = out[0]
 	return out
+
+static func _segment_lengths(points: PackedVector2Array) -> PackedFloat64Array:
+	var arc := PackedFloat64Array()
+	arc.resize(points.size())
+	for i in range(1, points.size()):
+		arc[i] = arc[i - 1] + points[i - 1].distance_to(points[i])
+	return arc
+
+# Map any cuts introduced by skinning back to the original segment.
+static func _segment_marks(start: int, count: int, indices: Array, arc: PackedFloat64Array) -> Array:
+	var coords := []
+	coords.resize(count)
+	var total := maxf(arc[-1], 0.000001)
+	var projected := not indices.is_empty()
+	for i in count:
+		var t := float(indices[i]) if projected else float(i)
+		var a := mini(floori(t), arc.size() - 2)
+		coords[i] = start + lerpf(arc[a], arc[a + 1], t - a) / total
+	return coords
+
 var preview_layer := "":
 	set(value):
 		preview_layer = value
@@ -788,19 +833,36 @@ func _paint_changed():
 	motion_version+=1
 	queue_redraw()
 
-@export_storage var document: Dictionary = {}:
+# A held node gesture is painted by the caller's own canvas. Keep one
+# document for pose, masks, hit tests and serialization. Only defer the
+# invisible native redraw until the ordinary commit or cancel assignment.
+var _document: Dictionary = {}
+@export_storage var document: Dictionary:
+	get:
+		return _document
 	set(value):
-		var had_paint=fill_gradient!=null or stroke_gradient!=null
-		_watch_paint(document,false)
-		for s in value.get("shapes",[]):
-			if s is Shape:s.ensure_ids()
-		document = value
-		_watch_paint(document,true)
-		if had_paint or fill_gradient or stroke_gradient:notify_property_list_changed()
-		bodies.clear()
-		motion_version+=1
-		textures.clear()
-		animated_strokes.clear()
+		_replace_document(value, true)
+
+func preview_geometry(value: Dictionary):
+	_replace_document(value, not Engine.is_editor_hint())
+
+func _replace_document(value: Dictionary, redraw_native: bool):
+	var had_paint := fill_gradient != null or stroke_gradient != null
+	_watch_paint(_document, false)
+	for shape in value.get("shapes", []):
+		if shape is Shape:
+			shape.ensure_ids()
+	_document = value
+	_watch_paint(_document, true)
+	if had_paint or fill_gradient or stroke_gradient:
+		notify_property_list_changed()
+	bodies.clear()
+	motion_version += 1
+	textures.clear()
+	_profile_cache.clear()
+	if redraw_native:
+		# A held node can still reuse the other contours of this drawing.
+		_edit_fills = null
 		queue_redraw()
 
 # The selection overlay consumes the exact fill/stroke geometry emitted by
@@ -870,33 +932,13 @@ func stroke_representation(shape,path,marks,run_style:Dictionary={}):
 		return VariableStroke.scene_width(shape,path,marks,global_transform*shape.matrix,run_style)
 	return VariableStroke.representation(shape,path,marks,run_style)
 
-# Animating one contour redraws the entire CanvasItem. Keep a single
-# evaluated profile per slot, never shared across actors or serialized.
-var animated_strokes={}
+const ProfileCache = preload("profile_cache.gd")
+var _profile_cache := ProfileCache.new()
+var animated_strokes: Dictionary:
+	get: return _profile_cache.slots
 
-func animated_profile(s,path,marks,slot):
-	var lengths=VariableStroke.Profile.lengths(s)
-	var old=animated_strokes.get(slot)
-	if old and old.path==path and old.marks==marks and old.lengths==lengths and old.ids==s.point_ids \
-			and old.width==s.width and old.color==s.stroke and old.closed==s.closed \
-			and old.profile==s.width_profile and old.style==s.line_style:
-		return old.result
-	var result=VariableStroke.representation(s,path,marks)
-	if result.kind!="mesh":
-		animated_strokes.erase(slot)
-		return result
-	var ink=result.ink
-	# Boundaries depend on triangle connectivity only. Motion may change
-	# positions and alpha every frame without changing a single index.
-	if not ink.has("outlines"):
-		if old and not old.result.ink.get("folded",false) and ink.indices==old.result.ink.indices:
-			ink.outlines=old.result.ink.outlines
-		else:
-			ink.outlines=VariableStroke.editor_ink(ink).outlines
-	animated_strokes[slot]={"path":path.duplicate(),"marks":marks.duplicate(),"lengths":lengths,
-		"ids":s.point_ids.duplicate(),"width":s.width,"color":s.stroke,"closed":s.closed,
-		"profile":s.width_profile.duplicate(true),"style":s.line_style.duplicate(true),"result":result}
-	return result
+func animated_profile(s, path, marks, slot):
+	return _profile_cache.evaluate(s, path, marks, slot, Engine.is_editor_hint())
 
 func emit_stroke(sink,shape,path,marks,shape_index,record_overlay,run_style:Dictionary={}):
 	# The Edit canvas redraws every visible layer during a held gesture. The
@@ -934,20 +976,46 @@ func emit_stroke(sink,shape,path,marks,shape_index,record_overlay,run_style:Dict
 # Rendering tolerance is separate from the solver's material topology. Plain
 # rigid or point-keyed curves can be resampled safely. Constraints/skin/warp
 # continue to use their existing material path and anchor IDs.
-func can_refine(shape)->bool:
-	if patch_mask==self or self in patch_masks:return false
+func can_refine(shape) -> bool:
+	return _can_refine_shape(shape) and _can_refine_layer()
+
+func _can_refine_shape(shape: Shape) -> bool:
+	if not shape.curve or shape.curve.point_count < 2:
+		return false
+	if not shape.curve_smoothing.is_empty() or dynamic(shape):
+		return false
 	for branch in live_branches():
-		if branch.stem==shape.svg_id or branch.limb==shape.svg_id:return false
-	if not shape.curve or shape.curve.point_count<2:return false
-	if skin_owner()!=null or has_surface() or has_warp() or dynamic(shape) or not seam_preview.is_empty() or not seam_rules.is_empty() or masked(shape) or not effects.is_empty() or FX.has_contact(self) or not shape.curve_smoothing.is_empty() or not relief.is_empty():return false
+		if branch.stem == shape.svg_id or branch.limb == shape.svg_id:
+			return false
+	return (patch_rule.is_empty() and patch_preview.is_empty()) or not masked(shape)
+
+# These constraints apply to every path in the drawing. Recheck on each
+# render, including after Undo or after another layer changes its guides.
+func _can_refine_layer() -> bool:
+	if patch_mask == self or self in patch_masks:
+		return false
+	if skin_owner() != null or has_surface() or has_warp() or not relief.is_empty():
+		return false
+	if not seam_preview.is_empty() or not seam_rules.is_empty():
+		return false
+	if not effects.is_empty() or FX.has_contact(self):
+		return false
 	if is_instance_valid(figure):
-		for n in figure.find_children("*","Node2D",true,false):
-			if n==self or not n.has_method("contour"):continue
-			if n.slide_guide==self or n.patch_mask==self or self in n.patch_masks or n.surface_target==self or self in n.seam_guides:return false
+		for node in figure.find_children("*", "Node2D", true, false):
+			if node == self or not node.has_method("contour"):
+				continue
+			if node.slide_guide == self or node.patch_mask == self or self in node.patch_masks:
+				return false
+			if node.surface_target == self or self in node.seam_guides:
+				return false
 	return true
 
-func rendered_contour(shape,marks,screen_xf:Transform2D)->PackedVector2Array:
-	if not can_refine(shape):return contour(shape,marks)
+func rendered_contour(shape, marks, screen_xf: Transform2D) -> PackedVector2Array:
+	return _rendered_contour(shape, marks, screen_xf, _can_refine_layer())
+
+func _rendered_contour(shape, marks, screen_xf: Transform2D, allow_refine: bool) -> PackedVector2Array:
+	if not allow_refine or not _can_refine_shape(shape):
+		return contour(shape, marks)
 	var c=pose_curve(shape)
 	var delta=offsets(shape)
 	if pose_draft.get("shape")==shape and not pose_draft.delta.is_empty():
@@ -968,11 +1036,14 @@ func rendered_contour(shape,marks,screen_xf:Transform2D)->PackedVector2Array:
 		# A zero-handle segment already takes the cheap original path; don't
 		# allocate cache entry/result dictionaries for a two-point stroke.
 		if a==b and control_c==d:
-			part=RenderCurve.segment(a,b,control_c,d,screen_xf)
-			if marks!=null:
-				var lengths:=[0.0]
-				for i in range(1,part.size()):lengths.append(lengths[-1]+part[i-1].distance_to(part[i]))
-				for i in range(0 if out.is_empty() else 1,part.size()):marks.append(j-1+float(lengths[i])/maxf(float(lengths[-1]),0.000001))
+			# Both controls are endpoints of the chord, so no adaptive
+			# split is possible. Preserve normalization of very short spans.
+			part = PackedVector2Array([a, d])
+			if marks != null:
+				if out.is_empty():
+					marks.append(float(j - 1))
+				var length := a.distance_to(d)
+				marks.append(j - 1 + length / maxf(length, 0.000001))
 		else:
 			var segment:Dictionary=shape.render_segment(j-1,n-1+int(close),a,b,control_c,d,screen_xf,marks!=null)
 			part=segment.points
@@ -996,84 +1067,132 @@ func styled_shape(s):
 func line_material(s):
 	return LineMotion.effective(self,s) if parameters else s
 
-func render_to(sink,record_overlay=false):
-	clip_warning=""
+func render_to(sink, record_overlay = false):
+	clip_warning = ""
+	branch_warning = ""
 	if record_overlay:
-		overlay_paths=[]
-		overlay_failed_fills={}
-		overlay_ready=false
+		overlay_paths = []
+		overlay_failed_fills = {}
+		overlay_ready = false
 	refresh_values()
-	var shapes=document.get("shapes",[])
-	if pen_preview and Engine.is_editor_hint():
-		shapes=shapes.duplicate()
-		var index=shapes.find_custom(func(s):return s.svg_id==pen_preview.svg_id)
-		if index<0:shapes.append(pen_preview)
-		else:shapes[index]=pen_preview
-	branch_warning=""
-	var merged=Branch.plan(self,shapes) if not live_branches().is_empty() else {}
-	for shape_index in shapes.size():
-		if merged.has(shape_index):
-			Branch.emit(self,merged[shape_index],sink,record_overlay)
-			continue
-		var shape:Shape=shapes[shape_index]
-		var material=shape
-		shape=material if material==pen_preview and material.get_meta(&"_line_width_draft",false) else styled_shape(material)
-		if not shape.ink_visible:continue
-		if shape.compound_owner!="" and shape.compound_owner!=shape.svg_id:continue
-		if preview_layer != "" and (shape.layers.is_empty() or shape.layers[0] != preview_layer):
-			continue
-		if not shape.png.is_empty():
-			if not textures.has(shape.svg_id):
-				var image := Image.new()
-				if image.load_png_from_buffer(shape.png) != OK:
-					continue
-				textures[shape.svg_id] = ImageTexture.create_from_image(image)
-			sink.draw_set_transform_matrix(shape.matrix)
-			sink.draw_texture(textures[shape.svg_id], Vector2.ZERO)
-			continue
-		var varied=not shape.line_style.is_empty() or (not shape.closed and not shape.width_profile.is_empty())
-		var plan=Patch.prepare(self,shape) if not patch_rule.is_empty() or not patch_preview.is_empty() else []
-		var widths=[] if varied or plan else null
-		var points:PackedVector2Array=rendered_contour(material,widths,sink.screen_transform(shape.matrix)) if sink.has_method("screen_transform") else contour(material,widths)
-		if points.size()<2:continue
-		if not shape.line_style.get("corners",{}).is_empty():
-			points=VariableStroke.fillet(shape,points,widths)
-		sink.draw_set_transform_matrix(shape.matrix)
-		if shape.compound_owner!="" or not shape.compound_curves.is_empty():
-			draw_compound(sink,shape,points,subpaths(shape),shape_index,record_overlay)
-		elif shape.fill.a > 0 and points.size() >= 3:
-			var polygon := points.duplicate()
-			if polygon[0] == polygon[-1]:
-				polygon.resize(polygon.size() - 1)
-			if polygon.size() >= 3 and not Geometry2D.triangulate_polygon(polygon).is_empty():
-				var cut=clip_patches(polygon,plan)
-				var clipped=cut.clipped
-				if not cut.error.is_empty():clip_warning=L10n.pair("Отверстие или некорректное отсечение. Пропущена только эта маска.","Hole or invalid clip. Only this mask was skipped.")
-				if clipped:
-					for piece in cut.pieces:
-						if shape.fill_gradient or relief.is_empty() or not surface_field().shade(self,shape,piece,sink):emit_fill(sink,shape,piece,paint_bounds(polygon) if shape.fill_gradient else Rect2())
-						if record_overlay:overlay_paths.append([shape.matrix,piece,true,0.0,shape_index])
-				if not clipped:
-					if shape.fill_gradient or relief.is_empty() or not surface_field().shade(self,shape,polygon,sink):emit_fill(sink,shape,polygon,paint_bounds(polygon) if shape.fill_gradient else Rect2())
-					if record_overlay:overlay_paths.append([shape.matrix,polygon.duplicate(),true,0.0,shape_index])
-				# Opaque uninked fills only. Never restore a masked ink segment.
-				if not sink.has_method("screen_transform") and not clipped and has_warp() and warp.grid.get("smooth",false) and shape.fill.a==1.0 and (shape.stroke.a==0 or shape.width<=0):
-					polygon.append(polygon[0])
-					sink.draw_polyline(polygon,shape.fill,0.25,true)
-			elif shape.has_meta("svg_fill_rule"):
-				draw_compound(sink,shape,points,[],shape_index,record_overlay)
-			elif record_overlay:
-				overlay_failed_fills[shape_index]=polygon
-		# Ink remains independent of fill triangulation.
-		if shape.stroke.a > 0 and shape.width > 0:
-			if shape.closed and points[0] != points[-1]:
-				points.append(points[0])
-			if plan:
-				var result=cut_patches(shape,points,widths,plan)
-				if result.removed>0:
-					for run_index in result.runs.size():
-						emit_stroke(sink,shape,result.runs[run_index],result.run_marks[run_index],shape_index,record_overlay,result.styles[run_index])
-					continue
-			emit_stroke(sink,shape,points,widths,shape_index,record_overlay)
+	var shapes := _visible_shapes()
+	var merged = Branch.plan(self, shapes) if not live_branches().is_empty() else {}
+	var allow_refine: bool = sink.has_method("screen_transform") and _can_refine_layer()
+	for index in shapes.size():
+		if merged.has(index):
+			Branch.emit(self, merged[index], sink, record_overlay)
+		else:
+			_render_shape(sink, shapes[index], index, record_overlay, allow_refine)
 	sink.draw_set_transform_matrix(Transform2D.IDENTITY)
-	if record_overlay:overlay_ready=true
+	if record_overlay:
+		overlay_ready = true
+
+func _visible_shapes() -> Array:
+	var shapes: Array = document.get("shapes", [])
+	if not pen_preview or not Engine.is_editor_hint():
+		return shapes
+	shapes = shapes.duplicate()
+	var index := shapes.find_custom(func(s): return s.svg_id == pen_preview.svg_id)
+	if index < 0:
+		shapes.append(pen_preview)
+	else:
+		shapes[index] = pen_preview
+	return shapes
+
+func _render_shape(sink, material: Shape, index: int, record_overlay: bool, allow_refine: bool):
+	# A transient width draft is already styled. Deform the source curve and
+	# use the same material marks for the visible stroke and the hit overlay.
+	var draft := material == pen_preview and bool(material.get_meta(&"_line_width_draft", false))
+	var shape: Shape = material if draft else styled_shape(material)
+	if not shape.ink_visible or (shape.compound_owner != "" and shape.compound_owner != shape.svg_id):
+		return
+	if preview_layer != "" and (shape.layers.is_empty() or shape.layers[0] != preview_layer):
+		return
+	if not shape.png.is_empty():
+		_draw_image(sink, shape)
+		return
+
+	var varied := not shape.line_style.is_empty() or (not shape.closed and not shape.width_profile.is_empty())
+	var plan: Array = Patch.prepare(self, shape) if not patch_rule.is_empty() or not patch_preview.is_empty() else []
+	var marks = [] if varied or plan else null
+	var points: PackedVector2Array
+	if sink.has_method("screen_transform"):
+		points = _rendered_contour(material, marks, sink.screen_transform(shape.matrix), allow_refine)
+	else:
+		points = contour(material, marks)
+	if points.size() < 2:
+		return
+	if not shape.line_style.get("corners", {}).is_empty():
+		points = VariableStroke.fillet(shape, points, marks)
+	sink.draw_set_transform_matrix(shape.matrix)
+	if shape.compound_owner != "" or not shape.compound_curves.is_empty():
+		draw_compound(sink, shape, points, subpaths(shape), index, record_overlay)
+	elif shape.fill.a > 0 and points.size() >= 3:
+		_draw_fill(sink, shape, points, plan, index, record_overlay)
+	# Rejected fills still have fully editable outlines.
+	if shape.stroke.a > 0 and shape.width > 0:
+		_draw_outline(sink, shape, points, marks, plan, index, record_overlay)
+
+func _draw_image(sink, shape: Shape):
+	if not textures.has(shape.svg_id):
+		var image := Image.new()
+		if image.load_png_from_buffer(shape.png) != OK:
+			return
+		textures[shape.svg_id] = ImageTexture.create_from_image(image)
+	sink.draw_set_transform_matrix(shape.matrix)
+	sink.draw_texture(textures[shape.svg_id], Vector2.ZERO)
+
+const FillCache = preload("fill_cache.gd")
+var _edit_fills: FillCache
+
+func _draw_fill(sink, shape: Shape, points: PackedVector2Array, plan: Array, index: int, record_overlay: bool):
+	var polygon := points.duplicate()
+	if polygon[0] == polygon[-1]:
+		polygon.resize(polygon.size() - 1)
+	var saved: FillCache.Entry
+	if record_overlay and Engine.is_editor_hint() and sink is ScreenRenderer:
+		if not _edit_fills:
+			_edit_fills = FillCache.new()
+		saved = _edit_fills.lookup(index, polygon)
+	var triangles := PackedInt32Array()
+	if polygon.size() >= 3:
+		triangles = saved.indices if saved else Geometry2D.triangulate_polygon(polygon)
+	if triangles.is_empty():
+		if shape.has_meta("svg_fill_rule"):
+			draw_compound(sink, shape, points, [], index, record_overlay)
+		elif record_overlay:
+			overlay_failed_fills[index] = polygon
+		return
+
+	var cut = clip_patches(polygon, plan)
+	if not cut.error.is_empty():
+		clip_warning = L10n.pair("Отверстие или некорректное отсечение. Пропущена только эта маска.", "Hole or invalid clip. Only this mask was skipped.")
+	var bounds := paint_bounds(polygon) if shape.fill_gradient else Rect2()
+	# Without a cut, the only piece is the original polygon. A successful
+	# mask changes topology, so each piece needs its own triangulation.
+	for piece in cut.pieces:
+		var shaded = not shape.fill_gradient and not relief.is_empty() and surface_field().shade(self, shape, piece, sink)
+		if not shaded:
+			if not cut.clipped and sink is ScreenRenderer:
+				sink.paint_indexed_fill(polygon, triangles, shape.fill, shape.fill_gradient, bounds, saved)
+			else:
+				emit_fill(sink, shape, piece, bounds)
+		if record_overlay:
+			overlay_paths.append([shape.matrix, piece, true, 0.0, index])
+
+	# Legacy non-screen sinks retain the thin edge on opaque, uninked fills.
+	if sink.has_method("screen_transform") or cut.clipped or not has_warp() or not warp.grid.get("smooth", false):
+		return
+	if shape.fill.a == 1.0 and (shape.stroke.a == 0 or shape.width <= 0):
+		sink.draw_polyline(polygon + PackedVector2Array([polygon[0]]), shape.fill, 0.25, true)
+
+func _draw_outline(sink, shape: Shape, points: PackedVector2Array, marks, plan: Array, index: int, record_overlay: bool):
+	if shape.closed and points[0] != points[-1]:
+		points.append(points[0])
+	if plan:
+		var result = cut_patches(shape, points, marks, plan)
+		if result.removed > 0:
+			for run in result.runs.size():
+				emit_stroke(sink, shape, result.runs[run], result.run_marks[run], index, record_overlay, result.styles[run])
+			return
+	emit_stroke(sink, shape, points, marks, index, record_overlay)

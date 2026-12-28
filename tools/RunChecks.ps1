@@ -102,6 +102,7 @@ function Runtime([string]$Name,[string]$Script,[int]$Minimum,[int]$Frames=1000){
 # Complete initial import before an editor callback tries to access the scene.
 Check 'WarmImport' @('--import') 0
 if(!$results[0].OK){throw 'Initial editor import failed; see WarmImport.log'}
+Runtime 'ShippedAssets' 'shipped_assets.gd' 2 300
 Editor 'Localization' '--localization-check' 3 600 0 'res://examples/Mole/Studio.tscn' $false
 Editor 'Core' '--workshop-check' 16
 Editor 'Drawing' '--workshop-drawing' 10
@@ -135,7 +136,7 @@ Runtime 'TurnVariantsRuntime' 'turn_variants_runtime.gd' 2
 Editor 'KeyformsRig' '--keyforms-check' 1 820 0 'res://examples/Daisy/Studio.tscn' $false
 Editor 'KeyformsSurface' '--keyforms-check' 1 650 0 'res://examples/Studies/GlobeXY.tscn' $false
 Check 'KeyformsPlayground' @('--script','res://tests/godot/keyforms_runtime.gd','--quit-after','180','--','--example') 5
-Editor 'MotionExit' '--motion-exit-check' 7 1100 0 'res://examples/Look/Studio.tscn' $false
+Editor 'MotionExit' '--motion-exit-check' 9 1100 0 'res://examples/Look/Studio.tscn' $false
 Editor 'ClipLibrary' '--clip-library-check' 6 850 0 'res://examples/Look/Studio.tscn' $false
 Runtime 'ClipLibraryRuntime' 'clip_library_runtime.gd' 2
 Editor 'AuthoringWorkspace' '--authoring-workspace-check' 6 1100 0 'res://examples/Look/Studio.tscn' $false
@@ -148,7 +149,7 @@ Check 'XYMultiReopen' @('--editor','res://examples/ParameterStudio.tscn','--quit
 Editor 'XYPin' '--xy-pin-check' 5 650 0 'res://examples/ParameterStudio.tscn' $false
 # Preserve project metadata for this second editor process.
 Check 'XYPinReopen' @('--editor','res://examples/ParameterStudio.tscn','--quit-after','650','--','--xy-pin-check','--reopen') 1
-Editor 'ParameterRanges' '--parameter-ranges-check' 5 650 0 'res://examples/ParameterStudio.tscn' $false
+Editor 'ParameterRanges' '--parameter-ranges-check' 6 650 0 'res://examples/ParameterStudio.tscn' $false
 Runtime 'ParameterRangesRuntime' 'parameter_ranges_runtime.gd' 3
 Editor 'Links' '--links-check' 6
 Runtime 'LinksRuntime' 'links_runtime_check.gd' 1
@@ -165,6 +166,8 @@ Editor 'OpenArtwork' '--artwork-entry-check' 3 900 0 'res://examples/Willow/Stud
 Editor 'OpenFile' '--open-file-check' 8 1500
 Editor 'AddFile' '--add-file-check' 7 1200 0 'res://Workshop.tscn' $false
 Editor 'LayerOpacity' '--layer-opacity-check' 5 1200 0 'res://Workshop.tscn' $false
+Runtime 'BlockALayerTypes' 'block_a_layer_type_check.gd' 4 10
+Runtime 'BlockARegionFill' 'block_a_region_fill_check.gd' 5 10
 Editor 'Animate' '--animate-bridge-check' 3
 Runtime 'AnimateRuntime' 'animate_bridge_check.gd' 2
 Editor 'Tie' '--tie-workflow-integrated' 34 2500
@@ -210,10 +213,19 @@ Runtime 'RevisionMixedImportRuntime' 'revision_c_import_runtime_check.gd' 1 300
 Editor 'RevisionWorkspace' '--revision-qa-workspace-check' 3 1200 0 'res://Workshop.tscn' $false
 Editor 'ButlerCanvas' '--butler-canvas-check' 6 1200
 Editor 'CanvasNavigation' '--canvas-navigation-check' 5 1200 0 'res://Workshop.tscn' $false
+Editor 'WindowGestures' '--window-gesture-check' 17 1900 0 'res://Workshop.tscn' $false
+Editor 'WindowManual' '--window-parameter-check' 3 900 0 'res://examples/Studies/Petals.tscn' $false
+Editor 'WindowBone' '--window-parameter-check' 3 900 0 'res://examples/Studies/Keys.tscn' $false
+Editor 'WindowShared' '--window-parameter-check' 2 900 0 'res://examples/ParameterStudio.tscn' $false
+Editor 'WindowMesh' '--window-mesh-check' 3 1100 0 'res://examples/Daisy/Studio.tscn' $false
+Editor 'WorkspaceActions' '--workspace-actions-check' 18 3400 0 'res://Workshop.tscn' $false
+Editor 'WindowArtist' '--atelier-window-artist-check' 11 1700 0 'res://Workshop.tscn' $false
+Editor 'WindowArtistReopen' '--atelier-window-artist-check' 1 800 0 'res://tests/proof/WindowArtist.tscn' $false
+Runtime 'WindowArtistRuntime' 'window_artist_runtime.gd' 2 900
 Editor 'DrawingHierarchy' '--drawing-hierarchy-check' 6 1200 0 'res://Workshop.tscn' $false
 Check 'DrawingPrefs' @('--editor','res://Workshop.tscn','--quit-after','650','--','--drawing-hierarchy-check','--reopen') 1
-Editor 'CommonTools' '--common-tools-check' 9 1600 0 'res://Workshop.tscn' $false
-Editor 'Pencil' '--pencil-check' 6 1200 0 'res://Workshop.tscn' $false
+Editor 'CommonTools' '--common-tools-check' 11 2000 0 'res://Workshop.tscn' $false
+Editor 'Pencil' '--pencil-check' 7 1200 0 'res://Workshop.tscn' $false
 Runtime 'PencilRuntime' 'pencil_runtime.gd' 1
 Editor 'CurveUX' '--curve-ux-check' 8 1000 0 'res://Workshop.tscn' $false
 Runtime 'CurveUXRuntime' 'curve_ux_runtime.gd' 3
@@ -237,9 +249,13 @@ Editor 'Edit18Polish' '--edit18-polish-check' 7 1100 0 'res://examples/Sleeve/Sl
 Editor 'Edit19Layout' '--edit19-layout-check' 9 1400 0 'res://examples/Sleeve/SleeveStudio07.tscn' $false
 Editor 'Edit19Activation' '--edit19-activation-check' 5 1400 0 'res://examples/Sleeve/SleeveStudio07.tscn' $false
 Editor 'Edit20Palette' '--edit20-palette-check' 7 1800 0 'res://examples/Sleeve/SleeveStudio07.tscn' $false
-Editor 'Native2DIsolation' '--native-2d-isolation-check' 3 1500 0 'res://examples/Sleeve/SleeveStudio07.tscn' $false
+Editor 'Native2DIsolation' '--native-2d-isolation-check' 4 1500 0 'res://examples/Sleeve/SleeveStudio07.tscn' $false
 Editor 'Edit21Inspector' '--edit21-inspector-check' 5 1800 0 'res://examples/Sleeve/SleeveStudio07.tscn' $false
-Editor 'LayerStack' '--layer-stack-check' 19 2000 0 'res://Workshop.tscn' $false
+Editor 'LayerStack' '--layer-stack-check' 21 2000 0 'res://Workshop.tscn' $false
+Editor 'BlockAFocus' '--block-a-focus-check' 4 1200 0 'res://Workshop.tscn' $false
+Editor 'BlockASelection' '--block-a-selection-check' 5 1800 0 'res://Workshop.tscn' $false
+Editor 'BlockADrawingTarget' '--block-a-drawing-target-check' 4 1200 0 'res://Workshop.tscn' $false
+Editor 'ArtistRegion' '--artist-region-check' 4 3000 0 'res://Workshop.tscn' $false
 Editor 'DrawOrderGroup' '--layer-draw-order-demo-check' 5 2000 0 'res://Workshop.tscn' $false
 Editor 'LayerRig' '--layer-rig-check' 5 2000 0 'res://examples/Sleeve/SleeveTemplate07.tscn' $false
 Runtime 'LayerRigRuntime' 'layer_rig_runtime_check.gd' 3
@@ -258,10 +274,13 @@ Runtime 'AnimateFrames' 'animate_frames_check.gd' 3
 Runtime 'AnimateTemplates' 'animate_templates_check.gd' 5
 Editor 'StabilityEditor' '--stability-editor-check' 3 800 0 'res://examples/Mole/Studio.tscn' $false
 Editor 'C01' '--c01-editor-check' 8 1100
-Editor 'C02' '--c02-editor-check' 11 1100
-Runtime 'LineStyle' 'line_style_runtime.gd' 10
+Editor 'C02' '--c02-editor-check' 12 1100
+Runtime 'LineStyle' 'line_style_runtime.gd' 12
 Runtime 'ProfileArcCache' 'profile_arc_cache_check.gd' 2 900
-Runtime 'RenderSegmentCache' 'render_segment_cache_check.gd' 1 900
+Runtime 'RenderSegmentCache' 'render_segment_cache_check.gd' 5 900
+Runtime 'WarpSubdivision' 'warp_subdivision_check.gd' 2 900
+Runtime 'LineHandles' 'line_handle_projection_check.gd' 2 900
+Runtime 'FringeMesh' 'fringe_mesh_check.gd' 3 900
 Editor 'C03' '--c03-editor-check' 11 1100 0 'res://examples/Sprout/Travel.tscn' $false
 Runtime 'C03Runtime' 'c03_runtime_check.gd' 4
 Editor 'C04Materials' '--c04-material-check' 3 1400 0 'res://Workshop.tscn' $false

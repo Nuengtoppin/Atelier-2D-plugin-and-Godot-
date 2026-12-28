@@ -3,6 +3,28 @@ extends RefCounted
 const L10n=preload("localization.gd")
 const Art=preload("../runtime/art.gd")
 
+# Edit painting and picking mirror each other. Keep this depth separate
+# from proposed tree moves, which also model top-level and clamped Z values.
+static func paint_depth(node: Node) -> int:
+	var z := 0
+	while node is Node2D:
+		z += node.z_index
+		if not node.z_as_relative:
+			break
+		node = node.get_parent()
+	return z
+
+# Snapshot depth once per traversal. A later scene edit, even from the
+# native Inspector, must not reuse Z values from a previous draw or pick.
+static func sort_front_first(items: Array, depth: Callable):
+	if items.size() < 2:
+		return
+	var z := {}
+	for item in items:
+		z[item] = depth.call(item)
+	items.sort_custom(func(a, b):
+		return z[a] > z[b] if z[a] != z[b] else a.is_greater_than(b))
+
 static func refuse(ru,en):
 	return {"why":L10n.pair(ru,en)}
 

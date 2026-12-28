@@ -9,13 +9,15 @@ const Topology=preload("topology.gd")
 const C=preload("contour.gd")
 const P=preload("../runtime/ink_profile.gd")
 const Graph=preload("width_graph.gd")
+const Handles = preload("line_handles.gd")
+const LineDrag = preload("line_drag.gd")
 const Paint=preload("../runtime/svg_paint.gd")
 const PRESETS=&"_atelier_line_presets"
 const CAPS=["butt","square","round","taper"]
 const JOINS=["miter","bevel","round"]
 const CURVES=["linear","smooth","manual"]
 var host
-var drag={}
+var drag: LineDrag
 var panel:ScrollContainer
 var button:Button
 var graph
@@ -543,7 +545,7 @@ func save(shape):
 	var s=target
 	if shape.has_meta(&"_line_width_draft"):shape.remove_meta(&"_line_width_draft")
 	if shape.line_style.get("version",0)>shape.INK_VERSION:
-		feedback(L.pair("Стиль создан в более новой версии Atelier.","Ink style requires a newer Atelier."))
+		feedback(L.pair("Стиль создан в более новой версии Atelier.","Path style requires a newer Atelier."))
 		return
 	if shape.line_style:shape.line_style.version=shape.INK_VERSION
 	if not host.line_keys.capture(art,s,shape):
@@ -556,74 +558,114 @@ func save(shape):
 	host.redraw_atelier()
 	refresh()
 
-func change(key,value):
-	if updating:return
-	if key=="side":
-		endpoint="start" if value==0 else "end"
+# Change only the working copy. A successful edit goes through save() once,
+# where key capture and base topology edits share their existing history.
+func change(key: String, value: Variant):
+	if updating:
+		return
+	if key == "side":
+		endpoint = "start" if value == 0 else "end"
 		refresh()
 		return
-	var s=editable_shape()
-	if not s:return
-	var style=s.line_style
+	var shape: Art.Shape = editable_shape()
+	if not shape:
+		return
 	match key:
-		"contour_name","width","even_odd","stroke","fill","ink_visible":
-			if s.get(key)==value:return
-			s.set(key,value)
-		"stroke_on","fill_on":
-			var channel=key.trim_suffix("_on")
-			var c=s.get(channel)
-			var meta="_atelier_"+channel+"_alpha"
-			if c.a>0:s.set_meta(meta,c.a)
-			c.a=clampf(float(s.get_meta(meta,1.0)),0.01,1.0) if value else 0
-			s.set(channel,c)
-		"stroke_gradient","fill_gradient":gradient(s,key,value)
+		"contour_name", "width", "even_odd", "stroke", "fill", "ink_visible":
+			if shape.get(key) == value:
+				return
+			shape.set(key, value)
+		"stroke_on", "fill_on":
+			_set_channel_visible(shape, key.trim_suffix("_on"), value)
+		"stroke_gradient", "fill_gradient":
+			gradient(shape, key, value)
 		"preserve":
-			var a=host.nodes.art
-			host.change(a,"preserve_stroke_width",a.preserve_stroke_width,value,fields.preserve.text)
+			var art = host.nodes.art
+			host.change(art, "preserve_stroke_width", art.preserve_stroke_width, value, fields.preserve.text)
 			host.edit_screen.strip.sync()
 			host.redraw_atelier()
 			return
-		"left","right","alpha","position":
-			var pins=style.get("profile",[])
-			var index=pin_index(pins)
-			if index<0 or style.has("preset"):return
-			if key=="position":
-				var lengths=P.lengths(s)
-				var t=P.at_arc(lengths,value*0.01*lengths[-1])
-				if collides(s,t):
-					feedback(L.pair("Здесь уже есть точка профиля.","There is already a width point here."))
-					refresh()
-					return
-				P.place(s,pins[index],t)
-			else:pins[index][key]=value*0.01
-		"join":style.join=JOINS[value]
-		"local","radius":
-			if not style.has("corners"):style.corners={}
-			for i in nodes():
-				if i<0 or i>=s.point_ids.size():continue
-				var id=s.point_ids[i]
-				var corner=style.corners.get(id,{})
-				if key=="local":
-					if value==0:corner.erase("join")
-					else:corner.join=JOINS[value-1]
-				elif value==0:corner.erase("radius")
-				else:corner.radius=value
-				if corner:style.corners[id]=corner
-				else:style.corners.erase(id)
-		"cap","tip","fade","length","curve","bias":
-			if s.closed:return
-			var end=style.get(endpoint,{})
-			match key:
-				"cap":
-					end.cap=CAPS[value]
-					end.erase("tip")
-				"curve":end.curve=CURVES[value]
-				"fade":end.alpha=value
-				"bias","tip":end[key]=value*0.01
-				_:end[key]=value
-			style[endpoint]=end
-		_:style[key]=value
-	save(s)
+		"left", "right", "alpha", "position":
+			if not _change_pin(shape, key, value):
+				return
+		"join":
+			shape.line_style.join = JOINS[value]
+		"local", "radius":
+			_change_corners(shape, key, value)
+		"cap", "tip", "fade", "length", "curve", "bias":
+			if shape.closed:
+				return
+			_change_end(shape.line_style, key, value)
+		_:
+			shape.line_style[key] = value
+	save(shape)
+
+static func _set_channel_visible(shape: Art.Shape, channel: String, visible: bool):
+	var color: Color = shape.get(channel)
+	var meta := "_atelier_" + channel + "_alpha"
+	if color.a > 0:
+		shape.set_meta(meta, color.a)
+	color.a = clampf(float(shape.get_meta(meta, 1.0)), 0.01, 1.0) if visible else 0.0
+	shape.set(channel, color)
+
+func _change_pin(shape: Art.Shape, key: String, percent: float) -> bool:
+	var style := shape.line_style
+	var pins: Array = style.get("profile", [])
+	var index: int = pin_index(pins)
+	if index < 0 or style.has("preset"):
+		return false
+	if key != "position":
+		pins[index][key] = percent * 0.01
+		return true
+
+	# The panel displays distance along the curve. Store the segment's
+	# stable point ID and local fraction, including across unequal segments.
+	var lengths := P.lengths(shape)
+	if lengths.size() < 2:
+		return false
+	var t := P.at_arc(lengths, percent * 0.01 * lengths[-1])
+	if collides(shape, t):
+		feedback(L.pair("Здесь уже есть точка профиля.", "There is already a width point here."))
+		refresh()
+		return false
+	P.place(shape, pins[index], t)
+	return true
+
+func _change_corners(shape: Art.Shape, key: String, value: Variant):
+	var style := shape.line_style
+	if not style.has("corners"):
+		style.corners = {}
+	for index in nodes():
+		if index < 0 or index >= shape.point_ids.size():
+			continue
+		var id := shape.point_ids[index]
+		var corner: Dictionary = style.corners.get(id, {})
+		if value == 0:
+			corner.erase("join" if key == "local" else "radius")
+		elif key == "local":
+			corner.join = JOINS[value - 1]
+		else:
+			corner.radius = value
+		if corner.is_empty():
+			style.corners.erase(id)
+		else:
+			style.corners[id] = corner
+
+func _change_end(style: Dictionary, key: String, value: Variant):
+	var end: Dictionary = style.get(endpoint, {})
+	match key:
+		"cap":
+			end.cap = CAPS[value]
+			end.erase("tip")
+		"curve":
+			end.curve = CURVES[value]
+		"fade":
+			end.alpha = value
+		"bias", "tip":
+			end[key] = value * 0.01
+		_:
+			end[key] = value
+	style[endpoint] = end
 
 func gradient(s,key,which):
 	var channel=key.trim_suffix("_gradient")
@@ -863,43 +905,13 @@ func geometry(s):
 		path=local*path
 		orientation=signf(local.determinant())
 		xf=host.viewport_for(art)
-	var screen=xf*path
-	var handles=[]
-	for pin in P.pins(s):
-		var t=P.position(s,pin)
-		if t<0:continue
-		var j=clampi(marks.bsearch(t),1,marks.size()-1)
-		var u=(t-marks[j-1])/maxf(0.00001,marks[j]-marks[j-1])
-		var center=screen[j-1].lerp(screen[j],u)
-		var normal=(path[j]-path[j-1]).normalized().orthogonal()*orientation
-		var axis=xf.basis_xform(normal)*P.legacy_width(s,t)*0.5
-		if axis.length_squared()<0.000001:axis=Vector2.UP
-		var direction=axis.normalized()
-		var left=center+direction*maxf(12*scale,axis.length()*pin.left)
-		var right=center-direction*maxf(12*scale,axis.length()*pin.right)
-		var alpha_handle=center+direction.orthogonal()*20*scale
-		handles.append({"center":center,"l":left,"r":right,"a":alpha_handle,"alpha":pin.alpha,"axis":axis,"id":pin.id})
-	return {"path":screen,"marks":marks,"handles":handles,"local_path":path,"xf":xf,"orientation":orientation}
+	return Handles.project(s, path, marks, xf, orientation, scale)
 
-func geometry_handle(s,geo,t,pin):
-	var j=clampi(geo.marks.bsearch(t),1,geo.marks.size()-1)
-	var u=clampf((t-geo.marks[j-1])/maxf(0.00001,geo.marks[j]-geo.marks[j-1]),0,1)
-	var center=geo.path[j-1].lerp(geo.path[j],u)
-	var normal=(geo.local_path[j]-geo.local_path[j-1]).normalized().orthogonal()*geo.orientation
-	var axis=geo.xf.basis_xform(normal)*P.legacy_width(s,t)*0.5
-	if axis.length_squared()<0.000001:axis=Vector2.UP
-	var direction=axis.normalized()
-	return {"center":center,"l":center+direction*maxf(12*scale,axis.length()*pin.x),"r":center-direction*maxf(12*scale,axis.length()*pin.y),"a":center+direction.orthogonal()*20*scale,"alpha":pin.z,"axis":axis,"t":t}
+func geometry_handle(s, guide: Dictionary, t: float, pin: Vector3) -> Dictionary:
+	return Handles.sample(s, guide, t, pin, scale)
 
-func closest_part(handle,point,radius):
-	var part=""
-	var best=radius
-	for key in ["l","r","center","a"]:
-		var d=point.distance_to(handle[key])
-		if d<best:
-			part=key
-			best=d
-	return part
+func closest_part(handle: Dictionary, point: Vector2, radius: float) -> String:
+	return Handles.nearest(handle, point, radius)
 
 # The ghost is anchored in material space, not in stale screen coordinates.
 # A narrow stroke always has a visual grab target outside its actual edge.
@@ -914,37 +926,11 @@ func ghost_at(s,geo,point):
 		if closest_part(handle,point,8.5*scale)!="":return {}
 	return geometry_handle(s,geo,hit.t,P.sample(P.prepare(s),hit.t))
 
-func end_handles(s,geo):
-	if s.closed:return []
-	var lengths=P.lengths(s)
-	var total=lengths[-1]
-	var result=[]
-	for side in ["start","end"]:
-		var style=s.line_style.get(side,{})
-		if style.get("cap","butt")!="taper" and not style.get("alpha",false):continue
-		var distance=clampf(style.get("length",12.0),0.01,total)
-		var t=P.at_arc(lengths,distance if side=="start" else total-distance)
-		var h=geometry_handle(s,geo,t,Vector3.ONE)
-		var tip_t=0.0 if side=="start" else float(s.curve.point_count-1)
-		var tip_handle=geometry_handle(s,geo,tip_t,Vector3.ONE)
-		var tip=float(style.get("tip",0.0 if style.get("cap","butt")=="taper" else 1.0))
-		result.append({"side":side,"center":h.center,"tip":tip_handle.center,"width_handle":tip_handle.center+tip_handle.axis.normalized()*maxf(12*scale,absf(tip)*tip_handle.axis.length()),"axis":tip_handle.axis})
-	return result
+func end_handles(s, guide: Dictionary) -> Array:
+	return Handles.ends(s, guide, scale)
 
-func corner_handle(s,geo):
-	if corner_focus<0 or corner_focus>=s.curve.point_count:return {}
-	if not s.closed and corner_focus in [0,s.curve.point_count-1]:return {}
-	var center=geometry_handle(s,geo,float(corner_focus),Vector3.ONE).center
-	var a=geometry_handle(s,geo,float(corner_focus)-0.02 if corner_focus>0 else float(s.curve.point_count)-0.02,Vector3.ONE).center
-	var b=geometry_handle(s,geo,float(corner_focus)+0.02,Vector3.ONE).center
-	var dir=((a-center).normalized()+(b-center).normalized()).normalized()
-	if dir.is_zero_approx():dir=(b-a).normalized().orthogonal()
-	if dir.is_zero_approx():dir=Vector2.UP
-	var xf=geo.xf
-	var local=xf.affine_inverse().basis_xform(dir) if absf(xf.determinant())>0.000001 else dir
-	var unit=1.0/maxf(0.0001,local.length())
-	var radius=float(s.line_style.get("corners",{}).get(s.point_ids[corner_focus],{}).get("radius",0.0))
-	return {"center":center,"pos":center+dir*maxf(24*scale,radius*unit),"dir":dir,"unit":unit}
+func corner_handle(s, guide: Dictionary) -> Dictionary:
+	return Handles.corner(s, guide, corner_focus, scale)
 
 func draw_alpha(canvas,h):
 	canvas.draw_line(h.center,h.a,Graph.Alpha,1.1*scale,true)
@@ -989,19 +975,8 @@ func draw(canvas):
 			canvas.draw_circle(pair[0],(6 if active else 5)*scale,dark,true,-1,true)
 			canvas.draw_circle(pair[0],(4.5 if active else 3.2)*scale,pair[1],true,-1,true)
 
-func pick(geo,position):
-	var best=INF
-	var found={}
-	for j in range(1,geo.path.size()):
-		var p=geo.path[j-1]
-		var q=geo.path[j]
-		var at=Geometry2D.get_closest_point_to_segment(position,p,q)
-		var d=position.distance_to(at)
-		if d<best:
-			best=d
-			var f=p.distance_to(at)/maxf(0.00001,p.distance_to(q))
-			found={"t":lerpf(geo.marks[j-1],geo.marks[j],f),"distance":d}
-	return found
+func pick(guide: Dictionary, position: Vector2) -> Dictionary:
+	return Handles.pick(guide, position)
 
 func context_node(s,geo,pos):
 	var best=12.0*scale
@@ -1087,8 +1062,8 @@ func begin_end(event,s,geo):
 		if event.position.distance_to(mark.center)<8*scale:part="taper_length"
 		elif event.position.distance_to(mark.width_handle)<8*scale:part="tip_width"
 		if part=="" or event.button_index!=MOUSE_BUTTON_LEFT:continue
-		var end=s.line_style.get(mark.side,{})
-		drag={"art":host.nodes.art,"original":target,"edited":s,"part":part,"press":event.position,"side":mark.side,"handle":mark,"initial":end.duplicate(true),"changed":false,"fresh":false,"geo":geo,"lengths":P.lengths(s)}
+		drag = LineDrag.new(host.nodes.art, target, s, part, event.position, mark, geo)
+		drag.start_end(mark.side)
 		return true
 	return false
 
@@ -1100,9 +1075,8 @@ func begin(event):
 	if canvas_mode:
 		var corner=corner_handle(s,geo)
 		if corner and event.button_index==MOUSE_BUTTON_LEFT and event.position.distance_to(corner.pos)<8*scale:
-			var id=s.point_ids[corner_focus]
-			var initial=s.line_style.get("corners",{}).get(id,{}).duplicate(true)
-			drag={"art":host.nodes.art,"original":target,"edited":s,"part":"corner_radius","press":event.position,"id":id,"handle":corner,"initial":initial,"changed":false,"fresh":false}
+			drag = LineDrag.new(host.nodes.art, target, s, "corner_radius", event.position, corner, geo)
+			drag.start_corner(s.point_ids[corner_focus])
 			return true
 		if event.button_index==MOUSE_BUTTON_RIGHT:
 			var node=context_node(s,geo,event.position)
@@ -1137,8 +1111,8 @@ func begin(event):
 	var switch_pin=selected!=handle.id
 	selected=handle.id
 	var pin=s.line_style.profile[pin_index(s.line_style.profile)]
-	drag={"art":host.nodes.art,"original":target,"edited":s,"pin":pin,"initial":pin.duplicate(),"part":part,"press":event.position,"handle":handle,"changed":fresh,"fresh":fresh,"geo":geo}
-	if part=="center":drag.lengths=P.lengths(s)
+	drag = LineDrag.new(host.nodes.art, target, s, part, event.position, handle, geo)
+	drag.start_pin(pin, fresh)
 	if fresh or switch_pin:refresh_width(s,s.line_style)
 	if fresh:preview()
 	return true
@@ -1170,64 +1144,16 @@ func preview():
 	graph.queue_redraw()
 	host.redraw_atelier()
 
-func update_drag(event):
-	if drag.part=="corner_radius":
-		var corner=drag.initial.duplicate(true)
-		var delta=event.position-drag.press
-		var radius=clampf(float(corner.get("radius",0.0))+delta.dot(drag.handle.dir)/maxf(0.0001,drag.handle.unit),0.0,100000.0)
-		if radius>0:corner.radius=radius
-		else:corner.erase("radius")
-		if not drag.edited.line_style.has("corners"):drag.edited.line_style.corners={}
-		if corner:drag.edited.line_style.corners[drag.id]=corner
-		else:drag.edited.line_style.corners.erase(drag.id)
-		drag.changed=corner!=drag.initial
+func update_drag(event: InputEventMouse):
+	if drag.move(event, scale, collides):
 		preview()
-		return
-	if drag.part in ["taper_length","tip_width"]:
-		var end=drag.initial.duplicate(true)
-		var delta=event.position-drag.press
-		if drag.part=="taper_length":
-			var hit=pick(drag.geo,event.position)
-			if not hit:return
-			var distance=P.arc(drag.lengths,hit.t)
-			end.length=clampf(distance if drag.side=="start" else drag.lengths[-1]-distance,0.01,drag.lengths[-1])
-		else:
-			var axis=drag.handle.axis
-			end.tip=clampf(float(drag.initial.get("tip",0.0 if drag.initial.get("cap","butt")=="taper" else 1.0))+delta.dot(axis)/maxf(0.0001,axis.length_squared()),0.0,64.0)
-		drag.edited.line_style[drag.side]=end
-		drag.changed=end!=drag.initial
-		preview()
-		return
-	if event.position.distance_to(drag.press)<0.5:
-		if drag.changed and drag.pin!=drag.initial:
-			drag.pin.assign(drag.initial)
-			drag.changed=drag.fresh
-			preview()
-		return
-	var delta=event.position-drag.press
-	var pin=drag.pin
-	var axis=drag.handle.axis
-	if event.shift_pressed or drag.part=="a":
-		pin.alpha=clampf(drag.initial.alpha-delta.y/(100*scale),0,1)
-	elif drag.part=="center":
-		var hit=pick(drag.geo,event.position)
-		if not hit or collides(drag.edited,hit.t):return
-		P.place(drag.edited,pin,hit.t)
-	else:
-		var amount=delta.dot(axis)/maxf(0.0001,axis.length_squared())
-		var left=drag.part=="l" or (drag.part=="size" and amount>=0)
-		var factor=(drag.initial.left+amount if left else drag.initial.right-amount)
-		if left or not event.alt_pressed:pin.left=clampf(factor,0,64)
-		if not left or not event.alt_pressed:pin.right=clampf(factor,0,64)
-	drag.changed=true
-	preview()
 
 func cancel():
-	if drag.is_empty():return
+	if drag == null: return
 	if is_instance_valid(drag.art) and drag.art.pen_preview==drag.edited:
 		drag.art.pen_preview=null
 		drag.art.queue_redraw()
-	drag={}
+	drag = null
 	if is_instance_valid(host):
 		host.redraw_atelier()
 		refresh.call_deferred()

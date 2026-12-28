@@ -13,7 +13,8 @@ var track=OptionButton.new()
 var title=LineEdit.new()
 var edit=Button.new()
 var auto=CheckBox.new()
-var slider=preload("parameter_slider.gd").new()
+const ParameterSlider = preload("parameter_slider.gd")
+var slider := ParameterSlider.new()
 var number=SpinBox.new()
 var lane=preload("track_sheet.gd").new()
 var hint=Label.new()
@@ -25,7 +26,10 @@ var list=[]
 var moving=-1
 var tools=preload("keyform_tools.gd").new()
 var gesture={}
-var scrub=false
+var scrub: bool:
+	get: return scrub_node != null
+var scrub_track := ""
+var scrub_slider: ParameterSlider
 var initial=0.0
 var scrub_node
 var scrub_prop=""
@@ -50,7 +54,7 @@ func setup(plugin):
 		picker.fit_to_longest_item=false
 		picker.custom_minimum_size.x=170
 		row.add_child(picker)
-	track.item_selected.connect(func(_i):choose())
+	track.item_selected.connect(_track_chosen)
 	source.item_selected.connect(func(_i):choose())
 	title.placeholder_text=L10n.t("Имя параметра")
 	title.custom_minimum_size.x=130
@@ -111,11 +115,10 @@ func setup(plugin):
 		else:finish_scrub())
 	stack.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	lane.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
-	slider.drag_started.connect(func():
-		if ready():
-			start_scrub())
-	slider.drag_ended.connect(func(_changed):finish_scrub())
-	slider.value_changed.connect(set_angle)
+	slider.drag_started.connect(start_scrub.bind("", slider))
+	slider.drag_ended.connect(func(_changed): finish_scrub())
+	slider.edit_requested.connect(set_angle)
+	slider.edit_cancelled.connect(cancel_scrub)
 	number.value_changed.connect(set_angle)
 	action(bar,"0",func():set_angle(0))
 	for x in [45,90]:
@@ -128,8 +131,7 @@ func setup(plugin):
 	plugin.workspace.add_page(panel,L10n.t("Ключи"))
 	panel.visibility_changed.connect(func():
 		if panel.is_visible_in_tree():
-			sync()
-			choose()
+			sync(true)
 		else:
 			host.workspace.capture_key()
 			stop())
@@ -254,12 +256,39 @@ func jump(i):
 			return
 	hint.text=L10n.t("Проверьте исходную кость и контур этой дорожки.")
 
-func sync():
+# When a path is explicit, the picker uses that exact validated resource.
+# A missing or ambiguous target must not fall through to the first path.
+func _select_path():
+	if not host.edit_screen.active or not host.picking.path_intent() or host.workspace.key_held():
+		return
+	var target = host.picking.path_primary().get("shape") if host.pen.selected_path_count() == 1 else null
+	for i in track.item_count:
+		if track.get_item_metadata(i) == target:
+			track.select(i)
+			return
+	track.select(-1)
+
+
+func _track_chosen(i: int):
+	if host.edit_screen.active and host.picking.path_intent():
+		var path = track.get_item_metadata(i)
+		if not host.picking.select_path_targets([{"art": art, "id": path.svg_id}]):
+			_select_path()
+			hint.text = L10n.pair("Проверьте видимость и доступность контура.", "Check path visibility and access.")
+			return
+	choose()
+
+
+func sync(entering := false):
 	var next=host.chosen if host.chosen is Art and is_instance_valid(host.rig.root) else null
 	var bones=host.rig.bones() if next else []
 	var sig=str([next,bones,next.document.get("shapes",[]) if next else []])
-	if sig==signature:
-		refresh()
+	if sig == signature:
+		if entering:
+			_select_path()
+			choose()
+		else:
+			refresh()
 		return
 	stop()
 	signature=sig
@@ -281,6 +310,8 @@ func sync():
 			if art.parameters.has(token):
 				source.select(i)
 				break
+	if panel.is_visible_in_tree():
+		_select_path()
 	choose()
 
 func choose():
@@ -367,6 +398,9 @@ func set_angle(v):
 	var target=bone if bone else art
 	var prop="rotation" if bone else "manual_value"
 	if scrub:
+		if target != scrub_node or not is_equal_approx(old, preview_raw):
+			cancel_scrub()
+			return
 		target.set(prop,value)
 		preview_raw=read_raw()
 	else:host.change(target,prop,old,value,L10n.t("Поза параметра"))
@@ -375,32 +409,48 @@ func set_angle(v):
 	if skin:skin.update_skin()
 	refresh()
 
-func start_scrub():
-	if not ready() or scrub:return
-	initial=read_raw()
-	preview_raw=initial
-	scrub_node=bone if bone else art
-	scrub_prop="rotation" if bone else "manual_value"
-	scrub=true
+func start_scrub(track_key := "", control: ParameterSlider = null):
+	if not ready() or scrub:
+		return
+	initial = read_raw()
+	preview_raw = initial
+	scrub_node = bone if bone else art
+	scrub_prop = "rotation" if bone else "manual_value"
+	scrub_track = track_key
+	scrub_slider = control
+
+func _end_scrub():
+	scrub_node = null
+	scrub_track = ""
+	scrub_slider = null
 
 func cancel_scrub():
-	if not scrub:return
-	scrub=false
-	var target=scrub_node
-	scrub_node=null
-	if is_instance_valid(target) and is_equal_approx(target.get(scrub_prop),preview_raw):
-		target.set(scrub_prop,initial)
+	if not scrub:
+		return
+	var target = scrub_node
+	var control = scrub_slider
+	_end_scrub()
+	if is_instance_valid(target) and is_equal_approx(target.get(scrub_prop), preview_raw):
+		target.set(scrub_prop, initial)
 		host.rig.solve()
 		if is_instance_valid(art):
-			var skin=art.skin_owner()
-			if skin:skin.update_skin()
+			var skin = art.skin_owner()
+			if skin:
+				skin.update_skin()
+	if is_instance_valid(control):
+		var restored: float = current() if ready() else control.value
+		control.discard_drag(restored)
 	refresh()
 
 func finish_scrub():
-	if not scrub:return
-	scrub=false
-	scrub_node=null
-	if ready():host.change(bone if bone else art,"rotation" if bone else "manual_value",initial,read_raw(),L10n.t("Поза параметра"))
+	if not scrub:
+		return
+	if not ready() or scrub_node != (bone if bone else art) or not is_equal_approx(read_raw(), preview_raw):
+		cancel_scrub()
+		return
+	var target = scrub_node
+	_end_scrub()
+	host.change(target, scrub_prop, initial, read_raw(), L10n.t("Поза параметра"))
 
 func record(delta,handles={}):
 	if not bound():return
@@ -505,4 +555,3 @@ func input(e):
 	if gesture.is_empty():return false
 	moving=hit.get("point",0)
 	return true
-

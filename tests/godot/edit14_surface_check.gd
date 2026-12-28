@@ -5,6 +5,7 @@ const LocaleText = preload("res://addons/atelier/editor/localization.gd")
 const I=preload("edit09_check.gd")
 const R=preload("edit10_rig_check.gd")
 const UI=preload("effect_context_check.gd")
+const Buttons = preload("edit20_palette_check.gd")
 
 static func find_decal(panel,node):
 	for i in panel.decals.item_count:
@@ -54,7 +55,7 @@ static func check(h):
 	w.modes.surface.pressed.emit()
 	var surf=h.surface
 	assert(w.mode=="surface" and surf.is_visible_in_tree() and surf.leader==art and surf.shape==source and surf.decals.selected<0)
-	UI.press(surf,LocaleText.t("Создать"))
+	await Buttons.more_action(tree, w, surf, LocaleText.t("Создать"))
 	assert(not art.relief.is_empty() and art.relief.height==0.0 and art.relief.enabled)
 	assert(surf.mesh.button_pressed and art.surface_field().prepare(art))
 	assert(art.surface_field().field.triangles.size()>0)
@@ -75,7 +76,7 @@ static func check(h):
 	surf.select_decal(-1)
 	print("PASS height mesh and explicit canvas decal selection without implicit attachment")
 	var v=undo.get_version()
-	UI.press(surf,LocaleText.t("Наложить"))
+	await Buttons.more_action(tree, w, surf, LocaleText.t("Наложить"))
 	assert(undo.get_version()==v and not decal.has_surface() and not other.has_surface())
 	print("PASS Edit14: actual canvas selection creates existing flat relief, no implicit decal assignment")
 	# Explicit pair through the same Actions → effects scope route.
@@ -91,7 +92,7 @@ static func check(h):
 		if h.effect_context.art_pick.get_item_text(i)==str(art.name):UI.choose(h.effect_context.art_pick,i);break
 	h.effect_context.actions.surface.pressed.emit()
 	assert(surf.leader==art and surf.decal==decal)
-	UI.press(surf,LocaleText.t("Наложить"))
+	await Buttons.more_action(tree, w, surf, LocaleText.t("Наложить"))
 	assert(decal.surface_target==art and decal.has_surface() and not other.has_surface())
 	var flat_path=decal.contour(ds)
 	surf.amount.value=80
@@ -132,7 +133,7 @@ static func check(h):
 	surf.pick_decal.button_pressed=true
 	I.click(c,h.canvas_for(ink)*line_shape.matrix*ink.contour(line_shape)[0])
 	assert(surf.decal==ink)
-	UI.press(surf,LocaleText.t("Наложить"))
+	await Buttons.more_action(tree, w, surf, LocaleText.t("Наложить"))
 	assert(ink.surface_target==art)
 	surf.lighting.button_pressed=false
 	var line_before=ink.contour(line_shape)
@@ -200,11 +201,11 @@ static func check(h):
 	# Existing link can be explicitly detached or restored without source overwrite.
 	UI.choose(surf.decals,find_decal(surf,decal))
 	assert(surf.decal==decal)
-	UI.press(surf,LocaleText.t("Отвязать"))
+	await Buttons.more_action(tree, w, surf, LocaleText.t("Отвязать"))
 	assert(not decal.has_surface())
 	NativeHistory.run(w)
 	assert(decal.surface_target==art and decal.contour(ds)==raised_path)
-	UI.press(surf,LocaleText.t("Сброс высоты"))
+	await Buttons.more_action(tree, w, surf, LocaleText.t("Сброс высоты"))
 	assert(art.relief.stamps.is_empty())
 	NativeHistory.run(w)
 	assert(art.relief==raised)

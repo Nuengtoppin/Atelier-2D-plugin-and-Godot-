@@ -252,8 +252,7 @@ func setup(plugin):
 		host.redraw_atelier())
 	host.workspace.add_page(self,L10n.t("Клипы"))
 
-# Called on an explicit workspace category change. There is only one
-# clip editor; Motion hosts the same Timeline that opens from a parameter.
+# Only an explicit preview opens Timeline. A view preset never seeks or stops it.
 var timeline_bookmark={}
 
 func open_timeline() -> bool:
@@ -279,7 +278,8 @@ func suspend_timeline():
 	restore_cursor(timeline_bookmark.time)
 
 func exit_timeline():
-	suspend_timeline()
+	# One exit also serves motor preview in Edit. leave_motion suspends the
+	# timeline once, and only if that panel owns the preview.
 	host.edit_screen.leave_motion()
 
 func restore_cursor(position:float):

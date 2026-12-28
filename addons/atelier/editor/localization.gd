@@ -340,7 +340,7 @@ const EN = {
 	"Выбор или Узлы — прямо на холсте. Глаз и замок действуют на ветку. Стрелки — безопасный порядок рисунков и групп.": "Use Select or Nodes on the canvas. Eye and lock affect the whole branch. Arrows reorder drawings and groups safely.",
 	"Выбор или данные изменились. Проверьте новые значения.": "Selection or data changed. Check the new values.",
 	"Выбор позы не меняет ключи": "Selecting a pose leaves keys unchanged",
-	"Выбор строки → правка внизу": "Select a row → edit below",
+	"Выберите строку для правки": "Select a row to edit",
 	"Выбрана другая фигура; незаписанный групповой черновик отменён.": "Another Figure was selected. Unsaved group draft discarded.",
 	"Выбранная Figure или её слой защищены.": "The selected Figure or its layer is locked.",
 	"Выбранный слой скрыт или защищён.": "Selected layer is hidden or locked.",

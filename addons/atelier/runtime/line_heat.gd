@@ -77,38 +77,63 @@ static func value(m,i,at):
 		w*=smoothstep(0,reach,distance(m,i,pin))
 	return w
 
-static func weight(m,t,anchor=-1):
-	if anchor<0 and m.pins.is_empty() and m.get("whole_path",false):return m.path_value
-	var n=m.starts.size()-1
-	t=clampf(t,0,n)
-	var j=mini(floori(t),n-1)
-	var pos=lerpf(m.starts[j],m.starts[j+1],t-j)
-	if absf(pos-roundf(pos))<0.0001:pos=roundf(pos)
-	var i=mini(floori(pos),m.weights.size()-2)
-	var at=-1 if anchor<0 else m.starts[anchor]
-	return lerpf(value(m,i,at),value(m,i+1,at),pos-i)
+# Intervals are always material coordinates, even after mesh cuts.
+static func _sample_position(starts, t: float) -> float:
+	var n: int = starts.size() - 1
+	t = clampf(t, 0, n)
+	var j := mini(floori(t), n - 1)
+	var pos := lerpf(starts[j], starts[j + 1], t - j)
+	var nearest := roundf(pos)
+	return nearest if absf(pos - nearest) < 0.0001 else pos
+
+static func _interpolate(samples, pos: float) -> float:
+	var i := mini(floori(pos), samples.size() - 2)
+	return lerpf(samples[i], samples[i + 1], pos - i)
+
+static func weight(m, t, anchor = -1):
+	var plain: bool = anchor < 0 and m.pins.is_empty()
+	if plain and m.get("whole_path", false):
+		return m.path_value
+	var pos := _sample_position(m.starts, t)
+	if plain:
+		return _interpolate(m.weights, pos)
+	var i := mini(floori(pos), m.weights.size() - 2)
+	var at = -1 if anchor < 0 else m.starts[anchor]
+	return lerpf(value(m, i, at), value(m, i + 1, at), pos - i)
+
+# Every knot is present in the expanded path. Resolve each knot's falloff
+# once, even when many mesh cuts lie between it and the next knot.
+static func _apply_shift(out, marks, m, shift: Vector2, anchor: int, gates):
+	var at: int = -1 if anchor < 0 else m.starts[anchor]
+	var weights := PackedFloat64Array()
+	weights.resize(m.weights.size())
+	for i in weights.size():
+		weights[i] = value(m, i, at)
+	var starts = m.starts
+	for i in marks.size():
+		var u: float = marks[i]
+		var j := mini(floori(u), starts.size() - 2)
+		var gate := lerpf(gates[j], gates[(j + 1) % gates.size()], u - j)
+		out[i] += shift * _interpolate(weights, _sample_position(starts, u)) * gate
 
 # Preserve all mesh cuts and add the heat samples between them, even on a straight line.
-static func expand(path,coords,m,shift,anchor,gates):
-	var out=PackedVector2Array()
-	var marks=[]
-	var next=0
+static func expand(path, coords, m, shift, anchor, gates):
+	var out := PackedVector2Array()
+	var marks := []
+	var knots = m.knots
+	var next := 0
 	for i in path.size():
-		var right=coords[i]
-		var left=coords[i-1] if i else right
-		while next<m.knots.size() and m.knots[next]<right-0.00001:
-			var u=m.knots[next]
-			next+=1
-			if u<=left+0.00001:continue
+		var right: float = coords[i]
+		var left: float = coords[i - 1] if i else right
+		while next < knots.size() and knots[next] < right - 0.00001:
+			var u: float = knots[next]
+			next += 1
+			if u <= left + 0.00001:
+				continue
 			marks.append(u)
-			out.append(path[i-1].lerp(path[i],(u-left)/(right-left)))
+			out.append(path[i - 1].lerp(path[i], (u - left) / (right - left)))
 		out.append(path[i])
 		marks.append(right)
-	if shift!=Vector2.ZERO:
-		for i in marks.size():
-			var u=marks[i]
-			var j=mini(floori(u),m.starts.size()-2)
-			var gate=lerpf(gates[j],gates[(j+1)%gates.size()],u-j)
-			out[i]+=shift*weight(m,u,anchor)*gate
-	return {"path":out,"marks":marks}
-
+	if shift != Vector2.ZERO:
+		_apply_shift(out, marks, m, shift, anchor, gates)
+	return {"path": out, "marks": marks}

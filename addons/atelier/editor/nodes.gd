@@ -297,19 +297,29 @@ func on_history():
 	host.pen.style_sync()
 	host.workspace.draw_quick.refresh()
 
+func _stale_drag() -> bool:
+	return drag is Gesture and (not is_instance_valid(art) or not drag.owns(art.document))
+
 func sync_document():
 	# History changes can add/remove/reorder contours without a canvas input.
 	# Rebuild immediately and resolve the selected contour and anchor by ID.
-	if indices()!=snapshot:
+	if indices() != snapshot:
 		cancel_drag()
 		links.cancel()
 		refresh_shapes()
+	elif _stale_drag():
+		cancel_drag()
 
 func usable() -> bool:
 	if host.group_keys.active:return false
 	if not bar.visible or not toggle.button_pressed or not is_instance_valid(art) or not art.is_visible_in_tree() or host.workspace.layers.protected(art):
 		return false
 	sync_document()
+	if host.edit_screen.active and host.picking.path_intent():
+		var paths=host.picking.selected_paths()
+		var primary=host.picking.path_primary()
+		if paths.size()!=host.picking.path_targets.size() or primary.is_empty() or primary.art!=art or primary.index!=active:
+			return false
 	return active>=0
 
 func matrix() -> Transform2D:
@@ -560,17 +570,22 @@ func request_cut():
 		confirm(L10n.pair("Открыть контур?","Open path?"),L10n.pair("Заливка станет невидимой до повторного замыкания.","The fill will be hidden until the path is closed again."),"cut")
 	else:cut_current()
 
+func _cancel_join():
+	if pending_join.is_empty():
+		return
+	pending_join = {}
+	info.text = L10n.pair("Соединение отменено", "Join cancelled")
+	update_overlays()
+
 func join_input(e):
 	if pending_join.is_empty():return false
 	if not context_valid() or e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE:
-		pending_join={}
-		update_overlays()
+		_cancel_join()
 		return true
 	if not e is InputEventMouseButton:return false
 	if not e.pressed:return true
 	if e.button_index==MOUSE_BUTTON_RIGHT:
-		pending_join={}
-		update_overlays()
+		_cancel_join()
 		return true
 	if e.button_index!=MOUSE_BUTTON_LEFT:return false
 	var data=pending_join
@@ -586,7 +601,7 @@ func join_input(e):
 				best=d
 				hit=[s,i]
 	if not hit:
-		info.text=L10n.pair("Выберите конец на этом Ink · Esc отменяет","Choose an end in this Ink · Esc cancels")
+		info.text=L10n.pair("Выберите конец в этом слое · Esc отменяет","Choose an end in this layer · Esc cancels")
 		return true
 	pending_join={}
 	done(Ops.join(host,art,data.shape,data.index,hit[0],hit[1]))
@@ -624,7 +639,7 @@ func point_command(id):
 		if host.edit_screen.active:host.edit_screen.refresh()
 	elif id==16:
 		pending_join=context_data
-		info.text=L10n.pair("Щёлкните второй конец на этом Ink · Esc отменяет","Click the other end in this Ink · Esc cancels")
+		info.text=L10n.pair("Щёлкните второй конец в этом слое · Esc отменяет","Click the other end in this layer · Esc cancels")
 		if host.edit_screen.active:host.edit_screen.refresh()
 		host.redraw_atelier()
 	elif id==37:
@@ -785,6 +800,9 @@ func _forward_canvas_gui_input(event: InputEvent) -> bool:
 	if links.input(event):return true
 	if join_input(event):return true
 	if not usable():
+		if drag is Gesture:
+			cancel_drag()
+			return true
 		return false
 	if drag:
 		if event is InputEventKey and event.pressed and event.keycode==KEY_ESCAPE:
@@ -875,11 +893,16 @@ func _forward_canvas_gui_input(event: InputEvent) -> bool:
 	update_overlays()
 	return true
 
+func _show_geometry(value: Dictionary):
+	if host.edit_screen.active:
+		art.preview_geometry(value)
+	else:
+		art.document = value
+
 func preview(pos: Vector2,detach_handle=false):
 	if drag.part==Part.SEGMENT:
 		drag.bend(pos,active)
-		if drag.changed:art.document=drag.preview
-		else:art.document=drag.original
+		_show_geometry(drag.preview if drag.changed else drag.original)
 		update_overlays()
 		return
 	if drag.part==Part.ANCHOR:
@@ -899,13 +922,13 @@ func preview(pos: Vector2,detach_handle=false):
 			Topology.Contour.set_mode(drag.preview.shapes[active],drag.point%Topology.Contour.count(drag.preview.shapes[active]),0)
 			tangents.select(0)
 		drag.move(pos)
-	art.document = drag.preview
+	_show_geometry(drag.preview)
 	var p: Vector2 = drag.inverse*(pos+drag.offset)
 	info.text = "№%d    X %.2f   Y %.2f" % [drag.point+1,p.x,p.y]
 	update_overlays()
 
 func cancel_drag():
-	pending_join={}
+	_cancel_join()
 	if drag==area_gesture:
 		drag=null
 		area={}
@@ -923,7 +946,7 @@ func cancel_drag():
 		update_overlays()
 
 func commit_drag():
-	if drag==area_gesture:
+	if drag == area_gesture or _stale_drag():
 		cancel_drag()
 		return
 	if drag==pose:
@@ -943,4 +966,3 @@ func commit_drag():
 
 func _apply_changes():
 	commit_drag()
-

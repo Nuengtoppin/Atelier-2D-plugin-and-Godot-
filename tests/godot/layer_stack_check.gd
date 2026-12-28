@@ -1,5 +1,6 @@
 @tool
 extends RefCounted
+const Buttons = preload("edit20_palette_check.gd")
 const Stack=preload("res://addons/atelier/editor/layer_stack.gd")
 const NativeHistory=preload("native_history_check_helper.gd")
 const Polish=preload("workshop_polish_check.gd")
@@ -51,6 +52,27 @@ static func key_group(tree,control,shift=false):
 	e.pressed=false
 	tree.root.push_input(e,true)
 	for i in 6:await tree.process_frame
+static func check_paint_order(host, arts: Array, front: Array):
+	var canvas = host.edit_screen.canvas
+	assert(host.picking.hit_artwork() == front and canvas.visible_art() == arts)
+	var layer = arts[0]
+	var z = layer.z_index
+	layer.z_index += 2
+	var hits = host.picking.hit_artwork()
+	var painted = canvas.visible_art()
+	assert(hits[0] == layer and painted[-1] == layer)
+	painted.reverse()
+	assert(painted == hits)
+	layer.set_meta("_edit_lock_", true)
+	assert(not host.picking.hit_artwork().has(layer) and canvas.visible_art().has(layer))
+	layer.remove_meta("_edit_lock_")
+	layer.hide()
+	assert(not host.picking.hit_artwork().has(layer) and not canvas.visible_art().has(layer))
+	layer.show()
+	layer.z_index = z
+	assert(host.picking.artwork() == front and canvas.visible_art() == arts)
+	print("PASS paint and pick order reflect live Z, ties, hidden and locked layers immediately")
+
 static func check(h):
 	var tree=h.get_tree()
 	for i in 180:
@@ -101,12 +123,28 @@ static func check(h):
 	var initial=arts.duplicate()
 	initial.reverse()
 	assert(l.order==initial)
+	check_paint_order(h, arts, initial)
 	await click_row(tree,l,arts[5])
 	await click_row(tree,l,arts[3],true)
 	assert(l.items[arts[5]].is_selected(0) and l.items[arts[4]].is_selected(0) and l.items[arts[3]].is_selected(0) and h.picking.roots.size()==3)
 	await click_row(tree,l,arts[4],false,true)
 	assert(not l.items[arts[4]].is_selected(0) and h.picking.roots.size()==2)
 	print("PASS Layer selection: real native Tree click, Shift range and Ctrl toggle synchronize selection with canvas")
+	var screen = h.edit_screen
+	var manager = h.get_undo_redo()
+	var history: UndoRedo = manager.get_history_undo_redo(manager.get_object_history_id(root))
+	var version := history.get_version()
+	var selected_nodes = EditorInterface.get_selection().get_selected_nodes()
+	var picked_layers = h.picking.roots.duplicate()
+	for category in ["rig", "deform", "motion", "draw"]:
+		await Buttons.click_button(tree, screen.category_buttons[category], screen.category_scroll)
+		assert(screen.category == category and h.rig.root == figure)
+		assert(screen.mode == "pick" and not screen.locked)
+		assert(not screen.motion_visible() and not screen.timeline_button.button_pressed)
+		assert(EditorInterface.get_selection().get_selected_nodes() == selected_nodes and h.picking.roots == picked_layers)
+		assert(l.items[arts[5]].is_selected(0) and l.items[arts[3]].is_selected(0) and not l.items[arts[4]].is_selected(0))
+		assert(history.get_version() == version)
+	print("PASS two nonadjacent layers stay selected across Draw, Rig, Deform and Motion")
 	var before={}
 	for a in arts:before[a]=[a.document,a.global_transform,a.z_index,a.get_parent()]
 	h.picking.select_nodes([arts[0],arts[2]])

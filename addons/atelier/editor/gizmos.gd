@@ -67,8 +67,11 @@ static func hull_intersects(points,rect:Rect2):
 	for p in points:box=box.expand(p)
 	return box.grow(0.01).intersects(rect,true)
 
+static func draw_area(overlay) -> Rect2:
+	return overlay.drawable_rect() if overlay.has_method("drawable_rect") else Rect2(Vector2.ZERO, overlay.size)
+
 static func viewport_rect(o):
-	return (o.drawable_rect() if o.has_method("drawable_rect") else Rect2(Vector2.ZERO,o.size)).grow(16.0*scale_ui())
+	return draw_area(o).grow(16.0 * scale_ui())
 
 static func segment(s,xf,i):
 	return sample_controls(segment_controls(s,xf,i))
@@ -208,15 +211,19 @@ static func paint_links(o,host,rows,focus,filter):
 			for i in mini(ends[0].size(),ends[1].size()):
 				o.draw_dashed_line(ends[0][i],ends[1][i],LINK,1.8*scale_ui(),6*scale_ui())
 
-static func legend(o,entries):
-	var u=scale_ui()
-	var font=o.get_theme_default_font()
-	var size_px=int(13*u)
-	var x=12*u
+static func legend(overlay, entries):
+	var area := draw_area(overlay)
+	var scale: float = scale_ui()
+	if area.size.y < 38 * scale:
+		return
+	var font: Font = overlay.get_theme_default_font()
+	var size_px := int(13 * scale)
+	var corner := area.position + Vector2(12, 12) * scale
 	for item in entries:
-		var width=font.get_string_size(item[1],HORIZONTAL_ALIGNMENT_LEFT,-1,size_px).x+32*u
-		if x+width>o.size.x:break
-		o.draw_rect(Rect2(x,12*u,width,26*u),Color(INK,0.93))
-		knob(o,Vector2(x+12*u,25*u),item[0],item[2])
-		o.draw_string(font,Vector2(x+23*u,30*u),item[1],HORIZONTAL_ALIGNMENT_LEFT,-1,size_px,Color.WHITE)
-		x+=width+3*u
+		var width := font.get_string_size(item[1], HORIZONTAL_ALIGNMENT_LEFT, -1, size_px).x + 32 * scale
+		if corner.x + width > area.end.x:
+			break
+		overlay.draw_rect(Rect2(corner, Vector2(width, 26 * scale)), Color(INK, 0.93))
+		knob(overlay, corner + Vector2(12, 13) * scale, item[0], item[2])
+		overlay.draw_string(font, corner + Vector2(23, 18) * scale, item[1], HORIZONTAL_ALIGNMENT_LEFT, -1, size_px, Color.WHITE)
+		corner.x += width + 3 * scale

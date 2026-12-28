@@ -378,7 +378,17 @@ static func check(h):
 		assert(w.category==tab and h.chosen==art and h.nodes.active==4 and c.zoom==zoom)
 		assert(h.nodes.points_selected()==[2] and line.selected==marker.id)
 	for mode in ["pick","frame","nodes"]:
+		if mode == "frame" and h.picking.path_intent():
+			# Transform acts on a whole layer. The artist explicitly selects
+			# that depth and Nodes still remembers the active contour.
+			assert(w.modes.frame.disabled and not w.unavailable("frame").is_empty())
+			var version_before = history.get_version()
+			option(w.targets, 0)
+			await UI.frames(tree, 4)
+			assert(not h.picking.path_intent() and not w.modes.frame.disabled)
+			assert(history.get_version() == version_before)
 		await Buttons.click_button(tree,w.modes[mode],w.palette_scroll)
+		assert(w.mode == mode)
 		assert(h.chosen==art and h.nodes.active==4 and c.zoom==zoom,str([mode,h.chosen,h.nodes.active,c.zoom]))
 	assert(line.source().svg_id==kept_id and h.nodes.points_selected()==[2] and line.selected==marker.id)
 	print("PASS Q02 Rig, Deform, Draw, Select, Transform and Nodes preserve the chosen artwork, contour, point, marker and zoom")

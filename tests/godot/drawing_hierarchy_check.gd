@@ -147,7 +147,7 @@ static func check(h):
 	await buttons.click_button(tree,w.pen_finish)
 	await buttons.click_button(tree,w.category_buttons.deform)
 	assert(w.category=="deform")
-	await buttons.click_button(tree,w.modes.joins,w.family_scroll)
+	await buttons.click_button(tree,w.modes.joins,w.palette_scroll)
 	assert(w.mode=="joins" and h.joins.is_visible_in_tree())
 	if not h.joins.pick.disabled:h.joins.pick.button_pressed=true
 	await buttons.click_button(tree,w.category_buttons.draw)
@@ -158,9 +158,11 @@ static func check(h):
 	await buttons.click_button(tree,w.category_buttons.draw)
 	assert(w.category=="draw")
 	print("PASS Pen finished and unfinished, Stitches and Draw/Deform navigation")
+	# Explicit layer focus clears contour intent, even for the same owner.
+	# Multiple paths must stay ambiguous until the picker chooses one.
 	h.focus(ellipse)
 	await UI.frames(tree,5)
-	assert(p.style_path.visible and p.stroke.disabled)
+	assert(not h.picking.path_intent() and p.style_path.visible and p.stroke.disabled)
 	p.style_path.select(2)
 	p.style_path.item_selected.emit(2)
 	assert(not p.stroke.disabled and p.fill.disabled)

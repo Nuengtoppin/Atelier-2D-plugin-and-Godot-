@@ -45,6 +45,26 @@ static func joined(s: Shape) -> bool:
 static func count(s: Shape) -> int:
 	return s.curve.point_count - int(joined(s))
 
+# Rectangles and four-cubic ellipses are authored in the press view.
+# Tangents are vectors and therefore exclude the parent's translation.
+static func primitive(rect: Rect2, inverse: Transform2D, ellipse: bool) -> Shape:
+	var shape := fresh({})
+	if ellipse:
+		const KAPPA = 0.5522847498307936
+		var center := rect.get_center()
+		var radius := rect.size * 0.5
+		for i in 4:
+			var t := PI * 0.5 * i
+			var point := center + Vector2(cos(t) * radius.x, sin(t) * radius.y)
+			var tangent := Vector2(-sin(t) * radius.x, cos(t) * radius.y) * KAPPA
+			shape.curve.add_point(inverse * point, inverse.basis_xform(-tangent), inverse.basis_xform(tangent))
+	else:
+		for point in [rect.position, rect.position + Vector2(rect.size.x, 0), rect.end, rect.position + Vector2(0, rect.size.y)]:
+			shape.curve.add_point(inverse * point)
+	connect_ends(shape)
+	shape.ensure_ids()
+	return shape
+
 static func connect_ends(s: Shape) -> void:
 	var c := s.curve
 	if not joined(s) and c.point_count>1 and c.get_point_position(0)!=c.get_point_position(c.point_count-1):

@@ -197,6 +197,9 @@ func influence(parent):
 
 const LayerTree=preload("layer_tree_transaction.gd")
 
+func reparent_problem(selection:Array,dest)->String:
+	return LayerTree.new().direct_reparent_problem(host.workspace.layers,selection,dest)
+
 func relocate(n,dest):
 	return relocate_layers([n],dest,false,false,not stacking.button_pressed)
 

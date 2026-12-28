@@ -3,6 +3,7 @@ extends RefCounted
 const L10n = preload("localization.gd")
 const Giz=preload("gizmos.gd")
 
+const LayerStack = preload("layer_stack.gd")
 const SceneLink=preload("scene_link.gd")
 const Art=preload("../runtime/art.gd")
 const Layer=preload("../runtime/layer.gd")
@@ -11,6 +12,12 @@ var host
 var mode=""
 var target_kind=0 # Artwork, curve, fill, stroke, parent
 var picked_detail=[]
+# Explicit contour selection is independent of native node selection. A layer
+# may contain several contours; editor-only refs survive document copies and
+# index changes, but never become scene resources or UndoRedo actions.
+var path_targets:Array=[]
+var picked_path={}
+var projecting_paths=false
 var scope
 var levels=[]
 var back
@@ -59,8 +66,26 @@ func setup(plugin):
 	host=plugin
 	back=host.button(L10n.t("‹ Назад"),leave)
 	back.hide()
+	# Nodes owns its one-point editor, not the artwork selection. Subscribe
+	# after all plugin controls have been initialized.
+	connect_path_picker.call_deferred()
+
+func connect_path_picker():
+	if not is_instance_valid(host) or not is_instance_valid(host.nodes.picker):return
+	if not host.nodes.picker.item_selected.is_connected(path_picker_changed):
+		host.nodes.picker.item_selected.connect(path_picker_changed)
+
+func path_picker_changed(i):
+	if projecting_paths or not is_instance_valid(host) or not is_instance_valid(host.nodes.art):return
+	var picker=host.nodes.picker
+	if i<0 or i>=picker.item_count:return
+	var ref=path_ref([host.nodes.art,picker.get_item_metadata(i)])
+	if not ref.is_empty():select_path_targets([ref])
 
 func close():
+	if is_instance_valid(host) and is_instance_valid(host.nodes.picker) and host.nodes.picker.item_selected.is_connected(path_picker_changed):
+		host.nodes.picker.item_selected.disconnect(path_picker_changed)
+	path_targets.clear()
 	overlap_rows.clear()
 	overlap_hover=-1
 	watch_drawings([])
@@ -111,6 +136,7 @@ func sync(selected):
 	var scene=EditorInterface.get_edited_scene_root()
 	if scene!=canvas_scene:
 		clear()
+		drop_path_targets()
 		outside()
 		canvas_scene=scene
 	if not valid(scope) or (not changing and selected.any(func(n):return not inside(n))):outside()
@@ -127,13 +153,24 @@ func sync(selected):
 		dragging_frame=false
 		pending_frame={}
 	roots=targets
+	# Native changes to different owners mean a new layer selection. Internal
+	# owner sync for path targets is explicitly marked by select_nodes.
+	if not changing and not path_targets.is_empty():
+		var owners=path_owners(path_targets)
+		if owners.size()!=roots.size() or not owners.all(func(n):return roots.has(n)):
+			drop_path_targets()
+		# Keep missing contour IDs while the same owner remains selected.
+		# Undo may restore them; never interpret an absent path as a newly
+		# selected whole layer. selected_paths() resolves live refs on demand.
 	multi.sync(host,roots)
 	if scope:
 		back.text="‹ "+str(scope.name)
 		back.tooltip_text=L10n.t("Выйти на уровень выше · Esc")
 		back.show()
 
-func select_nodes(items):
+func select_nodes(items,keep_paths=false):
+	if not keep_paths:drop_path_targets()
+	if is_instance_valid(scope) and items.any(func(n):return not inside(n)):outside()
 	var sel=EditorInterface.get_selection()
 	changing=true
 	sel.clear()
@@ -142,6 +179,128 @@ func select_nodes(items):
 	if items.size()==1:EditorInterface.edit_node(items[0])
 	host.sync()
 	changing=false
+
+func path_ref(hit)->Dictionary:
+	if hit.size()<2 or not is_instance_valid(hit[0]) or not hit[0] is Art:return {}
+	var a=hit[0]
+	var shapes=a.document.get("shapes",[])
+	if hit[1]<0 or hit[1]>=shapes.size():return {}
+	return {"art":a,"id":str(shapes[hit[1]].svg_id)}
+
+func resolve_path(ref)->Dictionary:
+	var a=ref.get("art")
+	var id=str(ref.get("id",""))
+	if not is_instance_valid(a) or not a is Art or id=="" or not allowed(a) or not inside(a):return {}
+	if a.has_meta("atelier_image") or SceneLink.root(a,canvas_scene):return {}
+	var shapes=a.document.get("shapes",[])
+	var index=-1
+	for i in shapes.size():
+		if shapes[i].svg_id!=id:continue
+		if index>=0:return {} # A duplicated ID is ambiguous, not a first match.
+		index=i
+	if index<0:return {}
+	var s=shapes[index]
+	if not s.curve or s.curve.point_count<2 or not s.png.is_empty() or not s.ink_visible:return {}
+	if a.preview_layer!="" and (s.layers.is_empty() or s.layers[0]!=a.preview_layer):return {}
+	return {"art":a,"id":id,"shape":s,"index":index}
+
+func selected_paths()->Array:
+	var result=[]
+	for ref in path_targets:
+		var path=resolve_path(ref)
+		if not path.is_empty():result.append(path)
+	return result
+
+func path_primary()->Dictionary:
+	var paths=selected_paths()
+	return paths[-1] if not paths.is_empty() else {}
+
+func path_intent()->bool:
+	return not path_targets.is_empty()
+
+func has_selected_path(a,id)->bool:
+	for ref in path_targets:
+		if ref.art==a and ref.id==id:return not resolve_path(ref).is_empty()
+	return false
+
+func has_selected_paths_for(a)->bool:
+	return path_targets.any(func(ref):return ref.art==a)
+
+func path_owners(paths)->Array:
+	var result=[]
+	for ref in paths:
+		if not result.has(ref.art):result.append(ref.art)
+	return result
+
+func drop_path_targets():
+	# Do not leave Pen pointing to the last explicit contour when the user
+	# deliberately selects its whole layer. Unrelated brush/last-Pencil state
+	# is not part of this selection and must survive.
+	if is_instance_valid(host) and path_targets.any(func(p):return p.art==host.pen.path_owner and p.id==host.pen.path_id):
+		host.pen.path_owner=null
+		host.pen.path_id=""
+	path_targets.clear()
+
+func clear_path_targets():
+	if path_targets.is_empty():return
+	drop_path_targets()
+	path_selection_changed()
+
+func path_selection_changed():
+	if not is_instance_valid(host):return
+	host.pen.style_sync()
+	host.context_inspector.schedule()
+	host.workspace.layers.schedule()
+	host.update_overlays()
+
+func select_path_targets(targets:Array)->bool:
+	if host.edit_screen.active and (host.rig.has_preview() or host.edit_screen.gesture_active()):return false
+	var paths=[]
+	for ref in targets:
+		var resolved=resolve_path(ref)
+		if resolved.is_empty():return false
+		if not paths.any(func(p):return p.art==resolved.art and p.id==resolved.id):
+			paths.append({"art":resolved.art,"id":resolved.id})
+	if paths.is_empty():drop_path_targets()
+	else:path_targets=paths
+	var owners=path_owners(paths)
+	var current=EditorInterface.get_selection().get_selected_nodes()
+	if current.size()!=owners.size() or not owners.all(func(n):return current.has(n)):
+		select_nodes(owners,true)
+	project_primary_path()
+	path_selection_changed()
+	return true
+
+func project_primary_path():
+	var ref=path_primary()
+	if ref.is_empty() or host.chosen!=ref.art or host.nodes.art!=ref.art:return
+	host.pen.path_owner=ref.art
+	host.pen.path_id=ref.id
+	var picker=host.nodes.picker
+	for i in picker.item_count:
+		if picker.get_item_metadata(i)!=ref.index:continue
+		if host.nodes.active!=ref.index:
+			projecting_paths=true
+			picker.select(i)
+			picker.item_selected.emit(i)
+			projecting_paths=false
+		return
+
+func path_kind()->bool:
+	return target_kind in [1,2,3]
+
+func apply_path_click(refs,e,area=false):
+	area_selection=area
+	var chosen=selected_paths().map(func(p):return {"art":p.art,"id":p.id}) if e.shift_pressed or e.ctrl_pressed else []
+	for ref in refs:
+		if ref.is_empty():continue
+		var existing=chosen.find_custom(func(p):return p.art==ref.art and p.id==ref.id)
+		if e.ctrl_pressed or (existing>=0 and not area and e.shift_pressed):
+			if existing>=0:chosen.remove_at(existing)
+		elif existing<0:chosen.append(ref)
+	if not select_path_targets(chosen):return
+	if not chosen.is_empty():host.workspace.layers.reveal(chosen[-1].art)
+
 
 func enter(art):
 	if not valid(art) or SceneLink.root(art,canvas_scene):return
@@ -164,36 +323,32 @@ func leave():
 	select_nodes([pair[1]] if valid(pair[1]) else [])
 	host.workspace.run("pick")
 
-func artwork():
-	var items=[]
-	if not is_instance_valid(canvas_scene):return items
-	for n in canvas_scene.find_children("*","Node2D",true,false):
-		if n is Art and allowed(n):items.append(n)
-	items.sort_custom(func(a,b):
-		var x=depth(a)
-		var y=depth(b)
-		return x>y if x!=y else a.is_greater_than(b))
+func artwork() -> Array:
+	return _collect_art(false)
+
+func hit_artwork() -> Array:
+	return _collect_art(true)
+
+func _collect_art(include_linked: bool) -> Array:
+	var items := []
+	if not is_instance_valid(canvas_scene):
+		return items
+	for node in canvas_scene.find_children("*", "Node2D", true, false):
+		if not node is Art:
+			continue
+		if node.owner == canvas_scene and allowed(node):
+			items.append(node)
+		elif include_linked and node.is_visible_in_tree():
+			# The instance root owns selection. Internal locks do not make
+			# a separate selectable host layer out of its private children.
+			var linked = SceneLink.root(node, canvas_scene)
+			if linked and allowed(linked):
+				items.append(node)
+	LayerStack.sort_front_first(items, LayerStack.paint_depth)
 	return items
 
-func hit_artwork():
-	var items=artwork()
-	if is_instance_valid(canvas_scene):
-		for n in canvas_scene.find_children("*","Node2D",true,false):
-			var linked=SceneLink.root(n,canvas_scene)
-			if n is Art and linked and allowed(linked) and n.is_visible_in_tree():items.append(n)
-	items.sort_custom(func(a,b):
-		var x=depth(a)
-		var y=depth(b)
-		return x>y if x!=y else a.is_greater_than(b))
-	return items
-
-func depth(n):
-	var z=0
-	while n is Node2D:
-		z+=n.z_index
-		if not n.z_as_relative:break
-		n=n.get_parent()
-	return z
+func depth(n: Node) -> int:
+	return LayerStack.paint_depth(n)
 
 # Mirror the vector renderer, including cut stroke intervals.
 func screen_ink(xf,ink):
@@ -433,8 +588,10 @@ func choose_overlap(id):
 		if row.node!=old.node or row.shape_mode!=old.shape_mode:continue
 		if row.shape_mode and row.shape!=old.shape:continue
 		area_selection=false
-		select_nodes([row.node])
-		if row.shape_mode:select_shape(row.hit)
+		if row.shape_mode:
+			var ref=path_ref(row.hit)
+			if not ref.is_empty():select_path_targets([ref])
+		else:select_nodes([row.node])
 		host.workspace.refresh()
 		host.update_overlays()
 		return
@@ -455,17 +612,12 @@ func paint_overlap(overlay,watched):
 		outline(overlay,path,Giz.SELECTED)
 
 func select_shape(hit):
-	if hit.is_empty() or host.chosen!=hit[0] or host.nodes.art!=hit[0]:return
-	var picker=host.nodes.picker
-	for i in picker.item_count:
-		if picker.get_item_metadata(i)==hit[1]:
-			host.pen.path_owner=hit[0]
-			host.pen.path_id=hit[0].document.shapes[hit[1]].svg_id
-			if host.nodes.active!=hit[1]:
-				picker.select(i)
-				picker.item_selected.emit(i)
-			host.workspace.refresh()
-			return
+	# Compatibility for existing one-contour commands. Stable ref is canonical;
+	# its current index is resolved only when projecting into Nodes.
+	var ref=path_ref(hit)
+	if ref.is_empty() or host.chosen!=ref.art:return
+	select_path_targets([ref])
+	host.workspace.refresh()
 
 func ancestry(n):
 	var parents=[]
@@ -505,11 +657,15 @@ func passive(e,keep_nodes=false):
 		if not parents.is_empty():n=parents[0]
 	var nodes=host.nodes
 	var switch_path=keep_nodes and host.edit_screen.active and e.get_modifiers_mask()==0 and n==nodes.art and hit[1]>=0 and hit[1]!=nodes.active
-	apply_click([n],e)
+	var ref=path_ref(hit)
+	if not ref.is_empty() and not e.alt_pressed and target_kind!=4 and (path_kind() or keep_nodes):
+		apply_path_click([ref],e)
+	else:apply_click([n],e)
 	if keep_nodes and host.chosen is Art and not host.chosen.has_meta("atelier_image") and allowed(host.chosen):
 		host.workspace.show_page(host.pen.panel)
 		host.nodes.toggle.button_pressed=true
-	select_shape(hit)
+		project_primary_path()
+
 	# Clicking a visible anchor on another path in the current Ink should
 	# select the point as well as the path. Do not start a drag on hidden
 	# handles or reinterpret multi-selection and group gestures.
@@ -519,6 +675,19 @@ func passive(e,keep_nodes=false):
 		if point and point[1]==nodes.Part.ANCHOR:nodes.select_detail(true,point[0],e)
 	swallow_release=true
 	return true
+
+func path_hits(p,poly,kind):
+	var found=[]
+	for a in artwork():
+		if not inside(a):continue
+		for path in geometry(a):
+			if path[3]<0 or (kind==2 and not path[1]) or (kind==3 and path[1]):continue
+			if not touches(path,p,poly):continue
+			var ref=path_ref([a,path[3]])
+			if ref.is_empty() or resolve_path(ref).is_empty():continue
+			if not found.any(func(old):return old.art==a and old.id==ref.id):
+				found.append(ref)
+	return found
 
 func hits(p,poly,folders,kind=0):
 	var found=[]
@@ -550,7 +719,7 @@ func subject():
 
 func paint(overlay,include_area_trace=true):
 	var watched=[]
-	if scope and valid(scope):
+	if scope and valid(scope) and not host.edit_screen.active:
 		for n in artwork():
 			if inside(n):continue
 			watched.append(n)
@@ -562,14 +731,28 @@ func paint(overlay,include_area_trace=true):
 		watch_drawings(watched)
 		return
 	var combined=is_combined()
-	if host.edit_screen.active and mode=="pick" and not combined and not dragging_frame and not trace:
+	var paths=selected_paths()
+	if host.edit_screen.active and mode=="pick" and (not combined or not paths.is_empty()) and not dragging_frame and not trace:
 		var mouse=overlay.get_local_mouse_position()
 		if Rect2(Vector2.ZERO,overlay.size).has_point(mouse):
 			var hover=detail(mouse,target_kind)
-			if hover and hover[0] is Art and not roots.has(hover[0]):
+			var ref=path_ref(hover)
+			if hover and hover[0] is Art and (not roots.has(hover[0]) or (path_kind() and not ref.is_empty() and not has_selected_path(ref.art,ref.id))):
 				for run in visible_geometry(hover[0]):
 					if run[3]==hover[1] and run[1]==hover[2]:outline(overlay,run,Giz.HOT)
-	if not roots.is_empty() and roots.all(func(n):return valid(n)):
+	if not paths.is_empty():
+		# Do not draw a bounding transform for whole Art when the selected
+		# participants are contours. Each painted path has its own identity.
+		for ref in paths:
+			if not watched.has(ref.art):watched.append(ref.art)
+			var visual_index=ref.index
+			if ref.shape.compound_owner!="" and ref.shape.compound_owner!=ref.id:
+				visual_index=ref.art.document.shapes.find_custom(func(s):return s.svg_id==ref.shape.compound_owner)
+			for run in visible_geometry(ref.art):
+				if run[3]!=visual_index:continue
+				if target_kind==2 and not run[1] or target_kind==3 and run[1]:continue
+				outline(overlay,run,Giz.SELECTED)
+	elif not path_intent() and not roots.is_empty() and roots.all(func(n):return valid(n)):
 		for root in roots:
 			var drawings=[root] if root is Art else root.find_children("*","Node2D",true,false)
 			for drawing in drawings:
@@ -600,7 +783,7 @@ func paint_trace(overlay,view:Transform2D):
 	Giz.path(overlay,poly,Color("78f5df"),1.25)
 
 func frame_allowed():
-	return host.workspace.layers.pose_lock_reason().is_empty() and not roots.is_empty() and roots.all(func(n):return allowed(n) and not host.workspace.layers.protected(n,true))
+	return not path_intent() and host.workspace.layers.pose_lock_reason().is_empty() and not roots.is_empty() and roots.all(func(n):return allowed(n) and not host.workspace.layers.protected(n,true))
 
 func apply_click(items,e,area=false):
 	area_selection=area
@@ -724,6 +907,7 @@ func handle(e):
 		click_press=e.duplicate()
 		trace.clear()
 		picked_detail=detail(start,target_kind)
+		picked_path=path_ref(picked_detail)
 		clicked=picked_detail[0] if not picked_detail.is_empty() else null
 		if clicked and (e.alt_pressed or target_kind==4):
 			var parents=ancestry(clicked)
@@ -738,7 +922,7 @@ func handle(e):
 				swallow_release=true
 			elif clicked:
 				enter(clicked)
-				select_shape(picked_detail)
+				if clicked is Art:select_shape(picked_detail)
 			elif scope:leave()
 			return true
 		if mode=="pick" and target_kind in [0,4] and frame_allowed() and not e.ctrl_pressed:
@@ -755,16 +939,33 @@ func handle(e):
 		# Rectangle can be evaluated solely from its start and release.
 		# Freeform lasso requires three sampled points and a real gesture.
 		var area=(trace.size()>=3 and (start.distance_to(e.position)>4 or trace.size()>4)) if mode=="lasso" else (start.distance_to(e.position)>=DRAG_THRESHOLD)
-		var result=hits(start,region(),e.alt_pressed or target_kind==4,target_kind) if area else ([clicked] if valid(clicked) else [])
-		trace.clear()
-		if area:result=result.filter(func(n):return not result.any(func(other):return n!=other and other.is_ancestor_of(n)))
-		# Click modifiers belong to mouse-down. Keep live modifiers for drags.
-		apply_click(result,e if area else click_press,area)
-		if not area and target_kind in [1,2,3]:select_shape(picked_detail)
+		var modifiers=e if area else click_press
+		if path_kind() and not modifiers.alt_pressed:
+			var refs=path_hits(start,region(),target_kind) if area else ([] if picked_path.is_empty() else [picked_path])
+			trace.clear()
+			if not area and not picked_path.is_empty() and resolve_path(picked_path).is_empty():
+				return true
+			apply_path_click(refs,modifiers,area)
+		else:
+			var result=hits(start,region(),modifiers.alt_pressed or target_kind==4,target_kind) if area else ([clicked] if valid(clicked) else [])
+			trace.clear()
+			if area:result=result.filter(func(n):return not result.any(func(other):return n!=other and other.is_ancestor_of(n)))
+			# Click modifiers belong to mouse-down. Keep live modifiers for drags.
+			apply_click(result,modifiers,area)
 		# Selection target and gesture are independent. Repeat lasso or
 		# rectangle until the user explicitly chooses a different tool.
 		host.workspace.refresh()
 	return true
+
+func gesture_active() -> bool:
+	return dragging_frame or not pending_frame.is_empty() or not trace.is_empty()
+
+func cancel_interaction():
+	if dragging_frame:
+		clear_drag()
+	pending_frame = {}
+	trace.clear()
+	swallow_release = false
 
 func clear_drag():
 	active_frame().cancel(host)

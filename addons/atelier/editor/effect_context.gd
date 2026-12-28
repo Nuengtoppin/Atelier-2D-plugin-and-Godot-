@@ -201,7 +201,7 @@ func setup(plugin):
 func comparison_block_reason():
 	if not read_ready():return L10n.t("Выберите контур.")
 	if not art.is_visible_in_tree() or (art.preview_layer!="" and (shape.layers.is_empty() or shape.layers[0]!=art.preview_layer)):return L10n.t("Контур скрыт.")
-	if host.edit_screen.active and (host.edit_screen.category=="rig" or host.edit_screen.motion_visible() or host.edit_screen.mode=="joins"):
+	if host.edit_screen.active and (host.edit_screen.mode in host.edit_screen.RIG_MODES or host.edit_screen.motion_visible() or host.edit_screen.mode=="joins"):
 		return L10n.t("Сравнение вернётся в режим «Выбор».")
 	if host.group_keys.active or host.keys.editing() or host.workspace.key_held() or host.influences.editing() or host.patch_tool.editing() or host.weights.editing() or host.surface.active() or host.pen.enabled.button_pressed or host.warp_tool.active:return L10n.t("Сравнение вернётся в режим «Выбор».")
 	return ""
@@ -838,9 +838,20 @@ func open_tool(action,extra={},epoch=-1):
 		return
 	var route="fx" if action=="soft" else ("group_keys" if action=="parameter" else action)
 	if not host.workspace.layers.guard(route):return
+	var existing_warp := false
+	if host.edit_screen.active and route == "warp" and art.warp:
+		var drawings: Array = host.warp_tool.drawings()
+		existing_warp = not drawings.is_empty() and drawings.all(func(a): return a.warp == art.warp)
+	# Focusing the inspected Art would turn a contour selection into a layer.
+	# Ask the workspace before that happens, including for the Mesh shortcut.
+	var scope: String = host.workspace.path_scope_reason("weights" if route == "mesh" else route, existing_warp)
+	if not scope.is_empty():
+		notice.text = scope
+		notice.show()
+		return
 	effects.overlay.button_pressed=true
-	if host.edit_screen.active and route=="warp" and art.warp and host.warp_tool.drawings().all(func(a):return a.warp==art.warp):
-		host.workspace.run("warp")
+	if existing_warp:
+		host.workspace.run("warp", true)
 		return
 	# Explicit card click can focus a member of an inspected group. Merely
 	# selecting from the scope list above never changes the scene selection.

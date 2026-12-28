@@ -20,7 +20,7 @@ func add(layers,a,item,initial):
 		row.set_metadata(0,a)
 		row.set_metadata(1,s.svg_id)
 		row.set_selectable(1,false)
-		row.set_icon(0,layers.layer_icons.icon("outline" if s.closed else "line"))
+		row.set_icon(0,layers.layer_icons.icon(layers.layer_icons.shape_kind(s)))
 		row.add_button(1,layers.host.workspace.icon("GuiVisibilityVisible"),10)
 		row.add_button(1,preload("tabler_icons.gd").icon("link",16,Color.WHITE,EditorInterface.get_editor_scale()),11,false,L.pair("Назначения контура","Path assignments"))
 		rows[s.svg_id]=row
@@ -30,6 +30,20 @@ func add(layers,a,item,initial):
 
 func selected(a,row):
 	return paths.has(a) and row!=null and row in paths[a].values()
+
+func selected_targets(layers)->Array:
+	var found=[]
+	var active=layers.list.get_selected()
+	var primary={}
+	for a in paths:
+		for id in paths[a]:
+			var row=paths[a][id]
+			if not row.is_selected(0):continue
+			var ref={"art":a,"id":id}
+			if row==active:primary=ref
+			else:found.append(ref)
+	if not primary.is_empty():found.append(primary)
+	return found
 
 func update(layers,a):
 	if not paths.has(a):return
@@ -61,8 +75,14 @@ func update(layers,a):
 			if a.effects.get(pair[0],{}).has(id):assigned.append(pair[1])
 		var label=s.contour_name if s.contour_name!="" else id
 		row.set_text(0,label+("  ·  "+"  ".join(assigned) if assigned else ""))
-		row.set_tooltip_text(0,label+"  ["+id+"]\n"+("\n".join(assigned) if assigned else L.pair("Без назначений","No assignments")))
-		row.set_custom_color(0,Color("8593a6") if not s.ink_visible else (Color("72e4c9") if i==active else Color("c2cedb")))
+		var kind=layers.layer_icons.shape_kind(s)
+		var icon=layers.layer_icons.icon(kind)
+		if icon and row.get_icon(0)!=icon:row.set_icon(0,icon)
+		row.set_tooltip_text(0,label+"  ["+id+"]\n"+layers.layer_icons.description(kind)+"\n"+("\n".join(assigned) if assigned else L.pair("Без назначений","No assignments")))
+		var chosen=h.picking.has_selected_path(a,id)
+		if chosen and not row.is_selected(0):row.select(0)
+		elif not chosen and row.is_selected(0):row.deselect(0)
+		row.set_custom_color(0,Color("8593a6") if not s.ink_visible else (Color("72e4c9") if i==active or chosen else Color("c2cedb")))
 		row.set_button(1,0,h.workspace.icon("GuiVisibilityVisible" if s.ink_visible else "GuiVisibilityHidden"))
 		row.set_button_tooltip_text(1,0,L.pair("Видимость контура","Path visibility"))
 		row.set_button_color(1,1,Color("72e4c9") if assigned else Color("8593a6"))
@@ -101,15 +121,16 @@ func activate(layers,row,command=0):
 		layers.status.text=Topology.new().commit(h,a,copy,L.pair("Видимость контура","Path visibility"))
 		layers.schedule()
 		return
-	if h.chosen!=a:h.picking.select_nodes([a])
-	if not layers.protected(a):
-		# In an active Influences panel the Nodes picker still owns the
-		# canonical path. Changing that selection must not activate Nodes.
-		if not keep_fx and not h.nodes.toggle.button_pressed:h.workspace.run("nodes")
-		h.picking.select_shape([a,i])
-		if keep_fx and h.nodes.art==a and h.nodes.active==i:
-			h.influences.sync(true)
-		h.edit_screen.refresh()
+	if layers.protected(a):return
+	# A plain tree click selects a path, not a tool. An explicit double click
+	# (command 12) can enter Nodes; active Influences retains its own context.
+	if not h.picking.select_path_targets([{"art":a,"id":id}]):return
+	if command==12 and not keep_fx:
+		h.workspace.run("nodes")
+		h.picking.project_primary_path()
+	if keep_fx and h.nodes.art==a and h.nodes.active==i:
+		h.influences.sync(true)
+	h.edit_screen.refresh()
 	focus_effects(h,a,s,command==11)
 	layers.schedule()
 

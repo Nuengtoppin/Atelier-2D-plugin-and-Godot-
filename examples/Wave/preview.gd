@@ -12,11 +12,11 @@ const PALE=Color("dfede6")
 var x_axis:String
 var y_axis:String
 var displayed=Vector2.ZERO
-var horizontal=HSlider.new()
-var vertical=HSlider.new()
-var play=Button.new()
-var repeat=Button.new()
-var reset=Button.new()
+@onready var horizontal := HSlider.new()
+@onready var vertical := HSlider.new()
+@onready var play := Button.new()
+@onready var repeat := Button.new()
+@onready var reset := Button.new()
 
 func _ready():
 	var axes=left.get_node("Figure").get_meta("atelier_xy_controls").values()[0]

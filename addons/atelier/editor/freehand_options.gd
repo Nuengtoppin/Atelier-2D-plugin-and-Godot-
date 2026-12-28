@@ -76,6 +76,42 @@ func accept():
 	EditorInterface.get_editor_settings().set_project_metadata("atelier_pen","pencil_options",{
 		"preset":preset,"tolerance":simplicity,"amount":smoothing,"corners":preserve})
 
+# Iterative Douglas-Peucker in the original press view. A later zoom does
+# not change the distance threshold or either endpoint.
+func simplify(samples: PackedVector2Array) -> PackedVector2Array:
+	if samples.size() < 3 or preset == 0 or simplicity == 0:
+		return samples.duplicate()
+	if preset == 2:
+		return PackedVector2Array([samples[0], samples[-1]])
+
+	var keep := PackedByteArray()
+	keep.resize(samples.size())
+	keep[0] = 1
+	keep[-1] = 1
+	var spans: Array[Vector2i] = [Vector2i(0, samples.size() - 1)]
+	while not spans.is_empty():
+		var span: Vector2i = spans.pop_back()
+		var a := samples[span.x]
+		var b := samples[span.y]
+		var best: float = simplicity * simplicity
+		var split := -1
+		for i in range(span.x + 1, span.y):
+			var q := a if a == b else Geometry2D.get_closest_point_to_segment(samples[i], a, b)
+			var distance := samples[i].distance_squared_to(q)
+			if distance > best:
+				split = i
+				best = distance
+		if split >= 0:
+			keep[split] = 1
+			spans.append(Vector2i(span.x, split))
+			spans.append(Vector2i(split, span.y))
+
+	var points := PackedVector2Array()
+	for i in samples.size():
+		if keep[i]:
+			points.append(samples[i])
+	return points
+
 func sharp(points,i):
 	var prev=points[i]-points[i-1]
 	var next=points[i+1]-points[i]

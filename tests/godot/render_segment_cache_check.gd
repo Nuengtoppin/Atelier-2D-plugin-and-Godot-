@@ -59,7 +59,80 @@ func compare(art,s,xf:Transform2D):
 	assert(art.rendered_contour(s,null,xf)==expected)
 	return expected
 
+class ContourSink:
+	var paths: Array[PackedVector2Array] = []
+	var view := Transform2D.IDENTITY.scaled(Vector2(8.0, 8.0))
+
+	func screen_transform(xf: Transform2D) -> Transform2D:
+		return view * xf
+
+	func draw_set_transform_matrix(_xf: Transform2D):
+		pass
+
+	func draw_polyline(path: PackedVector2Array, _color: Color, _width: float, _aa: bool):
+		paths.append(path)
+
+func check_render_pass():
+	var figure := Node2D.new()
+	var drawing := Art.new()
+	var other := Art.new()
+	for layer in [drawing, other]:
+		figure.add_child(layer)
+		layer.figure = figure
+	var plain = make_shape()
+	plain.fill = Color.TRANSPARENT
+	plain.line_style = {}
+	var corrected = plain.duplicate(true)
+	corrected.svg_id = "corrected"
+	corrected.curve_smoothing = {corrected.point_ids[0]: 0.6}
+	drawing.document = {"shapes": [plain, corrected]}
+	var sink := ContourSink.new()
+	var smooth = reference(drawing, plain, [], sink.view)
+	var material = drawing.contour(plain)
+	assert(smooth != material and drawing.can_refine(plain) and not drawing.can_refine(corrected))
+	# Guide membership changes on a sibling without modifying this drawing.
+	for linked in [false, true, false]:
+		other.surface_target = drawing if linked else null
+		assert(drawing.can_refine(plain) == (not linked))
+		sink.paths.clear()
+		drawing.render_to(sink, true)
+		assert(sink.paths.size() == 2 and drawing.overlay_paths.size() == 2)
+		assert(sink.paths[0] == (material if linked else smooth))
+		assert(sink.paths[1] == drawing.contour(corrected))
+		for i in 2:
+			assert(drawing.overlay_paths[i][1] == sink.paths[i])
+	figure.free()
+	print("PASS each draw rechecks guides and keeps per-path smoothing and hit geometry")
+
+func check_fill_cache():
+	var cache := Art.FillCache.new()
+	var polygon := PackedVector2Array([Vector2.ZERO, Vector2(40, 0), Vector2(8, 8), Vector2(0, 40)])
+	var first := cache.lookup(0, polygon)
+	assert(first.indices == Geometry2D.triangulate_polygon(polygon))
+	assert(cache.lookup(0, polygon.duplicate()) == first)
+	polygon[2].x += 0.00001
+	var moved := cache.lookup(0, polygon)
+	assert(moved != first and moved.points == polygon and moved.indices == Geometry2D.triangulate_polygon(polygon))
+	assert(Art.FillCache.new().lookup(0, polygon) != moved)
+	var large := PackedVector2Array()
+	large.resize(Art.FillCache.POINT_LIMIT)
+	assert(cache.lookup(1, large) == null)
+	for i in range(1, Art.FillCache.SLOT_LIMIT):
+		assert(cache.lookup(i, polygon) != null)
+	assert(cache.lookup(Art.FillCache.SLOT_LIMIT, polygon) == null)
+	assert(cache.lookup(0, large) == null)
+	assert(cache.lookup(0, polygon) != null)
+	assert(cache._point_count == polygon.size() * Art.FillCache.SLOT_LIMIT)
+	var layer := Art.new()
+	layer._edit_fills = cache
+	layer.document = {"shapes": []}
+	assert(layer._edit_fills == null)
+	layer.free()
+	print("PASS editor fills compare every point, bound slots and vertices, clear on document replacement")
+
 func _initialize():
+	check_render_pass()
+	check_fill_cache()
 	var art=Art.new()
 	var s=make_shape()
 	art.document={"shapes":[s]}
@@ -68,6 +141,18 @@ func _initialize():
 	var translated=xf
 	translated.origin+=Vector2(100,25)
 	assert(compare(art,s,translated)==first)
+	# Return from wheel zoom after changing one control. The original
+	# subdivision is eligible only where all four controls still match.
+	var retained = s._render_controls[0]
+	var closer := xf.scaled(Vector2(1.15, 1.15))
+	compare(art, s, closer)
+	var tangent = s.curve.get_point_in(15)
+	s.curve.set_point_in(15, tangent + Vector2(3.0, -7.0))
+	compare(art, s, xf)
+	assert(retained != null and is_same(retained, s._render_controls[0]))
+	s.curve.set_point_in(15, tangent)
+	compare(art, s, closer)
+	assert(compare(art, s, xf) == first)
 	compare(art,s,Transform2D(0.71,Vector2(8,5),0.11,Vector2(405,-22)))
 	compare(art,s,Transform2D(0.52,Vector2(2,7),-0.18,Vector2.ZERO))
 	compare(art,s,Transform2D.FLIP_X*xf)
@@ -119,6 +204,16 @@ func _initialize():
 		if item.name.begins_with("_render_"):assert(not (int(item.usage)&PROPERTY_USAGE_STORAGE))
 	var oversized=s.render_segment(0,1025,a,b,c,d,xf,false)
 	assert(oversized.points==RenderCurve.segment(a,b,c,d,xf) and s._render_controls.is_empty())
+	assert(s._render_cache_points == 0 and s._render_previous == null)
+	var large = Shape.new()
+	for basis in [Transform2D.IDENTITY, Transform2D.FLIP_X, Transform2D.FLIP_Y]:
+		var expected = RenderCurve.segment(Vector2.ZERO, Vector2(0, 250), Vector2(250, 250), Vector2(250, 0), basis)
+		assert(expected.size() > 16 and expected.size() <= 256)
+		for index in 1024:
+			var segment = large.render_segment(index, 1024, Vector2.ZERO, Vector2(0, 250), Vector2(250, 250), Vector2(250, 0), basis, false)
+			assert(segment.points == expected and large._render_cache_points <= Shape._RENDER_CACHE_BUDGET)
+		assert(large._render_previous == null)
+	print("PASS two exact views invalidate adjacent controls and share the original subdivision budget")
 	print("PASS Render segment cache matches original points and marks exactly across rigid/keyed pose, camera movement/rotation/scale/shear, topology, COW and independent actor/clone")
 	var bench=make_shape()
 	art.document={"shapes":[bench]}
@@ -155,6 +250,14 @@ func _initialize():
 	for i in rounds:art.rendered_contour(bench,[],view)
 	new_static=Time.get_ticks_usec()-tick
 	print("BENCH straight render 96 nodes @800%%, 200 iterations old/new %.3f/%.3f ms" % [old_static/1000.0,new_static/1000.0])
+	# The fast path must retain zero and sub-microunit material fractions.
+	bench.curve.set_point_position(0, Vector2.ZERO)
+	bench.curve.set_point_position(1, Vector2.ZERO)
+	bench.curve.set_point_position(2, Vector2(0.0000001, 0.0))
+	compare(art, bench, view)
+	bench.closed = true
+	compare(art, bench, Transform2D.FLIP_X * view)
+	print("PASS straight chords keep duplicate points and exact fractional material marks")
 	other.free()
 	second.free()
 	art.free()

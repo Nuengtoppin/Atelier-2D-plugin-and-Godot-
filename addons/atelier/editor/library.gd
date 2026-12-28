@@ -23,6 +23,12 @@ var host
 var dock=EditorDock.new()
 var search=LineEdit.new()
 var source=OptionButton.new()
+# Keep source as the one catalog selector used by the existing import/drag routes.
+# These visible controls only project that selection into the two artist families.
+var source_filter=MenuButton.new()
+var collection_buttons:Array[Button]=[]
+var recent_sources:Array[int]=[1,CLIPS]
+var source_filter_signature:Array=[]
 var list=ItemList.new()
 var info=Label.new()
 var insert=Button.new()
@@ -63,12 +69,23 @@ func setup(plugin,ui):
 	dock.default_slot=EditorDock.DOCK_SLOT_LEFT_BR
 	var box=VBoxContainer.new()
 	host.workspace.wrap_dock(dock,box)
+	var families=HBoxContainer.new()
+	box.add_child(families)
+	for label in [L10n.pair("Заготовки","Assets"),L10n.pair("Движения","Motion")]:
+		var family=Button.new()
+		family.text=label
+		family.toggle_mode=true
+		family.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		family.clip_text=true
+		family.pressed.connect(select_collection.bind(collection_buttons.size()))
+		collection_buttons.append(family)
+		families.add_child(family)
 	var row=HBoxContainer.new()
 	box.add_child(row)
-	source.add_item(L10n.pair("Проект · файлы рисунков","Project · artwork files"))
+	source.add_item(L10n.pair("Файлы проекта","Project files"))
 	source.add_item(L10n.t("Рисунки сцены"))
 	source.add_item(L10n.t("Символы сцены"))
-	source.add_item(L10n.pair("Проект · фигуры и сцены","Project · figures and scenes"))
+	source.add_item(L10n.pair("Фигуры и сцены","Figures and scenes"))
 	source.add_item(L10n.pair("Анимации Figure","Figure animations"))
 	source.add_item(L10n.pair("Пресеты движения","Motion presets"))
 	source.select(1)
@@ -77,6 +94,12 @@ func setup(plugin,ui):
 	source.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	source.item_selected.connect(func(_i):search.clear();rebuild())
 	row.add_child(source)
+	source.hide()
+	source_filter.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	source_filter.clip_text=true
+	source_filter.get_popup().id_pressed.connect(choose_source)
+	source_filter.get_popup().popup_hide.connect(func():sync_source_filter.call_deferred())
+	row.add_child(source_filter)
 	context.icon=ui.icon("Tools")
 	context.text="⋯"
 	context.tooltip_text=L10n.pair("Действия с выделением на холсте","Canvas selection actions")
@@ -188,6 +211,83 @@ func setup(plugin,ui):
 	EditorInterface.get_resource_filesystem().filesystem_changed.connect(scan)
 	scan()
 	
+func collection_of(index:int)->int:
+	return 1 if index in [CLIPS,PRESETS] else 0
+
+func choose_source(index:int):
+	if index<0 or index>=source.item_count:return
+	if index==source.selected:
+		sync_source_filter()
+		return
+	source.select(index)
+	search.clear()
+	rebuild()
+
+func select_collection(group:int):
+	if group<0 or group>=recent_sources.size():return
+	var index=recent_sources[group]
+	if index<0 or index>=source.item_count or collection_of(index)!=group:
+		index=CLIPS if group==1 else 1
+	choose_source(index)
+
+func sync_source_filter():
+	var index=source.selected
+	if index<0 or index>=source.item_count:return
+	var group=collection_of(index)
+	recent_sources[group]=index
+	for i in collection_buttons.size():
+		collection_buttons[i].set_pressed_no_signal(i==group)
+	source_filter.text=source.get_item_text(index)+" ▾"
+	var popup=source_filter.get_popup()
+	var options:Array=[]
+	for i in source.item_count:
+		if collection_of(i)==group:options.append([i,source.get_item_text(i)])
+	var signature=[index,options]
+	if signature==source_filter_signature:return
+	# Refreshing a catalog while its menu is open must not replace the
+	# keyboard/mouse target under the user. Close only if choices changed.
+	if popup.visible:
+		popup.hide()
+		return
+	source_filter_signature=signature
+	popup.clear()
+	for option in options:
+		popup.add_radio_check_item(option[1],option[0])
+		popup.set_item_checked(popup.item_count-1,option[0]==index)
+
+func count_caption(empty_caption:String)->String:
+	if list.item_count==0:return empty_caption
+	return L10n.t("%d объектов")%list.item_count
+
+func badge_for(resource)->String:
+	if resource==null:return ""
+	match source.selected:
+		CLIPS:return L10n.pair("Клип","Clip")
+		PRESETS:return L10n.pair("Пресет","Preset")
+		ANIMATE,2:return L10n.pair("Символ","Symbol")
+		3:return L10n.pair("Сцена","Scene")
+	if resource is String:return resource.get_extension().to_upper()
+	if resource is ImageLayer:return L10n.pair("Изображение","Image")
+	if resource is Art:return L10n.pair("Рисунок","Drawing")
+	return ""
+
+func disambiguate_titles(scene):
+	# A unique name stays short; only collisions need their location.
+	var names={}
+	for i in list.item_count:
+		var title=list.get_item_text(i)
+		if not names.has(title):names[title]=[]
+		names[title].append(i)
+	for title in names:
+		if names[title].size()<2:continue
+		for i in names[title]:
+			var resource=list.get_item_metadata(i)
+			var path=""
+			if source.selected==ANIMATE:path=catalog.entries[resource].name
+			elif resource is String:path=resource.trim_prefix("res://")
+			elif is_instance_valid(scene) and is_instance_valid(resource):path=str(scene.get_path_to(resource))
+			if path!="":list.set_item_text(i,path)
+
 func scan():
 	folder_dirty=true
 	figure_cache.clear()
@@ -243,7 +343,8 @@ func rebuild():
 	folders.visible=animate or (source.selected in [0,3] and folders.item_count>1)
 	folders.tooltip_text=str(folders.get_selected_metadata()) if folders.selected>0 else ""
 	insert_row.columns=2 if animate else 1
-	explain.visible=true
+	sync_source_filter()
+	explain.visible=source.selected in [PRESETS,ANIMATE]
 	symbol_button.get_parent().hide()
 	copy_template.hide()
 	save_template.hide()
@@ -282,10 +383,11 @@ func rebuild():
 		list.set_item_metadata(i,entry)
 		if file and source.selected in [0,3] and DisplayServer.get_name()!="headless":EditorInterface.get_resource_previewer().queue_resource_preview(path,self,"preview",[generation,i])
 		if is_same(entry,previous):list.select(i)
+	disambiguate_titles(scene)
 	thumbnails.clear()
 	if DisplayServer.get_name()!="headless":update_icons.call_deferred()
 	if not list.is_anything_selected() and list.item_count:list.select(0)
-	info.text=(L10n.t("%d объектов") % list.item_count) if list.item_count else (L10n.t("Нет совпадений") if search.text else L10n.t("Папка пуста"))
+	info.text=count_caption(L10n.t("Нет совпадений") if search.text else L10n.t("Папка пуста"))
 	explain.text=[
 		L10n.pair("Исходники проекта. Вставка создаёт новый рисунок.","Project files. Inserting creates new artwork."),
 		L10n.pair("Рисунки этой сцены. Копии можно править отдельно.","Scene artwork. Edit copies independently."),
@@ -297,9 +399,7 @@ func rebuild():
 	open_scene_button.text=L10n.pair("Открыть оригинал","Open original") if animate else L10n.t("Открыть исходную сцену")
 	if source.selected==ANIMATE:explain.text=L10n.pair("Перетащите символ на холст для вставки связанного экземпляра. Двойной щелчок открывает оригинал.","Drag to place a linked instance. Double-click to edit the original.")
 	source.tooltip_text=explain.text
-	if animate:
-		info.tooltip_text=explain.text
-		info.text+=" · "+L10n.pair("перетащите на холст","drag onto canvas")
+	source_filter.tooltip_text=explain.text
 	explain.tooltip_text=explain.text
 	update_state()
 
@@ -438,8 +538,12 @@ func update_state():
 	insert_linked.disabled=selected.is_empty() or not scene_reason.is_empty()
 	insert.visible=not selected.is_empty()
 	if selected.size():
-		info.text=list.get_item_tooltip(selected[0])
-		info.tooltip_text=info.text
+		# The thumbnail already displays its title. Retain the full source path
+		# or motion detail in the tooltip, not a second visible path label.
+		var badge=badge_for(resource)
+		info.text=count_caption("") if badge=="" else badge+" · "+count_caption("")
+		info.tooltip_text=list.get_item_tooltip(selected[0])
+	else:info.tooltip_text=info.text
 	if source.selected==3 and selected.size():
 		insert.visible=is_figure_file(resource)
 		insert_linked.visible=insert.visible
@@ -1046,10 +1150,11 @@ func rebuild_motion():
 		if id==motion_selection:list.select(i)
 	thumbnails=keep
 	if not list.is_anything_selected() and list.item_count:list.select(0)
-	info.text=L10n.t("Нет совпадений") if search.text else L10n.pair("Нет клипов Figure","No Figure clips")
+	info.text=count_caption(L10n.t("Нет совпадений") if search.text else (L10n.pair("Нет пресетов","No presets") if presets else L10n.pair("Нет клипов Figure","No Figure clips")))
 	insert.text=L10n.pair("Примерить","Preview") if presets else L10n.pair("Открыть на шкале","Open on timeline")
 	explain.text=L10n.pair("Выберите дорожку в «Моторчиках». Для сохранения нажмите «Назначить».","Choose a track in Motors. Use Assign to keep the change.") if presets else L10n.pair("Клипы выбранной Figure хранятся в её сцене.","Clips belong to the selected Figure in this scene.")
 	source.tooltip_text=explain.text
+	source_filter.tooltip_text=explain.text
 	explain.tooltip_text=explain.text
 	update_state()
 

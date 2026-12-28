@@ -274,6 +274,10 @@ func finish(discard:bool)->bool:
 	var h=c.host
 	var w=h.edit_screen
 	if not w.active or w.mode not in MODES:return false
+	if not discard and w.mode == "weights" and h.weights.draft_button.button_pressed:
+		if not h.weights.finish_draft():
+			report(h.weights.hint.text)
+			return false
 	if not discard and (h.surface.drag or h.influences.scrub):
 		report(L.pair("Завершите правку или нажмите «Отмена».","Finish editing or press Cancel."))
 		return false

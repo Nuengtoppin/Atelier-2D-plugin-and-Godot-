@@ -32,11 +32,35 @@ static func check(h):
 	await UI.frames(tree,18)
 	w.choose("pick")
 	var prior=fig.get_node("AtelierMotion").clips.duplicate(true)
+	assert(w.end_motion_button == c.strip.exit_button and w.exit_scroll.is_ancestor_of(c.strip.exit_button))
+	assert(not d.topic.get_parent().visible)
 	await click(tree,w.category_buttons.motion)
 	await UI.frames(tree,12)
-	assert(w.opened_timeline and c.is_visible_in_tree() and w.mode=="clips" and h.chosen==art)
-	await click(tree,w.category_buttons.draw)
-	assert(not w.motion_visible() and w.mode=="pick" and h.chosen==art and c.motor.clips==prior)
+	assert(w.category == "motion" and w.mode == "pick" and not w.motion_visible())
+	assert(h.chosen == art and fig.get_node("AtelierMotion").clips == prior)
+	var family = w.tool_palette.groups.motion
+	var preferred = family.preferred
+	await click(tree, w.timeline_button)
+	assert(family.face == w.commands.clips and w.commands.clips.is_visible_in_tree())
+	assert(w.timeline_button.button_pressed and c.is_visible_in_tree() and w.mode == "clips")
+	for control in c.strip.transport:
+		assert(w.toolbar_view.sections.clips.is_ancestor_of(control) and control.is_visible_in_tree())
+	assert(w.toolbar_view.sections.clips.is_ancestor_of(c.frame_box))
+	var selected = c.selected
+	var cursor = c.seconds.value
+	for view in ["draw", "deform", "rig", "motion"]:
+		await click(tree, w.category_buttons[view])
+		assert(w.category == view and w.mode == "clips" and w.locked and h.chosen == art)
+		assert(c.is_visible_in_tree() and c.selected == selected and c.seconds.value == cursor)
+		assert(w.timeline_button.button_pressed and w.modes.nodes.disabled)
+	await click(tree, w.timeline_button)
+	assert(w.category == "motion" and not w.timeline_button.button_pressed)
+	assert(family.preferred == preferred and family.face == preferred)
+	assert(not w.motion_visible() and w.mode == "pick" and h.chosen == art and c.motor.clips == prior)
+	await click(tree, w.category_buttons.draw)
+	assert(not d.topic.get_parent().visible and not w.toolbar_view.sections.clips.visible)
+	print("PASS one shared transport and Exit in the Edit header, no duplicate navigation after closing Timeline")
+	print("PASS Motion is passive, Timeline is explicit and browsing preserves the active clip cursor")
 	await click(tree,d.create_control)
 	g.title.text="321"
 	await click(tree,g.begin_button)

@@ -66,6 +66,20 @@ static func check_all_bezier_controls(w,wt,warp,undo):
 	assert(NativeHistory.native(w) and warp.grid==baseline)
 	print("PASS Willow §6.10 fold bound reverses immediately, held wheel preserves handle, final sample commits one Undo/Redo")
 
+static func pick_mode(tree, w, wt, id: int):
+	assert(not wt.cubic.visible and not wt.handles.level.visible and not wt.pick_button.visible)
+	assert(w.toolbar_view.row.is_ancestor_of(wt.menu_button))
+	await UI.click_button(tree, wt.menu_button, w.toolbar_view.scroll)
+	var popup: PopupMenu = wt.menu_button.get_popup()
+	await UI.select_item(tree, popup, popup.get_item_index(id))
+	assert(wt.cubic.button_pressed == (id == 10))
+	if id != 10:
+		assert(wt.handles.level.selected == id and wt.handles.radius.is_visible_in_tree())
+		assert(w.toolbar_view.row.is_ancestor_of(wt.handles.strength))
+	else:
+		assert(not wt.handles.radius.visible and not wt.handles.bar.visible)
+
+
 static func check(h):
 	var tree=h.get_tree()
 	for i in 300:
@@ -140,7 +154,12 @@ static func check(h):
 	w.modes.warp.pressed.emit()
 	await UI.frames(tree)
 	assert(warp.grid==base and not wt.cubic.disabled)
-	await UI.click_button(tree,wt.cubic)
+	var before_modes = undo.get_version()
+	await pick_mode(tree, w, wt, wt.handles.BROAD)
+	assert(wt.handles.radius.value == 55)
+	await pick_mode(tree, w, wt, wt.handles.DETAIL)
+	await pick_mode(tree, w, wt, 10)
+	assert(undo.get_version() == before_modes)
 	assert(wt.cubic.button_pressed and warp.grid==base)
 	var original=a.contour(s)
 	var ellipse=b.contour(e)
@@ -154,7 +173,7 @@ static func check(h):
 	assert(ctx.finish_context(true) and warp.grid==base)
 	w.modes.warp.pressed.emit()
 	await UI.frames(tree)
-	if not wt.cubic.button_pressed:await UI.click_button(tree,wt.cubic)
+	if not wt.cubic.button_pressed:await pick_mode(tree, w, wt, 10)
 	p=wt.cubic_points()[1]
 	D.mouse(canvas,p,true)
 	var times=[]
@@ -217,7 +236,7 @@ static func check(h):
 	assert(not warp.limited and wt.cubic_points()[1].distance_to(p)<2100)
 	R.key(canvas,KEY_ESCAPE)
 	assert(warp.grid==grid)
-	await UI.click_button(tree,wt.clear_cubic)
+	await UI.click_button(tree, wt.clear_cubic, w.toolbar_view.scroll)
 	assert(warp.grid==base and a.contour(s)==original)
 	undo.undo()
 	assert(warp.grid==grid and wt.cubic.button_pressed)

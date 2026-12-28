@@ -7,6 +7,7 @@ const E=preload("edit14_surface_check.gd")
 const Ink=preload("live_ink_check.gd")
 const UI=preload("xy_pin_check.gd")
 const Buttons=preload("effect_context_check.gd")
+const Palette = preload("edit20_palette_check.gd")
 const H=preload("native_history_check_helper.gd")
 const L=preload("res://addons/atelier/editor/localization.gd")
 const T=preload("res://addons/atelier/editor/topology.gd")
@@ -43,11 +44,20 @@ static func bind_surface(h,cloth,thread):
 	var w=h.edit_screen
 	var s=cloth.document.shapes[0]
 	assert(f.leader==cloth and f.shape==s,str(f.status.text))
-	Buttons.press(f,L.t("Создать"))
+	await Palette.more_action(h.get_tree(), w, f, L.t("Создать"))
 	assert(f.mesh.button_pressed and cloth.surface_field().prepare(cloth))
-	Buttons.choose(f.decals,E.find_decal(f,thread))
+	var tree = h.get_tree()
+	var bar = w.toolbar_view
+	var selected = E.find_decal(f, thread)
+	await Palette.click_button(tree, bar.more)
+	await Palette.click_button(tree, f.decals, bar.page_details[f])
+	await Palette.select_item(tree, f.decals.get_popup(), selected)
+	if bar.popup.visible:
+		await Palette.menu_key(tree, KEY_ESCAPE)
+	await UI.frames(tree, 5)
+	assert(f.decals.selected == selected and not bar.popup.visible)
 	assert(f.decal==thread)
-	Buttons.press(f,L.t("Наложить"))
+	await Palette.more_action(h.get_tree(), w, f, L.t("Наложить"))
 	assert(thread.surface_target==cloth and thread.has_surface())
 	var line=path(thread)
 	f.amount.value=64

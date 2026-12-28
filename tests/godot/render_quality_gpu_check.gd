@@ -80,7 +80,70 @@ func region_diff(a:Image,b:Image,rect:Rect2i)->int:
 		for x in range(rect.position.x,rect.end.x):
 			if a.get_pixel(x,y)!=b.get_pixel(x,y):count+=1
 	return count
+class FillProbe extends Node2D:
+	var indexed := false
+	var smooth := true
+	var reflected := false
+	var color := Color(0.1, 0.4, 0.8, 0.62)
+	var offset := Vector2.ZERO
+	var cache := Sink.FillCache.new()
+
+	func _draw():
+		var points := PackedVector2Array([
+			Vector2(-85, -80), Vector2(70, -75), Vector2(15, -12),
+			Vector2(100, 92), Vector2(-85, 88), Vector2(-36, -7)
+		])
+		var scale_x := -1.6 if reflected else 1.6
+		var xf := Transform2D(0.13, Vector2(scale_x, 1.4), 0.1, Vector2(250, 250) + offset)
+		var sink = Sink.new(self, xf, Color(0.9, 0.7, 0.6, 0.8), smooth)
+		sink.draw_set_transform_matrix(Transform2D.IDENTITY)
+		if indexed:
+			var entry := cache.lookup(0, points)
+			sink.paint_indexed_fill(points, entry.indices, color, null, Rect2(), entry)
+		else:
+			sink.draw_colored_polygon(points, color)
+
+func compare_fill():
+	var view := vp()
+	view.transparent_bg = true
+	var probe := FillProbe.new()
+	view.add_child(probe)
+	for smooth in [true, false]:
+		for reflected in [true, false]:
+			probe.smooth = smooth
+			probe.reflected = reflected
+			probe.indexed = false
+			probe.queue_redraw()
+			await settle()
+			var expected := view.get_texture().get_image()
+			probe.indexed = true
+			probe.queue_redraw()
+			await settle()
+			var actual := view.get_texture().get_image()
+			var visible := expected.get_pixel(250, 250).a > 0.3
+			check(visible and expected.get_data() == actual.get_data(),
+				"Indexed concave fill matches Godot polygon, smooth=%s reflected=%s" % [smooth, reflected])
+	probe.smooth = true
+	for phase in ["repeat", "color", "translate"]:
+		if phase == "color":
+			probe.color = Color(0.83, 0.03, 0.45, 0.54)
+		elif phase == "translate":
+			probe.offset = Vector2(14.25, -8.75)
+		probe.indexed = false
+		probe.queue_redraw()
+		await settle()
+		var reference := view.get_texture().get_image().get_data()
+		probe.indexed = true
+		var matches := true
+		for i in 2:
+			probe.queue_redraw()
+			await settle()
+			matches = matches and view.get_texture().get_image().get_data() == reference
+		check(matches, "Retained fill matches fresh coverage on " + phase)
+	view.queue_free()
+
 func run():
+	await compare_fill()
 	root.title="Atelier GPU quality acceptance"
 	native_vp=vp()
 	edit_vp=vp()

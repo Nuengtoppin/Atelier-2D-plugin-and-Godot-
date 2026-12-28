@@ -26,6 +26,7 @@ var key_list=OptionButton.new()
 var key_remove=Button.new()
 var channel_remove=Button.new()
 var scrubbing=false
+var scrub_slider: ParameterSlider
 var session_history:UndoRedo
 var initial_raw=0.0
 var preview_raw=0.0
@@ -143,8 +144,11 @@ func setup(plugin):
 	pose_slider.step=1
 	pose_slider.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	pose_slider.tooltip_text=L10n.t("Общий источник. Один жест ползунка — одно Undo.")
-	pose_slider.drag_started.connect(start_scrub)
-	pose_slider.value_changed.connect(set_pose)
+	pose_slider.drag_started.connect(start_scrub.bind(pose_slider))
+	pose_slider.edit_requested.connect(set_pose)
+	pose_slider.edit_cancelled.connect(func():
+		cancel_scrub()
+		refresh())
 	pose_slider.drag_ended.connect(finish_scrub)
 	panel.add_child(pose_slider)
 	tools.setup(panel,host.redraw_atelier)
@@ -421,6 +425,9 @@ func set_pose(v):
 		pose.set_value_no_signal(display(coordinate))
 		pose_slider.set_value_no_signal(display(coordinate))
 		return fail(L10n.t("Сначала запишите или отмените черновик."))
+	if scrubbing and not is_equal_approx(source_raw(), preview_raw):
+		cancel_scrub()
+		return fail(L10n.t("Значение изменено извне. Предпросмотр не записан."))
 	var x=clampf(roundf(float(v)),-179,180)
 	if bone is Param.Shared:x=clampf(snappedf(v,bone.increment()),bone.domain[0],bone.domain[2])
 	var prop="value" if bone is Param.Shared else "rotation"
@@ -879,8 +886,9 @@ func source_selected(i):
 func source_raw():
 	return bone.value if bone is Param.Shared else bone.rotation
 
-func start_scrub():
-	if not active or pending() or not drag.is_empty():return
+func start_scrub(control: ParameterSlider = null):
+	if not active or scrubbing or pending() or not drag.is_empty():return
+	scrub_slider = control
 	scrubbing=true
 	initial_raw=source_raw()
 	preview_raw=initial_raw
@@ -891,6 +899,7 @@ func finish_scrub(_changed=true):
 		cancel_scrub()
 		return
 	if not valid():return
+	scrub_slider = null
 	if not is_equal_approx(source_raw(),preview_raw):
 		scrubbing=false
 		coordinate=Param.source_value(bone)
@@ -1068,10 +1077,14 @@ func cancel_scrub():
 	if not scrubbing:return
 	scrubbing=false
 	# Restore only our own transient value. A newer Undo/scene edit wins.
-	if is_instance_valid(bone) and is_equal_approx(source_raw(),preview_raw):
-		bone.set("value" if bone is Param.Shared else "rotation",initial_raw)
-		coordinate=Param.source_value(bone)
+	if is_instance_valid(bone):
+		if is_equal_approx(source_raw(), preview_raw):
+			bone.set("value" if bone is Param.Shared else "rotation", initial_raw)
+		coordinate = Param.source_value(bone)
 		solve_figure_pose()
+	if is_instance_valid(scrub_slider):
+		scrub_slider.discard_drag(display(coordinate) if is_instance_valid(bone) else scrub_slider.value)
+	scrub_slider = null
 
 func solve_figure_pose():
 	# Multi-artist selection may leave the native rig editor without one root;

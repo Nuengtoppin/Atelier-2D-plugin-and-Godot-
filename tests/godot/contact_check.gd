@@ -183,8 +183,13 @@ static func check(host):
 	UI.drag(host,pat.xf()*hit,pat.xf()*hit+Vector2(1,1))
 	assert(cap.patch_rule.enabled and cap.patch_mask==silk)
 	for i in 3:await tree.process_frame
-	var old_stamp=cap.mask_stamp
-	var old_mask=cap.mask_cache.duplicate()
+	# A rendered patch already sampled its live plan. Legacy probes should
+	# only build the inspection polygon when asked, once per changed pose.
+	assert(cap._mask_pending)
+	var old_stamp = cap.mask_stamp
+	var old_mask = cap.mask_cache.duplicate()
+	assert(not cap._mask_pending and not old_mask.is_empty())
+	assert(cap.mask_cache == old_mask and old_mask == cap.mask_for(cs))
 	host.focus(thread)
 	w.run("nodes")
 	start=n.matrix()*s.curve.get_point_position(1)
@@ -192,7 +197,9 @@ static func check(host):
 	s=thread.document.shapes[0]
 	assert(FX.contact_plan(thread).warning=="")
 	for i in 4:await tree.process_frame
-	assert(cap.mask_stamp!=old_stamp and cap.mask_cache!=old_mask)
+	assert(cap.mask_stamp != old_stamp and cap._mask_pending)
+	assert(cap.mask_cache != old_mask and cap.mask_cache == cap.mask_for(cs))
+	assert(not cap._mask_pending)
 	# Disabling pair removes target correction and invalidates dependent mask.
 	Links.point_menu(host,n,1,33)
 	var target_version=silk.motion_version

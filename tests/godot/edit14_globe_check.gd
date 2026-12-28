@@ -3,7 +3,7 @@ extends RefCounted
 const NativeHistory=preload("res://tests/godot/native_history_check_helper.gd")
 const LocaleText = preload("res://addons/atelier/editor/localization.gd")
 const I=preload("edit09_check.gd")
-const UI=preload("effect_context_check.gd")
+const Buttons = preload("edit20_palette_check.gd")
 const Hit=preload("curve_hit_checks.gd")
 
 static func check(h):
@@ -59,7 +59,7 @@ static func check(h):
 	var before_rebind=leader.relief.duplicate(true)
 	w.choose("surface")
 	assert(surf.leader==leader)
-	UI.press(surf,LocaleText.t("Перепривязать контур"))
+	await Buttons.more_action(tree, w, surf, LocaleText.t("Перепривязать контур"))
 	assert(leader.relief.loop!=before_rebind.loop and leader.relief.stamps==data.stamps and leader.relief.ids==ids and decal.surface_target==leader)
 	NativeHistory.run(w)
 	assert(leader.relief==before_rebind)
