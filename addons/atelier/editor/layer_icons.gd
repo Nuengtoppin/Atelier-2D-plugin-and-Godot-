@@ -15,19 +15,52 @@ const GLYPHS={
 }
 var cache={}
 
+# Classify the authored paint, independent of temporary visibility, pose and
+# selection. A gradient multiplies the base color; it cannot make a channel
+# visible when that channel is switched off (base alpha equals zero).
+func _has_paint(color:Color,gradient)->bool:
+	if color.a<=0:return false
+	if not gradient or not gradient.stops:return true
+	for stop in gradient.stops.colors:
+		if stop.a>0:return true
+	return false
+
+# SVG fill implicitly closes an open path. Two cubic anchors may enclose
+# an area with that closure; two ordinary straight anchors cannot. This is
+# a style classification, not a geometric tessellation/validity test.
+func _can_fill(curve:Curve2D)->bool:
+	if not curve or curve.point_count<2:return false
+	if curve.point_count>=3:return true
+	var chord=curve.get_point_position(1)-curve.get_point_position(0)
+	var outgoing=curve.get_point_out(0)
+	var incoming=curve.get_point_in(1)
+	return not is_zero_approx(chord.cross(outgoing)) or not is_zero_approx(chord.cross(incoming)) or not is_zero_approx(outgoing.cross(incoming))
+
+# Use this same key on the parent artwork and every contour row. Auxiliary
+# compound boundaries are not separately painted; the owner supplies paint.
+func shape_kind(shape)->String:
+	if not shape:return "empty"
+	if not shape.png.is_empty():return "bitmap"
+	if not shape.curve or shape.curve.point_count<2:return "empty"
+	var stroke=shape.width>0 and _has_paint(shape.stroke,shape.stroke_gradient)
+	var fill=_can_fill(shape.curve) and _has_paint(shape.fill,shape.fill_gradient)
+	if fill:return "both" if stroke else "fill"
+	if stroke:return "outline" if shape.closed else "line"
+	return "empty"
+
 func kind(art):
 	if art.has_meta("atelier_image"):return "bitmap"
-	var result=""
+	var result="empty"
 	for shape in art.document.get("shapes",[]):
-		var part="empty"
-		if not shape.png.is_empty():part="bitmap"
-		elif shape.curve and shape.curve.point_count>=2:
-			var stroke=shape.stroke.a>0 and shape.width>0
-			if shape.fill.a>0 and shape.curve.point_count>=3:part="both" if stroke else "fill"
-			elif stroke:part="outline" if shape.closed else "line"
-		if result!="" and result!=part:return "mixed"
+		if shape.compound_owner!="" and shape.compound_owner!=shape.svg_id:continue
+		var part=shape_kind(shape)
+		# An unpainted contour is still editable, but does not by itself make
+		# the painted contents of a neutral layer mixed. Visibility has its
+		# own eye control; toggling it must not change the authored type.
+		if part=="empty":continue
+		if result!="empty" and result!=part:return "mixed"
 		result=part
-	return result if result!="" else "empty"
+	return result
 
 func icon(key):
 	if not cache.has(key):

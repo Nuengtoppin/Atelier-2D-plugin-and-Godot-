@@ -545,7 +545,7 @@ func save(shape):
 	var s=target
 	if shape.has_meta(&"_line_width_draft"):shape.remove_meta(&"_line_width_draft")
 	if shape.line_style.get("version",0)>shape.INK_VERSION:
-		feedback(L.pair("Стиль создан в более новой версии Atelier.","Ink style requires a newer Atelier."))
+		feedback(L.pair("Стиль создан в более новой версии Atelier.","Path style requires a newer Atelier."))
 		return
 	if shape.line_style:shape.line_style.version=shape.INK_VERSION
 	if not host.line_keys.capture(art,s,shape):

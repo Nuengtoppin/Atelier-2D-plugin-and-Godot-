@@ -84,7 +84,7 @@ func setup(plugin):
 	sx.value_changed.connect(move.bind("surface_x"))
 	sy.value_changed.connect(move.bind("surface_y"))
 	var c=row()
-	ink.text=L10n.pair("Ink по поверхности","Draw Ink")
+	ink.text=L10n.pair("Рисовать по поверхности","Draw on surface")
 	ink.toggle_mode=true
 	ink.toggled.connect(func(on):
 		cancel()

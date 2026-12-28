@@ -591,7 +591,7 @@ func join_input(e):
 				best=d
 				hit=[s,i]
 	if not hit:
-		info.text=L10n.pair("Выберите конец на этом Ink · Esc отменяет","Choose an end in this Ink · Esc cancels")
+		info.text=L10n.pair("Выберите конец в этом слое · Esc отменяет","Choose an end in this layer · Esc cancels")
 		return true
 	pending_join={}
 	done(Ops.join(host,art,data.shape,data.index,hit[0],hit[1]))
@@ -629,7 +629,7 @@ func point_command(id):
 		if host.edit_screen.active:host.edit_screen.refresh()
 	elif id==16:
 		pending_join=context_data
-		info.text=L10n.pair("Щёлкните второй конец на этом Ink · Esc отменяет","Click the other end in this Ink · Esc cancels")
+		info.text=L10n.pair("Щёлкните второй конец в этом слое · Esc отменяет","Click the other end in this layer · Esc cancels")
 		if host.edit_screen.active:host.edit_screen.refresh()
 		host.redraw_atelier()
 	elif id==37:

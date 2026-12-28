@@ -166,6 +166,8 @@ Editor 'OpenArtwork' '--artwork-entry-check' 3 900 0 'res://examples/Willow/Stud
 Editor 'OpenFile' '--open-file-check' 8 1500
 Editor 'AddFile' '--add-file-check' 7 1200 0 'res://Workshop.tscn' $false
 Editor 'LayerOpacity' '--layer-opacity-check' 5 1200 0 'res://Workshop.tscn' $false
+Runtime 'BlockALayerTypes' 'block_a_layer_type_check.gd' 4 10
+Runtime 'BlockARegionFill' 'block_a_region_fill_check.gd' 5 10
 Editor 'Animate' '--animate-bridge-check' 3
 Runtime 'AnimateRuntime' 'animate_bridge_check.gd' 2
 Editor 'Tie' '--tie-workflow-integrated' 34 2500

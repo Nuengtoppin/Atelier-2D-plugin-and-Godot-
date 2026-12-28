@@ -36,7 +36,7 @@ func refresh(art,s):
 	add.visible=can_compose
 	detach.visible=managed and editable
 	note.visible=s.closed
-	note.text=L.pair("Выбери другую замкнутую линию в том же Ink. Внешняя форма задаёт цвет и обводку. Вложенная граница вырежет отверстие.","Select another closed path in this Ink. The outer path supplies the paint. A nested boundary cuts a hole.")
+	note.text=L.pair("Выбери другую замкнутую линию в том же слое. Внешняя форма задаёт цвет и обводку. Вложенная граница вырежет отверстие.","Select another closed path in this layer. The outer path supplies the paint. A nested boundary cuts a hole.")
 	if managed:note.text=L.pair("Общая заливка","Shared paint")+" · "+s.compound_owner
 
 func reason(art,s):
