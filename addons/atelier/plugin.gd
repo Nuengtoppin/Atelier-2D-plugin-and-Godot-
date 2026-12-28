@@ -676,7 +676,10 @@ func _forward_canvas_draw_over_viewport(overlay):
 	frame.paint(overlay,n,move_tool.button_pressed)
 
 func _forward_canvas_gui_input(e):
-	if edit_screen.active or not legacy_canvas_enabled():return false
+	if edit_screen.active:return false
+	if not legacy_canvas_enabled():
+		edit_screen.observe_native_navigation(e)
+		return false
 	if not workspace.enabled.button_pressed:return false
 	# The editor may finish loading a saved scene after our initial deferred sync.
 	if picking.canvas_scene!=EditorInterface.get_edited_scene_root():sync()

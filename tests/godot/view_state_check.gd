@@ -16,9 +16,13 @@ func run():
 	var size=Vector2(1000,720)
 	var first=Vector2(400,-50)
 	book.remember_native(a,native(1.7,first,size),size)
+	# Startup viewport data is valid but passive, not a deliberate camera move.
+	assert(book.resolve(a).is_empty())
+	book.note_navigation(a)
+	book.remember_native(a,native(1.7,first,size),size)
 	var result=book.resolve(a)
 	assert(is_equal_approx(result.zoom,1.7) and result.center.distance_to(first)<0.001)
-	print("PASS initial native view maps world center and scale, no transform writes")
+	print("PASS passive startup falls back to initial fit; deliberate native navigation maps world center and scale")
 	var own=Vector2(-320,88)
 	book.remember_edit(a,3.98,own)
 	# Reflowing native panel sizes with the same world view is not navigation.
@@ -35,6 +39,9 @@ func run():
 	book.remember_edit(b,0.8,Vector2(8,9))
 	book.remember_edit(a,2.4,moved)
 	assert(book.resolve(a).center==moved and book.resolve(b).center==Vector2(8,9))
+	# Direct Edit startup followed by passive first native observation.
+	book.remember_native(b,native(1.0,Vector2(444,333),size),size)
+	assert(book.resolve(b).center==Vector2(8,9))
 	print("PASS changed native camera enters Edit once, scene-specific views independent")
 	book.remember_native(a,Transform2D(0.5,Vector2.ZERO),Vector2.ZERO)
 	book.remember_native(a,Transform2D(Vector2(0,0),Vector2.ZERO,Vector2.ZERO),size)

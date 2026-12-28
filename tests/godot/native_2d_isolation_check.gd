@@ -87,6 +87,13 @@ static func check(h):
 	var desired_center=Vector2(210,-87)
 	var sample_size=Vector2(800,600)
 	var sample_transform=Transform2D(Vector2(desired_zoom,0),Vector2(0,desired_zoom),sample_size*0.5-desired_center*desired_zoom)
+	# The production callback observes a native camera gesture without consuming it.
+	var wheel=InputEventMouseButton.new()
+	wheel.button_index=MOUSE_BUTTON_WHEEL_UP
+	wheel.pressed=true
+	wheel.position=Vector2(180,120)
+	assert(not h._forward_canvas_gui_input(wheel))
+	assert(w.view_state.entry(scene).native_intent)
 	w.view_state.remember_native(scene,sample_transform,sample_size)
 	EditorInterface.set_main_screen_editor("Edit")
 	await UI.frames(tree,25)

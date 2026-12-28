@@ -12,7 +12,7 @@ func entry(scene)->Dictionary:
 	var e=views.get(id,{})
 	if e.is_empty() or e.owner.get_ref()!=scene:
 		if views.size()>=LIMIT:views.erase(views.keys()[0])
-		e={"owner":weakref(scene),"edit":{},"native":{},"consumed":{}}
+		e={"owner":weakref(scene),"edit":{},"native":{},"consumed":{},"native_intent":false}
 		views[id]=e
 	return e
 
@@ -35,7 +35,20 @@ func remember_native(scene,transform:Transform2D,view_size:Vector2):
 	z=clampf(z,0.001,8.0)
 	if not valid_frame(z,center):return
 	var e=entry(scene)
-	if not e.is_empty():e.native={"zoom":z,"center":center}
+	if not e.is_empty():
+		var state={"zoom":z,"center":center}
+		# The first observed native view is a baseline, not a change. This
+		# also matters if the project initially opened directly into Edit.
+		if e.native.is_empty() and e.consumed.is_empty() and not e.native_intent:e.consumed=state.duplicate()
+		e.native=state
+
+# Native startup may centre or resize its own viewport without any user
+# navigation. On the first Edit entry retain the deliberate default fit unless
+# a native navigation gesture was actually observed. Later entries compare the
+# real native camera against the last consumed snapshot.
+func note_navigation(scene):
+	var e=entry(scene)
+	if not e.is_empty():e.native_intent=true
 
 func changed_native(new:Dictionary,old:Dictionary)->bool:
 	if new.is_empty():return false
@@ -48,6 +61,7 @@ func resolve(scene)->Dictionary:
 	# An actual native camera move wins on the next entry to Edit, otherwise
 	# restore the artist's previous Edit viewport instead of fitting all art.
 	var result=e.edit
-	if changed_native(e.native,e.consumed):result=e.native
+	if not e.native.is_empty() and (e.native_intent or (not e.edit.is_empty() and changed_native(e.native,e.consumed))):result=e.native
 	e.consumed=e.native.duplicate()
+	e.native_intent=false
 	return result.duplicate()

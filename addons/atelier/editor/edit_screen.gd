@@ -914,6 +914,17 @@ func capture_native_view(overlay):
 	if not is_instance_valid(native):return
 	view_state.remember_native(scene,native.global_canvas_transform,overlay.size)
 
+# Observe only actual native canvas navigation, never handle or consume it.
+func observe_native_navigation(e):
+	if active or e==null:return
+	var scene=EditorInterface.get_edited_scene_root()
+	if not is_instance_valid(scene) or not scene is Node2D:return
+	if e is InputEventMouseButton and e.pressed and e.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN,MOUSE_BUTTON_WHEEL_LEFT,MOUSE_BUTTON_WHEEL_RIGHT,MOUSE_BUTTON_MIDDLE]:
+		view_state.note_navigation(scene)
+	elif e is InputEventMouseMotion and ((e.button_mask&MOUSE_BUTTON_MASK_MIDDLE) or (Input.is_key_pressed(KEY_SPACE) and (e.button_mask&MOUSE_BUTTON_MASK_LEFT))):
+		view_state.note_navigation(scene)
+	elif e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_F and not e.is_command_or_control_pressed():
+		view_state.note_navigation(scene)
 func remember_edit_view():
 	if initial_fit_pending or not is_instance_valid(current_scene) or canvas.size.x<120 or canvas.size.y<120:return
 	var center=(canvas.drawable_rect().get_center()-canvas.offset)/maxf(canvas.zoom,0.001)
