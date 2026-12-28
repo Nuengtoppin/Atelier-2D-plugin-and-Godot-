@@ -1,6 +1,6 @@
 # Willow и Wave в Godot 4.7.2
 
-[Скачать ZIP ветки Edit](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/archive/refs/heads/development/edit.zip) · [Что добавили](#что-добавили) · [English](#quick-start-in-english) · [Все инструкции](README.md)
+[Скачать актуальный ZIP](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/archive/refs/heads/main.zip) · [Что добавили](#что-добавили) · [English](#quick-start-in-english) · [Наглядная инструкция / Illustrated guide](willow-workflows.md) · [Все инструкции](README.md)
 
 ## Первая проба за минуту
 
@@ -23,7 +23,7 @@
 | [Ветер и ключи](live-ink.md) | В **Figure → Willow** выберите **Trunk**. Сверху нажмите **Parameters**. В правой панели найдите **Shared actions → Wind** и передвиньте ползунок от 0 до 100 и обратно. | Ствол меняет форму, цвет и толщину. У развилки проявляется прозрачность. Перед новой правкой верните Wind к нулю. |
 | [Швы и развилки](c03.md) | В одном Ink нарисуйте две открытые линии. ПКМ по свободному концу в **Pen** или **Nodes** → **Пришить к линии…**. Щёлкните по середине опоры. | Постоянный шов сохраняется без вставки узла; при изгибе ветка за ним следует. Магнит сам по себе лишь совмещает точки. В Stitches доступны пропорциональная ширина и очистка стыка; старый выбор двух точек и Apply сохранён. |
 | [Маска AutoPatch](c03.md) | Частично наложите друг на друга две фигуры с заливкой, выделите их и откройте **Deform → AutoPatch**. Проверьте найденную пару и красный предпросмотр, при необходимости нажмите **⇄ Роли**. Включите **Clip fill**. | Заливка первой фигуры обрежется сразу. Маска должна пересекать край. Полностью внутренняя маска с образованием отверстия пока не поддерживается. |
-| [Общая температура](temperature-b2.md) | В **Figure → Silk → Elastic** откройте значок справа от глаза. Выберите **Soft contour → Edit**. Внизу в **Soft path** включите **Whole path**. | Выберите **Cold**, затем **Drag** и потяните нить. Повторите с **Hot**. Выключите **Whole path**, чтобы вернуть локальную раскраску. Крепления сохраняются. |
+| [Общая температура](temperature-b2.md) | В **Figure → Silk → Elastic** откройте значок справа от глаза. Выберите **Soft contour → Edit**. Внизу в **Soft path** включите **Whole path**. | Выберите **Cold**, убедитесь, что **Drag** включён, и потяните нить. Повторите с **Hot**. Выключите **Whole path**, чтобы вернуть локальную раскраску. Крепления сохраняются. |
 | [Два экземпляра Wave](q09-wave.md) | Откройте [examples/Wave/Pair.tscn](../examples/Wave/Pair.tscn), нажмите **F6**, запустите **surge** и потяните **X**. | Левый экземпляр переходит от анимации к ручному управлению. Правый остаётся в исходной позе для сравнения. |
 | [Экспорт SVG](c06-svg.md) | Выберите **Edit → Файл → Экспорт SVG…**, проверьте отчёт и сохраните под новым именем. | В файле останется поддерживаемая векторная геометрия. Для сохранения рига, физики и анимации сохраните и саму сцену Godot. |
 
@@ -37,8 +37,10 @@
 
 ## Quick start in English
 
+[Illustrated drawing, sewing, rope, Warp and animation workflows](willow-workflows.md). [Combined-driver shape corrections](pose-correction.md).
+
 Open the extracted root `project.godot` in Godot 4.7.2. Open [Willow](../examples/Willow/Studio.tscn) and press **F6**. Pull the red thread or the leaf edge at the lower right. **F8** stops playback. **F5** runs Mole in this checkout.
 
-In **Edit**, expand **Figure → Silk → Elastic**. Click the icon beside the eye, choose **Soft contour → Edit**, then toggle **Whole path** in the **Soft path** strip. Compare **Cold** and **Hot** with **Drag**. Switching the toggle off restores the brush map. Pins stay in place.
+In **Edit**, expand **Figure → Silk → Elastic**. Click the icon beside the eye, choose **Soft contour → Edit**, then toggle **Whole path** in the **Soft path** strip. Compare **Cold** and **Hot** with **Drag** enabled. On a fresh open path, **Material → Rope** already enables Soft path and Drag; make sure Drag is on. Toggle **Free rope** and adjust **Stretch resistance %** only if you want no return to the original drawn shape. Switching the toggle off restores the brush map. Pins stay in place.
 
 For a separate animation example, open [Wave](../examples/Wave/Pair.tscn), press **F6** and start **surge**. Drag **X** or **Y** to take control of the left instance. The right instance keeps its original pose. See [Edit tools](tools.md) for shortcuts and [the artist guide](README.md) for more examples.
