@@ -41,6 +41,51 @@ static func outline_box(h, art) -> Rect2:
 	box.position += h.edit_screen.canvas.global_position
 	return box
 
+static func manual_outline(h, rect, start: Vector2, history: UndoRedo):
+	var tree = h.get_tree()
+	var w = h.edit_screen
+	var weights = h.weights
+	var version := history.get_version()
+	var before := history.get_current_action()
+	var source = Events.snapshot(rect)
+	for command in ["escape", "undo", "done"]:
+		await UI.click_button(tree, weights.draft_button, h.workspace.bottom_view)
+		assert(weights.draft_button.button_pressed)
+		click(start)
+		click(start + Vector2(170, 0))
+		await UI.frames(tree, 5)
+		assert(w.gesture_active() and weights.draft.size() == 2)
+		var boundary = weights.draft.duplicate()
+		var view := "draw" if w.category == "motion" else "motion"
+		await UI.click_button(tree, w.category_buttons[view], w.category_scroll)
+		assert(w.category == view and w.mode == "weights" and weights.target == rect and weights.draft == boundary)
+		if command == "done":
+			var help = weights.hint.text
+			await UI.click_button(tree, w.done_button, w.exit_scroll)
+			assert(w.gesture_active() and weights.draft == boundary and weights.hint.text != help)
+			assert(history.get_version() == version and not rect.field)
+		click(start + Vector2(170, 140))
+		assert(weights.draft.size() == 3)
+		if command == "done":
+			click(start + Vector2(0, 140))
+			var outline = weights.draft.duplicate()
+			await UI.click_button(tree, w.done_button, w.exit_scroll)
+			assert(w.mode == "pick" and rect.field and outline.size() == 4 and rect.field.rest == outline)
+			assert(history.get_current_action() == before + 1 and not w.gesture_active())
+			Events.key(KEY_Z, true)
+			await UI.frames(tree, 8)
+			assert(history.get_current_action() == before and not rect.field and rect.skin_data.is_empty())
+			await tool(h, "weights")
+		else:
+			Events.key(KEY_Z if command == "undo" else KEY_ESCAPE, command == "undo")
+			await UI.frames(tree, 5)
+		assert(not w.gesture_active() and weights.draft.is_empty() and not weights.draft_button.button_pressed)
+		assert(history.get_version() == version and not rect.field and rect.skin_data.is_empty())
+		assert(Events.snapshot(rect) == source and w.mode == "weights")
+	print("PASS Manual Mesh keeps the draft across views, Esc and Ctrl+Z cancel only the outline")
+	print("PASS Done keeps an incomplete outline editable, commits four vertices once and allows exact Undo")
+
+
 static func check(h):
 	var tree = h.get_tree()
 	for i in 300:
@@ -141,6 +186,7 @@ static func check(h):
 	await tool(h, "weights")
 	var weights = h.weights
 	assert(weights.target == rect and weights.panel.is_visible_in_tree())
+	await manual_outline(h, rect, start, history)
 	await action(tree, weights.panel, L10n.pair("4 угла", "4 corners"))
 	assert(rect.field and rect.field.rest.size() == 4 and rect.field.maps.size() == 2, weights.hint.text)
 	var skin = rect.skin_data.duplicate(true)

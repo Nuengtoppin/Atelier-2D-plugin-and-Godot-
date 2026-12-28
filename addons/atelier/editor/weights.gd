@@ -312,6 +312,8 @@ func conflicts():
 	return false
 
 func clear_draft():
+	if draft_owner != null and host.edit_screen.active:
+		hint.text = L10n.pair("Граница сетки отменена.", "Mesh outline cancelled.")
 	draft_button.set_pressed_no_signal(false)
 	draft.clear()
 	draft_owner=null
@@ -362,13 +364,24 @@ func build_manual(poly:PackedVector2Array):
 	build(false,false,m)
 	return true
 
+func finish_draft() -> bool:
+	if not draft_button.button_pressed or draft_owner != target or not available():
+		return false
+	if draft.size() < 3:
+		hint.text = L10n.pair("Нужно хотя бы три вершины. ЛКМ добавляет точку, Esc отменяет.", "At least three vertices are needed. Click to add one, Esc cancels.")
+		return false
+	return build_manual(draft.duplicate()) and is_instance_valid(target) and target.field != null
+
+
 func draft_input(e):
 	if draft_owner!=target or not available():
 		stop()
 		return false
 	if e is InputEventKey and e.pressed:
 		if e.keycode==KEY_ESCAPE:stop();return true
-		if e.keycode==KEY_ENTER or e.keycode==KEY_KP_ENTER:build_manual(draft.duplicate());return true
+		if e.keycode in [KEY_ENTER, KEY_KP_ENTER]:
+			finish_draft()
+			return true
 		if e.keycode==KEY_BACKSPACE:
 			if not draft.is_empty():draft.resize(draft.size()-1)
 			host.redraw_atelier()
@@ -382,7 +395,7 @@ func draft_input(e):
 	if e.button_index==2:
 		if not draft.is_empty():draft.resize(draft.size()-1)
 	elif draft.size()>=3 and (xf()*draft[0]).distance_to(e.position)<9*Giz.scale_ui():
-		build_manual(draft.duplicate())
+		finish_draft()
 	else:
 		var tr=xf()
 		if absf(tr.determinant())>0.000001:

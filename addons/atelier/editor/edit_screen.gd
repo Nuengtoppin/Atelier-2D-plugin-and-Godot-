@@ -1036,6 +1036,7 @@ func _rig_gesture() -> bool:
 	return (host.rig.moving != null or host.rig.anchor != null
 		or warp.index >= 0 or warp.handles.boxing
 		or weights.cage_pose.active() or weights.cage_pose.handles.boxing
+		or weights.draft_button.button_pressed
 		or weights.exact.start != null or weights.points.drag >= 0 or not weights.before.is_empty()
 		or fx.scrub or fx.dragging or not fx.heat.drag.is_empty() or is_instance_valid(fx.soft.held_art)
 		or not host.patch_tool.drag.is_empty() or not host.surface.drag.is_empty()
@@ -1103,6 +1104,8 @@ func _cancel_deformation(reset_pose: bool):
 	var weights = host.weights
 	var fx = host.influences
 	host.warp_tool.cancel()
+	if weights.draft_button.button_pressed:
+		weights.clear_draft()
 	weights.cage_pose.stop(weights)
 	weights.exact.start = null
 	weights.points.cancel()
