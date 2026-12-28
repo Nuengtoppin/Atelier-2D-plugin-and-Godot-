@@ -49,6 +49,10 @@ static func check(h):
 	EditorInterface.set_main_screen_editor("Edit")
 	await frames(tree,40)
 	assert(w.active and c.rendered_ids.has(art.get_instance_id()))
+	for id in ["keys", "group_keys", "motors", "clips", "xy"]:
+		assert(w.modes[id].get_parent() == w.category_rows.motion, id)
+	for exit in [w.end_key_button, w.resume_key_button, w.end_motion_button]:
+		assert(w.exit_scroll.is_ancestor_of(exit))
 	var persistent=["pick","frame","marquee","lasso","nodes","width","pen","pencil","erase_path","rectangle","ellipse","bucket","dropper","hand","zoom","fill"]
 	var expected=persistent+["fit","create_figure","bones","chain","joint","bind","pose","warp","weights","fx","joins","patch","surface","keys","group_keys","motors","clips","xy"]
 	assert(w.palette_buttons.size()==34 and w.palette_buttons.size()==expected.size() and w.palette_buttons.keys().all(func(id):return id in expected))

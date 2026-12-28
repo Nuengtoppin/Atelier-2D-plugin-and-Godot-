@@ -92,6 +92,15 @@ static func check(host):
 	var start = canvas.global_position + rig.canvas() * original
 	await drag_series(canvas, view, "Edit/Willow/joint", start, 1.0, func(): return rig.moving == bone)
 	assert(rig.moving == null and rig.end(bone).is_equal_approx(original))
+	# Measure only the synchronous work of refreshing a stable toolbar. Its
+	# deferred inspector and rendering cost is covered by the frame series.
+	var samples := []
+	for i in 120:
+		var tick := Time.get_ticks_usec()
+		screen.refresh()
+		if i >= 20:
+			samples.append((Time.get_ticks_usec() - tick) / 1000.0)
+	print("UI ", JSON.stringify({"case": "Willow/joint", "n": samples.size(), "refresh_ms": Meter.percentiles(samples)}))
 	print("PASS editor profile")
 	tree.quit()
 

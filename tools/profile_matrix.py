@@ -80,10 +80,11 @@ def profile(work, out, env, godot, position, editor=False, window_input=False):
                                 timeout=300)
     lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
     for line in lines:
-        if line.startswith(("BENCH ", "SCENE ", "PASS ", "MESH ", "DEVICE ")):
+        if line.startswith(("BENCH ", "UI ", "SCENE ", "PASS ", "MESH ", "DEVICE ")):
             print(line, flush=True)
     expected = 7 if editor else 5
     if (result.returncode or sum(line.startswith("BENCH ") for line in lines) != expected
+            or (editor and not any(line.startswith("UI ") for line in lines))
             or not any(line.startswith("PASS ") for line in lines)
             or any(re.match(r"^\s*(SCRIPT ERROR|ERROR|WARNING|FAIL|Assertion failed)\b", s) for s in lines)):
         raise RuntimeError(f"Check {log}")

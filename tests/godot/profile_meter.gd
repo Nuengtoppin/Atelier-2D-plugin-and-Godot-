@@ -49,6 +49,9 @@ static func report(label: String, rows: Array):
 		var data := []
 		for row in rows:
 			data.append(row[key])
-		data.sort()
-		report[key] = [data[ceili(0.5 * data.size()) - 1], data[ceili(0.95 * data.size()) - 1], data[-1]]
+		report[key] = percentiles(data)
 	print("BENCH ", JSON.stringify(report))
+
+static func percentiles(data: Array) -> Array:
+	data.sort()
+	return [data[ceili(0.5 * data.size()) - 1], data[ceili(0.95 * data.size()) - 1], data[-1]]
