@@ -29,7 +29,7 @@ var alive=false
 var drag: String:
 	get: return host.keys.scrub_track if is_instance_valid(host) else ""
 var signature=""
-var visible_tracks=[]
+var visible_tracks: Array[Track] = []
 var browser=preload("figure_browser.gd").new()
 var shared_box=VBoxContainer.new()
 var shared_widgets={}
@@ -55,6 +55,30 @@ class SharedDrag:
 		slider = null
 		start = 0.0
 		last = 0.0
+
+# A track describes a visible row, never a copy of the keyed data. Keep
+# the saved token as-is when looking up old source IDs in the document.
+class Track:
+	var key: String
+	var node: Art
+	var token: Variant
+	var shape: String
+	var title: String
+	var manual: bool
+
+	func _init(art: Art, driver: Variant, contour: String, caption: String):
+		key = str([art.get_instance_id(), driver, contour])
+		node = art
+		token = driver
+		shape = contour
+		title = caption
+		manual = driver == Param.MANUAL
+
+	func exists() -> bool:
+		return is_instance_valid(node) and node.is_inside_tree() and node.parameters.has(token) \
+			and node.parameters[token].get("tracks", {}).has(shape)
+
+enum TrackRow { TITLE, SLIDER, VALUE, REVERT, PLAY }
 
 # Keep existing widget positions for editor integrations that inspect a row.
 enum SharedRow { TITLE, SLIDER, VALUE, MENU, MARKS }
@@ -255,8 +279,8 @@ func schedule():
 		queued=true
 		refresh.call_deferred()
 
-func gather():
-	var all=[]
+func gather() -> Array[Track]:
+	var all: Array[Track] = []
 	var root=host.rig.root
 	var selected=EditorInterface.get_selection().get_selected_nodes()
 	if not is_instance_valid(root) and selected:
@@ -273,11 +297,10 @@ func gather():
 				if s==n or s.is_ancestor_of(n) or (s is Bone2D and s.get_meta(Param.ID,"")==token):ok=true
 			if not ok:continue
 			for shape in p.tracks:
-				var key=str([n.get_instance_id(),token,shape])
-				all.append({"key":key,"node":n,"token":token,"shape":shape,"title":p.title,"manual":token==Param.MANUAL})
+				all.append(Track.new(n, token, shape, p.title))
 	return all
 
-func raw(t):
+func raw(t: Track):
 	if t.manual:return t.node.manual_value
 	var root=t.node.figure
 	if is_instance_valid(root):
@@ -292,14 +315,15 @@ func remember():
 		if v!=null:saved[t.key]=v
 	schedule()
 
-func select_track(t):
+func select_track(t: Track):
 	if host.group_keys.active:
 		host.workspace.layers.status.text=host.group_keys.lock_reason()
 		return false
 	if host.workspace.key_held():
 		host.workspace.layers.status.text=L10n.t("Сначала вернитесь к ключу или завершите режим. Параметры здесь только для просмотра.")
 		return false
-	if not is_instance_valid(t.node) or not t.node.is_inside_tree() or host.workspace.layers.protected(t.node):return false
+	if not t.exists() or host.workspace.layers.protected(t.node):
+		return false
 	var k=host.keys
 	if not is_instance_valid(host.rig.root):host.focus(t.node)
 	if not k.panel.is_visible_in_tree():host.workspace.run("keys")
@@ -314,23 +338,23 @@ func select_track(t):
 			return true
 	return false
 
-func start(t):
+func start(t: Track):
 	if not drag.is_empty() or not select_track(t):
 		return
-	host.keys.start_scrub(t.key, widgets[t.key][1])
+	host.keys.start_scrub(t.key, widgets[t.key][TrackRow.SLIDER])
 
-func adjust(v,t):
+func adjust(v, t: Track):
 	if drag=="" and not select_track(t):return
 	if drag!="" and drag!=t.key:return
 	var k=host.keys
 	if k.bound() and k.art==t.node and k.id==t.token and k.shape.svg_id==t.shape:k.set_angle(v)
 
-func finish(_changed,t):
+func finish(_changed, t: Track):
 	if drag==t.key:
 		host.keys.finish_scrub()
 		schedule()
 
-func revert(t):
+func revert(t: Track):
 	if not saved.has(t.key) or not select_track(t):return
 	var k=host.keys
 	var x=saved[t.key]
@@ -339,7 +363,7 @@ func revert(t):
 	host.rig.solve()
 	k.refresh()
 
-func play(t):
+func play(t: Track):
 	if not host.workspace.layers.guard("motors"):return
 	if not select_track(t):return
 	host.keys.edit.button_pressed=false
@@ -353,7 +377,7 @@ func reset_rows():
 		c.queue_free()
 	widgets.clear()
 
-func add_track(t):
+func add_track(t: Track):
 	var group=VBoxContainer.new()
 	rows.add_child(group)
 	group.add_theme_constant_override("separation",0)
@@ -463,79 +487,118 @@ func update_fx_trace(trace):
 		l.modulate=Color("f7bb78") if t[2] else MINT
 
 func refresh():
-	queued=false
-	if not alive:return
+	queued = false
+	if not alive:
+		return
 	update_nav()
 	refresh_pins()
-	if not dock.is_visible_in_tree():return
-	var f=host.influences
-	var fx=f.panel.is_visible_in_tree()
-	var xy=host.clips.is_visible_in_tree() and host.clips.pad.active()
-	scope.get_parent().visible=true
-	create_control.disabled=not can_new_shared()
-	correct_pose.visible=host.edit_screen.active
-	correct_pose.disabled=not can_correct()
-	shared_box.visible=true
+	if not dock.is_visible_in_tree():
+		return
+
+	var influences = host.influences
+	var fx: bool = influences.panel.is_visible_in_tree()
+	var xy: bool = host.clips.is_visible_in_tree() and host.clips.pad.active()
+	scope.get_parent().visible = true
+	create_control.disabled = not can_new_shared()
+	correct_pose.visible = host.edit_screen.active
+	correct_pose.disabled = not can_correct()
+	shared_box.visible = true
 	refresh_shared()
 	browser.refresh()
-	advanced.visible=not fx and not xy
-	rows.visible=fx or xy or advanced.button_pressed or (shared_widgets.is_empty() and pairs.items.is_empty())
+	advanced.visible = not fx and not xy
+	rows.visible = fx or xy or advanced.button_pressed or (shared_widgets.is_empty() and pairs.items.is_empty())
 	if xy:
 		poses(host.clips)
-		return
-	if fx:
-		stack(f)
-		if f.ready() and widgets:
-			f.art.refresh_values()
-			update_fx_trace(FX.solve(f.art,f.shape,f.index).trace)
-		return
-	if drag=="":visible_tracks=gather()
-	var keys=[]
-	for t in visible_tracks:keys.append(t.key)
-	var sig="params"+str(keys)
-	if sig!=signature:
-		signature=sig
+	elif fx:
+		stack(influences)
+		if influences.ready() and widgets:
+			influences.art.refresh_values()
+			update_fx_trace(FX.solve(influences.art, influences.shape, influences.index).trace)
+	else:
+		_refresh_tracks()
+
+func _refresh_tracks():
+	if not drag.is_empty():
+		for tracked in visible_tracks:
+			if tracked.key == drag and not tracked.exists():
+				host.keys.cancel_scrub()
+				break
+	if drag.is_empty():
+		visible_tracks = gather()
+	var ids := visible_tracks.map(func(t): return t.key)
+	var next := "params" + str(ids)
+	if next != signature:
+		signature = next
 		reset_rows()
-		for t in visible_tracks:add_track(t)
-	var k=host.keys
-	var preview=host.motors.is_visible_in_tree() or host.clips.is_visible_in_tree()
-	var held=host.workspace.key_held()
-	scope.text=(L10n.t("Выбор") if scope.button_pressed else L10n.t("Все"))+"  ·  "+str(shared_widgets.size()+pairs.items.size() if shared_widgets or pairs.items else keys.size())
-	snapshot.disabled=preview or held or not keys
-	info.text=L10n.t("Ключ приостановлен · только чтение") if host.workspace.key_held() else (L10n.t("Просмотр  ·  текущая поза") if preview else L10n.t("Параметры фигуры"))
-	note.text=L10n.pair("Выберите рисунки → + Параметр","Select artwork → + Parameter") if shared_widgets.is_empty() and not pairs.items and not keys else L10n.pair("Имя → ключи · меню → на холст, анимация","Name → keys · menu → pin, animate")
-	if preview:note.text=L10n.pair("Предпросмотр управляет позой; выйдите для ручной правки","Preview owns the pose; exit to adjust manually")
-	if pairs.items and not preview:note.text=L10n.pair("XY · точка — поза, ⋯ — правка осей","XY · drag to pose, ⋯ to edit axes")
-	if pairs.items and host.clips.is_visible_in_tree():note.text=L10n.pair("Поза → Ключ XY в текущем кадре","Set pose → Key XY at this frame")
-	for t in visible_tracks:
-		if not is_instance_valid(t.node):continue
-		var controls=widgets[t.key]
-		var x=raw(t)
-		var active=k.bound() and k.art==t.node and k.id==t.token and k.shape.svg_id==t.shape
-		var unit="%" if t.manual else "°"
-		if active and not preview and not held:
-			info.text=(L10n.t("Вручную") if t.manual else str(k.bone.name))+"   →   "+t.title
-		controls[0].text=t.title
-		controls[0].modulate=MINT if active else Color.WHITE
-		controls[0].flat=not active
-		var blocked=host.workspace.layers.protected(t.node)
-		controls[0].disabled=held or blocked
-		var marks=t.node.parameters[t.token].tracks[t.shape].keys()
-		marks.append(0)
-		controls[1].set_marks(marks)
-		controls[1].editable=x!=null and not preview and not held and not blocked
-		controls[4].disabled=x==null or held or blocked
-		if x!=null and t.key!=drag and not preview:controls[1].set_value_no_signal(x)
-		if not preview:controls[2].text=str(roundi(x))+unit if x!=null else "?"
-		controls[2].modulate=MINT if active else DIM
-		controls[3].disabled=x==null or not saved.has(t.key) or is_equal_approx(x,saved[t.key]) or preview or held or blocked
-		if saved.has(t.key):
-			controls[3].tooltip_text=L10n.t("Вернуть ")+str(snappedf(saved[t.key],0.01))+unit
-			if not preview:note.text=L10n.t("↶  Вернуть значение из снимка")
-	if held:note.text=L10n.t("↶ К ключу — продолжить. В основу — выйти. Здесь значения только для чтения.")
-	info.tooltip_text=info.text
-	note.tooltip_text=note.text
-	if preview:meter()
+		for track in visible_tracks:
+			add_track(track)
+
+	var preview: bool = host.motors.is_visible_in_tree() or host.clips.is_visible_in_tree()
+	var held: bool = host.workspace.key_held()
+	_track_header(ids.size(), preview, held)
+	for track in visible_tracks:
+		if track.exists():
+			_sync_track(track, preview, held)
+	if held:
+		note.text = L10n.t("↶ К ключу — продолжить. В основу — выйти. Здесь значения только для чтения.")
+	info.tooltip_text = info.text
+	note.tooltip_text = note.text
+	if preview:
+		meter()
+
+func _track_header(count: int, preview: bool, held: bool):
+	var total: int = shared_widgets.size() + pairs.items.size()
+	scope.text = (L10n.t("Выбор") if scope.button_pressed else L10n.t("Все")) + "  ·  " + str(total if total else count)
+	snapshot.disabled = preview or held or count == 0
+	if held:
+		info.text = L10n.t("Ключ приостановлен · только чтение")
+	elif preview:
+		info.text = L10n.t("Просмотр  ·  текущая поза")
+	else:
+		info.text = L10n.t("Параметры фигуры")
+	if pairs.items and host.clips.is_visible_in_tree():
+		note.text = L10n.pair("Поза → Ключ XY в текущем кадре", "Set pose → Key XY at this frame")
+	elif preview:
+		note.text = L10n.pair("Предпросмотр управляет позой; выйдите для ручной правки", "Preview owns the pose; exit to adjust manually")
+	elif pairs.items:
+		note.text = L10n.pair("XY · точка — поза, ⋯ — правка осей", "XY · drag to pose, ⋯ to edit axes")
+	elif total == 0 and count == 0:
+		note.text = L10n.pair("Выберите рисунки → + Параметр", "Select artwork → + Parameter")
+	else:
+		note.text = L10n.pair("Имя → ключи · меню → на холст, анимация", "Name → keys · menu → pin, animate")
+
+func _sync_track(track: Track, preview: bool, held: bool):
+	var keys = host.keys
+	var controls: Array = widgets[track.key]
+	var title: Button = controls[TrackRow.TITLE]
+	var slider: ParameterSlider = controls[TrackRow.SLIDER]
+	var value: Label = controls[TrackRow.VALUE]
+	var restore: Button = controls[TrackRow.REVERT]
+	var x = raw(track)
+	var active: bool = keys.bound() and keys.art == track.node and keys.id == track.token and keys.shape.svg_id == track.shape
+	var unit := "%" if track.manual else "°"
+	if active and not preview and not held:
+		info.text = (L10n.t("Вручную") if track.manual else str(keys.bone.name)) + "   →   " + track.title
+	title.text = track.title
+	title.modulate = MINT if active else Color.WHITE
+	title.flat = not active
+	var blocked: bool = held or host.workspace.layers.protected(track.node)
+	title.disabled = blocked
+	var marks: Array = track.node.parameters[track.token].tracks[track.shape].keys()
+	marks.append(0)
+	slider.set_marks(marks)
+	slider.editable = x != null and not preview and not blocked
+	controls[TrackRow.PLAY].disabled = x == null or blocked
+	if not preview:
+		if x != null and track.key != drag:
+			slider.set_value_no_signal(x)
+		value.text = str(roundi(x)) + unit if x != null else "?"
+	value.modulate = MINT if active else DIM
+	restore.disabled = x == null or not saved.has(track.key) or is_equal_approx(x, saved[track.key]) or preview or blocked
+	if saved.has(track.key):
+		restore.tooltip_text = L10n.t("Вернуть ") + str(snappedf(saved[track.key], 0.01)) + unit
+		if not preview:
+			note.text = L10n.t("↶  Вернуть значение из снимка")
 
 func navigation(bottom):
 	var bar=HBoxContainer.new()
@@ -607,8 +670,8 @@ func meter():
 		if not widgets.has(t.key) or not is_instance_valid(t.node):continue
 		var v=t.node.values.get(t.token,0.0)
 		var c=widgets[t.key]
-		c[1].set_value_no_signal(v)
-		c[2].text=str(roundi(v))+("%" if t.manual else "°")
+		c[TrackRow.SLIDER].set_value_no_signal(v)
+		c[TrackRow.VALUE].text = str(roundi(v)) + ("%" if t.manual else "°")
 
 func poses(c):
 	var points=[]
