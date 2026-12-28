@@ -4,6 +4,7 @@ const L10n = preload("localization.gd")
 
 const SceneLink=preload("scene_link.gd")
 const Art=preload("../runtime/art.gd")
+const Contour = preload("contour.gd")
 const ImageLayer=preload("../runtime/image_layer.gd")
 const Layer=preload("../runtime/layer.gd")
 const VECTOR_TOOLS=["pencil","erase_path","pen","nodes","fill","fx","slide","joins","patch","seam","linewarp","linebone","physics","surface","keys","group_keys"]
@@ -442,6 +443,18 @@ func setup():
 	dock.default_slot=EditorDock.DOCK_SLOT_LEFT_UR
 	host.workspace.wrap_dock(dock,box)
 	setup_files()
+	_setup_drawing_controls()
+	_setup_layer_controls()
+	_setup_layer_tree()
+	_setup_context_menu()
+	host.add_dock(dock)
+	dock.visibility_changed.connect(schedule)
+	host.get_undo_redo().history_changed.connect(schedule)
+	alive=true
+	schedule()
+	if "--workshop" in OS.get_cmdline_user_args():open_workshop.call_deferred()
+
+func _setup_drawing_controls():
 	var bar=toolbar_row()
 	legacy_rows.append(bar.get_parent())
 	var add=button(bar,L10n.t("Перо"),L10n.pair("Новый рисунок · Enter — завершить, первый узел — замкнуть","New drawing · Enter to finish, first node to close"),func():host.workspace.run("new"))
@@ -482,6 +495,8 @@ func setup():
 			popup.add_item(a[0])
 			popup.set_item_metadata(popup.item_count-1,a[1])
 		popup.index_pressed.connect(help_action.bind(popup))
+
+func _setup_layer_controls():
 	# Edit owns artist tools beside its canvas; the layer dock is for layer
 	# creation/order/search and the same existing eye/lock/context operations.
 	edit_row=toolbar_row()
@@ -505,6 +520,8 @@ func setup():
 	layer_filter.hide()
 	opacity.setup(self)
 	box.add_child(opacity)
+
+func _setup_layer_tree():
 	list.columns=2
 	list.set_column_expand(0,true)
 	list.set_column_expand(1,false)
@@ -530,6 +547,8 @@ func setup():
 	note.draw.connect(func():note.tooltip_text=note.text)
 	list.multi_selected.connect(on_multi)
 	list.button_clicked.connect(on_layer_button)
+
+func _setup_context_menu():
 	context.id_pressed.connect(on_command)
 	for key in ["ArtistCreate","ArtistRig","ArtistBrush","ArtistKeys"]:
 		var sub=PopupMenu.new()
@@ -538,12 +557,6 @@ func setup():
 		sub.id_pressed.connect(on_command)
 		context_groups[key]=sub
 	host.menu.add_child(context)
-	host.add_dock(dock)
-	dock.visibility_changed.connect(schedule)
-	host.get_undo_redo().history_changed.connect(schedule)
-	alive=true
-	schedule()
-	if "--workshop" in OS.get_cmdline_user_args():open_workshop.call_deferred()
 
 # Keep the layer Tree itself at the viewport width; overflow is confined to
 # each command row. Focusing a Tree row must not pan the entire dock sideways.
@@ -729,6 +742,15 @@ func refresh():
 	if not same:
 		filter_collapsed.clear()
 		layer_filter.text=""
+	var rank := _collect_layers()
+	var requested := EditorInterface.get_selection().get_selected_nodes()
+	syncing = true
+	_rebuild_if_needed(rank, same)
+	_sync_tree_selection(requested)
+	_sync_layer_actions(requested)
+	syncing = false
+
+func _collect_layers() -> Dictionary:
 	rows=[]
 	order=[]
 	if scene is Node2D:
@@ -745,11 +767,12 @@ func refresh():
 		var n=rows[i][0]
 		var parent=rows[i][1]
 		if parent:rank[parent]=mini(rank.get(n,99999),rank.get(parent,99999))
-	var requested=EditorInterface.get_selection().get_selected_nodes()
+	return rank
+
+func _rebuild_if_needed(rank: Dictionary, same: bool):
 	var identity=rows.map(func(row):
 		var n=row[0]
 		return [n,row[1],str(n.name),rank.get(n,99999),n.is_visible_in_tree(),n.visible,effective_locked(n),n.get_meta("_edit_lock_",false),depth(n,{}),n.has_meta(DrawOrderGroup.KEY),n.document.get("shapes",[]).map(func(s):return s.svg_id) if n is Art else []])
-	syncing=true
 	if not same or identity!=signature:
 		var old={}
 		if same:
@@ -757,6 +780,8 @@ func refresh():
 				if is_instance_valid(n):old[n]=filter_collapsed.get(n,items[n].collapsed)
 		signature=identity
 		rebuild(rank,old)
+
+func _sync_tree_selection(requested: Array):
 	for n in items:
 		var item=items[n]
 		var highlighted=edit_controls and host.picking.mode=="pick" and n in requested and n in host.picking.roots
@@ -767,18 +792,7 @@ func refresh():
 			tint=list.get_theme_color("font_color")
 		item.set_icon_modulate(0,host.picking.selection_color() if highlighted else tint)
 		item.set_custom_color(0,host.picking.selection_color() if highlighted else (Color("8593a6") if not n.is_visible_in_tree() else list.get_theme_color("font_color")))
-		var linked=relations.links.get(n,{})
-		var idx=item.get_button_by_id(0,2)
-		if linked.is_empty() or SceneLink.root(n,scene):
-			if idx>=0:item.erase_button(0,idx)
-		else:
-			if idx<0:
-				item.add_button(0,host.workspace.icon("Link"),2)
-				idx=item.get_button_by_id(0,2)
-			item.set_button_tooltip_text(0,idx," · ".join(linked.values()))
-			var related=n in host.workspace.desk.browser.related
-			item.set_button_color(0,idx,Color("69dfc4") if related else Color.WHITE)
-			if related and not highlighted:item.set_custom_color(0,Color("69dfc4"))
+		_sync_relation_button(n, item, highlighted)
 		if n in requested:
 			if not item.is_selected(0):item.select(0)
 		elif item.is_selected(0):item.deselect(0)
@@ -793,6 +807,22 @@ func refresh():
 		list.set_selected(row,0)
 		list.scroll_to_item(row)
 	reveal_target=null
+
+func _sync_relation_button(n: Node, item: TreeItem, highlighted: bool):
+	var linked=relations.links.get(n,{})
+	var idx=item.get_button_by_id(0,2)
+	if linked.is_empty() or SceneLink.root(n,scene):
+		if idx>=0:item.erase_button(0,idx)
+	else:
+		if idx<0:
+			item.add_button(0,host.workspace.icon("Link"),2)
+			idx=item.get_button_by_id(0,2)
+		item.set_button_tooltip_text(0,idx," · ".join(linked.values()))
+		var related=n in host.workspace.desk.browser.related
+		item.set_button_color(0,idx,Color("69dfc4") if related else Color.WHITE)
+		if related and not highlighted:item.set_custom_color(0,Color("69dfc4"))
+
+func _sync_layer_actions(requested: Array):
 	var first=selected[0] if selected.size()==1 else null
 	opacity.sync(first if requested.size()==1 else null)
 	fit_button.disabled=selected.is_empty()
@@ -812,6 +842,9 @@ func refresh():
 	later.disabled=not lock.is_empty() or not after.has("changes")
 	earlier.tooltip_text=lock if not lock.is_empty() else before.get("why",L10n.t("Поднять на один видимый уровень"))
 	later.tooltip_text=lock if not lock.is_empty() else after.get("why",L10n.t("Опустить на один видимый уровень"))
+	_sync_help(first, lock)
+
+func _sync_help(first, lock: String):
 	if not lock.is_empty():note.text=lock
 	elif SceneLink.root(first,scene):note.text=L10n.t("Связанный экземпляр: откройте оригинал или сделайте независимым. Положение — в штатном Inspector Godot.")
 	elif rows.is_empty():note.text=L10n.pair("Добавьте файл или рисунок.","Add a file or drawing.")
@@ -823,7 +856,6 @@ func refresh():
 	elif host.picking.mode=="marquee":note.text=L10n.t("Прямоугольник выбора: протяните рамку с любой точки; Shift — добавить, Ctrl — снять. Действия… — команды выделения.")
 	elif host.move_tool.button_pressed:note.text=L10n.t("Рамка: перенос и ручки. Shift — пропорции / 15°, Ctrl — опора; Esc отменить. Alt+V — снова выбор.")
 	else:note.text=L10n.t("Выбор или Узлы — прямо на холсте. Глаз и замок действуют на ветку. Стрелки — безопасный порядок рисунков и групп.")
-	syncing=false
 
 func rebuild(rank,old):
 	list.clear()
@@ -1228,6 +1260,15 @@ func image_action(id):
 func image_warning():
 	return L10n.pair("Для этого инструмента нужен векторный контур. Для изображения доступны рамка, кости и сетка.","This tool needs a vector path. Images support the frame, bones and mesh.")
 
+# Group creation and grouped keys share pose protection. A single-key
+# edit still checks layer locks while working away from the neutral pose.
+const BASE_AND_LAYER_TOOLS = [
+	"pencil", "erase_path", "rectangle", "ellipse", "line", "outline", "form", "fill", "new",
+	"folder", "svg", "warp", "pen", "nodes", "joins", "surface", "import", "patch", "weights",
+	"mesh", "fx", "slide", "seam", "linewarp", "linebone", "physics", "chain", "joint", "bind",
+	"pose", "frame", "document", "clips", "motors", "xy",
+]
+
 func guard(id):
 	if not alive:return true
 	if id in VECTOR_TOOLS and EditorInterface.get_selection().get_selected_nodes().any(is_image):
@@ -1252,11 +1293,11 @@ func guard(id):
 		status.text=host.group_keys.lock_reason()
 		return false
 	var reason=pose_lock_reason()
-	if id in ["pencil","erase_path","rectangle","ellipse","line","outline","form","fill","new","group","folder","svg","warp","pen","nodes","joins","surface","import","patch","weights","mesh","fx","slide","seam","linewarp","linebone","physics","chain","joint","bind","pose","frame","document","clips","motors","xy","group_keys"] and not reason.is_empty():
+	if not reason.is_empty() and (id in BASE_AND_LAYER_TOOLS or id in ["group", "group_keys"]):
 		status.text=reason
 		host.label.text=L10n.t("  Правка основы заблокирована")
 		return false
-	if id in ["pencil","erase_path","rectangle","ellipse","line","outline","form","fill","new","folder","svg","warp","pen","nodes","joins","surface","import","patch","weights","mesh","fx","slide","seam","linewarp","linebone","physics","chain","joint","bind","pose","frame","document","clips","motors","xy","keys"]:
+	if id in BASE_AND_LAYER_TOOLS or id == "keys":
 		if id=="clips" and is_instance_valid(host.rig.root) and host.rig.root.has_meta("animate_stage"):
 			return not protected(host.rig.root)
 		var collective=id in ["warp","frame","chain","joint","pose","weights","mesh","import","document","clips","motors","xy"]
@@ -1421,36 +1462,10 @@ func pencil_input(e):
 	ink_owner=null
 	return true
 
-# Iterative Douglas-Peucker in press pixels. Always keep both endpoints.
-func simplify_ink():
-	if not pencil_options:pencil_options=FreehandOptions.new()
-	if pencil_options.preset==0 or pencil_options.simplicity==0:return samples.duplicate()
-	if pencil_options.preset==2:return PackedVector2Array([samples[0],samples[-1]])
-	var keep=PackedByteArray()
-	keep.resize(samples.size())
-	keep[0]=1
-	keep[-1]=1
-	var spans=[Vector2i(0,samples.size()-1)]
-	while not spans.is_empty():
-		var span=spans.pop_back()
-		var a=samples[span.x]
-		var b=samples[span.y]
-		var best=pencil_options.simplicity*pencil_options.simplicity
-		var split=-1
-		for i in range(span.x+1,span.y):
-			var q=a if a==b else Geometry2D.get_closest_point_to_segment(samples[i],a,b)
-			var d=samples[i].distance_squared_to(q)
-			if d>best:
-				split=i
-				best=d
-		if split>=0:
-			keep[split]=1
-			spans.append(Vector2i(span.x,split))
-			spans.append(Vector2i(split,span.y))
-	var points=PackedVector2Array()
-	for i in samples.size():
-		if keep[i]:points.append(samples[i])
-	return points
+func simplify_ink() -> PackedVector2Array:
+	if not pencil_options:
+		pencil_options = FreehandOptions.new()
+	return pencil_options.simplify(samples)
 
 func finish_pencil():
 	if ink_owner!=null:
@@ -1475,13 +1490,7 @@ func finish_pencil():
 	else:
 		ink_owner=host.item("Ink",null,true)
 		ink_owner.document=contour.replace({},shape)
-		if is_instance_valid(primitive_parent):host.add_tree(primitive_parent,ink_owner,title)
-		else:
-			# A blank Workshop needs a Figure, but only one native history entry.
-			var group=host.make_figure()
-			group.add_child(ink_owner)
-			host.add_tree(primitive_scene,group,title)
-		host.focus(ink_owner)
+		_insert_drawing(ink_owner, title)
 	host.pen.path_owner=ink_owner
 	host.pen.path_id=shape.svg_id
 	status.text=L10n.pair("Штрих · ","Stroke · ")+shape.svg_id
@@ -1528,47 +1537,42 @@ func erase_path():
 	host.pen.style_sync()
 	host.redraw_atelier()
 
-func create_primitive(mode,rect):
-	if not guard(mode):return
-	if not is_instance_valid(host.rig.root):host.new_group()
-	var parent=primitive_parent if is_instance_valid(primitive_parent) else host.destination()
-	if not is_instance_valid(parent) or protected(parent):return
-	primitive_parent=parent
-	var xf=host.canvas_for(parent)
-	if absf(xf.determinant())<0.000001:
-		status.text=L10n.t("Нулевой масштаб группы.")
-		return
-	var inv=xf.affine_inverse()
-	var art=host.item("Rectangle" if mode=="rectangle" else "Ellipse",null,true)
-	var contour=preload("contour.gd")
-	var shape=contour.fresh({})
-	# Until the first drag the fields describe defaults. Afterwards they
-	# belong to the selected result, independently of the next primitive.
-	shape.fill=host.pen.brush[0] if primitive_drawn else host.pen.fill.color
-	shape.stroke=host.pen.brush[1] if primitive_drawn else host.pen.stroke.color
-	shape.width=host.pen.brush[2] if primitive_drawn else host.pen.width.value
-	if shape.fill.a==0:shape.set_meta("_atelier_fill_alpha",host.pen.prior_fill_alpha)
-	if shape.stroke.a==0:shape.set_meta("_atelier_stroke_alpha",host.pen.prior_stroke_alpha)
-	if mode=="rectangle":
-		for q in [rect.position,rect.position+Vector2(rect.size.x,0),rect.end,rect.position+Vector2(0,rect.size.y)]:
-			shape.curve.add_point(inv*q)
-	else:
-		var center=rect.get_center()
-		var radius=rect.size*0.5
-		const KAPPA=0.5522847498307936
-		for i in 4:
-			var t=PI*0.5*i
-			var q=center+Vector2(cos(t)*radius.x,sin(t)*radius.y)
-			var tangent=Vector2(-sin(t)*radius.x,cos(t)*radius.y)*KAPPA
-			shape.curve.add_point(inv*q,inv.basis_xform(-tangent),inv.basis_xform(tangent))
-	contour.connect_ends(shape)
-	shape.ensure_ids()
-	art.document=contour.replace({},shape)
-	host.add_tree(parent,art,L10n.t("Создать векторную фигуру"))
-	primitive_drawn=true
+# A first drawing and its implicit Figure must undo and redo together.
+# The same insertion path owns a finished stroke and a closed primitive.
+func _insert_drawing(art: Art, title: String):
+	primitive_parent = host.insert_layer(primitive_parent, art, title)
 	host.focus(art)
-	host.pen.style_sync()
-	status.text=L10n.pair("Фигура создана. Протяните следующую, Esc — завершить.", "Shape created. Drag another, Esc to finish.")
+
+func create_primitive(mode: String, rect: Rect2):
+	if not guard(mode) or not is_instance_valid(primitive_scene) or primitive_scene != EditorInterface.get_edited_scene_root():
+		return
+	if not is_instance_valid(primitive_parent) or not primitive_parent.is_inside_tree():
+		primitive_parent = host.destination()
+	var space = primitive_parent if is_instance_valid(primitive_parent) else primitive_scene
+	if not space is Node2D or not space.is_inside_tree() or protected(space):
+		return
+	var xf: Transform2D = host.canvas_for(space)
+	if absf(xf.determinant()) < 0.000001:
+		status.text = L10n.t("Нулевой масштаб группы.")
+		return
+
+	var shape := Contour.primitive(rect, xf.affine_inverse(), mode == "ellipse")
+	# The first primitive uses the visible fields. Further drags use the
+	# brush defaults because the fields now belong to the selected drawing.
+	var pen = host.pen
+	shape.fill = pen.brush[0] if primitive_drawn else pen.fill.color
+	shape.stroke = pen.brush[1] if primitive_drawn else pen.stroke.color
+	shape.width = pen.brush[2] if primitive_drawn else pen.width.value
+	if shape.fill.a == 0:
+		shape.set_meta("_atelier_fill_alpha", pen.prior_fill_alpha)
+	if shape.stroke.a == 0:
+		shape.set_meta("_atelier_stroke_alpha", pen.prior_stroke_alpha)
+	var art = host.item("Rectangle" if mode == "rectangle" else "Ellipse", null, true)
+	art.document = Contour.replace({}, shape)
+	_insert_drawing(art, L10n.t("Создать векторную фигуру"))
+	primitive_drawn = true
+	pen.style_sync()
+	status.text = L10n.pair("Фигура создана. Протяните следующую, Esc — завершить.", "Shape created. Drag another, Esc to finish.")
 
 func ordinary(n):
 	if not is_instance_valid(n) or not n is Art or n.get_child_count()>0:return false

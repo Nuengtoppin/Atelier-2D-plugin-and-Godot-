@@ -77,6 +77,93 @@ static func drag_with_zoom(host) -> Vector2:
 	assert(host.nodes.drag != null and anchor(host, 1).distance_to(next) < 0.1)
 	return next
 
+static func check_first_shapes(host, history: UndoRedo):
+	var tree = host.get_tree()
+	var root = EditorInterface.get_edited_scene_root()
+	var screen = host.edit_screen
+	var canvas = screen.canvas
+	for add in [screen.folder_button, host.workspace.layers.edit_new]:
+		var before := history.get_current_action()
+		await Buttons.click_button(tree, add)
+		var layer = host.chosen
+		assert(root.get_child_count() == 1 and layer.owner == root)
+		assert(layer.get_parent() == root.get_child(0) and history.get_current_action() == before + 1)
+		key(KEY_Z, true)
+		await Buttons.frames(tree, 5)
+		assert(root.get_child_count() == 0 and history.get_current_action() == before)
+		key(KEY_Z, true, true)
+		await Buttons.frames(tree, 5)
+		assert(layer.owner == root and layer.get_parent() == root.get_child(0))
+		key(KEY_Z, true)
+		await Buttons.frames(tree, 5)
+		assert(root.get_child_count() == 0)
+	print("PASS first folder and empty drawing undo and redo with their implicit Figure")
+	for tool in ["rectangle", "ellipse"]:
+		assert(root.get_child_count() == 0)
+		var action := history.get_current_action()
+		await Buttons.click_button(tree, screen.draw_buttons[tool], screen.palette_scroll)
+		var start = canvas.global_position + Vector2(260, 200)
+		var finish = start + Vector2(180, 125)
+		button(start, true)
+		motion(start, finish)
+		button(finish, false)
+		await Buttons.frames(tree, 4)
+		var art = host.chosen
+		assert(art and art.owner == root and art.figure == root.get_child(0))
+		assert(art.document.shapes[0].closed and art.document.shapes[0].curve.point_count == 5)
+		var geometry := snapshot(art)
+		assert(history.get_current_action() == action + 1, str([tool, action, history.get_current_action()]))
+		key(KEY_Z, true)
+		await Buttons.frames(tree, 5)
+		assert(root.get_child_count() == 0 and history.get_current_action() == action)
+		key(KEY_Z, true, true)
+		await Buttons.frames(tree, 5)
+		assert(art.owner == root and snapshot(art) == geometry)
+		key(KEY_Z, true)
+		await Buttons.frames(tree, 5)
+		assert(root.get_child_count() == 0)
+	print("PASS first rectangle and ellipse each share a single native history entry with their Figure")
+
+static func check_selection(host, history: UndoRedo):
+	var tree = host.get_tree()
+	var screen = host.edit_screen
+	var art = host.chosen
+	var figure = host.rig.root
+	var original := snapshot(art)
+	var action := history.get_current_action()
+	key(KEY_ESCAPE)
+	for index in [0, 1]:
+		var at := anchor(host, index)
+		for down in [true, false]:
+			button(at, down, MOUSE_BUTTON_LEFT, 0, true)
+	assert(host.nodes.points_selected() == [0, 1])
+	for category in ["rig", "deform", "motion", "draw"]:
+		await Buttons.click_button(tree, screen.category_buttons[category], screen.category_scroll)
+		assert(screen.category == category and screen.mode == "nodes" and host.chosen == art)
+		assert(host.rig.root == figure and host.nodes.points_selected() == [0, 1])
+		assert(snapshot(art) == original and history.get_current_action() == action)
+	var at := anchor(host, 0)
+	for down in [true, false]:
+		button(at, down, MOUSE_BUTTON_LEFT, 0, false, true)
+	assert(host.nodes.points_selected() == [1])
+	for down in [true, false]:
+		button(at, down, MOUSE_BUTTON_LEFT, 0, true)
+	var end := drag_with_zoom(host)
+	button(end, false)
+	await Buttons.frames(tree, 4)
+	var before: PackedVector2Array = original[0][2]
+	var after: PackedVector2Array = snapshot(art)[0][2]
+	var delta := after[0] - before[0]
+	assert(not delta.is_zero_approx() and delta.is_equal_approx(after[3] - before[3]))
+	for i in before.size():
+		if i not in [0, 3]:
+			assert(before[i] == after[i])
+	assert(history.get_current_action() == action + 1)
+	key(KEY_Z, true)
+	await Buttons.frames(tree, 4)
+	assert(snapshot(art) == original and history.get_current_action() == action)
+	print("PASS Shift and Ctrl node selection survives all palette tabs, moves together and undoes in one step")
+
 static func check(host):
 	var tree = host.get_tree()
 	for i in 300:
@@ -93,6 +180,7 @@ static func check(host):
 	var history: UndoRedo = manager.get_history_undo_redo(manager.get_object_history_id(root))
 	var screen = host.edit_screen
 	var canvas = screen.canvas
+	await check_first_shapes(host, history)
 	await Buttons.click_button(tree, screen.modes.pen, screen.palette_scroll)
 	var art = host.chosen
 	var origin = canvas.global_position + Vector2(280, 220)
@@ -174,6 +262,7 @@ static func check(host):
 	tree.root.push_input(modified, true)
 	print("PASS modified Space cannot start free pan")
 
+	await check_selection(host, history)
 	await Buttons.click_button(tree, screen.category_buttons.rig)
 	await Buttons.click_button(tree, screen.modes.chain, screen.family_scroll)
 	var start = canvas.global_position + Vector2(240, 430)

@@ -540,7 +540,7 @@ func new_group():
 	add_tree(scene,group,L10n.t("Создать группу"))
 	focus(group)
 
-func make_figure():
+func make_figure() -> Node2D:
 	var group=Node2D.new()
 	group.name="Figure"
 	group.set_meta("atelier_group",true)
@@ -553,12 +553,23 @@ func destination():
 	if is_instance_valid(chosen) and chosen is Layer and not chosen is Art:return chosen
 	return rig.root
 
+# Only an explicitly requested Figure gets its own history entry. Creating
+# the first layer in a blank scene inserts the complete subtree in one step.
+func insert_layer(parent: Node2D, layer: Node2D, title: String) -> Node2D:
+	if is_instance_valid(parent) and parent.is_inside_tree():
+		add_tree(parent, layer, title)
+		return parent
+	var scene := EditorInterface.get_edited_scene_root()
+	var figure := make_figure()
+	figure.add_child(layer)
+	add_tree(scene, figure, title)
+	return figure
+
 func new_folder():
-	if not workspace.layers.guard("folder"):return
-	if not is_instance_valid(rig.root):new_group()
-	if not is_instance_valid(rig.root):return
-	var n=item("Folder",null)
-	add_tree(destination(),n,L10n.t("Создать папку"))
+	if not workspace.layers.guard("folder") or not EditorInterface.get_edited_scene_root() is Node2D:
+		return
+	var n = item("Folder", null)
+	insert_layer(destination(), n, L10n.t("Создать папку"))
 	rig.select(rig.OFF)
 	focus(n)
 
@@ -567,12 +578,11 @@ func stop_drawing():
 	nodes.toggle.button_pressed=false
 
 func draw_new():
-	if not workspace.layers.guard("new"):return
-	if not is_instance_valid(rig.root):new_group()
-	if not is_instance_valid(rig.root):return
-	var n=item("Ink",null,true)
-	n.document={"shapes":[]}
-	add_tree(destination(),n,L10n.t("Создать рисунок"))
+	if not workspace.layers.guard("new") or not EditorInterface.get_edited_scene_root() is Node2D:
+		return
+	var n = item("Ink", null, true)
+	n.document = {"shapes": []}
+	insert_layer(destination(), n, L10n.t("Создать рисунок"))
 	focus(n)
 	pen._selection()
 	pen._new()
