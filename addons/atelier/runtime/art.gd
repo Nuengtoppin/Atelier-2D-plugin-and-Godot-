@@ -983,11 +983,14 @@ func rendered_contour(shape,marks,screen_xf:Transform2D)->PackedVector2Array:
 		# A zero-handle segment already takes the cheap original path; don't
 		# allocate cache entry/result dictionaries for a two-point stroke.
 		if a==b and control_c==d:
-			part=RenderCurve.segment(a,b,control_c,d,screen_xf)
-			if marks!=null:
-				var lengths:=[0.0]
-				for i in range(1,part.size()):lengths.append(lengths[-1]+part[i-1].distance_to(part[i]))
-				for i in range(0 if out.is_empty() else 1,part.size()):marks.append(j-1+float(lengths[i])/maxf(float(lengths[-1]),0.000001))
+			# Both controls are endpoints of the chord, so no adaptive
+			# split is possible. Preserve normalization of very short spans.
+			part = PackedVector2Array([a, d])
+			if marks != null:
+				if out.is_empty():
+					marks.append(float(j - 1))
+				var length := a.distance_to(d)
+				marks.append(j - 1 + length / maxf(length, 0.000001))
 		else:
 			var segment:Dictionary=shape.render_segment(j-1,n-1+int(close),a,b,control_c,d,screen_xf,marks!=null)
 			part=segment.points

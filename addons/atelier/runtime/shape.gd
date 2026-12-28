@@ -53,10 +53,41 @@ var _ink_arc_prefix:=PackedFloat64Array()
 # masks or other actor state are retained.
 const _RenderCurve=preload("render_curve.gd")
 const _RENDER_CACHE_BUDGET=32768
-var _render_controls:=[]
-var _render_basis_x:=Vector2.ZERO
-var _render_basis_y:=Vector2.ZERO
-var _render_cache_points:=0
+# Store one previous screen basis alongside the active one. They share the
+# same point budget. Returning from a wheel step can reuse unaffected segments.
+class SubdivisionView:
+	var x: Vector2
+	var y: Vector2
+	var controls: Array
+	var points: int
+
+var _render_controls := []
+var _render_basis_x := Vector2.ZERO
+var _render_basis_y := Vector2.ZERO
+var _render_current_points := 0
+var _render_previous: SubdivisionView
+var _render_cache_points: int:
+	get: return _render_current_points + (_render_previous.points if _render_previous else 0)
+
+func _switch_view(basis: Transform2D, count: int):
+	var previous := _render_previous
+	_render_previous = null
+	if _render_controls.size() == count:
+		_render_previous = SubdivisionView.new()
+		_render_previous.x = _render_basis_x
+		_render_previous.y = _render_basis_y
+		_render_previous.controls = _render_controls
+		_render_previous.points = _render_current_points
+
+	_render_basis_x = basis.x
+	_render_basis_y = basis.y
+	if previous and previous.controls.size() == count and previous.x == basis.x and previous.y == basis.y:
+		_render_controls = previous.controls
+		_render_current_points = previous.points
+	else:
+		_render_controls = []
+		_render_controls.resize(count)
+		_render_current_points = 0
 
 func _render_marks(points:PackedVector2Array)->PackedFloat64Array:
 	var lengths:=PackedFloat64Array([0.0])
@@ -66,32 +97,34 @@ func _render_marks(points:PackedVector2Array)->PackedFloat64Array:
 	return lengths
 
 func render_segment(index:int,count:int,a:Vector2,b:Vector2,c:Vector2,d:Vector2,xf:Transform2D,need_marks:bool)->Dictionary:
-	# Limit storage even with a huge authoring document. Oversized segments
-	# still take the original adaptive path rather than lowering quality.
-	if count>1024:
-		_render_controls=[]
-		_render_cache_points=0
-		var uncached=_RenderCurve.segment(a,b,c,d,xf)
-		return {"points":uncached,"marks":_render_marks(uncached) if need_marks else PackedFloat64Array()}
-	if _render_controls.size()!=count or xf.x!=_render_basis_x or xf.y!=_render_basis_y:
-		_render_controls=[]
-		_render_controls.resize(count)
-		_render_basis_x=xf.x
-		_render_basis_y=xf.y
-		_render_cache_points=0
-	var entry=_render_controls[index]
-	if entry!=null and entry.a==a and entry.b==b and entry.c==c and entry.d==d:
-		if need_marks and entry.marks.is_empty():entry.marks=_render_marks(entry.points)
-		return {"points":entry.points.duplicate(),"marks":entry.marks.duplicate() if need_marks else PackedFloat64Array()}
-	if entry!=null:
-		_render_cache_points-=entry.points.size()
-		_render_controls[index]=null
-	var points=_RenderCurve.segment(a,b,c,d,xf)
-	var marks=_render_marks(points) if need_marks else PackedFloat64Array()
-	if points.size()<=256 and _render_cache_points+points.size()<=_RENDER_CACHE_BUDGET:
-		_render_controls[index]={"a":a,"b":b,"c":c,"d":d,"points":points.duplicate(),"marks":marks.duplicate()}
-		_render_cache_points+=points.size()
-	return {"points":points,"marks":marks}
+	# Oversized inputs always retain the original subdivision tolerance.
+	if count > 1024:
+		_render_controls = []
+		_render_current_points = 0
+		_render_previous = null
+		var uncached := _RenderCurve.segment(a, b, c, d, xf)
+		return {"points": uncached, "marks": _render_marks(uncached) if need_marks else PackedFloat64Array()}
+	if _render_controls.size() != count or _render_basis_x != xf.x or _render_basis_y != xf.y:
+		_switch_view(xf, count)
+	var entry = _render_controls[index]
+	if entry != null and entry.a == a and entry.b == b and entry.c == c and entry.d == d:
+		if need_marks and entry.marks.is_empty():
+			entry.marks = _render_marks(entry.points)
+		return {"points": entry.points.duplicate(), "marks": entry.marks.duplicate() if need_marks else PackedFloat64Array()}
+	if entry != null:
+		_render_current_points -= entry.points.size()
+		_render_controls[index] = null
+	var points := _RenderCurve.segment(a, b, c, d, xf)
+	var marks := _render_marks(points) if need_marks else PackedFloat64Array()
+	if points.size() <= 256 and _render_current_points + points.size() <= _RENDER_CACHE_BUDGET:
+		if _render_cache_points + points.size() > _RENDER_CACHE_BUDGET:
+			_render_previous = null
+		_render_controls[index] = {
+			"a": a, "b": b, "c": c, "d": d,
+			"points": points.duplicate(), "marks": marks.duplicate()
+		}
+		_render_current_points += points.size()
+	return {"points": points, "marks": marks}
 
 # Import-time curves become ordinary node-editable Shapes on registration.
 @export_storage var compound_owner:=""

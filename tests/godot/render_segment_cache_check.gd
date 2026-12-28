@@ -68,6 +68,18 @@ func _initialize():
 	var translated=xf
 	translated.origin+=Vector2(100,25)
 	assert(compare(art,s,translated)==first)
+	# Return from wheel zoom after changing one control. The original
+	# subdivision is eligible only where all four controls still match.
+	var retained = s._render_controls[0]
+	var closer := xf.scaled(Vector2(1.15, 1.15))
+	compare(art, s, closer)
+	var tangent = s.curve.get_point_in(15)
+	s.curve.set_point_in(15, tangent + Vector2(3.0, -7.0))
+	compare(art, s, xf)
+	assert(retained != null and is_same(retained, s._render_controls[0]))
+	s.curve.set_point_in(15, tangent)
+	compare(art, s, closer)
+	assert(compare(art, s, xf) == first)
 	compare(art,s,Transform2D(0.71,Vector2(8,5),0.11,Vector2(405,-22)))
 	compare(art,s,Transform2D(0.52,Vector2(2,7),-0.18,Vector2.ZERO))
 	compare(art,s,Transform2D.FLIP_X*xf)
@@ -119,6 +131,16 @@ func _initialize():
 		if item.name.begins_with("_render_"):assert(not (int(item.usage)&PROPERTY_USAGE_STORAGE))
 	var oversized=s.render_segment(0,1025,a,b,c,d,xf,false)
 	assert(oversized.points==RenderCurve.segment(a,b,c,d,xf) and s._render_controls.is_empty())
+	assert(s._render_cache_points == 0 and s._render_previous == null)
+	var large = Shape.new()
+	for basis in [Transform2D.IDENTITY, Transform2D.FLIP_X, Transform2D.FLIP_Y]:
+		var expected = RenderCurve.segment(Vector2.ZERO, Vector2(0, 250), Vector2(250, 250), Vector2(250, 0), basis)
+		assert(expected.size() > 16 and expected.size() <= 256)
+		for index in 1024:
+			var segment = large.render_segment(index, 1024, Vector2.ZERO, Vector2(0, 250), Vector2(250, 250), Vector2(250, 0), basis, false)
+			assert(segment.points == expected and large._render_cache_points <= Shape._RENDER_CACHE_BUDGET)
+		assert(large._render_previous == null)
+	print("PASS two exact views invalidate adjacent controls and share the original subdivision budget")
 	print("PASS Render segment cache matches original points and marks exactly across rigid/keyed pose, camera movement/rotation/scale/shear, topology, COW and independent actor/clone")
 	var bench=make_shape()
 	art.document={"shapes":[bench]}
@@ -155,6 +177,14 @@ func _initialize():
 	for i in rounds:art.rendered_contour(bench,[],view)
 	new_static=Time.get_ticks_usec()-tick
 	print("BENCH straight render 96 nodes @800%%, 200 iterations old/new %.3f/%.3f ms" % [old_static/1000.0,new_static/1000.0])
+	# The fast path must retain zero and sub-microunit material fractions.
+	bench.curve.set_point_position(0, Vector2.ZERO)
+	bench.curve.set_point_position(1, Vector2.ZERO)
+	bench.curve.set_point_position(2, Vector2(0.0000001, 0.0))
+	compare(art, bench, view)
+	bench.closed = true
+	compare(art, bench, Transform2D.FLIP_X * view)
+	print("PASS straight chords keep duplicate points and exact fractional material marks")
 	other.free()
 	second.free()
 	art.free()
