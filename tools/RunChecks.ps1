@@ -148,7 +148,7 @@ Check 'XYMultiReopen' @('--editor','res://examples/ParameterStudio.tscn','--quit
 Editor 'XYPin' '--xy-pin-check' 5 650 0 'res://examples/ParameterStudio.tscn' $false
 # Preserve project metadata for this second editor process.
 Check 'XYPinReopen' @('--editor','res://examples/ParameterStudio.tscn','--quit-after','650','--','--xy-pin-check','--reopen') 1
-Editor 'ParameterRanges' '--parameter-ranges-check' 5 650 0 'res://examples/ParameterStudio.tscn' $false
+Editor 'ParameterRanges' '--parameter-ranges-check' 6 650 0 'res://examples/ParameterStudio.tscn' $false
 Runtime 'ParameterRangesRuntime' 'parameter_ranges_runtime.gd' 3
 Editor 'Links' '--links-check' 6
 Runtime 'LinksRuntime' 'links_runtime_check.gd' 1

@@ -32,9 +32,33 @@ var visible_tracks=[]
 var browser=preload("figure_browser.gd").new()
 var shared_box=VBoxContainer.new()
 var shared_widgets={}
-var shared_signature=""
-var shared_drag={}
-var shared_source_list=[]
+# A parameter scrub owns only the value it last wrote. A scene switch or
+# external edit can invalidate that preview without granting it a new owner.
+class SharedDrag:
+	var source: Param.Shared
+	var start: float
+	var last: float
+
+	func begin(control: Param.Shared):
+		source = control
+		start = control.value
+		last = start
+
+	func is_empty() -> bool:
+		return not is_instance_valid(source)
+
+	func clear():
+		source = null
+		start = 0.0
+		last = 0.0
+
+# Keep existing widget positions for editor integrations that inspect a row.
+enum SharedRow { TITLE, SLIDER, VALUE, MENU, MARKS }
+enum PinRow { SLIDER, VALUE, TITLE, CARD }
+
+var shared_drag := SharedDrag.new()
+var shared_source_list: Array:
+	get: return shared_widgets.keys()
 var scale=1.0
 var advanced=CheckButton.new()
 var create_control:Button
@@ -44,7 +68,6 @@ var pin_box=PanelContainer.new()
 var pin_rows=VBoxContainer.new()
 var pin_widgets={}
 var pin_layout=preload("canvas_pin_layout.gd").new()
-var pin_signature=""
 var pin_state={}
 var hidden_pins={}
 
@@ -453,7 +476,7 @@ func refresh():
 	refresh_shared()
 	browser.refresh()
 	advanced.visible=not fx and not xy
-	rows.visible=fx or xy or advanced.button_pressed or (shared_source_list.is_empty() and pairs.items.is_empty())
+	rows.visible=fx or xy or advanced.button_pressed or (shared_widgets.is_empty() and pairs.items.is_empty())
 	if xy:
 		poses(host.clips)
 		return
@@ -474,10 +497,10 @@ func refresh():
 	var k=host.keys
 	var preview=host.motors.is_visible_in_tree() or host.clips.is_visible_in_tree()
 	var held=host.workspace.key_held()
-	scope.text=(L10n.t("Выбор") if scope.button_pressed else L10n.t("Все"))+"  ·  "+str(shared_source_list.size()+pairs.items.size() if shared_source_list or pairs.items else keys.size())
+	scope.text=(L10n.t("Выбор") if scope.button_pressed else L10n.t("Все"))+"  ·  "+str(shared_widgets.size()+pairs.items.size() if shared_widgets or pairs.items else keys.size())
 	snapshot.disabled=preview or held or not keys
 	info.text=L10n.t("Ключ приостановлен · только чтение") if host.workspace.key_held() else (L10n.t("Просмотр  ·  текущая поза") if preview else L10n.t("Параметры фигуры"))
-	note.text=L10n.pair("Выберите рисунки → + Параметр","Select artwork → + Parameter") if shared_source_list.is_empty() and not pairs.items and not keys else L10n.pair("Имя → ключи · меню → на холст, анимация","Name → keys · menu → pin, animate")
+	note.text=L10n.pair("Выберите рисунки → + Параметр","Select artwork → + Parameter") if shared_widgets.is_empty() and not pairs.items and not keys else L10n.pair("Имя → ключи · меню → на холст, анимация","Name → keys · menu → pin, animate")
 	if preview:note.text=L10n.pair("Предпросмотр управляет позой; выйдите для ручной правки","Preview owns the pose; exit to adjust manually")
 	if pairs.items and not preview:note.text=L10n.pair("XY · точка — поза, ⋯ — правка осей","XY · drag to pose, ⋯ to edit axes")
 	if pairs.items and host.clips.is_visible_in_tree():note.text=L10n.pair("Поза → Ключ XY в текущем кадре","Set pose → Key XY at this frame")
@@ -662,11 +685,11 @@ func shared_start(control):
 	if host.group_keys.active:
 		host.group_keys.start_scrub()
 	else:
-		shared_drag={"source":control,"start":control.value,"last":control.value}
+		shared_drag.begin(control)
 
 func shared_adjust(value,control):
 	if not shared_ok(control):
-		if shared_drag.get("source")==control:cancel_shared_drag()
+		if shared_drag.source==control:cancel_shared_drag()
 		return
 	if not shared_drag.is_empty() and shared_drag.source!=control:return
 	if host.group_keys.active:
@@ -681,7 +704,7 @@ func shared_adjust(value,control):
 	schedule()
 
 func shared_finish(_changed,control):
-	if shared_drag.get("source")==control:
+	if shared_drag.source==control:
 		if not shared_ok(control) or host.group_keys.active or not is_equal_approx(control.value,shared_drag.last):
 			cancel_shared_drag()
 			return
@@ -693,7 +716,40 @@ func shared_finish(_changed,control):
 		return
 	if host.group_keys.active and host.group_keys.bone==control:host.group_keys.finish_scrub()
 
+func _make_slider(source: Param.Shared) -> ParameterSlider:
+	var slider := ParameterSlider.new()
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slider.configure(source)
+	slider.drag_started.connect(shared_start.bind(source))
+	slider.value_changed.connect(shared_adjust.bind(source))
+	slider.drag_ended.connect(shared_finish.bind(source))
+	return slider
+
+func _sync_slider(source: Param.Shared, slider: ParameterSlider, caption: Label) -> Array:
+	# A domain edit keeps the source node. Refresh limits in place while
+	# blocking Range signals, before assigning the current value.
+	slider.configure(source)
+	slider.editable = shared_ok(source)
+	slider.set_value_no_signal(source.value)
+	var marks = shared_marks(source)
+	slider.set_marks(marks, source.domain[1])
+	slider.tooltip_text = scale_tip(source)
+	caption.text = source.caption()
+	return marks
+
 func refresh_shared():
+	var list = _visible_parameters()
+	if not shared_drag.is_empty():
+		var source := shared_drag.source
+		if (source not in list and not is_pinned(source)) or not shared_ok(source) or host.group_keys.active:
+			cancel_shared_drag()
+	if list != shared_widgets.keys():
+		_rebuild_parameter_rows(list)
+	for source in list:
+		if is_instance_valid(source):
+			_sync_parameter_row(source, shared_widgets[source])
+
+func _visible_parameters() -> Array:
 	var list=[]
 	var root=shared_current_figure()
 	var selected=EditorInterface.get_selection().get_selected_nodes()
@@ -704,73 +760,74 @@ func refresh_shared():
 			var users=shared_targets(n)
 			if not scope.button_pressed or users.any(func(a):return selected.any(func(s):return s==a or s==n or s.is_ancestor_of(a))):
 				list.append(n)
-	if not shared_drag.is_empty() and ((not list.has(shared_drag.source) and not is_pinned(shared_drag.source)) or not shared_ok(shared_drag.source) or host.group_keys.active):
-		cancel_shared_drag()
-	var sig=str(list)
-	if sig!=shared_signature:
-		shared_signature=sig
-		for c in shared_box.get_children():
-			shared_box.remove_child(c)
-			c.queue_free()
-		shared_widgets.clear()
-		if not list.is_empty():
-			var caption=label(shared_box,L10n.t("Общие действия"))
-			caption.modulate=MINT
-		for n in list:
-			var group=VBoxContainer.new()
-			group.add_theme_constant_override("separation",1)
-			shared_box.add_child(group)
-			var row=HBoxContainer.new()
-			group.add_child(row)
-			var name=button(group,n.parameter_title,L10n.t("Открыть все рисунки этого параметра"),shared_edit.bind(n))
-			group.move_child(name,0)
-			name.alignment=HORIZONTAL_ALIGNMENT_LEFT
-			name.flat=true
-			name.clip_text=true
-			name.custom_minimum_size.x=65*scale
-			name.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-			var slider=ParameterSlider.new()
-			slider.configure(n)
-			slider.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-			slider.drag_started.connect(shared_start.bind(n))
-			slider.value_changed.connect(shared_adjust.bind(n))
-			slider.drag_ended.connect(shared_finish.bind(n))
-			row.add_child(slider)
-			var v=Label.new()
-			v.custom_minimum_size.x=48*scale
-			v.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
-			row.add_child(v)
-			var menu=MenuButton.new()
-			menu.text="⋯"
-			menu.tooltip_text=L10n.pair("Действия параметра","Parameter actions")
-			row.add_child(menu)
-			var popup=menu.get_popup()
-			for action in [L10n.pair("Править ключи","Edit keys"),L10n.pair("Назначить выбранным","Assign to selected"),L10n.pair("Выбрать связанные рисунки","Select affected artwork"),L10n.pair("На таймлайн","Animate"),L10n.pair("Закрепить на холсте","Pin on canvas"),L10n.pair("В нейтраль","Reset to neutral"),L10n.pair("Моторчик","Motor"),L10n.pair("Объединить в XY…","Pair as XY…")]:
-				popup.add_item(action)
-			popup.set_item_as_checkable(4,true)
-			popup.set_item_checked(4,is_pinned(n))
-			menu.about_to_popup.connect(func():update_shared_menu(popup,n))
-			popup.id_pressed.connect(func(i):shared_command(i,n))
-			var marks=label(group,"")
-			marks.add_theme_font_size_override("font_size",int(11*scale))
-			marks.modulate=DIM
-			shared_widgets[n]=[name,slider,v,menu,marks]
-	shared_source_list=list
+	return list
+
+func _rebuild_parameter_rows(list: Array):
+	for c in shared_box.get_children():
+		shared_box.remove_child(c)
+		c.queue_free()
+	shared_widgets.clear()
+	if not list.is_empty():
+		var caption=label(shared_box,L10n.t("Общие действия"))
+		caption.modulate=MINT
 	for n in list:
-		if not is_instance_valid(n):continue
-		var controls=shared_widgets[n]
-		var count=shared_targets(n).size()
-		controls[0].text=n.parameter_title+" ("+str(count)+")"
-		controls[0].tooltip_text=controls[0].text+" · "+L10n.t("Открыть все рисунки этого параметра")
-		controls[0].disabled=not shared_ok(n,true) and not (host.group_keys.active and host.group_keys.bone==n)
-		controls[1].editable=shared_ok(n)
-		controls[1].set_value_no_signal(n.value)
-		controls[2].text=n.caption()
-		var marks=shared_marks(n)
-		controls[1].set_marks(marks,n.domain[1])
-		controls[1].tooltip_text=scale_tip(n)
-		controls[4].text=L10n.pair("Ключи: ","Keys: ")+", ".join(marks.map(func(v):return String.num(v,3).trim_suffix(".0")))
-		controls[4].tooltip_text=controls[4].text
+		shared_widgets[n] = _build_shared_row(n)
+
+func _build_shared_row(n: Param.Shared) -> Array[Control]:
+	var group=VBoxContainer.new()
+	group.add_theme_constant_override("separation",1)
+	shared_box.add_child(group)
+	var row=HBoxContainer.new()
+	group.add_child(row)
+	var name=button(group,n.parameter_title,L10n.t("Открыть все рисунки этого параметра"),shared_edit.bind(n))
+	group.move_child(name,0)
+	name.alignment=HORIZONTAL_ALIGNMENT_LEFT
+	name.flat=true
+	name.clip_text=true
+	name.custom_minimum_size.x=65*scale
+	name.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	var slider := _make_slider(n)
+	row.add_child(slider)
+	var v=Label.new()
+	v.custom_minimum_size.x=48*scale
+	v.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+	row.add_child(v)
+	var menu=MenuButton.new()
+	menu.text="⋯"
+	menu.tooltip_text=L10n.pair("Действия параметра","Parameter actions")
+	row.add_child(menu)
+	var popup=menu.get_popup()
+	for action in [
+		L10n.pair("Править ключи","Edit keys"),
+		L10n.pair("Назначить выбранным","Assign to selected"),
+		L10n.pair("Выбрать связанные рисунки","Select affected artwork"),
+		L10n.pair("На таймлайн","Animate"),
+		L10n.pair("Закрепить на холсте","Pin on canvas"),
+		L10n.pair("В нейтраль","Reset to neutral"),
+		L10n.pair("Моторчик","Motor"),
+		L10n.pair("Объединить в XY…","Pair as XY…"),
+	]:
+		popup.add_item(action)
+	popup.set_item_as_checkable(4,true)
+	popup.set_item_checked(4,is_pinned(n))
+	menu.about_to_popup.connect(func():update_shared_menu(popup,n))
+	popup.id_pressed.connect(func(i):shared_command(i,n))
+	var marks=label(group,"")
+	marks.add_theme_font_size_override("font_size",int(11*scale))
+	marks.modulate=DIM
+	return [name, slider, v, menu, marks]
+
+func _sync_parameter_row(source: Param.Shared, controls: Array):
+	var title: Button = controls[SharedRow.TITLE]
+	var marks_label: Label = controls[SharedRow.MARKS]
+	var count = shared_targets(source).size()
+	title.text = source.parameter_title + " (" + str(count) + ")"
+	title.tooltip_text = title.text + " · " + L10n.t("Открыть все рисунки этого параметра")
+	title.disabled = not shared_ok(source, true) and not (host.group_keys.active and host.group_keys.bone == source)
+	var marks := _sync_slider(source, controls[SharedRow.SLIDER], controls[SharedRow.VALUE])
+	var values = marks.map(func(v): return String.num(v, 3).trim_suffix(".0"))
+	marks_label.text = L10n.pair("Ключи: ", "Keys: ") + ", ".join(values)
+	marks_label.tooltip_text = marks_label.text
 
 func can_correct():
 	var screen=host.edit_screen
@@ -1153,7 +1210,7 @@ func set_pins(root,ids):
 	if ids:hidden_pins.erase(key)
 	for n in shared_widgets:
 		if is_instance_valid(n) and Param.source_figure(n)==root:
-			shared_widgets[n][3].get_popup().set_item_checked(4,is_pinned(n))
+			shared_widgets[n][SharedRow.MENU].get_popup().set_item_checked(4,is_pinned(n))
 	refresh_pins()
 	save_xy(root)
 
@@ -1210,7 +1267,7 @@ func setup_card(card,rows_box):
 
 func clear_sliders():
 	for widgets in pin_widgets.values():
-		var card=widgets[3]
+		var card=widgets[PinRow.CARD]
 		if card!=pin_box:
 			card.hide()
 			card.queue_free()
@@ -1230,7 +1287,7 @@ func refresh_pins():
 	pin_toggle.text=L10n.pair("Показать 1D и XY на холсте","Show canvas pins") if hidden else L10n.pair("Скрыть 1D и XY на холсте","Hide canvas pins")
 	var active={}
 	for n in pin_widgets:
-		var card=pin_widgets[n][3]
+		var card=pin_widgets[n][PinRow.CARD]
 		if card.visible:active["1d:"+str(n.get_meta(Param.ID))]=card
 	for id in xy_pins:
 		if xy_pins[id].visible:active["xy:"+id]=xy_pins[id]
@@ -1239,71 +1296,68 @@ func refresh_pins():
 	pin_layout.arrange(host.edit_screen.canvas.size,xy_layout(root),active,scale,blocked)
 
 func refresh_sliders(root):
-	var list=[]
+	var list := []
 	if host.edit_screen.active and is_instance_valid(root):
 		for id in pins_for(root):
-			var n=Param.find_source(root,id)
-			if n is Param.Shared:list.append(n)
-	var sig=str(list)
-	if sig!=pin_signature:
-		pin_signature=sig
+			var source = Param.find_source(root, id)
+			if source is Param.Shared:
+				list.append(source)
+	if list != pin_widgets.keys():
 		clear_sliders()
-		for n in list:
-			var card=pin_box
-			var rows_box=pin_rows
-			if n!=list[0]:
-				card=PanelContainer.new()
-				rows_box=VBoxContainer.new()
-				setup_card(card,rows_box)
-			var row=HBoxContainer.new()
-			row.add_theme_constant_override("separation",roundi(3*scale))
-			rows_box.add_child(row)
-			pin_menu(row,root)
-			var t=label(row,n.parameter_title)
-			t.mouse_filter=Control.MOUSE_FILTER_STOP
-			t.mouse_default_cursor_shape=Control.CURSOR_MOVE
-			t.gui_input.connect(pin_layout.title_input.bind("1d:"+str(n.get_meta(Param.ID)),t))
-			t.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
-			t.add_theme_color_override("font_color",Color("e5eef7"))
-			t.add_theme_font_size_override("font_size",roundi(13*scale))
-			t.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-			var slider=ParameterSlider.new()
-			slider.focus_mode=Control.FOCUS_NONE
-			slider.scrollable=false
-			slider.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-			slider.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-			slider.custom_minimum_size.x=76*scale
-			slider.configure(n)
-			slider.drag_started.connect(shared_start.bind(n))
-			slider.value_changed.connect(shared_adjust.bind(n))
-			slider.drag_ended.connect(shared_finish.bind(n))
-			row.add_child(slider)
-			var v=Label.new()
-			v.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
-			v.add_theme_color_override("font_color",MINT)
-			v.add_theme_font_size_override("font_size",roundi(12*scale))
-			v.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
-			v.custom_minimum_size.x=42*scale
-			row.add_child(v)
-			var unpin=button(row,"×",L10n.pair("Открепить","Unpin"),toggle_pin.bind(n))
-			compact_pin_button(unpin)
-			pin_widgets[n]=[slider,v,t,card]
+		for source in list:
+			pin_widgets[source] = _build_pin(root, source, source == list[0])
 	if list.is_empty():
 		pin_box.hide()
 		return
-	var width=minf(284*scale,host.edit_screen.canvas.size.x-40*scale)
-	for n in list:
-		var w=pin_widgets[n]
-		w[2].text="⠿ "+n.parameter_title
-		w[2].tooltip_text=n.parameter_title+" · "+XYPin.drag_tip()
-		w[3].visible=not hidden_pins.has(pin_key(root))
-		w[3].size=Vector2(maxf(0,width),w[3].get_combined_minimum_size().y)
-		w[0].editable=shared_ok(n)
-		w[0].set_value_no_signal(n.value)
-		w[1].text=n.caption()
-		w[1].tooltip_text=w[1].text
-		w[0].set_marks(shared_marks(n),n.domain[1])
-		w[0].tooltip_text=scale_tip(n)
+	var width := clampf(host.edit_screen.canvas.size.x - 40 * scale, 0, 284 * scale)
+	var show_pin: bool = not hidden_pins.has(pin_key(root))
+	for source in list:
+		var row: Array = pin_widgets[source]
+		var title: Label = row[PinRow.TITLE]
+		var card: PanelContainer = row[PinRow.CARD]
+		var caption: Label = row[PinRow.VALUE]
+		title.text = "⠿ " + source.parameter_title
+		title.tooltip_text = source.parameter_title + " · " + XYPin.drag_tip()
+		card.visible = show_pin
+		card.size = Vector2(width, card.get_combined_minimum_size().y)
+		_sync_slider(source, row[PinRow.SLIDER], caption)
+		caption.tooltip_text = caption.text
+
+func _build_pin(root, n: Param.Shared, first: bool) -> Array[Control]:
+	var card=pin_box
+	var rows_box=pin_rows
+	if not first:
+		card=PanelContainer.new()
+		rows_box=VBoxContainer.new()
+		setup_card(card,rows_box)
+	var row=HBoxContainer.new()
+	row.add_theme_constant_override("separation",roundi(3*scale))
+	rows_box.add_child(row)
+	pin_menu(row,root)
+	var t=label(row,n.parameter_title)
+	t.mouse_filter=Control.MOUSE_FILTER_STOP
+	t.mouse_default_cursor_shape=Control.CURSOR_MOVE
+	t.gui_input.connect(pin_layout.title_input.bind("1d:"+str(n.get_meta(Param.ID)),t))
+	t.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
+	t.add_theme_color_override("font_color",Color("e5eef7"))
+	t.add_theme_font_size_override("font_size",roundi(13*scale))
+	t.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	var slider := _make_slider(n)
+	slider.focus_mode=Control.FOCUS_NONE
+	slider.scrollable=false
+	slider.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	slider.custom_minimum_size.x=76*scale
+	row.add_child(slider)
+	var v=Label.new()
+	v.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
+	v.add_theme_color_override("font_color",MINT)
+	v.add_theme_font_size_override("font_size",roundi(12*scale))
+	v.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+	v.custom_minimum_size.x=42*scale
+	row.add_child(v)
+	var unpin=button(row,"×",L10n.pair("Открепить","Unpin"),toggle_pin.bind(n))
+	compact_pin_button(unpin)
+	return [slider, v, t, card]
 
 func refresh_effect_preview(control):
 	if not is_instance_valid(host):return
