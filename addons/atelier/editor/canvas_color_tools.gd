@@ -40,7 +40,6 @@ func toggle(w,id):
 		clear(w)
 		if id=="bucket":
 			w.choose("pick")
-			w.show_category("draw")
 		active=id
 	w.canvas.grab_focus()
 	w.refresh()
