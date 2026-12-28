@@ -558,74 +558,114 @@ func save(shape):
 	host.redraw_atelier()
 	refresh()
 
-func change(key,value):
-	if updating:return
-	if key=="side":
-		endpoint="start" if value==0 else "end"
+# Change only the working copy. A successful edit goes through save() once,
+# where key capture and base topology edits share their existing history.
+func change(key: String, value: Variant):
+	if updating:
+		return
+	if key == "side":
+		endpoint = "start" if value == 0 else "end"
 		refresh()
 		return
-	var s=editable_shape()
-	if not s:return
-	var style=s.line_style
+	var shape: Art.Shape = editable_shape()
+	if not shape:
+		return
 	match key:
-		"contour_name","width","even_odd","stroke","fill","ink_visible":
-			if s.get(key)==value:return
-			s.set(key,value)
-		"stroke_on","fill_on":
-			var channel=key.trim_suffix("_on")
-			var c=s.get(channel)
-			var meta="_atelier_"+channel+"_alpha"
-			if c.a>0:s.set_meta(meta,c.a)
-			c.a=clampf(float(s.get_meta(meta,1.0)),0.01,1.0) if value else 0
-			s.set(channel,c)
-		"stroke_gradient","fill_gradient":gradient(s,key,value)
+		"contour_name", "width", "even_odd", "stroke", "fill", "ink_visible":
+			if shape.get(key) == value:
+				return
+			shape.set(key, value)
+		"stroke_on", "fill_on":
+			_set_channel_visible(shape, key.trim_suffix("_on"), value)
+		"stroke_gradient", "fill_gradient":
+			gradient(shape, key, value)
 		"preserve":
-			var a=host.nodes.art
-			host.change(a,"preserve_stroke_width",a.preserve_stroke_width,value,fields.preserve.text)
+			var art = host.nodes.art
+			host.change(art, "preserve_stroke_width", art.preserve_stroke_width, value, fields.preserve.text)
 			host.edit_screen.strip.sync()
 			host.redraw_atelier()
 			return
-		"left","right","alpha","position":
-			var pins=style.get("profile",[])
-			var index=pin_index(pins)
-			if index<0 or style.has("preset"):return
-			if key=="position":
-				var lengths=P.lengths(s)
-				var t=P.at_arc(lengths,value*0.01*lengths[-1])
-				if collides(s,t):
-					feedback(L.pair("Здесь уже есть точка профиля.","There is already a width point here."))
-					refresh()
-					return
-				P.place(s,pins[index],t)
-			else:pins[index][key]=value*0.01
-		"join":style.join=JOINS[value]
-		"local","radius":
-			if not style.has("corners"):style.corners={}
-			for i in nodes():
-				if i<0 or i>=s.point_ids.size():continue
-				var id=s.point_ids[i]
-				var corner=style.corners.get(id,{})
-				if key=="local":
-					if value==0:corner.erase("join")
-					else:corner.join=JOINS[value-1]
-				elif value==0:corner.erase("radius")
-				else:corner.radius=value
-				if corner:style.corners[id]=corner
-				else:style.corners.erase(id)
-		"cap","tip","fade","length","curve","bias":
-			if s.closed:return
-			var end=style.get(endpoint,{})
-			match key:
-				"cap":
-					end.cap=CAPS[value]
-					end.erase("tip")
-				"curve":end.curve=CURVES[value]
-				"fade":end.alpha=value
-				"bias","tip":end[key]=value*0.01
-				_:end[key]=value
-			style[endpoint]=end
-		_:style[key]=value
-	save(s)
+		"left", "right", "alpha", "position":
+			if not _change_pin(shape, key, value):
+				return
+		"join":
+			shape.line_style.join = JOINS[value]
+		"local", "radius":
+			_change_corners(shape, key, value)
+		"cap", "tip", "fade", "length", "curve", "bias":
+			if shape.closed:
+				return
+			_change_end(shape.line_style, key, value)
+		_:
+			shape.line_style[key] = value
+	save(shape)
+
+static func _set_channel_visible(shape: Art.Shape, channel: String, visible: bool):
+	var color: Color = shape.get(channel)
+	var meta := "_atelier_" + channel + "_alpha"
+	if color.a > 0:
+		shape.set_meta(meta, color.a)
+	color.a = clampf(float(shape.get_meta(meta, 1.0)), 0.01, 1.0) if visible else 0.0
+	shape.set(channel, color)
+
+func _change_pin(shape: Art.Shape, key: String, percent: float) -> bool:
+	var style := shape.line_style
+	var pins: Array = style.get("profile", [])
+	var index: int = pin_index(pins)
+	if index < 0 or style.has("preset"):
+		return false
+	if key != "position":
+		pins[index][key] = percent * 0.01
+		return true
+
+	# The panel displays distance along the curve. Store the segment's
+	# stable point ID and local fraction, including across unequal segments.
+	var lengths := P.lengths(shape)
+	if lengths.size() < 2:
+		return false
+	var t := P.at_arc(lengths, percent * 0.01 * lengths[-1])
+	if collides(shape, t):
+		feedback(L.pair("Здесь уже есть точка профиля.", "There is already a width point here."))
+		refresh()
+		return false
+	P.place(shape, pins[index], t)
+	return true
+
+func _change_corners(shape: Art.Shape, key: String, value: Variant):
+	var style := shape.line_style
+	if not style.has("corners"):
+		style.corners = {}
+	for index in nodes():
+		if index < 0 or index >= shape.point_ids.size():
+			continue
+		var id := shape.point_ids[index]
+		var corner: Dictionary = style.corners.get(id, {})
+		if value == 0:
+			corner.erase("join" if key == "local" else "radius")
+		elif key == "local":
+			corner.join = JOINS[value - 1]
+		else:
+			corner.radius = value
+		if corner.is_empty():
+			style.corners.erase(id)
+		else:
+			style.corners[id] = corner
+
+func _change_end(style: Dictionary, key: String, value: Variant):
+	var end: Dictionary = style.get(endpoint, {})
+	match key:
+		"cap":
+			end.cap = CAPS[value]
+			end.erase("tip")
+		"curve":
+			end.curve = CURVES[value]
+		"fade":
+			end.alpha = value
+		"bias", "tip":
+			end[key] = value * 0.01
+		_:
+			end[key] = value
+	style[endpoint] = end
 
 func gradient(s,key,which):
 	var channel=key.trim_suffix("_gradient")
