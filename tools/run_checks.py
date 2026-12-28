@@ -213,7 +213,7 @@ def graphical_jobs():
     for name, script, minimum in [
         ("LineGPU", "line_style_gpu", 7),
         ("ButlerClipGPU", "butler_clip_gpu", 4),
-        ("QualityGPU", "render_quality_gpu_check", 30),
+        ("QualityGPU", "render_quality_gpu_check", 35),
         ("GradientGPU", "svg_gradient_gpu_check", 11),
         ("AffineGPU", "affine_stroke_gpu_check", 128),
         ("LayerOpacityGPU", "layer_opacity_gpu_check", 3),

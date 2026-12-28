@@ -816,6 +816,8 @@ func _replace_document(value: Dictionary, redraw_native: bool):
 	textures.clear()
 	_profile_cache.clear()
 	if redraw_native:
+		# A held node can still reuse the other contours of this drawing.
+		_edit_fills = null
 		queue_redraw()
 
 # The selection overlay consumes the exact fill/stroke geometry emitted by
@@ -1095,11 +1097,21 @@ func _draw_image(sink, shape: Shape):
 	sink.draw_set_transform_matrix(shape.matrix)
 	sink.draw_texture(textures[shape.svg_id], Vector2.ZERO)
 
+const FillCache = preload("fill_cache.gd")
+var _edit_fills: FillCache
+
 func _draw_fill(sink, shape: Shape, points: PackedVector2Array, plan: Array, index: int, record_overlay: bool):
 	var polygon := points.duplicate()
 	if polygon[0] == polygon[-1]:
 		polygon.resize(polygon.size() - 1)
-	var triangles := Geometry2D.triangulate_polygon(polygon) if polygon.size() >= 3 else PackedInt32Array()
+	var saved: FillCache.Entry
+	if record_overlay and Engine.is_editor_hint() and sink is ScreenRenderer:
+		if not _edit_fills:
+			_edit_fills = FillCache.new()
+		saved = _edit_fills.lookup(index, polygon)
+	var triangles := PackedInt32Array()
+	if polygon.size() >= 3:
+		triangles = saved.indices if saved else Geometry2D.triangulate_polygon(polygon)
 	if triangles.is_empty():
 		if shape.has_meta("svg_fill_rule"):
 			draw_compound(sink, shape, points, [], index, record_overlay)
@@ -1117,7 +1129,7 @@ func _draw_fill(sink, shape: Shape, points: PackedVector2Array, plan: Array, ind
 		var shaded = not shape.fill_gradient and not relief.is_empty() and surface_field().shade(self, shape, piece, sink)
 		if not shaded:
 			if not cut.clipped and sink is ScreenRenderer:
-				sink.paint_indexed_fill(polygon, triangles, shape.fill, shape.fill_gradient, bounds)
+				sink.paint_indexed_fill(polygon, triangles, shape.fill, shape.fill_gradient, bounds, saved)
 			else:
 				emit_fill(sink, shape, piece, bounds)
 		if record_overlay:

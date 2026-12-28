@@ -104,8 +104,35 @@ func check_render_pass():
 	figure.free()
 	print("PASS each draw rechecks guides and keeps per-path smoothing and hit geometry")
 
+func check_fill_cache():
+	var cache := Art.FillCache.new()
+	var polygon := PackedVector2Array([Vector2.ZERO, Vector2(40, 0), Vector2(8, 8), Vector2(0, 40)])
+	var first := cache.lookup(0, polygon)
+	assert(first.indices == Geometry2D.triangulate_polygon(polygon))
+	assert(cache.lookup(0, polygon.duplicate()) == first)
+	polygon[2].x += 0.00001
+	var moved := cache.lookup(0, polygon)
+	assert(moved != first and moved.points == polygon and moved.indices == Geometry2D.triangulate_polygon(polygon))
+	assert(Art.FillCache.new().lookup(0, polygon) != moved)
+	var large := PackedVector2Array()
+	large.resize(Art.FillCache.POINT_LIMIT)
+	assert(cache.lookup(1, large) == null)
+	for i in range(1, Art.FillCache.SLOT_LIMIT):
+		assert(cache.lookup(i, polygon) != null)
+	assert(cache.lookup(Art.FillCache.SLOT_LIMIT, polygon) == null)
+	assert(cache.lookup(0, large) == null)
+	assert(cache.lookup(0, polygon) != null)
+	assert(cache._point_count == polygon.size() * Art.FillCache.SLOT_LIMIT)
+	var layer := Art.new()
+	layer._edit_fills = cache
+	layer.document = {"shapes": []}
+	assert(layer._edit_fills == null)
+	layer.free()
+	print("PASS editor fills compare every point, bound slots and vertices, clear on document replacement")
+
 func _initialize():
 	check_render_pass()
+	check_fill_cache()
 	var art=Art.new()
 	var s=make_shape()
 	art.document={"shapes":[s]}

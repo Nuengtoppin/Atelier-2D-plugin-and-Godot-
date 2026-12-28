@@ -269,7 +269,7 @@ Editor 'C01' '--c01-editor-check' 8 1100
 Editor 'C02' '--c02-editor-check' 12 1100
 Runtime 'LineStyle' 'line_style_runtime.gd' 12
 Runtime 'ProfileArcCache' 'profile_arc_cache_check.gd' 2 900
-Runtime 'RenderSegmentCache' 'render_segment_cache_check.gd' 4 900
+Runtime 'RenderSegmentCache' 'render_segment_cache_check.gd' 5 900
 Runtime 'WarpSubdivision' 'warp_subdivision_check.gd' 2 900
 Runtime 'LineHandles' 'line_handle_projection_check.gd' 2 900
 Runtime 'FringeMesh' 'fringe_mesh_check.gd' 3 900

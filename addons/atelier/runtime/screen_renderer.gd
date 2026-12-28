@@ -183,20 +183,36 @@ func paint_polygon(points: PackedVector2Array, color: Color, paint: Resource, bo
 	if not indices.is_empty():
 		paint_indexed_fill(points, indices, color, paint, bounds)
 
+const FillCache = preload("fill_cache.gd")
+
+# Art validates the local polygon before handing over its entry. Its pixel
+# border also depends on the exact view and color. The gradient coordinates
+# and draw commands are always computed for the current paint and target.
+static func _fill_fringe(points: PackedVector2Array, xf: Transform2D, color: Color, saved: FillCache.Entry) -> Dictionary:
+	if saved and not saved.ring.is_empty() and saved.view == xf and saved.tint == color:
+		return saved.ring
+	var ring := fringe_mesh(xf * points, color)
+	if saved:
+		saved.ring = ring
+		saved.view = xf
+		saved.tint = color
+	return ring
+
 # Reuse the triangles that Art already validated. Positions, gradient UVs,
 # tint and one-pixel exterior coverage still follow the live transform.
-func paint_indexed_fill(points: PackedVector2Array, indices: PackedInt32Array, color: Color, paint: Resource, bounds: Rect2):
+func paint_indexed_fill(points: PackedVector2Array, indices: PackedInt32Array, color: Color,
+		paint: Resource, bounds: Rect2, saved: FillCache.Entry = null):
 	paint_mesh({"points": points, "indices": indices}, color, paint, bounds)
 	if not aa or not can_screen():
 		return
 	var xf := to_screen * active
 	if not paint:
 		if color.a * tint.a > 0.0:
-			emit_fringe(xf * points, color * tint)
+			_draw_fringe(_fill_fringe(points, xf, color * tint, saved))
 		return
 	if color.a <= 0.0 or not paint.stops or absf(xf.determinant()) < 0.00000001:
 		return
-	var ring := fringe_mesh(xf * points, color * tint)
+	var ring := _fill_fringe(points, xf, color * tint, saved)
 	if ring.is_empty():
 		return
 	var local: PackedVector2Array = xf.affine_inverse() * ring.points
@@ -284,7 +300,9 @@ func shade_ink(ink:Dictionary,outlines:Array):
 		for i in outline:poly.append(xf*ink.points[i])
 		emit_fringe(poly,c)
 func emit_fringe(points:PackedVector2Array,c:Color,winding:=0.0,feather:=FRINGE,limit_turns:=false):
-	var ring:=fringe_mesh(points,c,winding,feather,limit_turns)
+	_draw_fringe(fringe_mesh(points, c, winding, feather, limit_turns))
+
+func _draw_fringe(ring: Dictionary):
 	if ring.is_empty():return
 	item.draw_set_transform_matrix(to_screen.affine_inverse())
 	RenderingServer.canvas_item_add_triangle_array(item.get_canvas_item(),ring.indices,ring.points,ring.colors)
