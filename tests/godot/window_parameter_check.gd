@@ -1,13 +1,11 @@
 @tool
 extends RefCounted
 
-## Use the native layer Tree, the Edit header and the actual HSlider. A
+## Use the native layer Tree, the Motion group and the actual HSlider. A
 ## cancelled drag can still receive a final motion and release from Godot.
 const Events = preload("window_gesture_check.gd")
 const UI = preload("edit20_palette_check.gd")
-const Artist = preload("window_artist_check.gd")
 const Layers = preload("layer_stack_check.gd")
-const L10n = preload("res://addons/atelier/editor/localization.gd")
 
 static func begin(tree, slider: HSlider) -> Vector2:
 	assert(slider.is_visible_in_tree() and slider.editable)
@@ -108,9 +106,15 @@ static func check(h):
 	await Layers.click_row(tree, h.workspace.layers, art)
 	await UI.frames(tree, 8)
 	assert(h.chosen == art)
-	await Artist.action(tree, w, L10n.t("Параметры"))
+	var before := history.get_version()
+	var preset = w.category
+	var tool = w.mode
+	var parameters: Button = w.palette_buttons["parameters"]
+	await UI.click_button(tree, parameters, w.palette_scroll)
 	await UI.frames(tree, 20)
-	assert(desk.dock.is_visible_in_tree())
+	assert(w.tool_palette.groups.motion.preferred == parameters)
+	assert(desk.dock.is_visible_in_tree() and h.chosen == art)
+	assert(w.category == preset and w.mode == tool and history.get_version() == before)
 	if shared:
 		await check_shared(tree, desk, history)
 		tree.quit()

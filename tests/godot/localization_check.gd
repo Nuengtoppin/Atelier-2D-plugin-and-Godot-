@@ -20,8 +20,12 @@ static func check(h):
 	var w = h.edit_screen
 	for id in labels:
 		assert(w.category_buttons[id].text == labels[id])
-	assert(w.targets.get_item_text(0) == ("Рисунок" if ru else "Drawing"))
-	print("PASS editor locale ", code, " selects all four tabs and the drawing target")
+	# The Draw view and the Layer selection target have different purposes.
+	var targets := ["Слой", "Кривая", "Заливка", "Штрих", "Папка"] if ru else ["Layer", "Curve", "Fill", "Stroke", "Folder"]
+	assert(w.targets.item_count == targets.size())
+	for i in targets.size():
+		assert(w.targets.get_item_text(i) == targets[i], str([code, i, w.targets.get_item_text(i)]))
+	print("PASS editor locale ", code, " selects all four presets and all five canvas selection targets")
 	var format = RegEx.new()
 	assert(format.compile("%[-+0-9.]*[sdif%]") == OK)
 	for catalog in [EditorText.EN, RuntimeText.EN]:
