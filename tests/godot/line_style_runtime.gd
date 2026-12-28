@@ -34,7 +34,27 @@ func near_point(ink,x,y,alpha=-1.0):
 			if alpha<0 or absf(ink.colors[i].a-alpha)<0.001:return true
 	return false
 
+func check_transition_boundaries():
+	var path := PackedVector2Array([Vector2.ZERO, Vector2(100, 0)])
+	var shape = path_shape(path)
+	for curve in ["linear", "smooth", "manual"]:
+		var left := {"cap": "taper", "curve": curve, "tip": 0.3, "length": 35.0, "bias": 0.9, "alpha": true}
+		var right := {"cap": "taper", "curve": curve, "tip": 0.0, "length": 25.0, "bias": 0.2, "alpha": true}
+		shape.line_style = {"version": 1, "start": left, "end": right}
+		for has_widths in [false, true]:
+			shape.width_profile = {shape.point_ids[0]: 55.0, shape.point_ids[1]: 165.0} if has_widths else {}
+			var builder := V.ProfileMesh.new()
+			verify(builder.build(shape, path, [0.0, 1.0], {}))
+			for d in [0.0, 7.0, 34.99, 35.0, 36.0, 75.0, 75.01, 93.0, 100.0]:
+				var fade := Profile.transition(left, d) * Profile.transition(right, 100.0 - d)
+				var half := Profile.legacy_width(shape, d / 100.0) * 0.5 * fade.x
+				var sample = builder._sample(d)
+				assert(sample.left == half and sample.right == half)
+				assert(is_equal_approx(sample.color.a, shape.stroke.a * fade.y))
+	print("PASS per-sample width and alpha match material transitions across both cap boundaries")
+
 func _initialize():
+	check_transition_boundaries()
 	var path=PackedVector2Array([Vector2.ZERO,Vector2(100,0)])
 	var s=path_shape(path)
 	var pin=Profile.new_pin(s,0.43,Vector3(3.0,0.0,0.25))
