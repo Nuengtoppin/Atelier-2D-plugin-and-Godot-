@@ -41,6 +41,29 @@ func observe():
 			assert(scene.left.get_parameter("surge") != null and scene.right.get_parameter("surge") == null)
 		"res://examples/Willow/Studio.tscn":
 			assert(scene.get_node("Figure/Willow") is Art)
+		"res://tests/proof/WorkspaceActions.tscn":
+			var drawing: Art = scene.get_node("Figure/Ink")
+			var keyed: Art = scene.get_node("Figure/Rectangle")
+			assert(drawing.document.shapes.size() == 3 and keyed.document.shapes.size() == 1)
+			var shape = keyed.document.shapes[0]
+			# This cage was attached but never moved. It is intentionally
+			# neutral. The separate WindowArtist scene uses an active Warp.
+			assert(keyed.warp and keyed.warp_space == keyed and not keyed.has_warp())
+			assert(keyed.warp.grid.delta.size() == 9)
+			for offset in keyed.warp.grid.delta:
+				assert(offset.is_zero_approx())
+			var sample: PackedVector2Array = keyed.parameters["@manual"].tracks[shape.svg_id][45]
+			assert(is_equal_approx(keyed.manual_value, 45.0) and sample[1].length() > 0.1)
+			var posed = keyed.anchors(shape)
+			var base = keyed.base_anchors(shape)
+			assert(posed.size() == sample.size())
+			for i in sample.size():
+				assert(posed[i].distance_to(base[i] + sample[i]) < 0.001)
+			assert(scene.get_node("Figure/Skeleton2D").get_bone_count() == 1)
+		"res://tests/proof/WindowArtist.tscn":
+			var proof := preload("window_artist_data.gd").new(scene)
+			assert(proof.mesh and proof.thread and proof.ink.driven.has("warp"))
+			assert(proof.neighbor.seam_guides[0] == proof.mesh and proof.thread.patch_mask == proof.mesh)
 		_:
 			assert(false, scene.scene_file_path)
 	for i in 12:
@@ -48,10 +71,16 @@ func observe():
 	var frame := tree.root.get_texture().get_image()
 	assert(not frame.is_empty())
 	var colors := {}
-	for y in range(0, frame.get_height(), 32):
-		for x in range(0, frame.get_width(), 32):
+	# A thin freehand stroke may fit entirely between 32 px samples.
+	var stride := 4 if scene.scene_file_path.begins_with("res://tests/proof/") else 32
+	for y in range(0, frame.get_height(), stride):
+		for x in range(0, frame.get_width(), stride):
 			colors[frame.get_pixel(x, y)] = true
 	assert(colors.size() > 5)
+	var filename: String = scene.scene_file_path.get_file().get_basename()
+	var screenshot := "res://.godot/atelier_play_" + filename + ".png"
+	var saved := frame.save_png(screenshot)
+	assert(saved == OK)
 	var info := {
 		"path": scene.scene_file_path, "contours": contours, "points": points,
 		"size": str(frame.get_size()), "colors": colors.size(), "pid": OS.get_process_id(),

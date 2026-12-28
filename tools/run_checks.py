@@ -123,6 +123,8 @@ PREREQUISITES = {
     "RevisionMixedImportRuntime": ("RevisionImportReport",),
     "WindowArtistReopen": ("WindowArtist",),
     "WindowArtistRuntime": ("WindowArtistReopen",),
+    "PlayArtist": ("WindowArtistReopen",),
+    "PlayWorkspace": ("WorkspaceActions",),
     "DrawingPrefs": ("DrawingHierarchy",),
     "PencilRuntime": ("Pencil",),
     "DeformUXRuntime": ("DeformUX",),
@@ -178,7 +180,12 @@ def select_suites(manifest, pattern, shard=None, play_willow=False):
     return selected | {"WarmImport"}
 
 
-PLAY_SCENES = {"PlayWillow": "Willow/Studio", "PlayWave": "Wave/Pair"}
+PLAY_SCENES = {
+    "PlayWillow": "res://examples/Willow/Studio.tscn",
+    "PlayWave": "res://examples/Wave/Pair.tscn",
+    "PlayArtist": "res://tests/proof/WindowArtist.tscn",
+    "PlayWorkspace": "res://tests/proof/WorkspaceActions.tscn",
+}
 
 
 def configure_playback(work, position, *, willow=False):
@@ -221,7 +228,7 @@ def graphical_jobs():
     ]:
         yield name, ["--script", f"res://tests/godot/{script}.gd", "--quit-after", "900"], minimum, 0, False
     for name, scene in PLAY_SCENES.items():
-        args = ["--editor", f"res://examples/{scene}.tscn", "--quit-after", "3500", "--", "--atelier-play-check"]
+        args = ["--editor", scene, "--quit-after", "3500", "--", "--atelier-play-check"]
         yield name, args, 3 if name == "PlayWillow" else 2, 0, True
     args = ["--editor", "res://examples/Willow/Studio.tscn", "--quit-after", "1200", "--", "--butler-input-bench-check"]
     yield "DirectInput", args, 1, 0, True
@@ -266,7 +273,7 @@ def run_suites(opt, work, out, env):
     selected = select_suites(manifest, opt.filter, opt.shard, opt.play_willow)
     launch_game = bool(selected.intersection(PLAY_SCENES))
     if launch_game and opt.play_willow:
-        raise ValueError("Use PlayWillow / PlayWave with the original main scene in a separate run")
+        raise ValueError("Run graphical Play suites separately from --play-willow")
     if opt.play_willow:
         configure_playback(work, opt.position, willow=True)
     results = []

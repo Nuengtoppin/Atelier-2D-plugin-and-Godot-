@@ -61,6 +61,13 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual(run_checks.select_suites(combined, "^LayerOrderGPU$"),
                          {"LayerOrderGPU", "DrawOrderGroup", "WarmImport"})
         self.assertEqual(run_checks.select_suites(combined, "^PlayWave$"), {"PlayWave", "WarmImport"})
+        self.assertEqual(run_checks.select_suites(combined, "^PlayWorkspace$"),
+                         {"PlayWorkspace", "WorkspaceActions", "WarmImport"})
+        self.assertEqual(run_checks.select_suites(combined, "^PlayArtist$"),
+                         {"PlayArtist", "WindowArtistReopen", "WindowArtist", "WarmImport"})
+        for name, args, *_ in combined:
+            if name in run_checks.PLAY_SCENES:
+                self.assertEqual(args[:2], ["--editor", run_checks.PLAY_SCENES[name]])
 
     def test_failed_producer_blocks_stale_consumers(self):
         # No editor or scene copy. Only isolated log files are created.
