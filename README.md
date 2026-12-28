@@ -6,6 +6,8 @@
 
 Import the extracted `project.godot`. Open [Willow](examples/Willow/Studio.tscn) and press **F6**. Pull the red thread or the leaf edge, then press **F8** to return to Edit. **F5** runs Mole in this project.
 
+**Using this development checkout?** In **Edit** choose a tool from the left. Click its small arrow for related operations. Draw, Rig, Deform and Motion are optional views. To edit a pose or open the Timeline, choose that command explicitly. The row above the canvas shows the current tool and where it writes. Choose one layer in Layers for Warp or Mesh. A selected path keeps its own scope. [Workspace guide and checks](docs/workspace-checks.md) · [Command map](docs/workspace-commands.md)
+
 - Try variable stroke width and opacity, T/Y joins, AutoPatch masks and Wind animation in [Willow](docs/willow.md).
 - Switch a soft contour, seam or Warp between a single [Whole path value](docs/temperature-b2.md) and its local brush map without losing pins.
 - Open [Wave](examples/Wave/Pair.tscn) and press **F6**. Play **surge** and move **X** or **Y** to control one of two independent instances.
@@ -103,6 +105,8 @@ Use **Save Scene As…** before editing a sample. The Tie stripe can fall back t
 
 Импортируйте `project.godot` в Godot 4.7.2. Откройте [иву](examples/Willow/Studio.tscn) и нажмите **F6**. Потяните красную нить. Нажмите **F8**, чтобы вернуться в Edit. В этом проекте **F5** запускает Mole.
 
+**В этой рабочей версии** откройте «Редактировать» и выберите инструмент слева. Стрелка раскрывает родственные команды. Верхние кнопки меняют вид, а инструмент и выделение остаются прежними. Таймлайн открывается отдельно внизу. Над холстом проверьте, куда попадёт правка. Для Warp или сетки выберите весь слой в дереве. [Как пройти путь от линии до ключа](docs/workspace-checks.md) · [Карта команд](docs/workspace-commands.md)
+
 В [Willow](docs/live-ink.md) можно менять ширину и прозрачность линии, настраивать маски и швы, двигать ветви параметром Wind. [Весь контур](docs/temperature-b2.md) задаёт общую температуру с сохранением локальной раскраски. В [Wave](docs/q09-wave.md) два экземпляра одного рисунка позволяют сравнить анимацию с исходной позой.
 
 
@@ -130,6 +134,6 @@ Use **Save Scene As…** before editing a sample. The Tie stripe can fall back t
 
 [Contributing and local checks](CONTRIBUTING.md) · [Architecture and state ownership](docs/architecture.md) · [Good first issues and help wanted](docs/contributor-tasks.md) · [Layout](docs/structure.md)
 
-Use Godot 4.7.2 and Python 3.10+ for development. Start with `python -B tools/check_layout.py`. For a window-input regression try `WindowGestures`. For a scene that is drawn, rigged, saved, reopened and run twice, try `WindowArtistRuntime`. [The contributor guide](CONTRIBUTING.md#run-godot-checks) shows the exact commands.
+Use Godot 4.7.2 and Python 3.10+ for development. Start with `python -B tools/check_layout.py`. For a window-input regression try `WindowGestures`. To test the left palette through save and F6, use `--gpu --filter "^PlayWorkspace$"`. For a scene that is drawn, rigged, saved, reopened and run twice, try `WindowArtistRuntime`. [The contributor guide](CONTRIBUTING.md#run-godot-checks) shows the exact commands.
 
 [Development branch](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/tree/development/edit) · [Edit preview](docs/edit-preview.md) · [Preview 07 archive](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/tree/1b83fcb483afb5ff7d70c56e309f04d1245de007)

@@ -6,12 +6,19 @@ A Godot scene is the document. The same saved Figure can be edited in **Edit**, 
 
 | To change… | Start here | Check the result here |
 | --- | --- | --- |
+| A tool group, preset or quick setting | [Palette](../addons/atelier/editor/tool_palette.gd) → [Tool actions](../addons/atelier/editor/tool_actions.gd) or [Toolbar](../addons/atelier/editor/workspace_toolbar.gd) | `Edit19Layout`, `Edit20Palette`, `WorkspaceActions` |
 | Who receives a press or a shortcut | [Edit canvas](../addons/atelier/editor/edit_canvas.gd) → [Edit screen](../addons/atelier/editor/edit_screen.gd) | `WindowGestures`, `CanvasNavigation`, `Native2DIsolation` |
 | Which drawing or anchor moves | [Selection](../addons/atelier/editor/selection.gd) → [Layers](../addons/atelier/editor/artist_layers.gd) or [Nodes](../addons/atelier/editor/nodes.gd) | `LayerStack`, `WindowGestures`, `Edit11Curves` |
 | A slider, a pose key or a motor | [Parameters dock](../addons/atelier/editor/design.gd), [Keys](../addons/atelier/editor/keys.gd), [Group keys](../addons/atelier/editor/group_keys.gd), [Motors](../addons/atelier/editor/motors.gd) | `WindowManual`, `WindowBone`, `WindowShared`, `ParameterRangesRuntime`, `PoseCorrectionRuntime`, `Edit16Runtime` |
 | A bend, seam or painted cut | [Layer](../addons/atelier/runtime/layer.gd) → [Art](../addons/atelier/runtime/art.gd) → [Effects](../addons/atelier/runtime/effects.gd) | `WindowArtistRuntime`, `ButlerPoseEffects`, `SeamSurfaceRuntime` |
 | Visible width, caps or fill | [Line style](../addons/atelier/editor/line_style.gd) → [Stroke](../addons/atelier/runtime/variable_stroke.gd) → [Screen renderer](../addons/atelier/runtime/screen_renderer.gd) | `C02`, `LineStyle`, `LineGPU`, `QualityGPU` |
 | An instance in a game | [Actor](../addons/atelier/runtime/actor.gd) → [Controller](../addons/atelier/runtime/motion/controller.gd) → `Art.drive` | `Q09Actors`, `GameRuntime`, `PlayWillow`, `PlayWave` |
+
+## From a tool button to an operation
+
+The [command map](workspace-commands.md) lists the available targets and shortcuts. An arrow in [ToolPalette](../addons/atelier/editor/tool_palette.gd) builds its menu from the same command objects as the buttons. The face shows the active tool when it belongs to that group, otherwise the most recent explicit choice. `EditScreen.show_category` only changes visual emphasis and scroll position. `ToolActions.active_id` reads the current owner, including a sub-tool such as stitch picking or width editing.
+
+`EditScreen.invoke` checks the current conditions before forwarding to `choose` or an existing action. `Workspace.path_scope_reason` guards whole-layer operations before draft cancellation and again inside `Workspace.run`. [WorkspaceToolbar](../addons/atelier/editor/workspace_toolbar.gd) moves the original controls into Edit and returns each to its saved parent and index on exit. [WorkspaceHistory](../addons/atelier/editor/workspace_history.gd) uses the native Scene commands so the editor can keep track of the saved version. If Godot changes the menu or shortcut identities, the corresponding toolbar buttons stay disabled. Verify the shortcuts and buttons in both languages.
 
 ## Follow one drag
 
@@ -35,7 +42,7 @@ For a line, [LineDrag](../addons/atelier/editor/line_drag.gd) keeps the draft ap
 | Lifetime | Owner and invariant |
 | --- | --- |
 | Saved in the scene or a resource | `Layer.driver`, `skin_data`, `Art.document`, parameters, masks, seams and motion definitions. [Shape](../addons/atelier/runtime/shape.gd) stores a `Curve2D`, matrix, paint, `svg_id` and `point_ids`. Names can change without rewriting these IDs. Preserve old ink without a version, missing optional keys and older channel paths. |
-| During editing | Godot owns the selected nodes. Selection derives actionable roots. Layers mirrors those nodes. Nodes owns the current contour and point selection. The canvas owns navigation. The active tool owns the reversible draft. `ToolAvailability` is recalculated for each refresh. |
+| During editing | Godot owns the selected nodes. Selection derives actionable roots and resolves `selected_paths()` by drawing and stable ID. A missing path keeps its intent until explicitly cleared. Layers mirrors the selection. Nodes owns point selection within its active contour. The canvas owns navigation. The active tool owns the reversible draft. `ToolAvailability` is recalculated for each refresh. |
 | During playback | Each Figure has its own controller, local clocks, bindings and motor bank. Each Art owns its transient `driven` values, solver state and overlay. Resource references may be shared. Keep instance-specific poses off shared resources. |
 | During a draw | Material marks follow the original segment and arc position through splits. Temporary vertices and hit overlays can be rebuilt. A change to a preview, camera or cache must never rewrite the saved curve. |
 
