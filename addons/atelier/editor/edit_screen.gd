@@ -1139,6 +1139,7 @@ func gesture_active():
 	return not host.line_style.drag.is_empty() or not strip.drag.is_empty() or (motion_visible() and (host.clips.pad.drag!="" or not host.clips.lane.drag.is_empty())) or not host.group_keys.drag.is_empty() or host.group_keys.scrubbing or host.keys.moving>=0 or host.keys.scrub or not host.workspace.desk.pairs.drag.is_empty() or not host.workspace.desk.shared_drag.is_empty() or not host.surface.drag.is_empty() or host.influences.scrub or host.influences.dragging or not host.influences.heat.drag.is_empty() or not host.patch_tool.drag.is_empty() or host.joins.pick.button_pressed or host.joins.edge_pick.button_pressed or host.joins.branch_pick.button_pressed or (is_instance_valid(host.joins.art) and not host.joins.art.branch_preview.is_empty()) or host.surface.pick_decal.button_pressed or is_instance_valid(host.influences.soft.held_art) or host.warp_tool.index>=0 or host.warp_tool.handles.boxing or host.weights.cage_pose.active() or host.weights.cage_pose.handles.boxing or host.weights.exact.start!=null or host.weights.points.drag>=0 or not host.weights.before.is_empty() or host.pen.draft!=null or host.workspace.layers.primitive_drag or not host.nodes.links.pending.is_empty() or host.rig.moving!=null or host.rig.anchor!=null or host.nodes.drag!=null or host.picking.dragging_frame or not host.picking.pending_frame.is_empty() or not host.picking.trace.is_empty()
 
 func cancel_gestures(reset_pose=false,keep_motion=false):
+	canvas.reset_pointer()
 	color_tools.clear(self)
 	reference.cancel_sample()
 	if not is_instance_valid(host):return
@@ -1480,6 +1481,11 @@ func refresh():
 	updating=false
 	canvas.queue_redraw()
 
+func _sync_rig_coordinates(rig):
+	rig_x.set_value_no_signal(rig.coordinate_x.value)
+	rig_y.set_value_no_signal(rig.coordinate_y.value)
+	rig_angle.set_value_no_signal(rig.angle.value)
+
 func refresh_rig(rig,rigged):
 	var enabled=mode in RIG_MODES and rigged
 	rig_tools.visible=enabled
@@ -1515,9 +1521,7 @@ func refresh_rig(rig,rigged):
 		rig_layers.add_item(rig.layer.get_item_text(i))
 		rig_layers.set_item_tooltip(i,rig.layer.get_item_tooltip(i))
 	if rig.layer.selected>=0 and rig.layer.selected<rig_layers.item_count:rig_layers.select(rig.layer.selected)
-	rig_x.set_value_no_signal(rig.coordinate_x.value)
-	rig_y.set_value_no_signal(rig.coordinate_y.value)
-	rig_angle.set_value_no_signal(rig.angle.value)
+	_sync_rig_coordinates(rig)
 	var numeric_allowed=not locked and not rig.numeric_apply.disabled
 	rig_bones.disabled=not numeric_allowed
 	rig_x.editable=numeric_allowed
@@ -1541,6 +1545,7 @@ func preview_blocked_for_magnet():
 
 func route(e):
 	if not active or not is_instance_valid(current_scene):return false
+	if strip.input(e):return true
 	if host.workspace.desk.pin_layout.moving!="" and e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE:
 		host.workspace.desk.pin_layout.cancel()
 		return true
@@ -1647,8 +1652,12 @@ func route(e):
 			refresh()
 			return true
 		if host.rig.input(e):
-			if host.rig.moving!=null:host.rig.refresh_numeric()
-			refresh()
+			if e is InputEventMouseMotion:
+				if host.rig.moving != null:
+					host.rig.refresh_numeric_values()
+					_sync_rig_coordinates(host.rig)
+			else:
+				refresh()
 			return true
 		return false
 	if mode=="nodes" and host.nodes.toggle.button_pressed:

@@ -198,10 +198,15 @@ func refresh_numeric():
 	numeric_apply.tooltip_text=L10n.t("Записать координаты конца / длину в rest (Undo)") if mode.selected==JOINT else L10n.t("Записать поворот относительно rest (Undo)")
 	if enabled:
 		bone_choice.select(found.find(numeric_bone))
-		var p=end(numeric_bone)
-		coordinate_x.set_value_no_signal(p.x)
-		coordinate_y.set_value_no_signal(p.y)
-		angle.set_value_no_signal(rad_to_deg(angle_difference(numeric_bone.rest.get_rotation(),numeric_bone.rotation)))
+		refresh_numeric_values()
+
+func refresh_numeric_values():
+	if not is_instance_valid(numeric_bone):
+		return
+	var point: Vector2 = end(numeric_bone)
+	coordinate_x.set_value_no_signal(point.x)
+	coordinate_y.set_value_no_signal(point.y)
+	angle.set_value_no_signal(rad_to_deg(angle_difference(numeric_bone.rest.get_rotation(), numeric_bone.rotation)))
 
 func apply_numeric():
 	if host.group_keys.active:return
@@ -660,6 +665,14 @@ func cancel(reset_pose=true):
 	anchor=null
 	if reset_pose:reset_preview()
 
+func _move_to_cursor():
+	if mode.selected == JOINT:
+		joint(cursor)
+	elif mode.selected == POSE:
+		var pos: Vector2 = moving.get_parent().to_local(root.to_global(cursor))
+		moving.rotation = old_angle + angle_difference(press_angle, (pos - moving.position).angle())
+		solve()
+
 func input(e):
 	if e is InputEventMouse and not host.effect_context.overlay_visible():return false
 	if host.group_keys.active or not is_instance_valid(root) or not root.is_inside_tree() or absf(canvas().determinant())<0.000001:return false
@@ -674,15 +687,12 @@ func input(e):
 		if e.keycode==KEY_Z and e.ctrl_pressed:cancel()
 		return false
 	if not e is InputEventMouse or not is_instance_valid(skeleton()):return false
+	var previous_cursor := cursor
 	cursor=canvas().affine_inverse()*e.position
 	if mode.selected in [CHAIN,JOINT] and not e.alt_pressed:cursor=snap_marker(cursor)
 	if e is InputEventMouseMotion:
-		if moving!=null:
-			if mode.selected==JOINT:joint(cursor)
-			if mode.selected==POSE:
-				var pos:Vector2=moving.get_parent().to_local(root.to_global(cursor))
-				moving.rotation=old_angle+angle_difference(press_angle,(pos-moving.position).angle())
-				solve()
+		if moving != null:
+			_move_to_cursor()
 		return moving!=null or anchor!=null
 	if not e is InputEventMouseButton:return false
 	if e.button_index==MOUSE_BUTTON_RIGHT and e.pressed:
@@ -715,7 +725,11 @@ func input(e):
 	elif mode.selected==CHAIN and chain==null and anchor!=null:
 		if anchor.distance_to(cursor)<3:anchor=null
 		else:add_link(anchor,cursor)
-	elif moving!=null:
+	elif moving != null:
+		# A fast drag can deliver its only new position on button-up.
+		# A stationary click near a joint must not move that joint.
+		if cursor != previous_cursor:
+			_move_to_cursor()
 		if mode.selected==POSE:
 			if not edit_preview_mode():host.change(moving,"rotation",old_angle,moving.rotation,L10n.t("Повернуть кость"))
 		else:

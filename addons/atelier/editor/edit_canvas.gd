@@ -17,11 +17,13 @@ var screen
 var scene:Node
 var zoom=1.0
 var offset=Vector2.ZERO
-var panning=false
-var pan_button=0
+var pan_button: MouseButton = MOUSE_BUTTON_NONE
+var panning: bool:
+	get: return pan_button != MOUSE_BUTTON_NONE
 var space_down=false
 var last_pointer=Vector2.ZERO
-var held=false
+# Only a tool press latches the view. Hand-tool pans do not own a tool gesture.
+var held := false
 var press_camera=Transform2D.IDENTITY
 var routing=false
 var paper=Color.WHITE
@@ -472,13 +474,21 @@ func draw_fill_issue(issue):
 	draw_rect(Rect2(pos,extent).grow(6*u),Color(Giz.INK,0.94))
 	draw_multiline_string(font,pos+Vector2(0,font.get_ascent(px)),issue.message,HORIZONTAL_ALIGNMENT_LEFT,width,px,-1,Giz.ACTIVE)
 
+func reset_pointer():
+	held = false
+	space_down = false
+	pan_button = MOUSE_BUTTON_NONE
+	_update_cursor()
+
 func cancel_interaction():
-	held=false
-	space_down=false
-	panning=false
-	pan_button=0
-	mouse_default_cursor_shape=CURSOR_ARROW
-	if is_instance_valid(host) and is_instance_valid(screen) and screen.active:screen.cancel_gestures()
+	if is_instance_valid(host) and is_instance_valid(screen) and screen.active:
+		screen.cancel_gestures()
+	else:
+		reset_pointer()
+
+func _notification(what: int):
+	if what == NOTIFICATION_WM_WINDOW_FOCUS_OUT and (held or panning or space_down):
+		cancel_interaction()
 
 # FileSystem and OS drops share the same transaction. Keep existing library
 # payloads for linked scenes and saved templates.
@@ -495,106 +505,153 @@ func _drop_data(pos,data):
 		screen.refresh()
 		queue_redraw()
 
-func hand(on):
-	space_down=on
+# Space can suspend an active drag. It must not synthesize a fresh tool press
+# or replace the camera in which the current tool captured its inverse.
+func hand(on: bool):
+	space_down = on
 	if held and on and not panning:
-		panning=true
-		pan_button=0 # Space suspended an already active left-button gesture.
-		last_pan=last_pointer
-	elif not on and pan_button==0:panning=false
-	mouse_default_cursor_shape=CURSOR_DRAG if space_down or panning else CURSOR_ARROW
+		_start_pan(MOUSE_BUTTON_LEFT, last_pointer)
+	elif held and not on and pan_button == MOUSE_BUTTON_LEFT:
+		pan_button = MOUSE_BUTTON_NONE
+	_update_cursor()
+
+func _update_cursor():
+	var hand_selected := is_instance_valid(screen) and is_instance_valid(screen.hand_tool) and bool(screen.hand_tool.button_pressed)
+	mouse_default_cursor_shape = CURSOR_DRAG if space_down or panning or hand_selected else CURSOR_ARROW
+
+func _space_input(event: InputEventKey, on_canvas: bool) -> bool:
+	if event.keycode != KEY_SPACE:
+		return false
+	if event.pressed:
+		if event.is_command_or_control_pressed() or event.alt_pressed or not on_canvas:
+			return false
+		var focus := get_viewport().gui_get_focus_owner()
+		if focus is LineEdit or focus is TextEdit:
+			return false
+	elif not space_down:
+		return false
+	hand(event.pressed)
+	return true
 
 func _input(event):
-	if not screen or not screen.active or not is_visible_in_tree():return
-	if event is InputEventKey and event.keycode==KEY_SPACE and not event.is_command_or_control_pressed():
-		if event.pressed and (get_viewport().gui_get_focus_owner() is LineEdit or get_viewport().gui_get_focus_owner() is TextEdit or not Rect2(Vector2.ZERO,size).has_point(get_local_mouse_position())):return
-		hand(event.pressed)
-		if space_down:get_viewport().set_input_as_handled()
-
-func _gui_input(event):
-	if not screen.active:return
-	if event is InputEventMouse:last_pointer=event.position
-	if event is InputEventKey and event.keycode==KEY_SPACE:
-		hand(event.pressed)
-		accept_event()
+	if not screen or not screen.active or not is_visible_in_tree() or not event is InputEventKey:
 		return
-	if event is InputEventKey and event.pressed and event.keycode==KEY_ESCAPE:
+	# Mouse capture may extend outside the canvas. A text field always keeps
+	# its own Space, even when the pointer happens to be over the drawing.
+	if _space_input(event, held or panning or get_viewport().gui_get_hovered_control() == self):
+		get_viewport().set_input_as_handled()
+
+func _navigation_key(event: InputEventKey) -> bool:
+	if _space_input(event, true):
+		return true
+	if not event.pressed or event.echo:
+		return false
+	if event.keycode == KEY_ESCAPE:
+		var pan_only := panning and not held
+		reset_pointer()
 		if screen.hand_tool.button_pressed:
 			screen.hand_tool.set_pressed_no_signal(false)
-			panning=false
 			screen.toggle_hand()
-			accept_event()
-			return
-		held=false
-		panning=false
-		mouse_default_cursor_shape=CURSOR_ARROW
-	if event is InputEventMouseButton:
-		if event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
-			if event.pressed:zoom_at(event.position,1.15 if event.button_index==MOUSE_BUTTON_WHEEL_UP else 1.0/1.15)
-			accept_event()
-			return
-		if event.pressed and not held and not drawable_rect().has_point(event.position) and event.button_index!=MOUSE_BUTTON_MIDDLE and not (event.button_index==MOUSE_BUTTON_LEFT and (space_down or screen.hand_tool.button_pressed)):
-			# Ruler clicks must not create points, paint weights or start a brush.
-			accept_event()
-			return
-		if event.pressed:grab_focus()
-		if not event.pressed and panning and pan_button==0 and event.button_index==MOUSE_BUTTON_LEFT:
-			offset+=event.position-last_pan
-			panning=false
-		if event.pressed and (event.button_index==MOUSE_BUTTON_MIDDLE or (event.button_index==MOUSE_BUTTON_LEFT and (space_down or screen.hand_tool.button_pressed))):
-			panning=true
-			pan_button=event.button_index
-			last_pan=event.position
-			mouse_default_cursor_shape=CURSOR_DRAG
-			accept_event()
-			return
-		if not event.pressed and panning and event.button_index==pan_button:
-			offset+=event.position-last_pan
-			panning=false
-			mouse_default_cursor_shape=CURSOR_DRAG if space_down or screen.hand_tool.button_pressed else CURSOR_ARROW
-			queue_redraw()
-			accept_event()
-			return
-		if event.button_index==MOUSE_BUTTON_LEFT and event.pressed:
-			held=true
-			press_camera=camera()
-	if event is InputEventMouseMotion and panning:
-		var mask=MOUSE_BUTTON_MASK_MIDDLE if pan_button==MOUSE_BUTTON_MIDDLE else MOUSE_BUTTON_MASK_LEFT
-		if event.button_mask&mask:
-			offset+=event.position-last_pan
-			last_pan=event.position
-			queue_redraw()
-			accept_event()
-			return
-		panning=false
-		mouse_default_cursor_shape=CURSOR_ARROW
-	if event is InputEventMouseMotion and not held and not drawable_rect().has_point(event.position):
+			return true
+		return pan_only
+	if event.keycode != KEY_F or event.is_command_or_control_pressed() or event.alt_pressed:
+		return false
+	if not screen.gesture_active():
+		if event.shift_pressed:
+			screen.add_file.fit_selection()
+		else:
+			fit()
+	return true
+
+func _start_pan(button: MouseButton, at: Vector2):
+	pan_button = button
+	last_pan = at
+	_update_cursor()
+
+func _pan_to(at: Vector2):
+	offset += at - last_pan
+	last_pan = at
+	queue_redraw()
+
+func _navigation_button(event: InputEventMouseButton) -> bool:
+	var button := event.button_index
+	if button in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+		if event.pressed:
+			zoom_at(event.position, 1.15 if button == MOUSE_BUTTON_WHEEL_UP else 1.0 / 1.15)
+		return true
+
+	if event.pressed:
+		var pan: bool = button == MOUSE_BUTTON_MIDDLE or (button == MOUSE_BUTTON_LEFT and (space_down or screen.hand_tool.button_pressed))
+		if not held and not pan and not drawable_rect().has_point(event.position):
+			return true # Rulers cannot create points or paint weights.
+		grab_focus()
+		if pan:
+			_start_pan(button, event.position)
+			return true
+		if button == MOUSE_BUTTON_LEFT:
+			if panning:
+				return true
+			held = true
+			press_camera = camera()
+		return false
+
+	if panning and (button == pan_button or (button == MOUSE_BUTTON_LEFT and held)):
+		_pan_to(event.position)
+		if button == pan_button:
+			pan_button = MOUSE_BUTTON_LEFT if button == MOUSE_BUTTON_MIDDLE and space_down and held else MOUSE_BUTTON_NONE
+		_update_cursor()
+		# A suspended gesture still owns its release, in press coordinates.
+		return not (button == MOUSE_BUTTON_LEFT and held)
+	return button == MOUSE_BUTTON_LEFT and not held
+
+func _navigation_motion(event: InputEventMouseMotion) -> bool:
+	if panning:
+		var mask := MOUSE_BUTTON_MASK_MIDDLE if pan_button == MOUSE_BUTTON_MIDDLE else MOUSE_BUTTON_MASK_LEFT
+		if event.button_mask & mask:
+			_pan_to(event.position)
+			return true
+		pan_button = MOUSE_BUTTON_NONE
+		_update_cursor()
+	if not held and not drawable_rect().has_point(event.position):
 		host.nodes.clear_hover()
 		host.snap.clear()
 		queue_redraw()
+		return true
+	return false
+
+func _stationary_interruption(event: InputEventMouseMotion) -> bool:
+	# Windows may inject a zero-delta motion with no buttons from a second
+	# device. Never move a held handle to that pointer. A real lost release
+	# still reaches the tool when the global button is up.
+	return (held and event.button_mask == 0 and event.relative == Vector2.ZERO
+		and event.screen_relative == Vector2.ZERO and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT))
+
+func _gui_input(event: InputEvent):
+	if not screen.active:
 		return
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_F and not event.is_command_or_control_pressed():
-		if not screen.gesture_active():
-			if event.shift_pressed:screen.add_file.fit_selection()
-			else:fit()
+	if event is InputEventMouseMotion and _stationary_interruption(event):
 		accept_event()
 		return
-	var input_event=event
+	if event is InputEventMouse:
+		last_pointer = event.position
+	if (event is InputEventKey and _navigation_key(event)
+			or event is InputEventMouseButton and _navigation_button(event)
+			or event is InputEventMouseMotion and _navigation_motion(event)):
+		accept_event()
+		return
+
+	var input := event
 	if held and event is InputEventMouse and not press_camera.is_equal_approx(camera()):
-		input_event=event.xformed_by(press_camera*camera().affine_inverse())
-		routing=true
-	# Some tools commit the last motion sample on release. Supply the
-	# final world coordinate if navigation changed the original view.
-	if routing and event is InputEventMouseButton and not event.pressed and event.button_index==MOUSE_BUTTON_LEFT and (host.rig.moving!=null or host.warp_tool.index>=0):
-		var final_motion=InputEventMouseMotion.new()
-		final_motion.position=input_event.position
-		final_motion.button_mask=MOUSE_BUTTON_MASK_LEFT
-		final_motion.shift_pressed=event.shift_pressed
-		screen.route(final_motion)
-	redraw_trace_only=false
-	var consumed=screen.strip.input(input_event) or screen.route(input_event)
-	routing=false
-	if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT and not event.pressed:held=false
-	if event is InputEventMouseMotion and not event.button_mask&MOUSE_BUTTON_MASK_LEFT:held=false
-	if consumed:accept_event()
-	if not redraw_trace_only:queue_redraw()
+		input = event.xformed_by(press_camera * camera().affine_inverse())
+		routing = true
+	redraw_trace_only = false
+	var consumed: bool = screen.route(input)
+	routing = false
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
+		held = false
+	elif event is InputEventMouseMotion and not event.button_mask & MOUSE_BUTTON_MASK_LEFT:
+		held = false
+	if consumed:
+		accept_event()
+	if not redraw_trace_only:
+		queue_redraw()

@@ -27,10 +27,11 @@ static func motion(start: Vector2, at: Vector2, mask := MOUSE_BUTTON_MASK_LEFT):
 	event.button_mask = mask
 	Input.parse_input_event(event)
 
-static func key(code: Key, ctrl := false, shift := false):
+static func key(code: Key, ctrl := false, shift := false, alt := false):
 	for down in [true, false]:
 		var event := InputEventKey.new()
 		event.keycode = code
+		event.alt_pressed = alt
 		event.ctrl_pressed = ctrl
 		event.shift_pressed = shift
 		event.pressed = down
@@ -134,4 +135,66 @@ static func check(host):
 	assert(history.get_current_action() == action and history.get_version() == version and history.has_redo())
 	assert(not canvas.held and host.nodes.drag == null and snapshot(art) == original)
 	print("PASS Window Escape restores every point and handle, preserves the redo branch and adds no undo step")
+
+	at = drag_with_zoom(host)
+	var stray := InputEventMouseMotion.new()
+	stray.position = at + Vector2(280, 100)
+	stray.global_position = stray.position
+	stray.device = 32
+	var pointer = canvas.last_pointer
+	tree.root.push_input(stray, true)
+	assert(canvas.held and host.nodes.drag != null and canvas.last_pointer == pointer)
+	assert(Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT))
+	key(KEY_Z, true)
+	assert(not canvas.held and host.nodes.drag == null and snapshot(art) == original)
+	button(at, false)
+	assert(history.get_version() == version and history.has_redo())
+	print("PASS stationary motion from another device leaves the drag intact and Ctrl+Z cancels only the preview")
+
+	at = drag_with_zoom(host)
+	key(KEY_V, false, false, true)
+	assert(screen.mode == "pick" and host.chosen == art)
+	assert(not canvas.held and host.nodes.drag == null and snapshot(art) == original)
+	button(at, false)
+	await Buttons.click_button(tree, screen.modes.nodes, screen.palette_scroll)
+	at = drag_with_zoom(host)
+	canvas.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+	assert(not canvas.held and host.nodes.drag == null and snapshot(art) == original)
+	button(at, false)
+	assert(history.get_version() == version)
+	print("PASS tool change and window focus loss release capture and restore exact geometry")
+
+	var modified := InputEventKey.new()
+	modified.keycode = KEY_SPACE
+	modified.ctrl_pressed = true
+	modified.pressed = true
+	tree.root.push_input(modified, true)
+	assert(not canvas.space_down and not canvas.panning)
+	modified.pressed = false
+	tree.root.push_input(modified, true)
+	print("PASS modified Space cannot start free pan")
+
+	await Buttons.click_button(tree, screen.category_buttons.rig)
+	await Buttons.click_button(tree, screen.modes.chain, screen.family_scroll)
+	var start = canvas.global_position + Vector2(240, 430)
+	button(start, true)
+	button(start + Vector2(120, 20), false)
+	key(KEY_ENTER)
+	await Buttons.click_button(tree, screen.modes.joint, screen.family_scroll)
+	var bone = host.rig.bones()[0]
+	var endpoint = canvas.global_position + host.rig.canvas() * host.rig.end(bone)
+	var release = endpoint + Vector2(42, -30)
+	action = history.get_current_action()
+	button(endpoint + Vector2(2, 1), true)
+	button(endpoint + Vector2(2, 1), false)
+	assert(history.get_current_action() == action)
+	button(endpoint, true)
+	assert(host.rig.moving == bone)
+	button(release, false)
+	assert((canvas.global_position + host.rig.canvas() * host.rig.end(bone)).distance_to(release) < 0.1)
+	assert(history.get_current_action() == action + 1 and not canvas.held)
+	key(KEY_Z, true)
+	await Buttons.frames(tree, 4)
+	assert((canvas.global_position + host.rig.canvas() * host.rig.end(bone)).distance_to(endpoint) < 0.1)
+	print("PASS joint ignores a stationary click and records a fast drag with only press and release")
 	tree.quit()
