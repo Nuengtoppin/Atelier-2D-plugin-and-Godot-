@@ -875,11 +875,16 @@ func _forward_canvas_gui_input(event: InputEvent) -> bool:
 	update_overlays()
 	return true
 
+func _show_geometry(value: Dictionary):
+	if host.edit_screen.active:
+		art.preview_geometry(value)
+	else:
+		art.document = value
+
 func preview(pos: Vector2,detach_handle=false):
 	if drag.part==Part.SEGMENT:
 		drag.bend(pos,active)
-		if drag.changed:art.document=drag.preview
-		else:art.document=drag.original
+		_show_geometry(drag.preview if drag.changed else drag.original)
 		update_overlays()
 		return
 	if drag.part==Part.ANCHOR:
@@ -899,7 +904,7 @@ func preview(pos: Vector2,detach_handle=false):
 			Topology.Contour.set_mode(drag.preview.shapes[active],drag.point%Topology.Contour.count(drag.preview.shapes[active]),0)
 			tangents.select(0)
 		drag.move(pos)
-	art.document = drag.preview
+	_show_geometry(drag.preview)
 	var p: Vector2 = drag.inverse*(pos+drag.offset)
 	info.text = "№%d    X %.2f   Y %.2f" % [drag.point+1,p.x,p.y]
 	update_overlays()

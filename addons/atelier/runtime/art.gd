@@ -788,19 +788,34 @@ func _paint_changed():
 	motion_version+=1
 	queue_redraw()
 
-@export_storage var document: Dictionary = {}:
+# A held node gesture is painted by the caller's own canvas. Keep one
+# document for pose, masks, hit tests and serialization. Only defer the
+# invisible native redraw until the ordinary commit or cancel assignment.
+var _document: Dictionary = {}
+@export_storage var document: Dictionary:
+	get:
+		return _document
 	set(value):
-		var had_paint=fill_gradient!=null or stroke_gradient!=null
-		_watch_paint(document,false)
-		for s in value.get("shapes",[]):
-			if s is Shape:s.ensure_ids()
-		document = value
-		_watch_paint(document,true)
-		if had_paint or fill_gradient or stroke_gradient:notify_property_list_changed()
-		bodies.clear()
-		motion_version+=1
-		textures.clear()
-		animated_strokes.clear()
+		_replace_document(value, true)
+
+func preview_geometry(value: Dictionary):
+	_replace_document(value, not Engine.is_editor_hint())
+
+func _replace_document(value: Dictionary, redraw_native: bool):
+	var had_paint := fill_gradient != null or stroke_gradient != null
+	_watch_paint(_document, false)
+	for shape in value.get("shapes", []):
+		if shape is Shape:
+			shape.ensure_ids()
+	_document = value
+	_watch_paint(_document, true)
+	if had_paint or fill_gradient or stroke_gradient:
+		notify_property_list_changed()
+	bodies.clear()
+	motion_version += 1
+	textures.clear()
+	animated_strokes.clear()
+	if redraw_native:
 		queue_redraw()
 
 # The selection overlay consumes the exact fill/stroke geometry emitted by

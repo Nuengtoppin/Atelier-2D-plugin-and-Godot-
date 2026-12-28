@@ -308,6 +308,15 @@ func observe(items):
 func source_drawn():
 	if screen.active:queue_redraw()
 
+func _view_stamp(items: Array) -> Array:
+	var stamp := [camera_outline()] if guides.camera else []
+	for art in items:
+		stamp.append([
+			art.get_instance_id(), art.motion_version, art.global_transform,
+			tint_for(art), art.preview_layer, art.smoothing_enabled()
+		])
+	return stamp
+
 # The editor may not render the native canvas while this tab is active.
 # Independently notice real document/pose revisions and transforms, without
 # repeatedly tessellating a static unchanged scene.
@@ -321,8 +330,7 @@ func _process(delta):
 	poll=0.0
 	host.workspace.desk.refresh_pins()
 	var items=visible_art()
-	var stamp=[camera_outline()] if guides.camera else []
-	for a in items:stamp.append([a.get_instance_id(),a.motion_version,a.global_transform,tint_for(a),a.preview_layer,a.smoothing_enabled()])
+	var stamp := _view_stamp(items)
 	if stamp!=last_stamp:
 		last_stamp=stamp
 		if screen.mode=="nodes" and not host.nodes.drag:
@@ -386,13 +394,18 @@ func _draw():
 	if not screen.active:return
 	rendered_ids=[]
 	var has_reference=screen.reference.paint(self)
-	for a in visible_art():
+	var items = visible_art()
+	for a in items:
 		var sink=Sink.new(self,camera()*a.global_transform,tint_for(a),a.smoothing_enabled())
 		var preview=screen.mode=="joins" and a==host.joins.art and host.joins.preview_ready()
 		if preview:a.seam_preview=host.joins.draft()
 		a.render_to(sink,true)
 		if preview:a.seam_preview={}
 		rendered_ids.append(a.get_instance_id())
+	# A held node preview can be painted before the next scene poll. Record
+	# exactly that view so the poll still catches later external changes.
+	if held and screen.mode == "nodes" and host.nodes.drag != null:
+		last_stamp = _view_stamp(items)
 	draw_set_transform_matrix(Transform2D.IDENTITY)
 	draw_guides(contrast)
 	draw_pass+=1
