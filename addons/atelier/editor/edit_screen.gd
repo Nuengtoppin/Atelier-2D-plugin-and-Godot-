@@ -28,6 +28,7 @@ var fill_button:Button
 var undo_button:Button
 var redo_button:Button
 var scene_history = preload("workspace_history.gd").new()
+var main_tab = preload("edit_tab.gd").new()
 var current_scene:Node
 var updating=false
 var locked=false
@@ -142,6 +143,7 @@ func setup(plugin: EditorPlugin):
 	size_flags_vertical=Control.SIZE_EXPAND_FILL
 	clip_contents=true
 	name="AtelierEdit"
+	main_tab.attach.call_deferred(self)
 	add_child(layout)
 	layout.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	layout.add_theme_constant_override("separation",3)

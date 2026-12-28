@@ -24,6 +24,8 @@ The [palette](../addons/atelier/editor/tool_palette.gd) owns one `Command` per I
 
 **Control lifetime.** [WorkspaceToolbar](../addons/atelier/editor/workspace_toolbar.gd) borrows real controls for the top row, More, the exit area and the footer. It restores parent and index in reverse order when Edit closes. Right-side Inspector and Parameters remain Godot docks. The existing lower panel holds the active detailed editor, including the expanded Timeline. The standalone command strip and the Influences tabs stay hidden there while Edit owns the controls.
 
+**Narrow windows.** Godot 4.7 uses the translated screen title to size the entire editor. [EditTab](../addons/atelier/editor/edit_tab.gd) checks the identity of Atelier’s own stock button. If its full caption would push the right dock offscreen, it keeps the icon visible and moves the caption into a tooltip. The button text must remain `Edit` because Godot looks up that text when switching screens by name. Widening the window or unloading Edit restores the original appearance. Unknown title bar layouts and customized buttons are left alone. Native 2D still has its own minimum width. The test in [Edit19](../tests/godot/edit19_layout_check.gd) checks the edge of the dock area as well as the drawing canvas.
+
 **History.** [WorkspaceHistory](../addons/atelier/editor/workspace_history.gd) offers cancellation before native scene history. Godot 4.7 handles committed Undo and Redo through the discovered Scene menu shortcuts. If unavailable, the matching toolbar button stays disabled. A held key or preview keeps its own explicit exit. Test both a real Ctrl+Z and a toolbar click.
 
 ### Choosing a target

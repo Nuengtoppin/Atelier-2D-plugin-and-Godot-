@@ -20,6 +20,48 @@ static func assert_fitted(w,window):
 			assert(child.size.y<80,"Toolbar extends vertically instead of scrolling")
 	print("LAYOUT window ",window," screen ",w.size," canvas ",c.size)
 
+static func check_window_sizes(tree, w, split, undo):
+	var version = undo.get_version()
+	# A fitting Edit canvas alone can still leave the right dock offscreen.
+	tree.root.size = Vector2i(1920, 1080)
+	await frames(tree, 15)
+	var tab: Button = w.main_tab.button
+	var tabs = EditorInterface.get_base_control().find_child("EditorMainScreenButtons", true, false)
+	if tabs and tabs.get_parent().get_class() == "EditorTitleBar" and tabs.has_node("Edit"):
+		assert(tab == tabs.get_node("Edit"), "Expected the stock Atelier tab")
+	var caption_width := tab.get_combined_minimum_size().x if tab else 0.0
+	for d in [Vector2i(1920, 1080), Vector2i(1366, 768), Vector2i(1280, 720), Vector2i(1024, 600)]:
+		tree.root.size = d
+		await frames(tree, 40)
+		assert(tree.root.size == d)
+		assert_fitted(w, d)
+		if tab:
+			assert(split.get_global_rect().end.x <= d.x, str([d, split.get_global_rect()]))
+			assert(tab.text == "Edit" and tab.button_pressed and tab.icon)
+			assert(not tab.clip_text or not tab.tooltip_text.is_empty())
+	print("PASS Edit19 fits 1920x1080, 1366x768, 1280x720 and 1024x600 with bounded dock minima")
+	if tab:
+		EditorInterface.set_main_screen_editor("2D")
+		await frames(tree, 15)
+		assert(not tab.button_pressed and not w.active)
+		await Buttons.click_button(tree, tab)
+		assert(tab.button_pressed and w.active)
+		EditorInterface.set_main_screen_editor("2D")
+		await frames(tree, 15)
+		EditorInterface.set_main_screen_editor("Edit")
+		await frames(tree, 15)
+		assert(tab.button_pressed and w.active and undo.get_version() == version)
+	tree.root.size = Vector2i(1920, 1080)
+	await frames(tree, 25)
+	if tab:
+		assert(not tab.clip_text and tab.get_combined_minimum_size().x == caption_width)
+		assert(not tab.has_theme_constant_override("h_separation"))
+		assert(not tab.has_theme_constant_override("icon_max_width"))
+		for key in w.main_tab.STYLES:
+			assert(not tab.has_theme_stylebox_override(key))
+		print("PASS narrow Edit tab keeps the native name and click path, wide title restores all overrides")
+
+
 static func check(h):
 	var tree=h.get_tree()
 	for i in 300:
@@ -59,18 +101,11 @@ static func check(h):
 	await frames(tree,40)
 	assert(c.draw_pass>0 and c.rendered_ids.has(art.get_instance_id()))
 	assert(Rect2(Vector2.ZERO,c.size).has_point(I.find_hit(h,art)),"Initial camera fit must show artwork in actual bounded canvas")
-	for d in [Vector2i(1920,1080),Vector2i(1366,768),Vector2i(1024,600)]:
-		tree.root.size=d
-		await frames(tree,40)
-		assert(tree.root.size==d)
-		assert_fitted(w,d)
-	print("PASS Edit19: actual main screen stays inside 1920x1080, 1366x768 and 1024x600; hidden Atelier docks have bounded minima")
-	tree.root.size=Vector2i(1920,1080)
-	await frames(tree,25)
+	var split = EditorInterface.get_base_control().find_child("DockHSplitMain", true, false)
+	await check_window_sizes(tree, w, split, undo)
 	# Programmatic reflow of the actual native splitter, in the disposable
 	# editor only. Production code never changes dock offsets. Physical drag
 	# remains a manual UI check.
-	var split=EditorInterface.get_base_control().find_child("DockHSplitMain",true,false)
 	assert(split is SplitContainer and split.dragging_enabled)
 	var offsets=split.split_offsets.duplicate()
 	assert(offsets.size()>=2)
