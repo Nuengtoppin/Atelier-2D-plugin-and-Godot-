@@ -1148,7 +1148,7 @@ func _drawing_gesture() -> bool:
 	return (layers.primitive_drag or not layers.opacity.drag.is_empty()
 		or host.pen.draft != null or not strip.drag.is_empty()
 		or nodes.drag != null or not nodes.links.pending.is_empty()
-		or not host.line_style.drag.is_empty() or host.picking.gesture_active())
+		or host.line_style.drag != null or host.picking.gesture_active())
 
 func _rig_gesture() -> bool:
 	var weights = host.weights

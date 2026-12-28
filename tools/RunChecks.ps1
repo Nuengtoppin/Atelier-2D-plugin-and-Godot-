@@ -263,7 +263,7 @@ Runtime 'AnimateFrames' 'animate_frames_check.gd' 3
 Runtime 'AnimateTemplates' 'animate_templates_check.gd' 5
 Editor 'StabilityEditor' '--stability-editor-check' 3 800 0 'res://examples/Mole/Studio.tscn' $false
 Editor 'C01' '--c01-editor-check' 8 1100
-Editor 'C02' '--c02-editor-check' 11 1100
+Editor 'C02' '--c02-editor-check' 12 1100
 Runtime 'LineStyle' 'line_style_runtime.gd' 12
 Runtime 'ProfileArcCache' 'profile_arc_cache_check.gd' 2 900
 Runtime 'RenderSegmentCache' 'render_segment_cache_check.gd' 4 900

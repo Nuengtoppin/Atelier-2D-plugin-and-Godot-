@@ -79,6 +79,16 @@ static func check(h):
 	UI.drag(tree,c.global_position+alpha_mark.a,c.global_position+alpha_mark.a-Vector2(0,120))
 	await UI.frames(tree,4)
 	assert(line.source().line_style.profile[0].alpha==1.0)
+	# Raising an already opaque pin must leave the history alone.
+	alpha_mark = line.geometry(line.source()).handles[0]
+	var opacity_version = history.get_version()
+	var opacity_source = line.source()
+	var opacity_draw = opacity_source.line_style.duplicate(true)
+	UI.drag(tree, c.global_position + alpha_mark.a, c.global_position + alpha_mark.a - Vector2(0, 40))
+	await UI.frames(tree, 4)
+	assert(history.get_version() == opacity_version and line.source() == opacity_source)
+	assert(line.source().line_style == opacity_draw and not line.drag and art.pen_preview == null)
+	print("PASS a clamped opacity drag creates no replacement shape or history step")
 	assert(History.native(w) and History.native(w))
 	assert(History.native(w) and line.source().line_style.profile[0].left<0.01)
 	assert(History.native(w,true) and line.source().line_style.profile[0].left>1.0)

@@ -10,13 +10,14 @@ const C=preload("contour.gd")
 const P=preload("../runtime/ink_profile.gd")
 const Graph=preload("width_graph.gd")
 const Handles = preload("line_handles.gd")
+const LineDrag = preload("line_drag.gd")
 const Paint=preload("../runtime/svg_paint.gd")
 const PRESETS=&"_atelier_line_presets"
 const CAPS=["butt","square","round","taper"]
 const JOINS=["miter","bevel","round"]
 const CURVES=["linear","smooth","manual"]
 var host
-var drag={}
+var drag: LineDrag
 var panel:ScrollContainer
 var button:Button
 var graph
@@ -1021,8 +1022,8 @@ func begin_end(event,s,geo):
 		if event.position.distance_to(mark.center)<8*scale:part="taper_length"
 		elif event.position.distance_to(mark.width_handle)<8*scale:part="tip_width"
 		if part=="" or event.button_index!=MOUSE_BUTTON_LEFT:continue
-		var end=s.line_style.get(mark.side,{})
-		drag={"art":host.nodes.art,"original":target,"edited":s,"part":part,"press":event.position,"side":mark.side,"handle":mark,"initial":end.duplicate(true),"changed":false,"fresh":false,"geo":geo,"lengths":P.lengths(s)}
+		drag = LineDrag.new(host.nodes.art, target, s, part, event.position, mark, geo)
+		drag.start_end(mark.side)
 		return true
 	return false
 
@@ -1034,9 +1035,8 @@ func begin(event):
 	if canvas_mode:
 		var corner=corner_handle(s,geo)
 		if corner and event.button_index==MOUSE_BUTTON_LEFT and event.position.distance_to(corner.pos)<8*scale:
-			var id=s.point_ids[corner_focus]
-			var initial=s.line_style.get("corners",{}).get(id,{}).duplicate(true)
-			drag={"art":host.nodes.art,"original":target,"edited":s,"part":"corner_radius","press":event.position,"id":id,"handle":corner,"initial":initial,"changed":false,"fresh":false}
+			drag = LineDrag.new(host.nodes.art, target, s, "corner_radius", event.position, corner, geo)
+			drag.start_corner(s.point_ids[corner_focus])
 			return true
 		if event.button_index==MOUSE_BUTTON_RIGHT:
 			var node=context_node(s,geo,event.position)
@@ -1071,8 +1071,8 @@ func begin(event):
 	var switch_pin=selected!=handle.id
 	selected=handle.id
 	var pin=s.line_style.profile[pin_index(s.line_style.profile)]
-	drag={"art":host.nodes.art,"original":target,"edited":s,"pin":pin,"initial":pin.duplicate(),"part":part,"press":event.position,"handle":handle,"changed":fresh,"fresh":fresh,"geo":geo}
-	if part=="center":drag.lengths=P.lengths(s)
+	drag = LineDrag.new(host.nodes.art, target, s, part, event.position, handle, geo)
+	drag.start_pin(pin, fresh)
 	if fresh or switch_pin:refresh_width(s,s.line_style)
 	if fresh:preview()
 	return true
@@ -1104,64 +1104,16 @@ func preview():
 	graph.queue_redraw()
 	host.redraw_atelier()
 
-func update_drag(event):
-	if drag.part=="corner_radius":
-		var corner=drag.initial.duplicate(true)
-		var delta=event.position-drag.press
-		var radius=clampf(float(corner.get("radius",0.0))+delta.dot(drag.handle.dir)/maxf(0.0001,drag.handle.unit),0.0,100000.0)
-		if radius>0:corner.radius=radius
-		else:corner.erase("radius")
-		if not drag.edited.line_style.has("corners"):drag.edited.line_style.corners={}
-		if corner:drag.edited.line_style.corners[drag.id]=corner
-		else:drag.edited.line_style.corners.erase(drag.id)
-		drag.changed=corner!=drag.initial
+func update_drag(event: InputEventMouse):
+	if drag.move(event, scale, collides):
 		preview()
-		return
-	if drag.part in ["taper_length","tip_width"]:
-		var end=drag.initial.duplicate(true)
-		var delta=event.position-drag.press
-		if drag.part=="taper_length":
-			var hit=pick(drag.geo,event.position)
-			if not hit:return
-			var distance=P.arc(drag.lengths,hit.t)
-			end.length=clampf(distance if drag.side=="start" else drag.lengths[-1]-distance,0.01,drag.lengths[-1])
-		else:
-			var axis=drag.handle.axis
-			end.tip=clampf(float(drag.initial.get("tip",0.0 if drag.initial.get("cap","butt")=="taper" else 1.0))+delta.dot(axis)/maxf(0.0001,axis.length_squared()),0.0,64.0)
-		drag.edited.line_style[drag.side]=end
-		drag.changed=end!=drag.initial
-		preview()
-		return
-	if event.position.distance_to(drag.press)<0.5:
-		if drag.changed and drag.pin!=drag.initial:
-			drag.pin.assign(drag.initial)
-			drag.changed=drag.fresh
-			preview()
-		return
-	var delta=event.position-drag.press
-	var pin=drag.pin
-	var axis=drag.handle.axis
-	if event.shift_pressed or drag.part=="a":
-		pin.alpha=clampf(drag.initial.alpha-delta.y/(100*scale),0,1)
-	elif drag.part=="center":
-		var hit=pick(drag.geo,event.position)
-		if not hit or collides(drag.edited,hit.t):return
-		P.place(drag.edited,pin,hit.t)
-	else:
-		var amount=delta.dot(axis)/maxf(0.0001,axis.length_squared())
-		var left=drag.part=="l" or (drag.part=="size" and amount>=0)
-		var factor=(drag.initial.left+amount if left else drag.initial.right-amount)
-		if left or not event.alt_pressed:pin.left=clampf(factor,0,64)
-		if not left or not event.alt_pressed:pin.right=clampf(factor,0,64)
-	drag.changed=true
-	preview()
 
 func cancel():
-	if drag.is_empty():return
+	if drag == null: return
 	if is_instance_valid(drag.art) and drag.art.pen_preview==drag.edited:
 		drag.art.pen_preview=null
 		drag.art.queue_redraw()
-	drag={}
+	drag = null
 	if is_instance_valid(host):
 		host.redraw_atelier()
 		refresh.call_deferred()
