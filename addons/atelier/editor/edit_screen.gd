@@ -1116,6 +1116,15 @@ func _cancel_deformation(reset_pose: bool):
 		host.joins.cancel_branch()
 		host.joins.clear_edges()
 
+func _leave_for_tool():
+	var layers = host.workspace.layers
+	# Primitive prompts belong to the outgoing tool. Keep them through a
+	# view change or rejected command and clear before the next owner speaks.
+	if layers.primitive_mode != "":
+		layers.status.text = ""
+	cancel_gestures(true)
+
+
 func choose(id):
 	if not active or not is_instance_valid(current_scene) or not supports(id):return
 	# A rejected whole-layer command must leave the current draft and all
@@ -1146,7 +1155,7 @@ func choose(id):
 		return
 	if id=="pen" and not host.chosen is Art:
 		if host.rig.has_preview() or not host.workspace.layers.guard("new"):return
-		cancel_gestures(true)
+		_leave_for_tool()
 		host.workspace.run("new")
 		refresh()
 		canvas.grab_focus()
@@ -1154,7 +1163,7 @@ func choose(id):
 	if id in ["nodes","pen"] and (not host.chosen is Art or not host.picking.allowed(host.chosen)):
 		refresh()
 		return
-	cancel_gestures(true)
+	_leave_for_tool()
 	if id in ["line", "outline", "form"]:
 		tool_palette.actions.begin_path(id)
 	elif id in ["pencil", "rectangle", "ellipse"]:

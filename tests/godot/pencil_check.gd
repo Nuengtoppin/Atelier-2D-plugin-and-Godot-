@@ -23,6 +23,18 @@ static func check(h):
 	await Buttons.click_button(tree,w.draw_buttons.pencil,w.palette_scroll)
 	assert(w.mode=="pencil" and w.strip.channel.selected==1 and not h.pen.stroke.disabled)
 	assert(not h.pen.fill.visible and not h.pen.fill_switch.visible and h.pen.width.visible)
+	var preset: String = w.category
+	for kind in ["pencil", "rectangle", "ellipse"]:
+		if w.mode != kind:
+			await Buttons.click_button(tree, w.commands[kind], w.palette_scroll)
+		var prompt: String = layers.status.text
+		assert(not prompt.is_empty() and layers.primitive_mode == kind)
+		await Buttons.click_button(tree, w.category_buttons.motion, w.category_scroll)
+		assert(w.mode == kind and layers.status.text == prompt)
+		await Buttons.click_button(tree, w.modes.pick, w.palette_scroll)
+		assert(w.mode == "pick" and layers.status.text != prompt and history.get_version() == initial)
+		await Buttons.click_button(tree, w.category_buttons[preset], w.category_scroll)
+	await Buttons.click_button(tree, w.draw_buttons.pencil, w.palette_scroll)
 	var options = layers.pencil_options
 	await Buttons.click_button(tree, w.toolbar_view.pencil_options, w.toolbar_view.scroll)
 	assert(options.dialog.visible and options.modes.selected == options.preset)
