@@ -76,6 +76,9 @@ static func check_groups(w):
 			if group.arrow:
 				var popup: PopupMenu = group.arrow.get_popup()
 				assert(popup.get_item_metadata(i) == b.id and popup.is_item_disabled(i) == b.disabled, b.id)
+				assert(popup.get_item_tooltip(i) == b.tooltip_text, b.id)
+				if b.disabled:
+					assert(popup.get_item_tooltip(i).contains(w.unavailable(b.id)), b.id)
 				if b.disabled:
 					assert(not w.unavailable(b.id).is_empty() and popup.get_item_text(i).contains(w.unavailable(b.id)))
 			commands[b.id] = true

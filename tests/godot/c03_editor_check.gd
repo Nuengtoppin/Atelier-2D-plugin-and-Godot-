@@ -254,6 +254,25 @@ static func check(h):
 	await held_corner(h,w,c,fig)
 	tree.quit(0)
 
+# Only the disposable reopened scene gets visibility keys. The command
+# must follow the evaluated paths even when width matching is active.
+static func fork_availability(joins, art: Art):
+	var samples := {}
+	for i in [1, 2]:
+		samples[art.document.shapes[i].svg_id] = {100: {"ink_visible": false}}
+	art.parameters = {"@manual": {"line_keys": samples}}
+	for x in [0, 49, 50, 100, 0]:
+		art.manual_value = x
+		var visible := 0
+		for shape in art.document.shapes:
+			if Art.Branch.eligible(shape) and art.styled_shape(shape).ink_visible:
+				visible += 1
+		assert((visible >= 2) == (x < 50))
+		assert(joins.has_fork_pair(art) == (visible >= 2))
+	art.preview_layer = "No matching artwork"
+	assert(not joins.has_fork_pair(art))
+
+
 static func fork(h,w,c,fig,root):
 	var tree=h.get_tree()
 	w.choose("pick")
@@ -341,6 +360,7 @@ static func fork(h,w,c,fig,root):
 	var copy=clone.get_node(root.get_path_to(a))
 	assert(copy.branch_rules==a.branch_rules)
 	assert(Art.Branch.plan(copy,copy.document.shapes).size()==3)
+	fork_availability(j, copy)
 	clone.free()
 	print("PASS C03 T/Y fork through canvas, two retained axes, width matching, merged translucent silhouette, Undo/Redo, reopen")
 	# Keep legacy proof unchanged. Exercise new fractional contact independently.

@@ -253,6 +253,7 @@ func populate(group: Family):
 		else:
 			menu.add_icon_item(item.icon, caption, i)
 		menu.set_item_metadata(i, item.id)
+		item.tooltip_text = _describe(item, reason)
 		menu.set_item_tooltip(i, item.tooltip_text)
 		menu.set_item_disabled(i, not reason.is_empty())
 
@@ -277,25 +278,30 @@ func remember(id: String):
 	EditorInterface.get_editor_settings().set_project_metadata(PREFERENCE, group.id, id)
 
 
+func _describe(item: Command, reason: String) -> String:
+	var hint := item.accessibility_description if item.id == "fill" else item.hint
+	if item.id == "erase_path" and reason.is_empty():
+		var target = screen.host.workspace.layers.erase_target()
+		if target:
+			hint += " · " + target.svg_id
+	return hint if reason.is_empty() else hint + "\n" + reason
+
+
 func sync(state):
 	actions.sync(state)
 	var current: String = actions.active_id()
-	for id in commands:
-		var item := commands[id]
-		if item.toggle_mode and id != "bones":
-			item.set_pressed_no_signal(id == current)
-		var reason: String = screen.unavailable(id)
-		var hint := item.hint
-		if id == "fill":
-			hint = item.accessibility_description
-		if id == "erase_path" and reason == "":
-			hint += " · " + screen.host.workspace.layers.erase_target().svg_id
-		item.tooltip_text = hint + ("\n" + reason if reason != "" else "")
+	for item: Command in commands.values():
+		if item.toggle_mode and item.id != "bones":
+			item.set_pressed_no_signal(item.id == current)
+	# Only the group faces are visible. Hidden items get fresh reasons
+	# when their menu opens. Invocation always runs its own preflight.
 	var tool := commands.get(current) as Command
 	for group: Family in groups.values():
 		var shown := tool if tool and tool.family == group.id else group.preferred
 		if shown and group.face != shown:
 			_show(group, shown)
+		if shown:
+			shown.tooltip_text = _describe(shown, screen.unavailable(shown.id, state))
 	if tool:
 		screen.mode_caption.tooltip_text = tool.accessibility_name
 		screen.mode_caption.text = tool.accessibility_name.get_slice(" · ", 0).get_slice(" (", 0)

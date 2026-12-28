@@ -840,24 +840,34 @@ func toggle_hand():
 	canvas.mouse_default_cursor_shape=Control.CURSOR_DRAG if hand_tool.button_pressed else Control.CURSOR_ARROW
 	canvas.grab_focus()
 
-func unavailable(id):
+func unavailable(id: String, state: ToolAvailability = null) -> String:
 	if not commands.has(id):return ""
 	if id in ["warp", "weights", "bind", "keys"]:
 		var scope: String = host.workspace.path_scope_reason(id)
 		if not scope.is_empty():return scope
 	if not commands[id].disabled:return ""
-	if host.rig.has_preview():return L10n.pair("Примените или сбросьте FK","Apply or reset FK")
-	if locked:return notice.text
-	if id in ["hand", "fit", "zoom", "stroke", "fill", "gradient", "parameters", "width", "join", "taper", "parent", "outer", "create_figure"] and gesture_active():
+	# Reuse this refresh's facts only while painting the palette. A menu
+	# click or shortcut runs a fresh preflight after the user acts.
+	var preview: bool = state.preview if state else host.rig.has_preview()
+	if preview:
+		return L10n.pair("Примените или сбросьте FK", "Apply or reset FK")
+	if locked:
+		return notice.text
+	var busy: bool = state.gesture if state else (gesture_active() or _stitch_preview())
+	if busy and id in ["hand", "fit", "zoom", "stroke", "fill", "gradient", "parameters", "width", "join", "taper", "parent", "outer", "create_figure", "erase_path"]:
 		return L10n.pair("Завершите текущий жест", "Finish the current gesture")
 	var hint: String = tool_palette.actions.disabled_hint(id)
-	if not hint.is_empty():return hint
-	if SceneLink.selected(current_scene):return L10n.pair("Откройте оригинал связанного экземпляра","Open the linked original")
-	if is_instance_valid(host.chosen) and host.workspace.layers.protected(host.chosen):return L10n.pair("Проверьте замок и видимость слоя и папок","Check layer and parent locks and visibility")
+	if not hint.is_empty():
+		return hint
+	var linked: bool = state.linked if state else SceneLink.selected(current_scene)
+	if linked:
+		return L10n.pair("Откройте оригинал связанного экземпляра", "Open the linked original")
+	var protected_layer: bool = state.protected_layer if state else host.workspace.layers.protected(host.chosen)
+	if protected_layer:
+		return L10n.pair("Проверьте замок и видимость слоя и папок", "Check layer and parent locks and visibility")
 	if id in RIG_MODES:return L10n.pair("Выберите Figure со скелетом","Select a Figure with a skeleton")
 	if id in MOTION_MODES:return L10n.pair("Выберите доступную Figure","Select an unlocked Figure")
 	if id=="erase_path":
-		if gesture_active():return L10n.pair("Завершите текущий жест","Finish the current gesture")
 		return host.workspace.layers.erase_reason()
 	if id=="pencil" and host.chosen is Art and host.chosen.symbol:return L10n.pair("Выберите независимый рисунок","Select an independent drawing")
 	if id == "frame" and host.picking.path_intent():

@@ -210,10 +210,12 @@ func remove_branch():
 	host.change(art,"branch_rules",art.branch_rules,next,L10n.pair("Снять развилку","Detach fork"))
 	sync()
 
+# Line keys can animate ink_visible. Branch.style only adjusts contact,
+# cap and width, which are irrelevant when looking for two visible paths.
 func _fork_path(subject: Art, shape) -> bool:
 	return (Art.Branch.eligible(shape)
 		and (subject.preview_layer.is_empty() or subject.preview_layer in shape.layers)
-		and subject.styled_shape(shape).ink_visible)
+		and subject.line_material(shape).ink_visible)
 
 
 func has_fork_pair(subject) -> bool:
