@@ -10,7 +10,20 @@ static func shot(tree,w,label):
 	assert(tree.root.get_texture().get_image().save_png(path)==OK)
 	print("SHOT ",ProjectSettings.globalize_path(path)," window=",tree.root.size," canvas=",w.canvas.size)
 
+static func check_icons():
+	var icons = preload("res://addons/atelier/editor/tabler_icons.gd")
+	for glyph in icons.PATHS:
+		var small: Texture2D = icons.icon(glyph, 16)
+		var large: Texture2D = icons.icon(glyph, 20, Color.WHITE, 1.5)
+		assert(small and large and small.get_size() == Vector2(16, 16) and large.get_size() == Vector2(30, 30), glyph)
+		assert(icons.icon(glyph, 16) == small and icons.icon(glyph, 16, Color.GREEN) != small)
+		if DisplayServer.get_name() != "headless":
+			assert(small.get_image().get_used_rect().has_area() and large.get_image().get_used_rect().has_area(), glyph)
+	assert(icons.icon("transform_point", 16) == icons.icon("transform-point", 16))
+	print("PASS Tabler toolbar textures at 1x and 1.5x with separate scale and tint cache entries")
+
 static func check(h):
+	check_icons()
 	var tree=h.get_tree()
 	for i in 300:
 		await tree.process_frame
