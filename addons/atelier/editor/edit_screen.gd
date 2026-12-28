@@ -1133,66 +1133,108 @@ func leave_motion():
 	refresh()
 	host.redraw_atelier()
 
-func gesture_active():
-	if host.workspace.desk.pin_layout.moving!="":return true
-	if not host.workspace.layers.opacity.drag.is_empty():return true
-	return not host.line_style.drag.is_empty() or not strip.drag.is_empty() or (motion_visible() and (host.clips.pad.drag!="" or not host.clips.lane.drag.is_empty())) or not host.group_keys.drag.is_empty() or host.group_keys.scrubbing or host.keys.moving>=0 or host.keys.scrub or not host.workspace.desk.pairs.drag.is_empty() or not host.workspace.desk.shared_drag.is_empty() or not host.surface.drag.is_empty() or host.influences.scrub or host.influences.dragging or not host.influences.heat.drag.is_empty() or not host.patch_tool.drag.is_empty() or host.joins.pick.button_pressed or host.joins.edge_pick.button_pressed or host.joins.branch_pick.button_pressed or (is_instance_valid(host.joins.art) and not host.joins.art.branch_preview.is_empty()) or host.surface.pick_decal.button_pressed or is_instance_valid(host.influences.soft.held_art) or host.warp_tool.index>=0 or host.warp_tool.handles.boxing or host.weights.cage_pose.active() or host.weights.cage_pose.handles.boxing or host.weights.exact.start!=null or host.weights.points.drag>=0 or not host.weights.before.is_empty() or host.pen.draft!=null or host.workspace.layers.primitive_drag or not host.nodes.links.pending.is_empty() or host.rig.moving!=null or host.rig.anchor!=null or host.nodes.drag!=null or host.picking.dragging_frame or not host.picking.pending_frame.is_empty() or not host.picking.trace.is_empty()
+# Editors own their drafts. These queries are read-only so a tab change,
+# Undo, and the save hook all see the same pending transaction.
+func gesture_active() -> bool:
+	return _drawing_gesture() or _rig_gesture() or _motion_gesture()
 
-func cancel_gestures(reset_pose=false,keep_motion=false):
+func _drawing_gesture() -> bool:
+	var layers = host.workspace.layers
+	var nodes = host.nodes
+	return (layers.primitive_drag or not layers.opacity.drag.is_empty()
+		or host.pen.draft != null or not strip.drag.is_empty()
+		or nodes.drag != null or not nodes.links.pending.is_empty()
+		or not host.line_style.drag.is_empty() or host.picking.gesture_active())
+
+func _rig_gesture() -> bool:
+	var weights = host.weights
+	var warp = host.warp_tool
+	var fx = host.influences
+	var joins = host.joins
+	return (host.rig.moving != null or host.rig.anchor != null
+		or warp.index >= 0 or warp.handles.boxing
+		or weights.cage_pose.active() or weights.cage_pose.handles.boxing
+		or weights.exact.start != null or weights.points.drag >= 0 or not weights.before.is_empty()
+		or fx.scrub or fx.dragging or not fx.heat.drag.is_empty() or is_instance_valid(fx.soft.held_art)
+		or not host.patch_tool.drag.is_empty() or not host.surface.drag.is_empty()
+		or host.surface.pick_decal.button_pressed
+		or joins.pick.button_pressed or joins.edge_pick.button_pressed or joins.branch_pick.button_pressed
+		or (is_instance_valid(joins.art) and not joins.art.branch_preview.is_empty()))
+
+func _motion_gesture() -> bool:
+	var clips = host.clips
+	var keys = host.keys
+	var group = host.group_keys
+	return (host.workspace.desk.gesture_active()
+		or (motion_visible() and (clips.pad.drag != "" or not clips.lane.drag.is_empty()))
+		or not group.drag.is_empty() or group.scrubbing or keys.moving >= 0 or keys.scrub)
+
+func cancel_gestures(reset_pose := false, keep_motion := false):
 	canvas.reset_pointer()
 	color_tools.clear(self)
 	reference.cancel_sample()
-	if not is_instance_valid(host):return
+	if not is_instance_valid(host):
+		return
 	host.line_style.cancel()
 	host.workspace.layers.opacity.cancel()
-	host.workspace.desk.pin_layout.cancel()
-	if motion_visible():
-		host.clips.pad.drag=""
-		host.clips.pad.selected=-1
-		host.clips.lane.cancel()
-		if reset_pose and not keep_motion:leave_motion()
-	var g=host.group_keys
-	if g.active:
-		g.cancel_drag()
-		if reset_pose:
-			g.cancel_scrub()
-			if g.pending():
-				g.discard()
-				g.notice=L10n.t("Незаписанный черновик отменён при переходе или сохранении.")
-		g.refresh()
-	if host.keys.moving>=0:host.keys.cancel()
-	if reset_pose:
-		host.keys.cancel_scrub()
-		host.workspace.desk.stop_xy()
-		host.workspace.desk.pairs.cancel()
-		host.workspace.desk.cancel_shared_drag()
-	host.warp_tool.cancel()
-	host.weights.cage_pose.stop(host.weights)
-	host.weights.exact.start=null
-	host.weights.points.cancel()
-	host.weights.cancel()
-	host.influences.cancel_scrub()
-	host.influences.soft.release()
-	host.influences.dragging=false
-	host.influences.heat.cancel(host.influences)
-	host.patch_tool.cancel()
-	host.surface.cancel()
+	_cancel_motion_gestures(reset_pose, keep_motion)
+	_cancel_deformation(reset_pose)
 	strip.cancel()
-	if reset_pose:
-		host.joins.pick.button_pressed=false
-		host.joins.cancel_branch()
-		host.joins.clear_edges()
-	if host.rig.mode.selected!=host.rig.OFF or host.rig.has_preview():host.rig.cancel(reset_pose)
+	if host.rig.mode.selected != host.rig.OFF or host.rig.has_preview():
+		host.rig.cancel(reset_pose)
 	host.pen._cancel()
-	if reset_pose or host.workspace.layers.primitive_drag:host.workspace.layers.cancel_primitive()
+	if reset_pose or host.workspace.layers.primitive_drag:
+		host.workspace.layers.cancel_primitive()
 	host.nodes.cancel_drag()
 	host.nodes.links.cancel()
-	if host.picking.dragging_frame:host.picking.clear_drag()
-	host.picking.pending_frame={}
-	host.picking.trace.clear()
-	host.picking.swallow_release=false
+	host.picking.cancel_interaction()
 	host.snap.clear()
 	canvas.queue_redraw()
+
+func _cancel_motion_gestures(reset_pose: bool, keep_motion: bool):
+	var desk = host.workspace.desk
+	desk.pin_layout.cancel()
+	if motion_visible():
+		host.clips.pad.drag = ""
+		host.clips.pad.selected = -1
+		host.clips.lane.cancel()
+		if reset_pose and not keep_motion:
+			leave_motion()
+	var group = host.group_keys
+	if group.active:
+		group.cancel_drag()
+		if reset_pose:
+			group.cancel_scrub()
+			if group.pending():
+				group.discard()
+				group.notice = L10n.t("Незаписанный черновик отменён при переходе или сохранении.")
+		group.refresh()
+	if host.keys.moving >= 0:
+		host.keys.cancel()
+	if reset_pose:
+		host.keys.cancel_scrub()
+		desk.stop_xy()
+		desk.pairs.cancel()
+		desk.cancel_shared_drag()
+
+func _cancel_deformation(reset_pose: bool):
+	var weights = host.weights
+	var fx = host.influences
+	host.warp_tool.cancel()
+	weights.cage_pose.stop(weights)
+	weights.exact.start = null
+	weights.points.cancel()
+	weights.cancel()
+	fx.cancel_scrub()
+	fx.soft.release()
+	fx.dragging = false
+	fx.heat.cancel(fx)
+	host.patch_tool.cancel()
+	host.surface.cancel()
+	if reset_pose:
+		host.joins.pick.button_pressed = false
+		host.joins.cancel_branch()
+		host.joins.clear_edges()
 
 func choose(id):
 	if not active or not is_instance_valid(current_scene) or not supports(id):return
@@ -1261,12 +1303,14 @@ func history(redo)->bool:
 		if redo:
 			g.fail(L10n.t("Сначала запишите или отмените черновик."))
 			return true
+		canvas.reset_pointer()
 		if not g.drag.is_empty():g.cancel_drag()
 		elif g.scrubbing:g.cancel_scrub()
 		else:g.discard()
 		g.refresh()
 		return true
 	if in_key and (host.keys.moving>=0 or host.keys.scrub):
+		canvas.reset_pointer()
 		host.keys.cancel()
 		host.keys.cancel_scrub()
 		refresh()
@@ -1543,146 +1587,170 @@ func refresh_rig(rig,rigged):
 func preview_blocked_for_magnet():
 	return not host.workspace.layers.pose_lock_reason().is_empty() or host.rig.has_preview()
 
-func route(e):
-	if not active or not is_instance_valid(current_scene):return false
-	if strip.input(e):return true
-	if host.workspace.desk.pin_layout.moving!="" and e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE:
-		host.workspace.desk.pin_layout.cancel()
+# Canvas owns navigation and supplies coordinates in the tool's press view.
+# The first active owner decides whether the event is consumed. In particular
+# native shortcuts must survive a tool that has nothing to do with that key.
+func route(event: InputEvent) -> bool:
+	if not active or not is_instance_valid(current_scene):
+		return false
+	if strip.input(event) or _route_sampling(event):
 		return true
-	if not host.workspace.desk.pairs.drag.is_empty() and e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE:
-		host.workspace.desk.pairs.cancel()
+
+	var key_down: bool = event is InputEventKey and event.pressed and not event.echo
+	if key_down and event.is_command_or_control_pressed() and event.keycode in [KEY_Z, KEY_Y]:
+		return transient_history() and history(event.keycode == KEY_Y or event.shift_pressed)
+	if host.group_keys.active or host.keys.editing():
+		var editor = host.group_keys if host.group_keys.active else host.keys
+		return _sync_after_input(editor.input(event))
+	if motion_visible():
+		return _route_motion(event, key_down)
+	if locked:
+		return false
+	if key_down and _tool_shortcut(event):
 		return true
-	if not motion_visible() and is_instance_valid(host.workspace.desk.xy_preview):
-		if e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE:
-			host.workspace.desk.stop_xy()
-			return true
-		if e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_LEFT:host.workspace.desk.stop_xy()
-	if reference.sample_input(e):return true
-	if color_tools.input(self,e):return true
-	var g=host.group_keys
-	var k=host.keys
-	if g.active or k.editing():
-		if e is InputEventKey and e.pressed and not e.echo and e.is_command_or_control_pressed() and e.keycode in [KEY_Z,KEY_Y]:
-			return history(e.keycode==KEY_Y or e.shift_pressed)
-		if g.active:g.input(e)
-		else:k.input(e)
+
+	var motion := event is InputEventMouseMotion
+	if motion and not event.button_mask & MOUSE_BUTTON_MASK_LEFT and _cancel_lost_press():
 		refresh()
 		return true
-	if motion_visible():
-		if e is InputEventKey and e.pressed and not e.echo:
-			if e.keycode==KEY_ESCAPE:
-				leave_motion();refresh();return true
-			if e.is_command_or_control_pressed() and e.keycode in [KEY_Z,KEY_Y]:
-				history(false);return true
-		if host.clips.pad.drag!="" and e is InputEventMouseMotion and (e.button_mask&MOUSE_BUTTON_MASK_LEFT)==0:
-			host.clips.pad.drag=""
-			host.clips.pad.selected=-1
+	if mode in KEY_MODES:
+		return false
+	if mode in FX_MODES or mode in ["warp", "weights"]:
+		return _route_deformation(event, motion)
+	if host.workspace.layers.primitive_mode != "":
+		return _sync_after_input(host.workspace.layers.primitive_input(event), not motion)
+	if mode == "pen" and host.pen.enabled.button_pressed:
+		return _sync_after_input(host.pen._forward_canvas_gui_input(event), not motion)
+	if mode in RIG_MODES and host.rig.mode.selected > 0:
+		return _route_rig(event, motion)
+	if mode == "nodes" and host.nodes.toggle.button_pressed:
+		return _route_nodes(event, motion)
+	if mode != "frame" and host.workspace.layers.canvas_input(event):
+		refresh()
+		return true
+	if not host.picking.handle(event):
+		return false
+	# Selection traces can repaint their own overlay without touching Art.
+	if not canvas.redraw_area_trace(event):
+		refresh()
+	return true
+
+func _sync_after_input(consumed: bool, update_panels := true) -> bool:
+	if consumed and update_panels:
+		refresh()
+	return consumed
+
+func _route_sampling(event: InputEvent) -> bool:
+	var desk = host.workspace.desk
+	var escape: bool = event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE
+	if escape and desk.pin_layout.moving != "":
+		desk.pin_layout.cancel()
+		return true
+	if escape and not desk.pairs.drag.is_empty():
+		desk.pairs.cancel()
+		return true
+	if not motion_visible() and is_instance_valid(desk.xy_preview):
+		if escape:
+			desk.stop_xy()
+			return true
+		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+			desk.stop_xy()
+	return reference.sample_input(event) or color_tools.input(self, event)
+
+func _route_motion(event: InputEvent, key_down: bool) -> bool:
+	if key_down and event.keycode == KEY_ESCAPE:
+		leave_motion()
+		return true
+	var pad = host.clips.pad
+	if pad.drag != "" and event is InputEventMouseMotion and not event.button_mask & MOUSE_BUTTON_MASK_LEFT:
+		pad.drag = ""
+		pad.selected = -1
+		refresh()
+		return true
+	return _sync_after_input(pad.input(event))
+
+func _tool_shortcut(event: InputEventKey) -> bool:
+	if canvas.has_focus() and not gesture_active():
+		if mode in ["pick", "marquee", "lasso"] and host.workspace.layers.group_shortcut(event):
 			refresh()
 			return true
-		if host.clips.pad.input(e):refresh();return true
-		return false
-	if locked:return false
-	if e is InputEventKey and e.pressed and not e.echo:
-		if mode in ["pick","marquee","lasso"] and canvas.has_focus() and not gesture_active() and host.workspace.layers.group_shortcut(e):refresh();return true
-		# Alt+N belongs to Godot's Animation dock. Use the focused canvas only.
-		if (e.keycode==KEY_N or e.physical_keycode==KEY_N) and e.get_modifiers_mask()==0 and canvas.has_focus() and not gesture_active():
+		# Alt+N belongs to Godot's Animation dock.
+		if event.get_modifiers_mask() == 0 and (event.keycode == KEY_N or event.physical_keycode == KEY_N):
 			choose("nodes")
 			return true
-		if e.alt_pressed and not e.is_command_or_control_pressed() and not e.shift_pressed:
-			if ALT_TOOLS.has(e.keycode):
-				invoke(ALT_TOOLS[e.keycode])
-				return true
-			match e.keycode:
-				KEY_M:
-					if mode in ["nodes","pen"] and not preview_blocked_for_magnet():
-						host.snap.magnet.button_pressed=not host.snap.magnet.button_pressed
-						refresh();return true
-				KEY_UP:host.picking.parent_choice();refresh();return true
-		if e.is_command_or_control_pressed() and e.keycode in [KEY_Z,KEY_Y]:
-			return history(e.keycode==KEY_Y or e.shift_pressed)
-	if mode=="warp" and host.warp_tool.active:
-		if host.warp_tool.input(e):
-			if not e is InputEventMouseMotion:refresh()
-			return true
+	if not event.alt_pressed or event.is_command_or_control_pressed() or event.shift_pressed:
 		return false
-	if mode=="fx" and host.influences.panel.is_visible_in_tree():
-		if host.influences.editing() and host.influences.input(e):
-			if not e is InputEventMouseMotion:refresh()
-			else:canvas.queue_redraw()
-			return true
-		return false
-	if mode=="joins" and host.joins.is_visible_in_tree():
-		if host.joins.input(e):
-			if not e is InputEventMouseMotion:refresh()
-			else:canvas.queue_redraw()
-			return true
-		return false
-	if mode=="patch" and host.patch_tool.panel.is_visible_in_tree():
-		if host.patch_tool.editing() and host.patch_tool.input(e):
-			if not e is InputEventMouseMotion:refresh()
-			else:canvas.queue_redraw()
-			return true
-		return false
-	if mode in KEY_MODES:return false
-	if mode=="surface" and host.surface.is_visible_in_tree():
-		if host.surface.input(e):refresh();return true
-		return false
-	if mode=="weights" and host.weights.panel.is_visible_in_tree():
-		if host.weights.editing() and host.weights.input(e):
-			if not (e is InputEventMouseMotion and host.weights.cage_pose.button.button_pressed):refresh()
-			return true
-		return false
-	if host.workspace.layers.primitive_mode!="":
-		if host.workspace.layers.primitive_drag and e is InputEventMouseMotion and (e.button_mask&MOUSE_BUTTON_MASK_LEFT)==0:
-			host.workspace.layers.cancel_primitive();refresh();return true
-		if host.workspace.layers.primitive_input(e):
-			if mode!="pencil" or not e is InputEventMouseMotion:refresh()
-			return true
-		return false
-	if mode=="pen" and host.pen.enabled.button_pressed:
-		if host.pen.draft and e is InputEventMouseMotion and (e.button_mask&MOUSE_BUTTON_MASK_LEFT)==0:
-			host.pen._cancel();refresh();return true
-		if host.pen._forward_canvas_gui_input(e):
-			if not e is InputEventMouseMotion:refresh()
-			return true
-		return false
-	if mode in RIG_MODES and host.rig.mode.selected>0:
-		if host.rig.moving!=null and e is InputEventMouseMotion and (e.button_mask&MOUSE_BUTTON_MASK_LEFT)==0:
-			host.rig.cancel(false)
-			refresh()
-			return true
-		if host.rig.input(e):
-			if e is InputEventMouseMotion:
-				if host.rig.moving != null:
-					host.rig.refresh_numeric_values()
-					_sync_rig_coordinates(host.rig)
-			else:
-				refresh()
-			return true
-		return false
-	if mode=="nodes" and host.nodes.toggle.button_pressed:
-		if host.nodes.drag!=null and e is InputEventMouseMotion and (e.button_mask&MOUSE_BUTTON_MASK_LEFT)==0:
-			host.nodes.cancel_drag()
-			refresh()
-			return true
-		if host.line_style.input(e):return true
-		if host.line_style.canvas_mode:
-			if host.picking.passive(e,true):refresh();return true
-			return false
-		if host.nodes._forward_canvas_gui_input(e):
-			# Held preview changes only geometry/overlay. Do not rebuild mode,
-			# selection and inspector panels on every raw pointer sample.
-			if not e is InputEventMouseMotion:refresh()
-			return true
-		if host.picking.passive(e,true):refresh();return true
-		return false
-	if mode=="frame":
-		if host.picking.handle(e):refresh();return true
-		return false
-	if host.workspace.layers.canvas_input(e):refresh();return true
-	if host.picking.handle(e):
-		# Selection trace motion changes only the preview. Release, cancel and
-		# other actions still update the full canvas and the inspector.
-		if not canvas.redraw_area_trace(e):refresh()
+	if ALT_TOOLS.has(event.keycode):
+		invoke(ALT_TOOLS[event.keycode])
 		return true
-	return false
+	if event.keycode == KEY_M and mode in ["nodes", "pen"] and not preview_blocked_for_magnet():
+		host.snap.magnet.button_pressed = not host.snap.magnet.button_pressed
+	elif event.keycode == KEY_UP:
+		host.picking.parent_choice()
+	else:
+		return false
+	refresh()
+	return true
+
+func _cancel_lost_press() -> bool:
+	# Other editors (e.g. Warp and brush weights) also run outside Edit and
+	# already own their lost-release checks. Only unwind the current tool.
+	if host.workspace.layers.primitive_drag:
+		host.workspace.layers.cancel_primitive()
+	elif mode == "pen" and host.pen.draft:
+		host.pen._cancel()
+	elif mode in RIG_MODES and host.rig.moving != null:
+		host.rig.cancel(false)
+		host.rig.refresh_numeric()
+	elif mode == "nodes" and host.nodes.drag != null:
+		host.nodes.cancel_drag()
+	else:
+		return false
+	return true
+
+func _route_deformation(event: InputEvent, motion: bool) -> bool:
+	# Block fallthrough to selection when the current panel is unavailable.
+	var tool
+	var update_panels := not motion
+	match mode:
+		"warp":
+			tool = host.warp_tool
+			if not tool.active:
+				return false
+		"fx", "patch":
+			tool = host.influences if mode == "fx" else host.patch_tool
+			if not tool.panel.is_visible_in_tree() or not tool.editing():
+				return false
+		"joins", "surface":
+			tool = host.joins if mode == "joins" else host.surface
+			if not tool.is_visible_in_tree():
+				return false
+			update_panels = update_panels or mode == "surface"
+		"weights":
+			tool = host.weights
+			if not tool.panel.is_visible_in_tree() or not tool.editing():
+				return false
+			update_panels = update_panels or not tool.cage_pose.button.button_pressed
+		_:
+			return false
+	return _sync_after_input(tool.input(event), update_panels)
+
+func _route_rig(event: InputEvent, motion: bool) -> bool:
+	var rig = host.rig
+	if not rig.input(event):
+		return false
+	if not motion:
+		refresh()
+	elif rig.moving != null:
+		rig.refresh_numeric_values()
+		_sync_rig_coordinates(rig)
+	return true
+
+func _route_nodes(event: InputEvent, motion: bool) -> bool:
+	if host.line_style.input(event):
+		return true
+	if not host.line_style.canvas_mode and host.nodes._forward_canvas_gui_input(event):
+		if not motion:
+			refresh()
+		return true
+	return _sync_after_input(host.picking.passive(event, true))

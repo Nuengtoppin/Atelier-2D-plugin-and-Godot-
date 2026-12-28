@@ -766,6 +766,16 @@ func handle(e):
 		host.workspace.refresh()
 	return true
 
+func gesture_active() -> bool:
+	return dragging_frame or not pending_frame.is_empty() or not trace.is_empty()
+
+func cancel_interaction():
+	if dragging_frame:
+		clear_drag()
+	pending_frame = {}
+	trace.clear()
+	swallow_release = false
+
 func clear_drag():
 	active_frame().cancel(host)
 	dragging_frame=false

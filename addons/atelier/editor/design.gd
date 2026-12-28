@@ -1311,6 +1311,9 @@ func refresh_effect_preview(control):
 		host.influences.preview_parameter_values()
 	host.effect_context.schedule()
 
+func gesture_active() -> bool:
+	return pin_layout.moving != "" or not pairs.drag.is_empty() or not shared_drag.is_empty()
+
 func cancel_shared_drag():
 	if shared_drag.is_empty():return
 	var n=shared_drag.source
