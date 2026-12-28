@@ -147,7 +147,7 @@ static func check(h):
 	await buttons.click_button(tree,w.pen_finish)
 	await buttons.click_button(tree,w.category_buttons.deform)
 	assert(w.category=="deform")
-	await buttons.click_button(tree,w.modes.joins,w.family_scroll)
+	await buttons.click_button(tree,w.modes.joins,w.palette_scroll)
 	assert(w.mode=="joins" and h.joins.is_visible_in_tree())
 	if not h.joins.pick.disabled:h.joins.pick.button_pressed=true
 	await buttons.click_button(tree,w.category_buttons.draw)

@@ -1,154 +1,355 @@
 @tool
 extends RefCounted
-## Presentation only. EditScreen owns button identity, state and tool selection.
 
-const L10n = preload("localization.gd")
-const ICONS = {
-	"pick": "ToolSelect",
-	"marquee": "ToolRectSelect",
-	"lasso": "ToolSelect",
-	"frame": "ToolScale",
-	"nodes": "Curve2D",
-	"pen": "CurvePoint",
-	"chain": "Bone2D",
-	"joint": "Bone2D",
-	"bind": "Skeleton2D",
-	"pose": "ToolRotate",
-	"warp": "Grid",
-	"weights": "Polygon2D",
-	"fx": "Curve2D",
-	"joins": "LinkButton",
-	"patch": "TextureRect",
-	"surface": "MeshInstance2D",
-	"keys": "Key",
-	"group_keys": "AnimationTrackGroup",
-	"motors": "AnimationPlayer",
-	"clips": "Animation",
-	"xy": "CurveTexture",
-	"line": "Curve2D",
-	"outline": "Curve2D",
-	"form": "Polygon2D",
-	"rectangle": "RectangleShape2D",
-	"ellipse": "CircleShape2D"
-}
-# The native editor theme supplies conventional selection and action icons.
-# Small original line glyphs distinguish the authoring tools with no reliable
-# one-to-one Godot icon; all colors and sizes are resolved from the theme.
-const TOOL_GLYPHS = {
-	"pick":"M4 3L20 12L13 13L10 20Z",
-	"marquee":"M3 8V4H8M16 4H21V8M21 16V20H16M8 20H3V16M3 11V13M21 11V13M11 4H13M11 20H13",
-	"lasso":"M8 17C-1 15 2 4 12 4C24 4 24 16 13 17C4 19 5 13 9 14C13 15 13 20 6 22",
-	"frame":"M5 7V17M7 19H17M19 17V7M17 5H7M3 3H7V7H3ZM17 3H21V7H17ZM17 17H21V21H17ZM3 17H7V21H3ZM9 12H15M12 9V15",
-	"zoom":"M16 16L22 22M10 3A7 7 0 1 0 10 17A7 7 0 1 0 10 3M7 10H13M10 7V13",
-	"width":"M3 19C8 11 15 13 21 5M3 5H21M6 3H3V8M18 3H21V8M12 5V19M9 19L12 22L15 19",
-	"fit":"M3 9V3H9M15 3H21V9M21 15V21H15M9 21H3V15M7 8H17V16H7Z",
-	"dropper":"M15 5L18 2Q23 1 22 6L19 9M12 4L20 12M14 6L4 16L3 21L8 20L18 10",
-	"bucket":"M4 3L13 12M3 13L13 3L21 11L11 21ZM5 11H20M20 15Q16 21 20 21Q24 21 20 15Z",
-	"nodes":"M3 19C3 9 10 5 21 5 M3 19L10 19 M14 5L21 5 M2 17H5V21H2Z M19 3H23V7H19Z",
-	"pen":"M5 19L7 12L17 2L22 7L12 17Z M7 12L12 17 M4 22L5 19",
-	"line":"M3 20C6 3 12 3 21 12 M2 18H5V22H2Z M19 10H23V14H19Z",
-	"outline":"M12 3L22 11L13 22L2 13Z",
-	"form":"M4 20L4 7L12 3L21 9L18 21Z M8 18L18 8 M5 14L15 4 M13 20L20 13",
-	"pencil":"M3 21L4 16L17 3Q18 2 19 3L21 5Q22 6 21 7L8 20ZM14 6L18 10M4 16L8 20",
-	"erase_path":"M3 14L14 3L22 11L12 21H10ZM8 9L16 17M11 21H22",
-	"rectangle":"M3 5H21V19H3Z",
-	"ellipse":"M12 4C24 4 24 20 12 20C0 20 0 4 12 4Z",
-	"fill":"M3 21L21 3M5 14Q5 10 12 2L15 6M18 10Q23 21 12 21Q9 21 8 19",
-	"chain":"M3 20L9 12L16 11L21 4 M3 17V23 M6 20H1 M9 9V15 M12 12H6 M16 8V14 M19 11H13 M21 1V7 M18 4H24",
-	"joint":"M3 20L12 12L21 4 M12 8C17 8 17 16 12 16C7 16 7 8 12 8Z M7 3L3 3L3 7 M17 21H21V17",
-	"bind":"M2 5H10V19H2Z M14 5L22 12L14 19Z M7 12H17",
-	"pose":"M4 20L12 12L21 12 M4 9C4 3 14 2 19 6 M14 7L19 6L18 1",
-	"weights":"M3 3H21L12 21Z M3 3L12 12L21 3 M12 12V21 M6 7L18 7",
-	"fx":"M4 5H20 M4 12H20 M4 19H20 M8 2V8 M16 9V15 M10 16V22",
-	"joins":"M2 6H11L11 18H2Z M13 9H22V15H13Z M8 12H16 M10 9L13 12L10 15",
-	"patch":"M3 4H20V20H3Z M3 4L20 20 M7 4L20 17 M3 8L15 20 M15 4V8H20",
-	"surface":"M3 18L12 3L21 18Z M3 18L12 12L21 18 M12 3V12 M12 12V18",
-	"keys":"M12 3L21 12L12 21L3 12Z M12 8V16",
-	"group_keys":"M7 3L13 9L7 15L1 9Z M17 9L23 15L17 21L11 15Z",
-	"motors":"M3 12C3 2 12 2 12 12C12 22 21 22 21 12C21 2 12 2 12 12C12 22 3 22 3 12Z",
-	"clips":"M3 6H21V18H3Z M8 6V18 M16 6V18 M11 9L15 12L11 15Z",
-	"xy":"M4 4H20V20H4Z M12 4V20 M4 12H20 M14 8H18V12H14Z",
-}
+## One live command per operation. The active tool, selection and transactions
+## stay with Edit and the existing controllers. Only the last face of each
+## group is a preference, scoped to this editor project.
+const L = preload("localization.gd")
+const Icons = preload("tabler_icons.gd")
+const PREFERENCE := "atelier_tool_groups"
+enum Role { MODE, DRAW, TOGGLE, ACTION }
 
-static func _describe(button: Button, id: String):
-	match id:
-		"pick": button.tooltip_text = L10n.pair("Выбор · щёлкните по рисунку (Alt+V)","Select · click artwork (Alt+V)")
-		"frame": button.tooltip_text = L10n.pair("Трансформация · двигайте, поворачивайте или меняйте размер выделенного (Alt+G)","Transform · move, rotate or resize selection (Alt+G)")
-		"marquee": button.tooltip_text = L10n.pair("Рамка выбора · обведите нужные рисунки (Alt+R)","Box select · drag around artwork (Alt+R)")
-		"pen": button.tooltip_text = L10n.pair("Перо · щёлкните для точки, тяните для изгиба","Pen · click to place a point, drag to curve")
-		"joins": button.tooltip_text = L10n.pair("Швы · соедините концы и участки контуров","Stitches · connect path ends and spans")
-		"fx": button.tooltip_text = L10n.pair("Воздействия · мягкий контур, швы и температура","Influences · soft path, seams and temperature")
-		"weights": button.tooltip_text = L10n.pair("Сетка и веса · вершины и влияние костей","Mesh and weights · vertices and bone influence")
-		"patch": button.tooltip_text = L10n.pair("Автопатч · один рисунок закрывает другой","AutoPatch · mask a drawing with another")
-		"surface": button.tooltip_text = L10n.pair("Поверхность · высота, рельеф и привязка декора","Surface · height, relief and attached art")
-		"pose": button.tooltip_text = L10n.pair("Проба позы · перетащите готовую кость","Test pose · drag an existing bone")
-		"chain": button.tooltip_text = L10n.pair("Новая цепочка · создайте кости щелчками","New chain · click to create bones")
 
-static func fit(tools: GridContainer, scroll: ScrollContainer):
-	# Keep hit areas reachable above the timeline, with keyboard scrolling
-	# available when even the compact grid does not fit.
-	var scale := EditorInterface.get_editor_scale()
-	var short := scroll.size.y < 180 * scale and scale > 1.2
-	tools.columns = 3 if short else 2
-	var rows := 6 if short else 8
-	var height := clampf(floorf((scroll.size.y - 2 * (rows - 1)) / rows), 22 * scale, 34 * scale)
-	for control in tools.get_children():
-		if control is Button and control.visible:
-			control.custom_minimum_size = Vector2((26 if short else 36) * scale, height)
+class Command extends Button:
+	var id: String
+	var family: String
+	var role: Role
+	var handler: Callable
+	var hint: String
+	var shortcut_text: String
 
-static func compact(button: Button, id: String, persistent: bool, native_icon: String, warp_icon: Texture2D):
-	var scale := EditorInterface.get_editor_scale()
-	button.accessibility_name = button.text
-	_describe(button, id)
-	button.accessibility_description = button.tooltip_text
-	button.custom_minimum_size = Vector2(36 if persistent else 38, 34) * scale
-	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	button.focus_mode = Control.FOCUS_ALL
-	_style(button, persistent, scale)
-	if id in ["bind", "joins", "motors"]:
-		var row := button.get_parent()
-		row.move_child(button, row.get_child_count() - 1)
-		var separator := VSeparator.new()
-		row.add_child(separator)
-		row.move_child(separator, button.get_index())
-	_set_icon(button, id, native_icon, warp_icon, scale * 0.9 if persistent else scale)
-	# Keep a meaningful label if the selected theme has no icon.
-	if button.icon:
-		button.text = ""
 
-static func _style(button: Button, persistent: bool, scale: float):
+class Family extends HBoxContainer:
+	var id: String
+	var title: String
+	var view: String
+	var arrow: MenuButton
+	var face: Command
+	var items: Array[Command] = []
+
+
+var screen
+var actions = preload("tool_actions.gd").new()
+var scale: float
+var groups: Dictionary[String, Family] = {}
+var commands: Dictionary[String, Command] = {}
+
+
+func setup(owner):
+	screen = owner
+	actions.setup(owner)
+	scale = EditorInterface.get_editor_scale()
+	screen.persistent_tools.columns = 1
+	_selection()
+	_drawing()
+	_rigging()
+	_connections()
+	_motion()
+	_navigation()
+	var settings := EditorInterface.get_editor_settings()
+	for group: Family in groups.values():
+		var id: String = settings.get_project_metadata(PREFERENCE, group.id, "")
+		var item := commands.get(id) as Command
+		if not item or item.family != group.id:
+			item = group.items[0]
+		_show(group, item)
+		if group.items.size() > 1:
+			_build_menu(group)
+	fit()
+
+
+func _group(id: String, title: String, view := "") -> Family:
+	var group := Family.new()
+	group.id = id
+	group.title = title
+	group.view = view
+	group.add_theme_constant_override("separation", 1)
+	group.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	groups[id] = group
+	screen.persistent_tools.add_child(group)
+	return group
+
+
+func _add(group: Family, id: String, glyph: String, label: String, role := Role.MODE,
+		action := Callable(), shortcut_text := "") -> Command:
+	assert(not commands.has(id), id)
+	var command := Command.new()
+	group.add_child(command)
+	command.id = id
+	command.family = group.id
+	command.role = role
+	command.handler = action if action.is_valid() else screen.choose.bind(id)
+	command.shortcut_text = shortcut_text
+	command.accessibility_name = label + (" (" + shortcut_text + ")" if shortcut_text != "" else "")
+	command.hint = command.accessibility_name
+	command.accessibility_description = group.title
+	command.tooltip_text = command.hint
+	command.toggle_mode = role != Role.ACTION
+	command.icon = Icons.icon(glyph, 21, Color.WHITE, scale)
+	assert(command.icon != null, glyph)
+	command.set_meta("atelier_icon_source", "tabler/" + glyph)
+	command.set_meta("atelier_command", id)
+	command.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	command.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	command.focus_mode = Control.FOCUS_ALL
+	_style(command)
+	command.pressed.connect(screen.invoke.bind(id, true))
+	command.hide()
+	group.items.append(command)
+	commands[id] = command
+	if role == Role.MODE:
+		screen.modes[id] = command
+	elif role == Role.DRAW or id == "erase_path":
+		screen.draw_buttons[id] = command
+	return command
+
+
+func _selection():
+	var group := _group("select", L.pair("Выделение и трансформация", "Select and transform"))
+	_add(group, "pick", "pointer", L.pair("Выбор", "Select"), Role.MODE, Callable(), "Alt+V")
+	_add(group, "frame", "transform-point", L.pair("Трансформация", "Transform"), Role.MODE, Callable(), "Alt+G")
+	_add(group, "marquee", "marquee-2", L.pair("Рамка выбора", "Box select"), Role.MODE, Callable(), "Alt+R")
+	_add(group, "lasso", "lasso", L.pair("Лассо", "Lasso"), Role.MODE, Callable(), "Alt+L")
+	_add(group, "parent", "corner-down-left", L.pair("На уровень выше", "Select parent"), Role.ACTION,
+		screen.host.picking.parent_choice, "Alt+↑")
+	_add(group, "outer", "arrows-maximize", L.pair("Внешняя группа", "Outermost group"), Role.ACTION,
+		screen.host.picking.parent_choice.bind(true))
+
+
+func _drawing():
+	var group := _group("pen", L.pair("Рисование", "Drawing"), "draw")
+	_add(group, "pen", "feather", L.pair("Перо · точки и ручки", "Pen · anchors and handles"))
+	_add(group, "pencil", "pencil", L.pair("Карандаш · свободный штрих", "Pencil · freehand stroke"), Role.DRAW)
+	_add(group, "line", "line", L.pair("Линия · открытый путь", "Line · open path"), Role.DRAW)
+	_add(group, "outline", "vector-bezier-circle", L.pair("Контур · без заливки", "Outline · no fill"), Role.DRAW)
+	_add(group, "form", "shape", L.pair("Форма · с заливкой", "Shape · filled path"), Role.DRAW)
+	group = _group("nodes", L.pair("Узлы и форма", "Nodes and shape"), "draw")
+	_add(group, "nodes", "vector-bezier", L.pair("Узлы · точки и ручки", "Nodes · anchors and handles"), Role.MODE, Callable(), "N")
+	screen.width_tool = _add(group, "width", "arrow-autofit-width", L.pair("Ширина и непрозрачность", "Width and opacity"),
+		Role.TOGGLE, actions.toggle_width)
+	_add(group, "taper", "vector-bezier-arc", L.pair("Остриё · ширина узла 0%", "Taper · 0% width at node"),
+		Role.ACTION, actions.node_action.bind("taper"))
+	group = _group("shapes", L.pair("Фигуры", "Shapes"), "draw")
+	_add(group, "rectangle", "rectangle", L.pair("Прямоугольник", "Rectangle"), Role.DRAW)
+	_add(group, "ellipse", "oval-vertical", L.pair("Эллипс", "Ellipse"), Role.DRAW)
+	group = _group("color", L.pair("Цвет и оформление", "Color and paint"), "draw")
+	screen.bucket = _add(group, "bucket", "bucket-droplet", L.pair("Заливка · под курсором", "Bucket · under pointer"),
+		Role.TOGGLE, screen.color_tools.toggle.bind(screen, "bucket"))
+	screen.dropper = _add(group, "dropper", "color-picker", L.pair("Пипетка · слой или подложка", "Eyedropper · layer or reference"),
+		Role.TOGGLE, screen.color_tools.toggle.bind(screen, "dropper"))
+	screen.fill_button = _add(group, "fill", "paint", L.pair("Заливка · вкл/выкл у выбранной фигуры", "Toggle fill on selected shape"),
+		Role.ACTION, screen.host.workspace.layers.toggle_fill)
+	_add(group, "stroke", "brush", L.pair("Штрих · выбрать канал", "Stroke · select channel"),
+		Role.ACTION, actions.paint_channel.bind(1))
+	_add(group, "gradient", "color-swatch", L.pair("Градиент · тип заливки или штриха", "Gradient · fill or stroke type"),
+		Role.ACTION, actions.open_gradient)
+	group = _group("erase", L.pair("Ластик", "Eraser"), "draw")
+	_add(group, "erase_path", "eraser", L.pair("Ластик · удалить выбранный контур целиком", "Eraser · delete entire selected path"), Role.ACTION)
+
+
+func _rigging():
+	var group := _group("bones", L.pair("Кости", "Bones"), "rig")
+	_add(group, "chain", "bone", L.pair("Цепь костей", "Bone chain"))
+	_add(group, "branch", "git-branch", L.pair("Ветвь · выбрать кость", "Branch · choose bone"),
+		Role.ACTION, actions.choose_branch)
+	_add(group, "joint", "vector", L.pair("Суставы · основа", "Joints · rest"))
+	_add(group, "bind", "link", L.pair("Привязка", "Bind"))
+	_add(group, "pose", "rotate", L.pair("FK · поза", "FK · pose"))
+	screen.bones_button = _add(group, "bones", "eye", L.pair("Показывать кости при выборе", "Show bones during selection"),
+		Role.TOGGLE, actions.toggle_bones)
+	screen.create_figure = _add(group, "create_figure", "user-plus", L.pair("Создать Figure со скелетом", "Create Figure with skeleton"),
+		Role.ACTION, screen.host.new_group)
+	group = _group("deform", L.pair("Деформация", "Deform"), "deform")
+	_add(group, "warp", "grid-3x3", L.pair("Warp · решётка", "Warp · lattice"))
+	_add(group, "weights", "polygon", L.pair("Сетка и веса", "Mesh and weights"))
+	_add(group, "surface", "sphere", L.pair("Поверхность", "Surface"))
+	_add(group, "fx", "adjustments", L.pair("Воздействия", "Influences"))
+	_add(group, "soft", "wave-sine", L.pair("Мягкий контур", "Soft path"), Role.TOGGLE, actions.open_influence.bind(3))
+	_add(group, "heat", "temperature", L.pair("Температура", "Heat"), Role.TOGGLE, actions.open_influence.bind(2))
+
+
+func _connections():
+	var group := _group("connections", L.pair("Соединения", "Connections"), "deform")
+	_add(group, "joins", "vector-triangle", L.pair("Швы", "Stitches"))
+	_add(group, "stitch_points", "point", L.pair("Шов · четыре точки", "Stitch · four points"),
+		Role.TOGGLE, actions.open_stitch.bind(screen.host.joins.pick))
+	_add(group, "stitch_edges", "line-dotted", L.pair("Шов · два участка", "Stitch · two spans"),
+		Role.TOGGLE, actions.open_stitch.bind(screen.host.joins.edge_pick))
+	_add(group, "stitch_fork", "git-fork", L.pair("Развилка T/Y", "T/Y fork"),
+		Role.TOGGLE, actions.open_stitch.bind(screen.host.joins.branch_pick))
+	_add(group, "slide", "route-2", L.pair("Скользящий шов", "Sliding seam"), Role.TOGGLE, screen.choose.bind("slide"))
+	_add(group, "patch", "bandage", L.pair("Автопатч · видимость стыка", "AutoPatch · seam visibility"))
+	_add(group, "magnet", "magnet", L.pair("Магнит · привязка указателя", "Magnet · snap pointer"),
+		Role.ACTION, actions.toggle_magnet, "Alt+M")
+	_add(group, "join", "arrows-join", L.pair("Соединить концы · меняет контур", "Join endpoints · edits path"),
+		Role.ACTION, actions.node_action.bind("join"))
+
+
+func _motion():
+	var group := _group("motion", L.pair("Движение", "Motion"), "motion")
+	_add(group, "keys", "keyframe", L.pair("Ключ формы", "Shape key"))
+	_add(group, "group_keys", "keyframes", L.pair("Групповой ключ", "Group key"))
+	_add(group, "parameters", "chart-line", L.pair("Параметры · 1D", "Parameters · 1D"), Role.ACTION,
+		screen.host.workspace.desk.show_dock)
+	_add(group, "xy", "chart-scatter", L.pair("Поле XY", "XY field"))
+	_add(group, "motors", "propeller", L.pair("Моторчики", "Motors"))
+	_add(group, "clips", "timeline", L.pair("Клипы · предпросмотр", "Clips · preview"))
+
+
+func _navigation():
+	var group := _group("navigation", L.pair("Навигация", "Navigation"))
+	screen.hand_tool = _add(group, "hand", "hand-stop", L.pair("Рука", "Pan"),
+		Role.TOGGLE, screen.toggle_hand, L.pair("Пробел или СКМ", "Space or MMB"))
+	screen.magnifier = _add(group, "zoom", "zoom-in", L.pair("Масштаб · Shift для уменьшения", "Zoom · Shift to zoom out"),
+		Role.TOGGLE, screen.color_tools.toggle.bind(screen, "zoom"))
+	_add(group, "fit", "zoom-scan", L.pair("Вписать рисунок", "Fit art"), Role.ACTION, screen.canvas.fit, "F")
+
+
+func _build_menu(group: Family):
+	var arrow := MenuButton.new()
+	group.arrow = arrow
+	group.add_child(arrow)
+	arrow.custom_minimum_size.x = 18 * scale
+	arrow.icon = Icons.icon("chevron-down", 14, Color.WHITE, scale)
+	arrow.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	arrow.tooltip_text = group.title
+	arrow.accessibility_name = group.title
+	arrow.focus_mode = Control.FOCUS_ALL
+	arrow.flat = false
+	_style(arrow)
+	var menu := arrow.get_popup()
+	menu.about_to_popup.connect(populate.bind(group))
+	menu.id_pressed.connect(func(index):
+		if index >= 0 and index < group.items.size():
+			screen.invoke(group.items[index].id))
+
+
+func populate(group: Family):
+	# A menu is a projection of the current buttons. Opening it does not
+	# select the first item, refresh Edit or change the current gesture.
+	var menu := group.arrow.get_popup()
+	menu.clear()
+	for i in group.items.size():
+		var item := group.items[i]
+		var reason: String = screen.unavailable(item.id)
+		var caption := item.accessibility_name
+		if reason != "":
+			caption += "  ·  " + reason
+		if item.toggle_mode:
+			menu.add_icon_radio_check_item(item.icon, caption, i)
+			menu.set_item_checked(i, item.button_pressed)
+		else:
+			menu.add_icon_item(item.icon, caption, i)
+		menu.set_item_metadata(i, item.id)
+		menu.set_item_tooltip(i, item.tooltip_text)
+		menu.set_item_disabled(i, not reason.is_empty())
+
+
+func _show(group: Family, item: Command):
+	if group.face:
+		group.face.hide()
+	group.face = item
+	item.show()
+
+
+func remember(id: String):
+	var item := commands.get(id) as Command
+	if not item:
+		return
+	var group := groups[item.family]
+	if group.face == item:
+		return
+	_show(group, item)
+	EditorInterface.get_editor_settings().set_project_metadata(PREFERENCE, group.id, id)
+
+
+func sync(state):
+	actions.sync(state)
+	var current: String = actions.active_id()
+	for id in commands:
+		var item := commands[id]
+		if item.toggle_mode and id != "bones":
+			item.set_pressed_no_signal(id == current)
+		var reason: String = screen.unavailable(id)
+		var hint := item.hint
+		if id == "fill":
+			hint = item.accessibility_description
+		if id == "erase_path" and reason == "":
+			hint += " · " + screen.host.workspace.layers.erase_target().svg_id
+		item.tooltip_text = hint + ("\n" + reason if reason != "" else "")
+	var tool := commands.get(current) as Command
+	if tool:
+		screen.mode_caption.tooltip_text = tool.accessibility_name
+		screen.mode_caption.text = tool.accessibility_name.get_slice(" · ", 0).get_slice(" (", 0)
+
+
+func show_view(id: String, reveal: bool):
+	var first: Family
+	for group: Family in groups.values():
+		if not group.arrow:
+			continue
+		var focus := group.view == id
+		if focus and not first:
+			first = group
+		var tint := Color("71e1cf") if focus else group.get_theme_color("font_color", "Button")
+		group.arrow.add_theme_color_override("icon_normal_color", tint)
+		group.arrow.add_theme_stylebox_override("normal", _box("accent" if focus else "normal"))
+	if first and reveal and screen.active:
+		screen.palette_scroll.ensure_control_visible(first)
+
+
+func reveal(id: String):
+	var item := commands.get(id) as Command
+	if screen.active and item and item.is_visible_in_tree():
+		screen.palette_scroll.ensure_control_visible(item)
+
+
+func fit():
+	if groups.is_empty():
+		return
+	var height: float = screen.palette_scroll.size.y - 2 * (groups.size() - 1)
+	var cell := clampf(floorf(height / groups.size()), 26 * scale, 36 * scale)
+	for item: Command in commands.values():
+		item.custom_minimum_size = Vector2(36 * scale, cell)
+
+
+func _style(button: Button):
+	var foreground := button.get_theme_color("font_color", "Button")
+	button.add_theme_color_override("icon_normal_color", foreground)
+	button.add_theme_color_override("icon_hover_color", foreground)
+	button.add_theme_color_override("icon_disabled_color", Color(foreground, 0.37))
 	button.add_theme_color_override("icon_pressed_color", Color("73eed3"))
-	var selected := StyleBoxFlat.new()
-	selected.bg_color = Color("285366")
-	selected.border_color = Color("68dfc7")
-	selected.border_width_left = 3
-	selected.set_corner_radius_all(4)
-	button.add_theme_stylebox_override("pressed", selected)
-	if persistent:
-		for state in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:
-			var box: StyleBox = button.get_theme_stylebox(state).duplicate()
-			box.content_margin_left = 2 * scale
-			box.content_margin_right = 2 * scale
-			box.content_margin_top = scale
-			box.content_margin_bottom = scale
-			button.add_theme_stylebox_override(state, box)
+	button.add_theme_color_override("icon_hover_pressed_color", Color("98ffea"))
+	for state in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
+		button.add_theme_stylebox_override(state, _box(state))
 
-static func _set_icon(button: Button, id: String, native_icon: String, warp_icon: Texture2D, scale: float):
-	var color := button.get_theme_color("font_color", "Button")
-	if id == "frame":
-		button.icon = preload("tabler_icons.gd").icon("transform_point", 21, color, scale)
-		if button.icon:
-			button.set_meta("atelier_icon_source", "tabler/transform-point")
-	elif id == "warp":
-		button.icon = warp_icon
-	elif TOOL_GLYPHS.has(id):
-		var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="21" height="21" viewBox="0 0 24 24"><path d="%s" stroke="#%s" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>' % [TOOL_GLYPHS[id], color.to_html(false)]
-		var image := Image.new()
-		if image.load_svg_from_string(svg, scale) == OK:
-			button.icon = ImageTexture.create_from_image(image)
-	else:
-		add_icon(button, native_icon)
 
+func _box(state: String) -> StyleBoxFlat:
+	var box := StyleBoxFlat.new()
+	box.set_content_margin_all(0)
+	box.set_corner_radius_all(roundi(3 * scale))
+	var foreground: Color = screen.get_theme_color("font_color", "Button")
+	box.bg_color = Color(foreground, 0.075)
+	match state:
+		"accent":
+			box.bg_color = Color("214655")
+			box.border_color = Color("65d9c1")
+			box.border_width_right = maxi(1, roundi(2 * scale))
+		"hover":
+			box.bg_color = Color(foreground, 0.15)
+			box.border_color = Color(foreground, 0.46)
+			box.set_border_width_all(maxi(1, roundi(scale)))
+		"pressed", "hover_pressed":
+			box.bg_color = Color("285366") if state == "pressed" else Color("31647a")
+			box.border_color = Color("68dfc7")
+			box.border_width_left = roundi(3 * scale)
+		"disabled":
+			box.bg_color = Color(foreground, 0.018)
+			box.set_corner_radius_all(0)
+	return box
+
+
+# Native Godot objects and standard file commands keep their editor icons.
 static func add_icon(button: Button, key: String, compact_label := false):
 	var base := EditorInterface.get_base_control()
 	if base.has_theme_icon(key, "EditorIcons"):

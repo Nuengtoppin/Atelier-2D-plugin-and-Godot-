@@ -323,12 +323,12 @@ static func check(host):
 
 	await check_selection(host, history)
 	await Buttons.click_button(tree, screen.category_buttons.rig)
-	await Buttons.click_button(tree, screen.modes.chain, screen.family_scroll)
+	await Buttons.click_button(tree, screen.modes.chain, screen.palette_scroll)
 	var start = canvas.global_position + Vector2(240, 430)
 	button(start, true)
 	button(start + Vector2(120, 20), false)
 	key(KEY_ENTER)
-	await Buttons.click_button(tree, screen.modes.joint, screen.family_scroll)
+	await Buttons.click_button(tree, screen.modes.joint, screen.palette_scroll)
 	var bone = host.rig.bones()[0]
 	var endpoint = canvas.global_position + host.rig.canvas() * host.rig.end(bone)
 	var release = endpoint + Vector2(42, -30)

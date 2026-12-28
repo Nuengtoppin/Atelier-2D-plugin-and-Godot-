@@ -9,10 +9,78 @@ const Layer=preload("res://addons/atelier/runtime/layer.gd")
 static func frames(tree,n=12):
 	for i in n:await tree.process_frame
 
-# Send genuine native Window input to the currently visible Button. This
-# exercises the same GUI routing as a mouse click, not a pressed.emit stub.
-static func click_button(tree,b:Button,clip:Control=null):
-	assert(b.is_visible_in_tree() and not b.disabled)
+static func menu_key(tree, code: Key):
+	var event := InputEventKey.new()
+	event.keycode = code
+	event.pressed = true
+	Input.parse_input_event(event)
+	await tree.process_frame
+	event.pressed = false
+	Input.parse_input_event(event)
+	await tree.process_frame
+
+
+static func select_item(tree, popup: PopupMenu, index: int):
+	assert(popup.visible and index >= 0 and not popup.is_item_disabled(index))
+	for i in popup.item_count + 1:
+		if popup.get_focused_item() == index:
+			break
+		await menu_key(tree, KEY_DOWN)
+	assert(popup.get_focused_item() == index, str([popup.get_focused_item(), index, popup.item_count]))
+	await menu_key(tree, KEY_ENTER)
+	await frames(tree, 8)
+	assert(not popup.visible)
+
+
+static func open_command(tree, b: Button, clip: Control):
+	var group = b.get_parent()
+	assert(group.arrow and group.arrow.is_visible_in_tree() and not group.arrow.disabled)
+	await click_button(tree, group.arrow, clip)
+	var menu: PopupMenu = group.arrow.get_popup()
+	var index: int = group.items.find(b)
+	assert(menu.visible and index >= 0 and menu.get_item_metadata(index) == b.get_meta("atelier_command"))
+	await select_item(tree, menu, index)
+	assert(group.face == b and b.is_visible_in_tree() and not group.arrow.disabled)
+
+
+static func check_groups(w):
+	var family_ids := ["select", "pen", "nodes", "shapes", "color", "erase", "bones", "deform", "connections", "motion", "navigation"]
+	assert(w.tool_palette.groups.keys() == family_ids)
+	var commands := {}
+	for id in family_ids:
+		var group = w.tool_palette.groups[id]
+		assert(group.get_parent() == w.persistent_tools and group.is_visible_in_tree(), id)
+		assert(group.face.is_visible_in_tree() and group.items.has(group.face), id)
+		assert(group.items.filter(func(b): return b.is_visible_in_tree()) == [group.face])
+		if group.items.size() > 1:
+			assert(group.arrow.is_visible_in_tree() and group.arrow.icon and not group.arrow.disabled)
+			w.tool_palette.populate(group)
+			assert(group.arrow.get_popup().item_count == group.items.size())
+		for i in group.items.size():
+			var b = group.items[i]
+			assert(b == w.commands[b.id] and b == w.palette_buttons[b.id] and not commands.has(b.id))
+			assert(b.icon and b.text.is_empty() and not b.accessibility_name.is_empty() and not b.tooltip_text.is_empty(), b.id)
+			assert(b.handler.is_valid() and b.get_meta("atelier_icon_source", "").begins_with("tabler/"))
+			if group.arrow:
+				var popup: PopupMenu = group.arrow.get_popup()
+				assert(popup.get_item_metadata(i) == b.id and popup.is_item_disabled(i) == b.disabled, b.id)
+				if b.disabled:
+					assert(not w.unavailable(b.id).is_empty() and popup.get_item_text(i).contains(w.unavailable(b.id)))
+			commands[b.id] = true
+	assert(commands.size() == w.commands.size())
+
+
+# Reach a grouped command through its real menu when another tool is on
+# the button. Scroll the owning control first, just as on a small window.
+static func click_button(tree, b: Button, clip: Control = null):
+	assert(not b.disabled, b.tooltip_text)
+	if not b.is_visible_in_tree() and b.has_meta("atelier_command"):
+		await open_command(tree, b, clip)
+		return
+	assert(b.is_visible_in_tree(), b.tooltip_text)
+	if clip is ScrollContainer and clip.is_ancestor_of(b) and not clip.get_global_rect().encloses(b.get_global_rect()):
+		clip.ensure_control_visible(b)
+		await frames(tree, 5)
 	var visible=b.get_global_rect()
 	if clip:visible=visible.intersection(clip.get_global_rect())
 	assert(visible.size.x>8 and visible.size.y>8)
@@ -50,29 +118,24 @@ static func check(h):
 	await frames(tree,40)
 	assert(w.active and c.rendered_ids.has(art.get_instance_id()))
 	for id in ["keys", "group_keys", "motors", "clips", "xy"]:
-		assert(w.modes[id].get_parent() == w.category_rows.motion, id)
+		assert(w.modes[id].get_parent() == w.tool_palette.groups.motion, id)
 	for exit in [w.end_key_button, w.resume_key_button, w.end_motion_button]:
 		assert(w.exit_scroll.is_ancestor_of(exit))
-	var persistent=["pick","frame","marquee","lasso","nodes","width","pen","pencil","erase_path","rectangle","ellipse","bucket","dropper","hand","zoom","fill"]
-	var expected=persistent+["fit","create_figure","bones","chain","joint","bind","pose","warp","weights","fx","joins","patch","surface","keys","group_keys","motors","clips","xy"]
-	assert(w.palette_buttons.size()==34 and w.palette_buttons.size()==expected.size() and w.palette_buttons.keys().all(func(id):return id in expected))
-	assert(w.palette_scroll.get_parent()==w.body and c.get_parent()==w.body)
-	assert(not w.palette_buttons.fit.visible and w.commands.fit==w.palette_buttons.fit and w.width_tool==w.palette_buttons.width)
-	var unique={}
-	for b in w.palette_buttons.values():unique[b.get_instance_id()]=true
-	assert(unique.size()==expected.size())
-	assert(w.palette_scroll.get_global_rect().end.x<=c.get_global_rect().position.x)
-	for id in w.palette_buttons:
-		var b=w.palette_buttons[id]
-		assert(b.icon!=null and b.text.is_empty() and not b.accessibility_name.is_empty() and not b.tooltip_text.is_empty(),"Missing icon/label: "+id)
-		assert(w.palette_stack.is_ancestor_of(b) or w.family_tools.is_ancestor_of(b))
-	for id in persistent:
-		assert(w.palette_buttons[id].is_visible_in_tree() and w.persistent_tools.is_ancestor_of(w.palette_buttons[id]),"Missing persistent tool: "+id)
-	print("TOOLS Edit20: ",w.palette_buttons.keys()," / ",w.palette_buttons.values().map(func(b):return b.accessibility_name))
-	assert(w.mode_caption.is_visible_in_tree() and undo.get_version()==version)
-	print("PASS Edit20: one real vertical mode palette, 34 labelled icons including command-only Fit, 16 persistent tools and independent status")
-	w.build_command_menu()
-	assert(w.commands.size()==w.modes.size()+9 and w.commands.pen==w.modes.pen)
+	var expected = [
+		"pick", "marquee", "lasso", "frame", "parent", "outer", "pen", "pencil", "line", "outline", "form",
+		"nodes", "width", "taper", "rectangle", "ellipse", "bucket", "dropper", "fill", "stroke", "gradient",
+		"erase_path", "chain", "joint", "bind", "pose", "branch", "create_figure", "bones", "warp", "weights",
+		"surface", "fx", "soft", "heat", "joins", "stitch_points", "stitch_edges", "stitch_fork", "slide",
+		"patch", "magnet", "join", "keys", "group_keys", "parameters", "xy", "motors", "clips", "hand", "zoom", "fit"
+	]
+	assert(w.commands.size() == expected.size() and w.commands.keys().all(func(id): return id in expected))
+	assert(w.palette_scroll.get_parent() == w.body and c.get_parent() == w.body)
+	assert(w.commands.fit == w.palette_buttons.fit and w.width_tool == w.palette_buttons.width)
+	assert(w.palette_scroll.get_global_rect().end.x <= c.get_global_rect().position.x)
+	assert(w.commands.pen == w.modes.pen and w.commands.pencil == w.draw_buttons.pencil)
+	check_groups(w)
+	assert(w.mode_caption.is_visible_in_tree() and undo.get_version() == version)
+	print("PASS Edit20: one rail with 11 families, 52 distinct commands, labelled icons and live disabled reasons")
 	var prior_layout=EditorInterface.distraction_free_mode
 	c.view_command(15)
 	await frames(tree,12)
@@ -82,13 +145,9 @@ static func check(h):
 	assert(EditorInterface.distraction_free_mode==prior_layout and undo.get_version()==version)
 	c.fit()
 	var fitted=c.camera()
-	var command_popup=w.command_menu.get_popup()
-	var fit_index=-1
-	for i in command_popup.item_count:
-		if command_popup.get_item_metadata(i)=="fit":fit_index=i
-	assert(fit_index>=0 and not command_popup.is_item_disabled(fit_index))
-	c.offset+=Vector2(80,40)
-	command_popup.id_pressed.emit(command_popup.get_item_id(fit_index))
+	c.offset += Vector2(80, 40)
+	await open_command(tree, w.commands.fit, w.palette_scroll)
+	assert(w.tool_palette.groups.navigation.face == w.commands.fit)
 	assert(c.camera().is_equal_approx(fitted))
 	c.offset+=Vector2(-30,60)
 	var fit_key=InputEventKey.new()
@@ -99,15 +158,13 @@ static func check(h):
 	I.select_and_compare(h,c,art)
 	await click_button(tree,w.category_buttons.rig)
 	assert(w.category=="rig" and w.mode=="pick" and h.chosen==art)
-	for id in persistent:
-		assert(w.palette_buttons[id].is_visible_in_tree() and w.persistent_tools.is_ancestor_of(w.palette_buttons[id]),"Missing persistent tool in Rig: "+id)
+	check_groups(w)
 	await click_button(tree,w.category_buttons.draw)
 	await click_button(tree,w.modes.nodes,w.palette_scroll)
 	assert(w.mode=="nodes" and h.nodes.art==art and not w.mode_caption.text.is_empty() and w.mode_caption.tooltip_text==w.modes.nodes.accessibility_name)
 	await click_button(tree,w.category_buttons.deform)
 	assert(w.category=="deform" and w.mode=="nodes" and h.chosen==art and w.node_tools.visible)
-	for id in persistent:
-		assert(w.palette_buttons[id].is_visible_in_tree() and w.persistent_tools.is_ancestor_of(w.palette_buttons[id]),"Missing persistent tool in Deform: "+id)
+	check_groups(w)
 	var key=InputEventKey.new()
 	key.alt_pressed=false
 	key.pressed=true
@@ -130,21 +187,21 @@ static func check(h):
 		tree.root.size=Vector2i(1024,480)
 		await frames(tree,25)
 	# Larger controls still need to scroll when the shorter palette fits.
-	var normal_height=w.modes.pen.custom_minimum_size.y
+	var normal_height=w.tool_palette.groups.pen.face.custom_minimum_size.y
 	if w.palette_scroll.get_v_scroll_bar().max_value<=w.palette_scroll.get_v_scroll_bar().page:
-		w.modes.pen.custom_minimum_size.y=w.palette_scroll.size.y
+		w.tool_palette.groups.pen.face.custom_minimum_size.y=w.palette_scroll.size.y
 		await frames(tree,15)
 	assert(w.palette_scroll.get_v_scroll_bar().max_value>w.palette_scroll.get_v_scroll_bar().page)
-	w.palette_scroll.ensure_control_visible(w.fill_button)
+	w.palette_scroll.ensure_control_visible(w.tool_palette.groups.navigation)
 	await frames(tree)
 	assert(w.palette_scroll.scroll_vertical>0)
 	var initial_fill=art.document.shapes[0].fill
 	await click_button(tree,w.fill_button,w.palette_scroll)
 	assert(art.document.shapes[0].fill.a==0 and initial_fill.a>0 and art.document.shapes[0].point_ids==ids)
-	w.modes.pen.custom_minimum_size.y=normal_height
+	w.tool_palette.groups.pen.face.custom_minimum_size.y=normal_height
 	NativeHistory.run(w)
 	assert(art.document.shapes[0].fill==initial_fill and undo.get_version()==version)
-	print("PASS Edit20: three real editor sizes; last drawing tool reached through actual narrow rail scrolling and native click, Undo restores")
+	print("PASS Edit20: three real editor sizes; last family reached by rail scroll and hidden fill reached by native menu input, Undo restores")
 	tree.root.size=Vector2i(1920,1080)
 	await frames(tree,25)
 	w.modes.pick.pressed.emit()
@@ -194,10 +251,9 @@ static func check(h):
 	await frames(tree)
 	print("PASS Edit20: native layer row creates real folder and drawing/Pen, existing Undo removes both; no duplicate model")
 	await click_button(tree,w.category_buttons.motion)
-	await click_button(tree,w.modes.motors,w.family_scroll)
+	await click_button(tree,w.modes.motors,w.palette_scroll)
 	assert(w.motion_visible() and w.locked and w.end_motion_button.is_visible_in_tree() and w.exit_scroll.visible)
-	for id in persistent:
-		assert(w.palette_buttons[id].is_visible_in_tree() and w.persistent_tools.is_ancestor_of(w.palette_buttons[id]),"Missing persistent tool in Motion: "+id)
+	check_groups(w)
 	await click_button(tree,w.category_buttons.draw)
 	assert(w.category=="draw" and w.mode=="motors" and w.modes.nodes.disabled and l.edit_new.disabled and l.edit_folder.disabled)
 	await click_button(tree,w.end_motion_button,w.exit_scroll)

@@ -112,7 +112,9 @@ static func check(h):
 	assert(box is Art and box!=art and box!=guide and box.document.shapes[0].closed)
 	w.choose("pick")
 	h.picking.select_nodes([guide,box])
-	w.modes.patch.pressed.emit()
+	await frames(tree, 5)
+	assert(not w.modes.patch.disabled, w.modes.patch.tooltip_text)
+	await preload("edit20_palette_check.gd").click_button(tree, w.modes.patch, w.palette_scroll)
 	await frames(tree,5)
 	var auto=h.patch_tool
 	assert(auto.valid() and auto.ink in [guide,box] and auto.target in [guide,box] and auto.ink!=auto.target,auto.hint.text)

@@ -20,10 +20,9 @@ static func tool(h, id: String):
 	var w = h.edit_screen
 	var tree = h.get_tree()
 	var button: Button = w.palette_buttons[id]
-	var persistent = w.persistent_tools.is_ancestor_of(button)
-	if not persistent and w.category != w.MODE_CATEGORY[id]:
-		await UI.click_button(tree, w.category_buttons[w.MODE_CATEGORY[id]], w.category_scroll)
-	await UI.click_button(tree, button, w.palette_scroll if persistent else w.family_scroll)
+	var view = w.category
+	await UI.click_button(tree, button, w.palette_scroll)
+	assert(w.category == view and w.tool_palette.groups[button.family].face == button, id)
 	assert(w.mode == id, str([id, w.mode, h.workspace.layers.status.text]))
 
 static func action(tree, panel: Control, label: String):

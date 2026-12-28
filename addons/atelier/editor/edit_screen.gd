@@ -88,24 +88,24 @@ var palette_scroll=ScrollContainer.new()
 var palette_stack=VBoxContainer.new()
 var exit_scroll:ScrollContainer
 var category_scroll:ScrollContainer
-var palette_buttons={}
+var tool_palette = preload("tool_palette.gd").new()
+# Compatibility aliases refer to the same buttons, including menu items.
+var commands: Dictionary:
+	get: return tool_palette.commands
+var palette_buttons: Dictionary:
+	get: return tool_palette.commands
 var category="draw"
 var category_buttons={}
-var category_rows={}
 var done_button:Button
 var cancel_button:Button
 var timeline_button: Button
 var persistent_tools=GridContainer.new()
-var family_tools=HBoxContainer.new()
-var family_scroll:ScrollContainer
 var bucket:Button
 var dropper:Button
 var magnifier:Button
 var color_tools=preload("canvas_color_tools.gd").new()
 var next_colors=preload("brush_defaults.gd").new()
 var width_tool:Button
-var command_menu=MenuButton.new()
-var commands={}
 const ALT_TOOLS={KEY_V:"pick",KEY_R:"marquee",KEY_L:"lasso",KEY_G:"frame"}
 var hand_tool:Button
 var measurements=ConfirmationDialog.new()
@@ -130,8 +130,6 @@ var resize_frame=-10
 static var CATEGORIES={"draw":L10n.pair("Рисунок", "Draw"),"rig":L10n.t("Риг"),"deform":L10n.t("Деформация"),"motion":L10n.t("Движение")}
 const MODE_CATEGORY={"nodes":"draw","pen":"draw","pencil":"draw","erase_path":"draw","line":"draw","outline":"draw","form":"draw","rectangle":"draw","ellipse":"draw","chain":"rig","joint":"rig","bind":"rig","pose":"rig","warp":"deform","weights":"deform","fx":"deform","joins":"deform","patch":"deform","surface":"deform","keys":"motion","group_keys":"motion","motors":"motion","clips":"motion","xy":"motion"}
 const Palette = preload("tool_palette.gd")
-const ICONS = Palette.ICONS
-const TOOL_GLYPHS = Palette.TOOL_GLYPHS
 const MOTION_MODES=["motors","clips","xy"]
 const KEY_MODES=["keys","group_keys"]
 const FX_MODES=["fx","joins","patch","surface"]
@@ -152,14 +150,13 @@ func setup(plugin: EditorPlugin):
 	var files := MenuButton.new()
 	_build_menu_bar(header, tabs, files)
 	toolbar_view.setup(self)
-	_build_view_tools(tabs)
+	_build_view_tools()
 	_build_file_commands(toolbar_view.panels, files)
 	_build_workspace_commands(toolbar_view.shortcuts)
-	_build_categories(header, tabs, toolbar_view.exits)
+	_build_categories(header, tabs)
 	_build_palette(toolbar_view.exits)
 	_mount_canvas()
 	_build_node_tools(host.nodes)
-	_build_paint_tools()
 	_build_pen_tools(host.pen)
 	_build_rig_tools(host.rig)
 	_build_status_bar()
@@ -178,30 +175,11 @@ func _build_menu_bar(header: HBoxContainer, tabs: HBoxContainer, files: MenuButt
 	add_icon(files,"Load")
 	tabs.add_child(files)
 	canvas.setup_view(tabs)
-	command_menu.text=L10n.pair("Инструменты","Tools")
-	add_icon(command_menu,"Tools",true)
-	command_menu.tooltip_text=L10n.pair("Инструменты и сочетания клавиш","Tools and keyboard shortcuts")
-	tabs.add_child(command_menu)
-	command_menu.get_popup().about_to_popup.connect(build_command_menu)
-	command_menu.get_popup().id_pressed.connect(func(i):
-		var menu=command_menu.get_popup()
-		var index=menu.get_item_index(i)
-		if index>=0:invoke(menu.get_item_metadata(index)))
 	tabs.add_child(VSeparator.new())
 
-func _build_view_tools(header: HBoxContainer):
-	family_scroll = category_scroll
-	header.add_child(family_tools)
+func _build_view_tools():
 	var top: HBoxContainer = toolbar_view.select
 	toolbar_view.fields.add_child(top)
-	persistent_tools.columns=2
-	for spec in [
-		["pick",L10n.t("Выбор (Alt+V)")],
-		["marquee",L10n.t("Рамка выбора (Alt+R)")],
-		["lasso",L10n.t("Лассо (Alt+L)")],
-		["frame",L10n.t("Трансформация (Alt+G)")],
-	]:
-		mode_button(persistent_tools,spec[0],spec[1],true)
 	for t in [L10n.pair("Слой", "Layer"),L10n.t("Кривая"),L10n.t("Заливка"),L10n.t("Штрих"),L10n.t("Папка")]:targets.add_item(t)
 	targets.fit_to_longest_item=false
 	targets.allow_reselect = true
@@ -217,19 +195,12 @@ func _build_view_tools(header: HBoxContainer):
 		host.picking.target_kind=i
 		if mode=="nodes":choose("pick")
 		refresh())
-	hand_tool=button(persistent_tools,L10n.pair("Рука · Пробел или СКМ","Hand · Space or middle mouse"),toggle_hand)
-	hand_tool.toggle_mode=true
-	compact_button(hand_tool,"hand","ToolPan")
 	top.add_child(targets)
 	targets.tooltip_text = L10n.pair("Что выделять на холсте", "What to select on the canvas")
 	transform_button=button(top,"X/Y…",measure_selection)
 	transform_button.tooltip_text=L10n.pair("Положение опоры, ширина, высота и поворот","Pivot position, width, height and rotation")
 	_build_measurements()
 	view_label.tooltip_text = L10n.pair("Колесо — масштаб · Пробел + ЛКМ или СКМ — панорама", "Wheel to zoom · Space + drag or middle mouse to pan")
-	var fit_tool=button(persistent_tools,L10n.pair("Вписать рисунок (F)","Fit art (F)"),func():
-		if not gesture_active():canvas.fit())
-	compact_button(fit_tool,"fit")
-	fit_tool.hide() # Keep F and Tools > Fit Art, not a permanent palette button.
 
 func _build_measurements():
 	add_child(measurements)
@@ -327,9 +298,8 @@ func _build_workspace_commands(row: HBoxContainer):
 	add_icon(document_button,"File",true)
 	document_button.tooltip_text=L10n.t("Проверить связи и ID; безопасно перенести рисунок в папку.")
 	add_icon(button(row,L10n.t("Воздействия"),func():host.effect_context.show()),"Curve2D",true)
-	add_icon(button(row,L10n.t("Параметры"),func():host.workspace.desk.show_dock()),"AnimationTrackList")
 
-func _build_categories(header: HBoxContainer, tabs: HBoxContainer, exits: HBoxContainer):
+func _build_categories(header: HBoxContainer, tabs: HBoxContainer):
 	# Palette navigation is view-only: opening a category never commits or
 	# cancels a protected draft/preview and never changes the selected Art.
 	for id in CATEGORIES:
@@ -344,7 +314,8 @@ func _build_categories(header: HBoxContainer, tabs: HBoxContainer, exits: HBoxCo
 		on.border_width_bottom=2
 		on.set_corner_radius_all(3)
 		tab.add_theme_stylebox_override("pressed",on)
-		add_icon(tab,{"draw":"Curve2D","rig":"Bone2D","deform":"MeshInstance2D","motion":"AnimationPlayer"}[id])
+		var glyph = {"draw": "feather", "rig": "bone", "deform": "grid-3x3", "motion": "timeline"}[id]
+		tab.icon = preload("tabler_icons.gd").icon(glyph, 18, Color.WHITE, EditorInterface.get_editor_scale())
 		tab.tooltip_text = L10n.pair("Вид %s · сохраняет инструмент, выделение и жест", "View %s · keeps the tool, selection and gesture") % CATEGORIES[id]
 		tab.set_meta("wide_icon",tab.icon)
 		tabs.move_child(tab, category_buttons.size())
@@ -387,81 +358,17 @@ func _build_palette(exits: HBoxContainer):
 	persistent_tools.add_theme_constant_override("h_separation",2)
 	persistent_tools.add_theme_constant_override("v_separation",2)
 	palette_stack.add_child(persistent_tools)
-	palette("draw")
-	for spec in [
-		["nodes",L10n.pair("Кривая · точки и ручки (N)","Curve · nodes and handles (N)")],
-		["pen",L10n.t("Перо")],
-	]:
-		mode_button(persistent_tools,spec[0],spec[1])
-	for spec in [
-		["pencil",L10n.pair("Карандаш · свободный штрих","Pencil · freehand stroke")],
-		["erase_path",L10n.pair("Ластик · удалить выбранный контур целиком","Eraser · delete selected path")],
-		["line",L10n.t("Линия +")],
-		["outline",L10n.t("Контур +")],
-		["form",L10n.t("Форма +")],
-		["rectangle",L10n.t("Прямоугольник")],
-		["ellipse",L10n.t("Эллипс")],
-	]:
-		draw_buttons[spec[0]]=button(persistent_tools,spec[1],choose.bind(spec[0]))
-		# Presets remain callable from Layers and by legacy actions.
-		if spec[0] in ["line","outline","form"]:draw_buttons[spec[0]].hide()
-		else:
-			draw_buttons[spec[0]].toggle_mode=spec[0]!="erase_path"
-			compact_button(draw_buttons[spec[0]],spec[0])
+	tool_palette.setup(self)
 	done_button=button(exits,L10n.pair("Готово","Done"),finish_context.bind(false))
 	cancel_button=button(exits,L10n.pair("Отмена","Cancel"),finish_context.bind(true))
 	done_button.tooltip_text=L10n.pair("Выйти из правки, сохранив эффект","Leave editing and keep the effect")
 	cancel_button.tooltip_text=L10n.pair("Отменить текущий черновик и выйти","Cancel the current draft and exit")
-	for id in ["pencil","erase_path","rectangle","ellipse"]:commands[id]=draw_buttons[id]
-	_build_rig_palette()
-	_build_motion_palette(exits)
-
-func _build_rig_palette():
-	var rig_bar=palette("rig")
-	create_figure=button(rig_bar,L10n.t("Создать Figure со скелетом"),func():host.new_group();refresh();canvas.grab_focus())
-	compact_button(create_figure,"create_figure","Skeleton2D")
-	bones_button=button(rig_bar,L10n.t("Кости · видимость"),func():bones_visible=bones_button.button_pressed;canvas.queue_redraw();canvas.grab_focus())
-	bones_button.toggle_mode=true
-	bones_button.tooltip_text=L10n.t("Показать кости выбранной Figure при выделении/трансформации. Только вид Edit, без записи в сцену.")
-	compact_button(bones_button,"bones","GuiVisibilityVisible")
-	for spec in [
-		["chain",L10n.t("Цепь костей")],
-		["joint",L10n.t("Суставы · rest")],
-		["bind",L10n.t("Привязка")],
-		["pose",L10n.t("FK · поза")],
-	]:
-		mode_button(rig_bar,spec[0],spec[1])
-	var deform_bar=palette("deform")
-	for spec in [
-		["warp",L10n.t("Warp · решётка")],
-		["weights",L10n.t("Сетка / веса")],
-		["fx",L10n.t("Связи / температура")],
-		["joins",L10n.t("Стыки")],
-		["patch",L10n.t("Автопатч")],
-		["surface",L10n.t("Поверхность")],
-	]:
-		mode_button(deform_bar,spec[0],spec[1])
-
-func _build_motion_palette(exits: HBoxContainer):
-	# Exit buttons must stay accessible even while browsing another tab.
-	var key_bar=palette("motion")
-	for spec in [
-		["keys",L10n.t("Ключ формы")],
-		["group_keys",L10n.t("Групповой ключ")],
-	]:
-		mode_button(key_bar, spec[0], spec[1])
 	end_key_button=button(exits,L10n.t("В основу"),func():
 		if host.group_keys.active:return
 		host.workspace.release_key()
 		host.workspace.run("pick")
 		refresh())
 	resume_key_button=button(exits,L10n.t("К ключу"),func():host.workspace.resume_key();refresh())
-	for spec in [
-		["motors",L10n.t("Моторчики")],
-		["clips",L10n.t("Клипы времени")],
-		["xy",L10n.t("Поле XY")],
-	]:
-		mode_button(key_bar, spec[0], spec[1])
 	end_motion_button=button(exits,L10n.pair("Выйти из просмотра","Exit preview"),leave_motion)
 	end_motion_button.tooltip_text=L10n.pair("Вернуть рисунок и закрыть режим движения. Esc на холсте.","Restore the drawing and leave motion editing. Esc on the canvas.")
 
@@ -541,30 +448,6 @@ func _build_node_tools(nodes):
 	rest_controls = [markers, comparison, sharpen]
 	context_row(corrections)
 	corrections.setup(self)
-
-func _build_paint_tools():
-	fill_button=button(persistent_tools,L10n.pair("Переключить заливку выделенного","Toggle selected fill"),func():host.workspace.layers.toggle_fill();refresh();canvas.grab_focus())
-	fill_button.tooltip_text=L10n.pair("Переключить заливку выделенной фигуры сразу","Toggle the selected shape fill now")
-	compact_button(fill_button,"fill")
-	bucket=button(persistent_tools,L10n.pair("Залить внутри · щёлкните по фигуре","Fill inside · click a closed shape"),color_tools.toggle.bind(self,"bucket"))
-	dropper=button(persistent_tools,L10n.pair("Пипетка · цвет рисунка или подложки","Eyedropper · sample artwork or reference"),color_tools.toggle.bind(self,"dropper"))
-	magnifier=button(persistent_tools,L10n.pair("Масштаб · Shift для уменьшения","Zoom · Shift to zoom out"),color_tools.toggle.bind(self,"zoom"))
-	for pair in [[bucket,"bucket"],[dropper,"dropper"],[magnifier,"zoom"]]:
-		pair[0].toggle_mode=true
-		compact_button(pair[0],pair[1])
-	for id in ["bucket","dropper","hand","zoom","fit"]:commands[id]=palette_buttons[id]
-	width_tool=button(persistent_tools,L10n.pair("Ширина и непрозрачность · на кривой","Width and opacity · on curve"),func():
-		if mode=="nodes" and host.line_style.canvas_mode:
-			host.line_style.close_canvas()
-		else:
-			if mode!="nodes":choose("nodes")
-			if mode=="nodes":host.line_style.open_canvas()
-		refresh()
-		canvas.grab_focus())
-	width_tool.toggle_mode=true
-	compact_button(width_tool,"width")
-	var order=["pick","frame","marquee","lasso","nodes","width","pen","pencil","erase_path","rectangle","ellipse","bucket","dropper","hand","zoom","fit","fill"]
-	for i in order.size():persistent_tools.move_child(palette_buttons[order[i]],i)
 
 func _build_pen_tools(pen):
 	var view = toolbar_view
@@ -696,14 +579,6 @@ func scroll_wrap(content:Control,parent:Control)->ScrollContainer:
 	scroll.add_child(content)
 	return scroll
 
-func palette(id:String)->HBoxContainer:
-	var row=HBoxContainer.new()
-	row.add_theme_constant_override("separation",2)
-	row.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	family_tools.add_child(row)
-	category_rows[id]=row
-	return row
-
 func context_row(row:HBoxContainer):
 	row.add_theme_constant_override("separation",4)
 	# Keep the row's wrapper local. Some controls (e.g. the gradient)
@@ -817,40 +692,21 @@ func show_category(id: String, update := true):
 		return
 	category = id
 	for key in category_buttons:
-		category_rows[key].visible = key == id
 		category_buttons[key].set_pressed_no_signal(key == id)
+	tool_palette.show_view(id, update)
 	_style_timeline_button()
 	if update and active:
 		canvas.queue_redraw()
 
 func fit_common_tools():
-	Palette.fit(persistent_tools, palette_scroll)
+	tool_palette.fit()
 
-func compact_button(b: Button, id: String, native_icon = ""):
-	var warp_icon: Texture2D = host.workspace.buttons.warp.icon if id == "warp" else null
-	Palette.compact(b, id, b.get_parent() == persistent_tools, native_icon, warp_icon)
-	palette_buttons[id] = b
-
-func reveal_mode(expected:String):
-	if active and mode==expected and category==MODE_CATEGORY.get(expected,"") and modes.has(expected):
-		var scroll=palette_scroll if persistent_tools.is_ancestor_of(modes[expected]) else family_scroll
-		scroll.ensure_control_visible(modes[expected])
+func reveal_mode(expected: String):
+	if mode == expected:
+		tool_palette.reveal(expected)
 
 func add_icon(b: Button, key: String, compact = false):
 	Palette.add_icon(b, key, compact)
-
-func mode_button(row,id:String,label:String,compact=false):
-	var b=button(row,label,choose.bind(id))
-	b.toggle_mode=true
-	modes[id]=b
-	commands[id]=b
-	b.accessibility_name=label
-	if row==persistent_tools or row.get_parent()==family_tools:compact_button(b,id)
-	elif compact and host.workspace.buttons.has(id) and host.workspace.buttons[id].icon!=null:
-		b.icon=host.workspace.buttons[id].icon
-		b.text=""
-	else:add_icon(b,ICONS.get(id,""),compact)
-	return b
 
 func schedule_layout():
 	if active:sync_context_rows.call_deferred()
@@ -986,11 +842,16 @@ func toggle_hand():
 
 func unavailable(id):
 	if not commands.has(id):return ""
-	var scope: String = host.workspace.path_scope_reason(id)
-	if not scope.is_empty():return scope
+	if id in ["warp", "weights", "bind"]:
+		var scope: String = host.workspace.path_scope_reason(id)
+		if not scope.is_empty():return scope
 	if not commands[id].disabled:return ""
 	if host.rig.has_preview():return L10n.pair("Примените или сбросьте FK","Apply or reset FK")
 	if locked:return notice.text
+	if id in ["hand", "fit", "zoom", "stroke", "fill", "gradient", "parameters", "width", "join", "taper", "parent", "outer", "create_figure"] and gesture_active():
+		return L10n.pair("Завершите текущий жест", "Finish the current gesture")
+	var hint: String = tool_palette.actions.disabled_hint(id)
+	if not hint.is_empty():return hint
 	if SceneLink.selected(current_scene):return L10n.pair("Откройте оригинал связанного экземпляра","Open the linked original")
 	if is_instance_valid(host.chosen) and host.workspace.layers.protected(host.chosen):return L10n.pair("Проверьте замок и видимость слоя и папок","Check layer and parent locks and visibility")
 	if id in RIG_MODES:return L10n.pair("Выберите Figure со скелетом","Select a Figure with a skeleton")
@@ -1004,36 +865,26 @@ func unavailable(id):
 	if id=="frame":return L10n.pair("Выделите доступный рисунок или папку","Select unlocked artwork or a folder")
 	return L10n.pair("Выберите редактируемый векторный рисунок","Select editable vector artwork")
 
-func build_command_menu():
-	refresh()
-	var menu=command_menu.get_popup()
-	menu.clear()
-	for group in ["","draw","rig","deform","motion"]:
-		menu.add_separator(CATEGORIES.get(group,L10n.pair("Выбор","Selection")))
-		for id in commands:
-			if MODE_CATEGORY.get(id,"")!=group:continue
-			var control=commands[id]
-			var caption=control.accessibility_name
-			var reason=unavailable(id)
-			if reason!="":caption+="  ·  "+reason
-			if control.icon:menu.add_icon_item(control.icon,caption)
-			else:menu.add_item(caption)
-			var index=menu.item_count-1
-			menu.set_item_metadata(index,id)
-			menu.set_item_disabled(index,control.disabled)
-
-func invoke(id):
-	if not commands.has(id):return false
-	var reason=unavailable(id)
-	if reason!="":
-		host.workspace.layers.status.text=reason
+func invoke(id: String, from_button := false) -> bool:
+	var command := commands.get(id) as Palette.Command
+	if not command or not active:
 		return false
-	if id in ["bucket","dropper","hand","zoom","fit"]:
-		var b=commands[id]
-		if b.toggle_mode:b.set_pressed_no_signal(not b.button_pressed)
-		b.pressed.emit()
-	else:choose(id)
+	var reason: String = unavailable(id)
+	if not reason.is_empty():
+		report_unavailable(reason)
+		return false
+	if not from_button and command.toggle_mode:
+		command.set_pressed_no_signal(not command.button_pressed)
+	tool_palette.remember(id)
+	command.handler.call()
+	if command.role == Palette.Role.ACTION:
+		refresh()
 	return true
+
+func report_unavailable(reason: String):
+	host.workspace.layers.status.text = reason
+	notice.text = reason
+	notice.tooltip_text = reason
 
 func supports(id):
 	return id in ["pick","marquee","lasso","frame","nodes","fill","parent","outer","effects_context","group","folder","svg","import","document","library_insert","linked_open","linked_unique","pen","new","line","outline","form","pencil","erase_path","rectangle","ellipse","chain","joint","bind","pose","warp","weights","mesh","fx","slide","joins","patch","seam","linewarp","linebone","physics","surface","keys","group_keys","motors","clips","xy"]
@@ -1261,9 +1112,7 @@ func choose(id):
 	# selected contours intact, even when called by a shortcut or a card.
 	var scope: String = host.workspace.path_scope_reason(id)
 	if not scope.is_empty():
-		host.workspace.layers.status.text = scope
-		notice.text = scope
-		notice.tooltip_text = scope
+		report_unavailable(scope)
 		return
 	if hand_tool.button_pressed:
 		hand_tool.set_pressed_no_signal(false)
@@ -1296,7 +1145,10 @@ func choose(id):
 		refresh()
 		return
 	cancel_gestures(true)
-	if id in ["line","outline","form","pencil","rectangle","ellipse"]:host.workspace.layers.run(id)
+	if id in ["line", "outline", "form"]:
+		tool_palette.actions.begin_path(id)
+	elif id in ["pencil", "rectangle", "ellipse"]:
+		host.workspace.layers.run(id)
 	elif id in ["slide","seam","linewarp","linebone","physics","fx","xy"]:host.workspace.desk.activate(id)
 	else:host.workspace.run(id)
 	if id in RIG_MODES and host.rig.mode.selected==RIG_MODES.find(id):mode=id
@@ -1394,13 +1246,16 @@ func _availability(rig) -> ToolAvailability:
 	state.can_edit = not locked and chosen is Art and not chosen.has_meta("atelier_image") and host.picking.allowed(chosen)
 	return state
 
+func _patch_member(node) -> bool:
+	return (node is Layer and node.figure == host.rig.root and host.picking.allowed(node)
+		and not node.has_meta("atelier_image") and not host.workspace.layers.protected(node))
+
 func _sync_modes(state: ToolAvailability):
 	var chosen = host.chosen
 	var preview := state.preview
 	var layers = host.workspace.layers
 	for id in modes:
 		var control: Button = modes[id]
-		control.set_pressed_no_signal(mode == id)
 		var unavailable_now := bool(locked)
 		if id in ["nodes", "pen"]:
 			unavailable_now = unavailable_now or not chosen is Art or not host.picking.allowed(chosen)
@@ -1423,6 +1278,11 @@ func _sync_modes(state: ToolAvailability):
 		var subject = host.influences.target_art() if id == "fx" else chosen
 		var protected_art = state.protected_layer if subject == chosen else layers.protected(subject)
 		modes[id].disabled = locked or preview or not subject is Art or protected_art or subject.has_meta("atelier_image")
+	# AutoPatch can use two independent layer roots. The original picker
+	# resolves their contours and asks for explicit sides when ambiguous.
+	var roots: Array = host.picking.roots
+	if roots.size() == 2 and not host.picking.path_intent():
+		modes.patch.disabled = locked or preview or not roots.all(_patch_member)
 	modes.keys.disabled = locked or preview or not chosen is Art or state.protected_layer
 	modes.group_keys.disabled = locked or preview or host.picking.roots.is_empty()
 	if is_instance_valid(chosen) and chosen.has_meta("atelier_image"):
@@ -1477,11 +1337,6 @@ func _resolve_mode():
 		last_mode=mode
 		toolbar_view.scroll.scroll_horizontal = 0
 		reveal_mode.call_deferred(mode)
-	for id in ["pencil","rectangle","ellipse"]:draw_buttons[id].set_pressed_no_signal(mode==id)
-	var tool=modes.get(mode,draw_buttons.get(mode))
-	mode_caption.text=(tool.accessibility_name if tool and tool.accessibility_name!="" else mode)
-	mode_caption.tooltip_text=mode_caption.text
-	mode_caption.text = mode_caption.text.get_slice(" · ", 0).get_slice(" (", 0)
 
 func _sync_commands(state: ToolAvailability):
 	var preview := state.preview
@@ -1584,8 +1439,7 @@ func _sync_paint_controls(pen, state: ToolAvailability):
 	var editing: bool = not (host.nodes.in_pose() and node_tools.visible) and not locked
 	style_slot.visible = editing and show_style
 	strip.visible = true
-	if style_slot.visible or strip.visible:
-		pen.style_sync()
+	pen.style_sync()
 	strip.sync()
 	if not pen_tools.visible:
 		return
@@ -1630,12 +1484,7 @@ func _sync_feedback(state: ToolAvailability):
 	if host.chosen is Art and (host.chosen.symbol != null or host.chosen.has_meta("atelier_image")):
 		draw_buttons.pencil.disabled = true
 	color_tools.sync(self, state.preview, locked)
-	for id in commands:
-		var b=commands[id]
-		var why=unavailable(id)
-		b.tooltip_text=b.accessibility_name+("\n"+why if why!="" else "")
-		if id=="erase_path" and not b.disabled:
-			b.tooltip_text+=" · "+host.workspace.layers.erase_target().svg_id
+	tool_palette.sync(state)
 	rig_hint.tooltip_text=rig_hint.text
 
 func _sync_rig_coordinates(rig):
@@ -1783,7 +1632,7 @@ func _tool_shortcut(event: InputEventKey) -> bool:
 			return true
 		# Alt+N belongs to Godot's Animation dock.
 		if event.get_modifiers_mask() == 0 and (event.keycode == KEY_N or event.physical_keycode == KEY_N):
-			choose("nodes")
+			invoke("nodes")
 			return true
 	if not event.alt_pressed or event.is_command_or_control_pressed() or event.shift_pressed:
 		return false
@@ -1791,13 +1640,10 @@ func _tool_shortcut(event: InputEventKey) -> bool:
 		invoke(ALT_TOOLS[event.keycode])
 		return true
 	if event.keycode == KEY_M and mode in ["nodes", "pen"] and not preview_blocked_for_magnet():
-		host.snap.magnet.button_pressed = not host.snap.magnet.button_pressed
-	elif event.keycode == KEY_UP:
-		host.picking.parent_choice()
-	else:
-		return false
-	refresh()
-	return true
+		return invoke("magnet")
+	if event.keycode == KEY_UP:
+		return invoke("parent")
+	return false
 
 func _cancel_lost_press() -> bool:
 	# Other editors (e.g. Warp and brush weights) also run outside Edit and

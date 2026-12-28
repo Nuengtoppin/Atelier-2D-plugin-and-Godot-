@@ -170,7 +170,10 @@ static func open_joins(h,tree,w,c):
 		c.zoom=zoom
 		c.offset=Vector2(100,100)
 		for delta in [Vector2(290,80),Vector2(0,276),Vector2(-187,153),Vector2(-334,56)]:
+			# One fresh layer per zoom/angle, as in the original width oracle.
+			w.choose("new")
 			w.draw_buttons.line.pressed.emit()
+			assert(h.chosen.document.shapes.is_empty())
 			await UI.frames(tree,2)
 			var art=h.chosen
 			var start=c.global_position+c.offset+Vector2(195,74)
@@ -252,7 +255,9 @@ static func unified(h,tree,w,c,root):
 	w.create_figure.pressed.emit()
 	w.show_category("draw",false)
 	await UI.frames(tree,8)
-	for id in ["line","outline","form"]:assert(not w.draw_buttons[id].visible)
+	for id in ["line", "outline", "form"]:
+		assert(w.draw_buttons[id].get_parent() == w.tool_palette.groups.pen)
+	assert(w.tool_palette.groups.pen.items.filter(func(b): return b.visible).size() == 1)
 	await buttons.click_button(tree,w.modes.pen,w.palette_scroll)
 	var art=h.chosen
 	assert(w.mode=="pen" and art==h.pen.target and art.document.shapes.is_empty())

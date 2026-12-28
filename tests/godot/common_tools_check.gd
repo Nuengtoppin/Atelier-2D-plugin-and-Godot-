@@ -38,9 +38,10 @@ static func check(h):
 	var history=h.get_undo_redo().get_history_undo_redo(h.get_undo_redo().get_object_history_id(root))
 	assert(c.paper==Color.WHITE and c.stage_rect()==Rect2(0,0,960,640))
 	assert(w.modes.frame.icon!=null and w.modes.frame.get_meta("atelier_icon_source","")=="tabler/transform-point")
-	assert(not w.palette_buttons.fit.visible and w.commands.fit==w.palette_buttons.fit)
-	assert(w.width_tool.visible and w.width_tool.icon!=null)
-	print("PASS Approved Transform Point glyph, width entry and Fit command without permanent button")
+	assert(w.commands.fit == w.palette_buttons.fit and w.commands.fit.family == "navigation")
+	assert(w.width_tool.icon and w.width_tool.family == "nodes" and w.width_tool == w.commands.width)
+	Buttons.check_groups(w)
+	print("PASS Approved Transform Point glyph and shared Width and Fit entries")
 	# Per-project brush metadata deliberately survives an editor restart. Make
 	# this fixture independent of colors selected by any earlier test run.
 	w.next_colors.swatches[0].color=Color("f09353")
@@ -173,10 +174,9 @@ static func check(h):
 			if id=="draw":
 				for tile in w.strip.colors:assert(w.get_global_rect().encloses(tile.get_global_rect()))
 			await shot(tree,w,str(width)+"_"+id)
-			for key in ["pick","frame","nodes","pen","pencil","erase_path","rectangle","ellipse","bucket","dropper","hand","zoom"]:
-				var tool=w.palette_buttons[key]
-				assert(tool.is_visible_in_tree() and w.persistent_tools.is_ancestor_of(tool))
-				assert(w.palette_scroll.get_global_rect().encloses(tool.get_global_rect()),str([id,key,tool.get_global_rect(),w.palette_scroll.get_global_rect()]))
+			Buttons.check_groups(w)
+			for family in w.tool_palette.groups.values():
+				assert(w.palette_scroll.get_global_rect().encloses(family.get_global_rect()), str([id, family.id, family.get_global_rect(), w.palette_scroll.get_global_rect()]))
 	await Buttons.click_button(tree,w.category_buttons.motion,w.category_scroll)
 	await UI.frames(tree)
 	assert(w.category == "motion" and not w.motion_visible() and not w.timeline_button.button_pressed)
@@ -184,7 +184,7 @@ static func check(h):
 	assert(w.mode=="nodes" and not w.motion_visible() and h.chosen==second)
 	await Buttons.click_button(tree,w.modes.pick,w.palette_scroll)
 	assert(history.get_version()==before and not w.locked)
-	print("PASS Common tools stay visible across Draw Rig Deform Motion at both window sizes")
+	print("PASS All 11 command families stay visible across Draw Rig Deform Motion at both window sizes")
 	EditorInterface.save_scene_as("res://CommonToolsProof.tscn",false)
 	await UI.frames(tree)
 	var copy=ResourceLoader.load("res://CommonToolsProof.tscn","PackedScene",ResourceLoader.CACHE_MODE_IGNORE).instantiate()
