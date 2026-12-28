@@ -118,12 +118,20 @@ var sources={}
 var values={}
 var preview_key={}
 const PoseTangents=preload("pose_tangents.gd")
+const Corrections=preload("pose_corrections.gd")
+@export_storage var pose_corrections:Dictionary={}:
+	set(next):
+		pose_corrections=next
+		motion_version+=1
+		queue_redraw()
+
 # Not exported. Neither a drag nor saving mid-drag changes the resource.
 var pose_draft={}
 
 func pose_curve(s):
 	if pose_draft.get("shape")==s:return pose_draft.curve
-	return PoseTangents.effective(self,s)
+	var curve=PoseTangents.effective(self,s)
+	return Corrections.handles(self,s,curve) if pose_corrections.has(s.svg_id) else curve
 # Transactional preview of effect-property keys; never serialized.
 var preview_channels={}
 var parameter_outputs={}
@@ -425,6 +433,7 @@ func offsets(shape):
 		for j in sum.size():sum[j]+=delta[j]
 	if preview_key.get("shape")==shape.svg_id:
 		for j in preview_key.delta:sum[j]+=preview_key.delta[j]
+	if pose_corrections.has(shape.svg_id):Corrections.displace(self,shape,sum)
 	return sum
 
 func project_path(shape,path,indices=null):
@@ -890,13 +899,24 @@ func animated_profile(s,path,marks,slot):
 	return result
 
 func emit_stroke(sink,shape,path,marks,shape_index,record_overlay,run_style:Dictionary={}):
-	var retained=not Engine.is_editor_hint() and sink is ScreenRenderer and not record_overlay and not parameters.is_empty() \
-		and not preserve_stroke_width and run_style.is_empty() and marks!=null and not shape.line_style.is_empty() \
+	# The Edit canvas redraws every visible layer during a held gesture. The
+	# existing exact profile cache is equally valid for an unchanged editor
+	# path: keep the complete outline for picking, and still apply live seam
+	# trimming and paint only after the cached strip has been evaluated.
+	var retained=sink is ScreenRenderer and (record_overlay or (not Engine.is_editor_hint() and not parameters.is_empty())) \
+		and pen_preview==null and not preserve_stroke_width and run_style.is_empty() and marks!=null and not shape.line_style.is_empty() \
 		and not shape.line_style.has("preset") and shape.curve and shape.curve.point_count>=2
 	var r=animated_profile(shape,path,marks,shape_index) if retained else stroke_representation(shape,path,marks,run_style)
 	var bounds=run_style.bounds if run_style.has("bounds") else paint_bounds(path) if shape.stroke_gradient else Rect2()
 	if r.kind=="none":return
 	if r.kind=="mesh":
+		var rule=Branch.limb_rule(self,shape.svg_id)
+		if rule.get("clean_contact",false) and not rule.get("merge",false):
+			var trimmed=Branch.trim(self,shape,r.ink)
+			r=r.duplicate()
+			r.ink=trimmed
+			r.erase("sides")
+			if trimmed.indices.is_empty():return
 		var strip=r.has("sides") and sink.has_method("paint_strip")
 		var ink_outline=VariableStroke.editor_ink(r.ink) if record_overlay or not strip else {}
 		if strip:sink.paint_strip(r.ink,r.sides,shape.stroke,shape.stroke_gradient,bounds,r.orientation)
@@ -932,7 +952,7 @@ func rendered_contour(shape,marks,screen_xf:Transform2D)->PackedVector2Array:
 	var delta=offsets(shape)
 	if pose_draft.get("shape")==shape and not pose_draft.delta.is_empty():
 		delta=delta.duplicate()
-		for i in delta.size():delta[i]+=pose_draft.delta[i]
+		for i in pose_draft.delta:delta[i]+=pose_draft.delta[i]
 	c=drawing_curve(keyform_curve(shape,c,delta))
 	var out:=PackedVector2Array()
 	var n:int=c.point_count
@@ -942,11 +962,22 @@ func rendered_contour(shape,marks,screen_xf:Transform2D)->PackedVector2Array:
 		var k:=j%n
 		var a:Vector2=c.get_point_position(j-1)
 		var d:Vector2=c.get_point_position(k)
-		var part:=RenderCurve.segment(a,a+c.get_point_out(j-1),d+c.get_point_in(k),d,screen_xf)
-		if marks!=null:
-			var lengths:=[0.0]
-			for i in range(1,part.size()):lengths.append(lengths[-1]+part[i-1].distance_to(part[i]))
-			for i in range(0 if out.is_empty() else 1,part.size()):marks.append(j-1+float(lengths[i])/maxf(float(lengths[-1]),0.000001))
+		var b:Vector2=a+c.get_point_out(j-1)
+		var control_c:Vector2=d+c.get_point_in(k)
+		var part:PackedVector2Array
+		# A zero-handle segment already takes the cheap original path; don't
+		# allocate cache entry/result dictionaries for a two-point stroke.
+		if a==b and control_c==d:
+			part=RenderCurve.segment(a,b,control_c,d,screen_xf)
+			if marks!=null:
+				var lengths:=[0.0]
+				for i in range(1,part.size()):lengths.append(lengths[-1]+part[i-1].distance_to(part[i]))
+				for i in range(0 if out.is_empty() else 1,part.size()):marks.append(j-1+float(lengths[i])/maxf(float(lengths[-1]),0.000001))
+		else:
+			var segment:Dictionary=shape.render_segment(j-1,n-1+int(close),a,b,control_c,d,screen_xf,marks!=null)
+			part=segment.points
+			if marks!=null:
+				for i in range(0 if out.is_empty() else 1,part.size()):marks.append(j-1+float(segment.marks[i]))
 		if not delta[j-1].is_zero_approx() or not delta[k].is_zero_approx():part=Param.displace(part,delta[j-1],delta[k])
 		if not out.is_empty():part.remove_at(0)
 		out.append_array(part)
@@ -1020,7 +1051,7 @@ func render_to(sink,record_overlay=false):
 				if not cut.error.is_empty():clip_warning=L10n.pair("Отверстие или некорректное отсечение. Пропущена только эта маска.","Hole or invalid clip. Only this mask was skipped.")
 				if clipped:
 					for piece in cut.pieces:
-						emit_fill(sink,shape,piece,paint_bounds(polygon) if shape.fill_gradient else Rect2())
+						if shape.fill_gradient or relief.is_empty() or not surface_field().shade(self,shape,piece,sink):emit_fill(sink,shape,piece,paint_bounds(polygon) if shape.fill_gradient else Rect2())
 						if record_overlay:overlay_paths.append([shape.matrix,piece,true,0.0,shape_index])
 				if not clipped:
 					if shape.fill_gradient or relief.is_empty() or not surface_field().shade(self,shape,polygon,sink):emit_fill(sink,shape,polygon,paint_bounds(polygon) if shape.fill_gradient else Rect2())

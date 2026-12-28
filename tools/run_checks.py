@@ -76,6 +76,7 @@ def main():
     manifest=list(jobs(work))
     if opt.gpu:
         manifest.append(('LineGPU',['--script','res://tests/godot/line_style_gpu.gd','--quit-after','900'],7,0,False))
+        manifest.append(('ButlerClipGPU',['--script','res://tests/godot/butler_clip_gpu.gd','--quit-after','900'],4,0,False))
     # These probes consume files saved by a preceding editor session.
     # Preserve the manifest order even when requesting only the last stage.
     selected={name for name,*_ in manifest if re.search(opt.filter,name)}
@@ -84,6 +85,7 @@ def main():
                          ('Q02Reopen','Q02'),('Q02Runtime','Q02'),('Q05Reopen','Q05'),('Q05Runtime','Q05'),
                          ('Q07Reopen','Q07Ribbon'),('Q07Runtime','Q07Ribbon'),
                          ('Q12Reopen','Q12Document'),('Q12Runtime','Q12Document'),('Q12LibraryReopen','Q12Library'),
+                         ('PoseCorrectionReopen','PoseCorrection'),('PoseCorrectionRuntime','PoseCorrection'),
                          ('WholePathRuntime','WholePath'),('C03Runtime','C03'),('CombinedRuntime','Tie'),('TieRuntime','Tie')]:
         if child in selected:selected.add(parent)
     for name,args,minimum,skips,reset in manifest:

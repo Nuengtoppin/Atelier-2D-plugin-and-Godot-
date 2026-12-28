@@ -12,6 +12,8 @@ const Art=preload("../runtime/art.gd")
 
 static func blocker(art,s):
 	var id=s.svg_id
+	if not art.pose_corrections.get(id,[]).is_empty():
+		return L.pair("Сначала снимите поправки позы с контура.","Remove the path pose corrections first.")
 	if not s.curve or s.point_ids.size()!=s.curve.point_count or not s.ink_visible:
 		return L.pair("Выберите видимую кривую с ID узлов.","Select a visible curve with node IDs.")
 	if s.line_style.get("preset"):return L.pair("Сначала отвяжите профиль в «Линия и форма → Библиотека профилей».","Detach the profile in Line and shape → Profile library first.")

@@ -6,6 +6,7 @@ extends RefCounted
 const Stroke=preload("variable_stroke.gd")
 const Fill=preload("svg_fill.gd")
 const Union=preload("stroke_union.gd")
+const Clip=preload("branch_clip.gd")
 const L=preload("localization.gd")
 const EPS=0.00001
 
@@ -18,10 +19,18 @@ static func find(art,id):
 static func eligible(s):
 	return s!=null and s.curve and not s.closed and s.curve.point_count>=2 and s.point_ids.size()==s.curve.point_count and not is_zero_approx(s.matrix.determinant())
 
+# A fractional anchor uses the same material marks as width and contour keys.
+# Legacy rules omit anchor_fraction and continue to bind to a named node.
+static func anchor_mark(stem,r) -> float:
+	var i=stem.point_ids.find(r.anchor)
+	var fraction=float(r.get("anchor_fraction",0.0))
+	if i<0 or not is_finite(fraction) or fraction<0.0 or fraction>=1.0 or i+fraction>stem.curve.point_count-1:return -1.0
+	return i+fraction
+
 static func reason(art,r,rules):
 	var stem=find(art,r.stem)
 	var limb=find(art,r.limb)
-	if stem==limb or not eligible(stem) or not eligible(limb) or not stem.point_ids.has(r.anchor) or not limb.point_ids.find(r.end) in [0,limb.curve.point_count-1]:
+	if stem==limb or not eligible(stem) or not eligible(limb) or anchor_mark(stem,r)<0 or not limb.point_ids.find(r.end) in [0,limb.curve.point_count-1]:
 		return L.pair("Нужны конец ветви и узел другого открытого контура.","Pick a branch endpoint and a node of another open path.")
 	for other in rules:
 		if other.id==r.id:continue
@@ -59,7 +68,7 @@ static func anchor_at(data,index):
 static func attach(art,s,path,marks,r):
 	if path.size()<2 or path.size()!=marks.size() or not reason(art,r,art.live_branches()).is_empty():return path
 	var stem=find(art,r.stem)
-	var point=anchor_at(pose(art,stem),stem.point_ids.find(r.anchor))
+	var point=anchor_at(pose(art,stem),anchor_mark(stem,r))
 	if not point.is_finite():return path
 	var first=s.point_ids[0]==r.end
 	var delta=s.matrix.affine_inverse()*(stem.matrix*point)-path[0 if first else -1]
@@ -91,11 +100,28 @@ static func width_scale(art,s,index):
 # authored by hand, or keyed on this path, is never modified.
 static func style(art,s):
 	var rule=limb_rule(art,s.svg_id)
-	if not rule.get("match_width",false) or not reason(art,rule,art.live_branches()).is_empty():return s
+	if rule.is_empty() or not reason(art,rule,art.live_branches()).is_empty():return s
+	if rule.get("clean_contact",false) and not rule.get("match_width",false) and not rule.get("proportional",false):
+		var result=s.duplicate()
+		result.line_style=s.line_style.duplicate(true)
+		result.line_style["clean_contact"]=true
+		return result
+	if not (rule.get("match_width",false) or rule.get("proportional",false)):return s
 	var stem=art.line_material(find(art,rule.stem))
 	var first=s.point_ids[0]==rule.end
 	var root_index=0 if first else s.curve.point_count-1
-	var stem_index=stem.point_ids.find(rule.anchor)
+	var stem_index=anchor_mark(stem,rule)
+	# Proportional mode is independent of the authored cap, profile and keys.
+	if rule.get("proportional",false):
+		var rest=find(art,rule.stem)
+		var base=Stroke.width(rest,stem_index)
+		if base<=EPS:return s
+		var current=Stroke.width(stem,stem_index)
+		var strength=clampf(rule.get("width_strength",1.0),0.0,1.0)
+		var out=s.duplicate()
+		out.line_style=s.line_style.duplicate(true)
+		out.line_style["fork_width"]={"reverse":not first,"tip":lerpf(1.0,clampf(current/base,0,64),strength),"length":maxf(0.1,rule.get("length",25.0)),"curve":"smooth"}
+		return out
 	var raw=Stroke.width(s,root_index)*width_scale(art,s,root_index)
 	var target=Stroke.width(stem,stem_index)*width_scale(art,stem,stem_index)
 	if raw<=EPS or target<=EPS:return s
@@ -109,6 +135,41 @@ static func style(art,s):
 	cap.cap="butt"
 	result.line_style[key]=cap
 	return result
+
+# In the distinct-colour/translucent case, don't blend two strokes over
+# each other in the contact. Preserve the branch's original RGBA samples.
+static func trim(art,s,ink):
+	var rule=limb_rule(art,s.svg_id)
+	if not rule.get("clean_contact",false) or rule.get("merge",false) or not reason(art,rule,art.live_branches()).is_empty():return ink
+	var stem=find(art,rule.stem)
+	var material=art.line_material(stem).duplicate()
+	material.line_style=material.line_style.duplicate(true)
+	# Explicit mesh representation so both native and variable strokes clip.
+	if material.line_style.is_empty():material.line_style={"join":"miter"}
+	if material.line_style.get("dash",0)>0 and material.line_style.get("gap",0)>0:return ink
+	if art.masked(material):return ink
+	var data=pose(art,stem)
+	var r=art.stroke_representation(material,data.path,data.marks)
+	if r.kind!="mesh":return ink
+	var mark=anchor_mark(stem,rule)
+	var xf=s.matrix.affine_inverse()*stem.matrix
+	var contact=xf*anchor_at(data,mark)
+	var radius=maxf(Stroke.width(material,mark)*maxf(xf.x.length(),xf.y.length()),s.width)*2.0
+	var direction=Vector2.ZERO
+	var before=anchor_at(data,maxf(0.0,mark-0.02))
+	var after=anchor_at(data,minf(stem.curve.point_count-1.0,mark+0.02))
+	if before.is_finite() and after.is_finite():
+		var tangent=(xf*after-xf*before).normalized()
+		var limb=art.contour(s)
+		if limb.size()>1 and not tangent.is_zero_approx():
+			var first=s.point_ids[0]==rule.end
+			var outward=(limb[1]-limb[0] if first else limb[-2]-limb[-1]).normalized()
+			var normal=tangent.orthogonal()
+			var side=normal.dot(outward)
+			if absf(side)>0.1:direction=normal*signf(side)
+	var out=Clip.clip(ink,r.ink,xf,contact,maxf(radius,1.0),direction)
+	if out.is_empty():return ink
+	return out
 
 static func solid(s):
 	if s.stroke_gradient or s.fill.a>0.0 or s.width<=0 or s.stroke.a<=0:return false

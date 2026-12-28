@@ -55,6 +55,44 @@ static func check(host):
 	w.run("weights")
 	var wt=host.weights
 	assert(host.chosen==owner and wt.target==owner and wt.available(),"Shared skin owner")
+	# Sparse manual construction uses the same editor input routing and weight owner.
+	wt.build_quad()
+	assert(owner.field and owner.field.rest.size()==4 and owner.field.triangles.size()==6)
+	var before_flip=owner.skin_data.duplicate(true)
+	var diagonal=Vector2i(-1,-1)
+	for edge in owner.field.edges:
+		if abs(edge.x-edge.y)==2:diagonal=edge
+	assert(diagonal.x>=0)
+	wt.points.button.button_pressed=true
+	var point=wt.xf()*owner.field.posed[diagonal.x].lerp(owner.field.posed[diagonal.y],0.5)
+	assert(Check.mouse(host,point,true,false,true))
+	assert(Check.mouse(host,point,false,false,true))
+	assert(before_flip.faces!=owner.skin_data.faces and before_flip.vertices==owner.skin_data.vertices and before_flip.maps==owner.skin_data.maps)
+	var after_flip=owner.skin_data.duplicate(true)
+	var flip_history=host.get_undo_redo().get_history_undo_redo(host.get_undo_redo().get_object_history_id(root))
+	flip_history.undo()
+	assert(owner.skin_data==before_flip)
+	flip_history.redo()
+	assert(owner.skin_data==after_flip)
+	wt.clear_mesh()
+	assert(not owner.field)
+	wt.draft_button.button_pressed=true
+	assert(wt.editing() and wt.draft_owner==owner)
+	var manual_box=host.frame.geometry_bounds(owner,false,true).grow(4)
+	var manual_points=PackedVector2Array([manual_box.position,Vector2(manual_box.end.x,manual_box.position.y),manual_box.end,Vector2(manual_box.position.x,manual_box.end.y)])
+	var xf=wt.xf()
+	for v in manual_points:
+		assert(Check.mouse(host,xf*v,true))
+		assert(Check.mouse(host,xf*v,false))
+	assert(wt.draft.size()==4)
+	assert(Check.key(host,KEY_ENTER))
+	assert(owner.field and owner.field.rest.size()==4 and owner.field.triangles.size()==6)
+	wt.clear_mesh()
+	wt.draft_button.button_pressed=true
+	assert(Check.mouse(host,xf*manual_points[0],true))
+	assert(Check.key(host,KEY_ESCAPE))
+	assert(not owner.field and not wt.draft_button.button_pressed)
+	print("PASS manual mesh: four corners, internal diagonal flip Undo/Redo, four click contour, cancel, no hidden dense topology")
 	wt.density.value=10
 	wt.build(false)
 	assert(owner.field and not owner.field.rings.is_empty(),"Silhouette build")

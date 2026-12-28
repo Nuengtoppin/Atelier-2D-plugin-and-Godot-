@@ -24,13 +24,37 @@ func screen_transform(shape_xf:Transform2D)->Transform2D:
 	return to_screen*base*shape_xf
 func can_screen()->bool:
 	return absf(to_screen.determinant())>0.00000001
+# Editor-only early clipping for plain, opaque open strokes. The authoring
+# outline is still retained in Art.overlay_paths. Include surrounding segments
+# so the true join at the window edge is tessellated, not replaced by a cap.
+# Never use this for translucent, gradient, profiled or closed strokes.
+func visible_open_runs(points:PackedVector2Array,width:float)->Array:
+	if not item.has_method("drawable_rect") or points.size()<64:return [points]
+	var margin=width*1.5*(active.x.length()+active.y.length())+4.0
+	var view:Rect2=item.drawable_rect().grow(margin)
+	var ranges=[]
+	var prev=active*points[0]
+	for i in range(1,points.size()):
+		var here=active*points[i]
+		if Rect2(prev,Vector2.ZERO).expand(here).grow(0.01).intersects(view,true):
+			var lo=maxi(0,i-2)
+			var hi=mini(points.size()-1,i+1)
+			if not ranges.is_empty() and lo<=ranges[-1].y:ranges[-1].y=maxi(hi,ranges[-1].y)
+			else:ranges.append(Vector2i(lo,hi))
+		prev=here
+	var result=[]
+	for r in ranges:result.append(points.slice(r.x,r.y+1))
+	return result
+
 func draw_polyline(points:PackedVector2Array,color:Color,width:float,antialias:bool):
 	var xf:=to_screen*active
 	# Use explicit offsets on open joins too. Native AA polyline joins
 	# otherwise depend on the viewport scale and renderer backend.
 	var open_join=points.size()>2 and not points[0].is_equal_approx(points[-1])
 	if width>0 and (open_join or needs_bevel(points)):
-		paint_line(points,color,width,null,Rect2())
+		if open_join and color.a*tint.a>=0.999 and item.has_method("drawable_rect"):
+			for run in visible_open_runs(points,width):paint_line(run,color,width,null,Rect2())
+		else:paint_line(points,color,width,null,Rect2())
 		return
 	var sx:=xf.x.length()
 	var sy:=xf.y.length()
@@ -57,20 +81,35 @@ static func needs_bevel(path:PackedVector2Array)->bool:
 		prev=d
 	return path.size()>2 and path[0].is_equal_approx(path[-1]) and first.dot(prev)<2.0/(MITER_LIMIT*MITER_LIMIT)-1
 
-static func append_join(left:PackedVector2Array,right:PackedVector2Array,p:Vector2,a:Vector2,b:Vector2,radius:float,room:float):
+static func append_join(left:PackedVector2Array,right:PackedVector2Array,p:Vector2,a:Vector2,b:Vector2,radius:float,room:float,continuous=true):
 	var m=(a+b).normalized()
-	var cosine=m.dot(b)
-	if cosine>=1.0/MITER_LIMIT:
-		var v=m*(radius/cosine)
+	var cosine=clampf(m.dot(b),0.0,1.0)
+	var threshold=1.0/MITER_LIMIT
+	if cosine>0.99999:
+		var v=m*radius
+		left.append(p+v)
+		right.append(p-v)
+		return
+	var weight=1.0 if cosine>=threshold else 0.0
+	if continuous:
+		var reach=radius*sqrt(maxf(0.0,1.0-cosine*cosine))/maxf(cosine,0.00001)
+		# Same transition as ProfileMesh, without sampling a material profile
+		# for an unstyled solid stroke. It remains continuous approaching the
+		# miter threshold from either direction and also with a short segment.
+		weight=smoothstep(threshold,minf(1.0,threshold+0.08),cosine)*(1.0 if reach<=0.00001 else smoothstep(1.0,1.15,room/reach))
+	if cosine>0.99999 or weight>=0.99999:
+		var v=m*(radius/maxf(cosine,0.00001))
 		left.append(p+v)
 		right.append(p-v)
 		return
 	var sign_side=1.0 if a.cross(b)>0 else -1.0
 	var outer=left if sign_side>0 else right
 	var inner=right if sign_side>0 else left
-	var corner=p-m*sign_side*minf(radius/maxf(cosine,0.00001),room)
+	var inner_limit=sqrt(radius*radius+room*room) if continuous else room
+	var corner=p-m*sign_side*minf(radius/maxf(cosine,0.00001),inner_limit)
+	var apex=p+m*sign_side*minf(radius/maxf(cosine,0.00001),radius*MITER_LIMIT)
 	for normal in [a,b]:
-		outer.append(p+normal*radius*sign_side)
+		outer.append((p+normal*radius*sign_side).lerp(apex,weight))
 		inner.append(corner)
 
 static func affine_stroke_sides(points:PackedVector2Array,width:float)->Dictionary:
@@ -93,7 +132,7 @@ static func affine_stroke_sides(points:PackedVector2Array,width:float)->Dictiona
 		var n0:=Vector2(incoming.y,-incoming.x)
 		var n1:=Vector2(outgoing.y,-outgoing.x)
 		var room=minf(p[i].distance_to(p[before]),p[i].distance_to(p[after]))
-		append_join(left,right,p[i],n0,n1,width*0.5,room)
+		append_join(left,right,p[i],n0,n1,width*0.5,room,not loop)
 	return {"left":left,"right":right,"closed":loop}
 
 func draw_affine_polyline(points:PackedVector2Array,c:Color,width:float,xf:Transform2D):

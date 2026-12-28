@@ -38,6 +38,7 @@ var shared_source_list=[]
 var scale=1.0
 var advanced=CheckButton.new()
 var create_control:Button
+var correct_pose:Button
 var pin_toggle:Button
 var pin_box=PanelContainer.new()
 var pin_rows=VBoxContainer.new()
@@ -175,6 +176,7 @@ func setup():
 	button(jump,L10n.t("Группа"),L10n.pair("Совместная правка нескольких рисунков одним углом или ползунком. Папка не создаётся.","Edit several drawings with one angle or slider. This creates no folder."),activate.bind("group_keys"))
 	button(jump,"XY",L10n.t("Поле 2D (две оси)"),activate.bind("xy"))
 	button(jump,L10n.t("Мотор"),L10n.t("Открыть моторчики и кривые"),activate.bind("motors"))
+	correct_pose=button(box,preload("pose_correction.gd").title(),L10n.pair("Выберите рисунок и сдвиньте два параметра. Правьте узлы только в их сочетании. Для выхода из просмотра нажмите «Выйти».","Select artwork and move two drivers. Edit points for that combination. Exit preview first."),open_correction)
 	info=label(box,"")
 	info.add_theme_color_override("font_color",MINT)
 	var scroll=ScrollContainer.new()
@@ -445,6 +447,8 @@ func refresh():
 	var xy=host.clips.is_visible_in_tree() and host.clips.pad.active()
 	scope.get_parent().visible=true
 	create_control.disabled=not can_new_shared()
+	correct_pose.visible=host.edit_screen.active
+	correct_pose.disabled=not can_correct()
 	shared_box.visible=true
 	refresh_shared()
 	browser.refresh()
@@ -767,6 +771,19 @@ func refresh_shared():
 		controls[1].tooltip_text=scale_tip(n)
 		controls[4].text=L10n.pair("Ключи: ","Keys: ")+", ".join(marks.map(func(v):return String.num(v,3).trim_suffix(".0")))
 		controls[4].tooltip_text=controls[4].text
+
+func can_correct():
+	var screen=host.edit_screen
+	var art=host.chosen
+	return screen.active and not screen.locked and not host.rig.has_preview() and art is Art and not art.has_meta("atelier_image") and host.picking.allowed(art)
+
+func open_correction():
+	if not can_correct() or host.edit_screen.gesture_active():return
+	var screen=host.edit_screen
+	if screen.mode!="nodes":screen.choose("nodes")
+	if screen.mode!="nodes" or screen.pose_mode.disabled:return
+	screen.pose_mode.item_selected.emit(host.nodes.pose.CORRECTION)
+	screen.canvas.grab_focus()
 
 func can_new_shared():
 	if host.edit_screen.active and host.rig.has_preview():return false

@@ -179,7 +179,21 @@ func draw_guides(contrast):
 		var outline=camera_outline()
 		if outline.size()>0:draw_polyline(camera()*outline,Color("f79029"),1.5,true)
 		else:draw_string(font,Vector2(52,65),L10n.pair("Нет однозначной Camera2D","No unambiguous Camera2D"),HORIZONTAL_ALIGNMENT_LEFT,-1,px,contrast)
-	if not guides.rulers:return
+
+# Rulers are a foreground child rather than part of the background paint.
+# Every tool (including Surface, Mesh, Warp and selection traces) now goes
+# underneath them. Hidden rulers leave the entire canvas available.
+func drawable_rect()->Rect2:
+	var px=roundi(11*EditorInterface.get_editor_scale())
+	var start=Vector2(px*4,px*2) if guides.rulers else Vector2.ZERO
+	return Rect2(start,(size-start).max(Vector2.ZERO))
+
+func draw_rulers():
+	if not screen or not screen.active or not guides.rulers:return
+	var contrast=Color.BLACK if paper.get_luminance()>0.45 else Color.WHITE
+	var ink=Color(contrast,0.55)
+	var font=get_theme_default_font()
+	var px=roundi(11*EditorInterface.get_editor_scale())
 	var unit=1
 	while unit*zoom<px*6:
 		if unit*2*zoom>=px*6:unit*=2;break
@@ -187,7 +201,7 @@ func draw_guides(contrast):
 		unit*=10
 	for axis in 2:
 		var thick=px*2 if axis==0 else px*4
-		draw_rect(Rect2(Vector2.ZERO,Vector2(size.x,thick) if axis==0 else Vector2(thick,size.y)),paper.lerp(contrast,0.09))
+		ruler_overlay.draw_rect(Rect2(Vector2.ZERO,Vector2(size.x,thick) if axis==0 else Vector2(thick,size.y)),paper.lerp(contrast,0.09))
 		var first=floori(-offset[axis]/(zoom*unit))
 		var last=ceili((size[axis]-offset[axis])/(zoom*unit))
 		for i in range(first,last+1):
@@ -195,9 +209,9 @@ func draw_guides(contrast):
 			for j in 4:
 				var pos=at+roundf(j*unit*zoom/4)
 				var mark=Vector2(pos,thick) if axis==0 else Vector2(thick,pos)
-				draw_line(mark,mark-(Vector2.DOWN if axis==0 else Vector2.RIGHT)*px*(0.62 if j==0 else 0.3),ink,1)
+				ruler_overlay.draw_line(mark,mark-(Vector2.DOWN if axis==0 else Vector2.RIGHT)*px*(0.62 if j==0 else 0.3),ink,1)
 			if at>=px*(4 if axis==0 else 2):
-				draw_string(font,Vector2(at+2,px+2) if axis==0 else Vector2(2,at-2),str(i*unit),HORIZONTAL_ALIGNMENT_LEFT,-1,px,contrast)
+				ruler_overlay.draw_string(font,Vector2(at+2,px+2) if axis==0 else Vector2(2,at-2),str(i*unit),HORIZONTAL_ALIGNMENT_LEFT,-1,px,contrast)
 
 
 var last_pan=Vector2.ZERO
@@ -207,6 +221,7 @@ var draw_pass=0
 var rendered_ids=[]
 var observed=[]
 var area_trace_overlay=Node2D.new()
+var ruler_overlay=Node2D.new()
 var redraw_trace_only=false
 
 func setup(plugin,owner_screen):
@@ -217,6 +232,8 @@ func setup(plugin,owner_screen):
 		queue_redraw())
 	area_trace_overlay.draw.connect(draw_area_trace)
 	add_child(area_trace_overlay)
+	ruler_overlay.draw.connect(draw_rulers)
+	add_child(ruler_overlay)
 	clip_contents=true
 	mouse_filter=Control.MOUSE_FILTER_STOP
 	focus_mode=Control.FOCUS_ALL
@@ -306,7 +323,9 @@ func _process(delta):
 	for a in items:stamp.append([a.get_instance_id(),a.motion_version,a.global_transform,tint_for(a),a.preview_layer,a.smoothing_enabled()])
 	if stamp!=last_stamp:
 		last_stamp=stamp
-		if screen.mode=="nodes" and not host.nodes.drag:host.context_inspector.schedule()
+		if screen.mode=="nodes" and not host.nodes.drag:
+			host.context_inspector.schedule()
+			if screen.corrections.visible:screen.corrections.sync()
 		queue_redraw()
 	observe(items)
 
@@ -347,6 +366,7 @@ func redraw_area_trace(event):
 
 func _draw():
 	area_trace_overlay.queue_redraw()
+	ruler_overlay.queue_redraw()
 	draw_rect(Rect2(Vector2.ZERO,size),paper)
 	var contrast=Color.BLACK if paper.get_luminance()>0.45 else Color.WHITE
 	if show_grid:
@@ -513,6 +533,10 @@ func _gui_input(event):
 			if event.pressed:zoom_at(event.position,1.15 if event.button_index==MOUSE_BUTTON_WHEEL_UP else 1.0/1.15)
 			accept_event()
 			return
+		if event.pressed and not held and not drawable_rect().has_point(event.position) and event.button_index!=MOUSE_BUTTON_MIDDLE and not (event.button_index==MOUSE_BUTTON_LEFT and (space_down or screen.hand_tool.button_pressed)):
+			# Ruler clicks must not create points, paint weights or start a brush.
+			accept_event()
+			return
 		if event.pressed:grab_focus()
 		if not event.pressed and panning and pan_button==0 and event.button_index==MOUSE_BUTTON_LEFT:
 			offset+=event.position-last_pan
@@ -544,6 +568,11 @@ func _gui_input(event):
 			return
 		panning=false
 		mouse_default_cursor_shape=CURSOR_ARROW
+	if event is InputEventMouseMotion and not held and not drawable_rect().has_point(event.position):
+		host.nodes.clear_hover()
+		host.snap.clear()
+		queue_redraw()
+		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_F and not event.is_command_or_control_pressed():
 		if not screen.gesture_active():
 			if event.shift_pressed:screen.add_file.fit_selection()

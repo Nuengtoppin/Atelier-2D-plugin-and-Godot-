@@ -569,9 +569,10 @@ func layer_icon(b:Button,key:String):
 	b.custom_minimum_size=Vector2(24,24)*EditorInterface.get_editor_scale()
 
 func set_edit_controls(on:bool):
-	if not alive or edit_controls==on:return
+	if not alive:return
+	for row in legacy_rows:row.visible=not on and host.legacy_canvas_enabled()
+	if edit_controls==on:return
 	edit_controls=on
-	for row in legacy_rows:row.visible=not on
 	edit_row.get_parent().visible=on
 	layer_filter.visible=on
 	for b in [earlier,later]:
@@ -1502,7 +1503,7 @@ func erase_reason():
 		return L10n.pair("Защищённый, составной или связанный контур","Locked, compound or linked path")
 	if "branch_rules" in art and art.branch_rules.any(func(r):return shape.svg_id in [r.stem,r.limb]):
 		return L10n.pair("Сначала отсоедините ветвь от ствола.","Detach the branch from the stem first.")
-	if art.parameters or art.effects or art.soft_settings or art.seam_rules or art.patch_rule or art.relief or art.skin_data or art.driver or art.warp or art.warp_space or art.document.get("bindings",{}) or art.slide_guide or art.patch_mask or art.surface_target:
+	if art.parameters or art.pose_corrections or art.effects or art.soft_settings or art.seam_rules or art.patch_rule or art.relief or art.skin_data or art.driver or art.warp or art.warp_space or art.document.get("bindings",{}) or art.slide_guide or art.patch_mask or art.surface_target:
 		return L10n.pair("Сначала снимите привязки рисунка","Remove drawing bindings first")
 	return ""
 

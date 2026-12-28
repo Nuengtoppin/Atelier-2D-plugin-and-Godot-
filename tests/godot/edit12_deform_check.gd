@@ -19,6 +19,7 @@ static func check(h):
 	for i in 60:await tree.process_frame
 	var root=EditorInterface.get_edited_scene_root()
 	assert(root.scene_file_path=="res://Workshop.tscn" and root.get_child_count()==0)
+	tree.root.size=Vector2i(1920,1080)
 	EditorInterface.set_main_screen_editor("Edit")
 	for i in 15:await tree.process_frame
 	var w=h.edit_screen
@@ -185,6 +186,12 @@ static func check(h):
 	w.modes.pick.pressed.emit()
 	h.focus(unit)
 	w.modes.chain.pressed.emit()
+	var bone_box=Rect2(h.rig.canvas()*Vector2(230,70),Vector2.ZERO)
+	for v in [Vector2(230,145),Vector2(220,245)]:bone_box=bone_box.expand(h.rig.canvas()*v)
+	var safe_view=c.drawable_rect().grow(-16.0)
+	c.offset+=safe_view.get_center()-bone_box.get_center()
+	c.zoom_at(safe_view.get_center(),minf(1.0,minf(safe_view.size.x/maxf(1.0,bone_box.size.x),safe_view.size.y/maxf(1.0,bone_box.size.y))))
+	for v in [Vector2(230,70),Vector2(230,145),Vector2(220,245)]:assert(c.drawable_rect().has_point(h.rig.canvas()*v))
 	R.drag(h,Vector2(230,70),Vector2(230,145))
 	R.click(h,Vector2(220,245))
 	R.key(c,KEY_ENTER)

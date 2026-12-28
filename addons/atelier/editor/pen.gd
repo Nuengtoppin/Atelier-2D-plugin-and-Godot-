@@ -60,9 +60,18 @@ var creation_fill=Color.WHITE
 var temporary_ink=[]
 var last_doc: Dictionary
 var canvas: Control
+# Only endpoints created in this active drawing session can be stepped back.
+var appended_ids:Array[String]=[]
+var end_menu=PopupMenu.new()
 
 func setup(plugin):
 	host=plugin
+	panel.add_child(end_menu)
+	end_menu.add_item(L10n.pair("Завершить путь","Finish path"),1)
+	end_menu.add_item(L10n.pair("Пришить к линии…","Stitch to curve…"),2)
+	end_menu.id_pressed.connect(func(id):
+		if id==1:_finish()
+		else:stitch_endpoint())
 	var row := HBoxContainer.new()
 	panel.add_child(row)
 	enabled.text = L10n.t("Рисовать")
@@ -203,6 +212,7 @@ func _selection() -> void:
 		return
 	creation_kind=""
 	at_start=false
+	appended_ids.clear()
 	if draft:_cancel()
 	target=next
 	active = ""
@@ -277,10 +287,11 @@ func _message() -> void:
 		if s and (s.closed or not extending):mode=L10n.pair("Клик вне узла — новый путь","Click away from a node to start a new path")
 		elif creation_kind=="outline":mode=L10n.t("Замкнутый контур: первая точка или Enter замкнуть, без заливки")
 		elif creation_kind=="form":mode=L10n.t("Форма: первая точка или Enter замкнуть и залить")
-		hint.text = mode + L10n.pair(". Тяните для изгиба. Shift от узла — пара ручек. Esc — отменить жест.",". Drag to curve. Shift-drag a node for paired handles. Esc cancels the gesture.")
+		hint.text = mode + L10n.pair(". Двойной щелчок по последней точке — завершить. Backspace — последний новый узел. ПКМ по концу — шов. Esc — отменить жест.",". Double-click the last point to finish. Backspace removes the last new point. Right-click endpoint to stitch. Esc cancels the gesture.")
 	if host.workspace.draw_quick.alive:host.workspace.draw_quick.refresh()
 
 func _choose(i: int) -> void:
+	appended_ids.clear()
 	creation_kind=""
 	active = list.get_item_metadata(i) if i > 0 else ""
 	at_start=false
@@ -333,6 +344,7 @@ func begin_creation(which):
 	_message()
 
 func _finish() -> void:
+	appended_ids.clear()
 	at_start=false
 	_cancel()
 	if creation_kind in ["outline","form"]:
@@ -480,7 +492,7 @@ func style_sync():
 	host.context_inspector.schedule()
 	if not is_instance_valid(style_row) or not is_instance_valid(host.workspace.enabled):return
 	var w=host.workspace
-	var drawing=w.enabled.button_pressed and host.menu.visible and host.rig.mode.selected==host.rig.OFF and not w.key_held() and not host.keys.editing() and not host.warp_tool.active and not host.weights.editing() and not host.influences.editing() and not host.patch_tool.editing() and not host.surface.active() and w.layers.pose_lock_reason().is_empty()
+	var drawing=w.enabled.button_pressed and (host.edit_screen.active or host.menu.visible) and host.rig.mode.selected==host.rig.OFF and not w.key_held() and not host.keys.editing() and not host.warp_tool.active and not host.weights.editing() and not host.influences.editing() and not host.patch_tool.editing() and not host.surface.active() and w.layers.pose_lock_reason().is_empty()
 	style_row.visible=drawing
 	if not drawing:return
 	var owner=style_owner()
@@ -695,9 +707,12 @@ func _commit(s: Shape, title: String) -> void:
 	active = s.svg_id
 	if kind in ["append","prepend"]:extending=true
 	var topology=preload("topology.gd").new()
+	var added=s.point_ids[index] if kind in ["append","prepend"] and index>=0 and index<s.point_ids.size() else ""
 	var error=topology.prepend(host,target,s,title) if kind=="prepend" else topology.commit(host,target,s,title)
 	_refresh()
-	if error=="":_sync_nodes_path()
+	if error=="":
+		if added!="":appended_ids.append(added)
+		_sync_nodes_path()
 	if error!="":hint.text=error
 
 func _matrix(s: Shape) -> Transform2D:
@@ -711,9 +726,57 @@ func _hit(s: Shape, cursor: Vector2) -> Array:
 	if not hit:return []
 	return [hit[0]%Contour.count(s),["anchor","in","out"][hit[1]]]
 
+func stitch_endpoint():
+	var s=_shape()
+	if not s or s.closed or s.curve.point_count<2:return
+	var owner=target
+	var token=s.point_ids[0 if at_start else s.curve.point_count-1]
+	host.edit_screen.choose("joins")
+	if host.joins.art==owner and host.joins.begin_branch_from(s,token):host.edit_screen.canvas.grab_focus()
+
+func step_back():
+	if draft:
+		_cancel()
+		return
+	var s=_shape()
+	if not extending or not s or s.closed or appended_ids.is_empty():return
+	var token=appended_ids.back()
+	var i=s.point_ids.find(token)
+	if i<0 or i!=(0 if at_start else s.curve.point_count-1):return
+	# The current point may have acquired a link or authored keys. Use
+	# existing guards, not a destructive generic node delete shortcut.
+	var ops=preload("path_ops.gd")
+	var problem=ops.blocker(target,s)
+	if problem!="":
+		hint.text=problem
+		return
+	var title=L10n.pair("Шаг пера назад","Pen step back")
+	var err=""
+	if s.curve.point_count==1:
+		err=ops.save(host,target,s,[],title)
+		if err=="":active=""
+	else:
+		var next=Contour.copy_shape(s)
+		next.curve.remove_point(i)
+		next.point_ids.remove_at(i)
+		var op=preload("topology.gd").new()
+		if i==0 and next.curve.point_count>1:
+			op.old_marks=[1,s.curve.point_count-1]
+			op.new_marks=[0,next.curve.point_count-1]
+		err=op.commit(host,target,next,title)
+	if err!="":hint.text=err;return
+	appended_ids.pop_back()
+	_refresh()
+	_sync_nodes_path()
+
 func _press(event: InputEventMouseButton) -> void:
 	var s := _shape()
 	start = event.position
+	if event.double_click and s and extending and not s.closed and s.curve.point_count>=2:
+		var last_index=0 if at_start else s.curve.point_count-1
+		if start.distance_to(_matrix(s)*s.curve.get_point_position(last_index))<=10.0*Giz.scale_ui():
+			_finish()
+			return
 	var m := _matrix(s)
 	if is_zero_approx(m.determinant()):
 		hint.text = L10n.t("Нулевой масштаб. Проверьте преобразование слоя.")
@@ -808,6 +871,9 @@ func _forward_canvas_gui_input(event: InputEvent) -> bool:
 		if event.keycode == KEY_ENTER:
 			_finish()
 			return true
+		if event.keycode==KEY_BACKSPACE:
+			step_back()
+			return true
 	if event is InputEventMouseMotion and draft:
 		_move(event.position,event.shift_pressed)
 		return true
@@ -819,6 +885,12 @@ func _forward_canvas_gui_input(event: InputEvent) -> bool:
 		return false
 	if event is InputEventMouseButton:
 		if event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
+			var s=_shape()
+			if not draft and s and extending and not s.closed and s.curve.point_count>=2 and host.edit_screen.active:
+				var i=0 if at_start else s.curve.point_count-1
+				if event.position.distance_to(_matrix(s)*s.curve.get_point_position(i))<=10.0*Giz.scale_ui():
+					end_menu.popup(Rect2i(Vector2i(host.get_tree().root.get_mouse_position()),Vector2i.ZERO))
+					return true
 			_cancel()
 			return true
 		if event.button_index == MOUSE_BUTTON_LEFT:

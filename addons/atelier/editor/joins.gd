@@ -31,13 +31,17 @@ var consume_release=false
 var branch_pick=Button.new()
 var branch_list=OptionButton.new()
 var branch_merge=CheckBox.new()
+var branch_clean=CheckBox.new()
 var branch_width=CheckBox.new()
+var branch_ratio=CheckBox.new()
+var branch_strength=SpinBox.new()
 var branch_length=SpinBox.new()
 var branch_done=Button.new()
 var branch_remove=Button.new()
-var branch_bar=HBoxContainer.new()
+var branch_bar=HFlowContainer.new()
 var branch_from={}
 var branch_draft={}
+var branch_direct=false
 var branch_updating=false
 
 func setup_branches():
@@ -57,14 +61,42 @@ func setup_branches():
 	branch_list.item_selected.connect(select_branch)
 	branch_merge.text=L10n.pair("Силуэт","Unite")
 	branch_merge.tooltip_text=L10n.pair("Один силуэт без удвоения прозрачности. При несовместимых стилях остаётся касание.","One silhouette without alpha overlap. Incompatible styles fall back to contact.")
-	branch_merge.toggled.connect(func(_value):preview_branch())
+	branch_merge.toggled.connect(func(on):
+		if on and not branch_updating:branch_clean.set_pressed_no_signal(false)
+		preview_branch())
 	branch_bar.add_child(branch_merge)
+	branch_clean.text=L10n.pair("Чистый стык","Clean contact")
+	branch_clean.tooltip_text=L10n.pair("Убрать перекрытие ветки и опоры около стыка.","Trim overlapping branch ink near the root without changing its original path.")
+	branch_clean.toggled.connect(func(on):
+		if on and not branch_updating:branch_merge.set_pressed_no_signal(false)
+		preview_branch())
+	branch_bar.add_child(branch_clean)
 	branch_width.text=L10n.pair("Подогнать ширину","Match width")
 	branch_width.tooltip_text=L10n.pair("Меняется только толщина у корня ветви.","Only the width at the branch root is matched.")
 	branch_width.toggled.connect(func(on):
-		branch_length.visible=on
+		if on and not branch_updating:
+			branch_ratio.set_pressed_no_signal(false)
+			branch_strength.visible=false
+		branch_length.visible=on or branch_ratio.button_pressed
 		preview_branch())
 	branch_bar.add_child(branch_width)
+	branch_ratio.text=L10n.pair("По росту","Follow width")
+	branch_ratio.tooltip_text=L10n.pair("Ширина ветки меняется пропорционально ширине опоры.","Branch width follows the change of the stem width, rather than matching it.")
+	branch_ratio.toggled.connect(func(on):
+		branch_strength.visible=on
+		if on and not branch_updating:branch_width.set_pressed_no_signal(false)
+		branch_length.visible=on or branch_width.button_pressed
+		preview_branch())
+	branch_bar.add_child(branch_ratio)
+	branch_strength.min_value=0
+	branch_strength.max_value=100
+	branch_strength.step=1
+	branch_strength.value=100
+	branch_strength.suffix="%"
+	branch_strength.custom_minimum_size.x=65
+	branch_strength.visible=false
+	branch_strength.value_changed.connect(func(_v):preview_branch())
+	branch_bar.add_child(branch_strength)
 	branch_length.min_value=0.1
 	branch_length.max_value=10000
 	branch_length.step=0.1
@@ -100,7 +132,12 @@ func select_branch(i):
 	branch_updating=true
 	branch_draft=art.branch_rules[i-1].duplicate(true)
 	branch_merge.button_pressed=branch_draft.get("merge",false)
+	branch_clean.button_pressed=branch_draft.get("clean_contact",false)
 	branch_width.button_pressed=branch_draft.get("match_width",false)
+	branch_ratio.button_pressed=branch_draft.get("proportional",false)
+	branch_strength.set_value_no_signal(branch_draft.get("width_strength",1.0)*100.0)
+	branch_strength.visible=branch_ratio.button_pressed
+	branch_length.visible=branch_width.button_pressed or branch_ratio.button_pressed
 	branch_length.set_value_no_signal(branch_draft.get("length",25.0))
 	branch_updating=false
 	branch_remove.disabled=false
@@ -114,6 +151,7 @@ func cancel_branch():
 	branch_remove.disabled=true
 	branch_from={}
 	branch_draft={}
+	branch_direct=false
 	if branch_list.item_count>0:branch_list.select(0)
 
 func show_branch_hint():
@@ -121,13 +159,21 @@ func show_branch_hint():
 		var reason=Art.Branch.reason(art,branch_draft,art.branch_rules)
 		status.text=reason if reason!="" else art.branch_warning if art.branch_warning!="" else L10n.pair("Проверьте стык. Применить сохраняет, Esc отменяет.","Check the fork. Apply to save, Esc to cancel.")
 	elif branch_from:
-		status.text=L10n.pair("2/2 · Щёлкните узел ствола на другом контуре.","2/2 · Click a stem node on another path.")
+		status.text=L10n.pair("2/2 · Щёлкните узел ствола на другом контуре.","2/2 · Click anywhere on another open path.")
 	else:status.text=L10n.pair("1/2 · Щёлкните конец ветки. Esc отменяет.","1/2 · Click a branch endpoint. Esc cancels.")
 
 func preview_branch():
 	if branch_updating or not writable() or not branch_draft:return
 	branch_draft["merge"]=branch_merge.button_pressed
-	branch_draft.match_width=branch_width.button_pressed
+	if branch_clean.button_pressed:branch_draft.clean_contact=true
+	else:branch_draft.erase("clean_contact")
+	branch_draft.match_width=branch_width.button_pressed and not branch_ratio.button_pressed
+	if branch_ratio.button_pressed:
+		branch_draft.proportional=true
+		branch_draft.width_strength=branch_strength.value/100.0
+	else:
+		branch_draft.erase("proportional")
+		branch_draft.erase("width_strength")
 	branch_draft.length=branch_length.value
 	var why=Art.Branch.reason(art,branch_draft,art.branch_rules)
 	if why!="":
@@ -177,6 +223,63 @@ func candidates_for_branch():
 			if point.is_finite():options.append({"id":s.svg_id,"point":s.point_ids[i],"pos":xf*point})
 	return options
 
+# Direct context action shares the exact same target picker as the Stitches panel.
+func begin_branch_from(shape,point_id):
+	if not writable() or not Art.Branch.eligible(shape) or not shape.point_ids.find(point_id) in [0,shape.curve.point_count-1]:return false
+	cancel_preview()
+	branch_pick.set_pressed_no_signal(true)
+	branch_from={"id":shape.svg_id,"point":point_id}
+	branch_merge.set_pressed_no_signal(false)
+	branch_clean.set_pressed_no_signal(true)
+	branch_width.set_pressed_no_signal(false)
+	branch_ratio.set_pressed_no_signal(false)
+	branch_length.visible=false
+	branch_strength.visible=false
+	branch_direct=true
+	show_branch_hint()
+	host.effect_context.effects.overlay.button_pressed=true
+	host.redraw_atelier()
+	return true
+
+func branch_source_position():
+	var source=Art.Branch.find(art,branch_from.get("id",""))
+	if not Art.Branch.eligible(source):return Vector2.INF
+	var index=source.point_ids.find(branch_from.get("point",""))
+	if index<0:return Vector2.INF
+	var pos=Art.Branch.anchor_at(Art.Branch.pose(art,source),index)
+	return host.canvas_for(art)*source.matrix*pos if pos.is_finite() else Vector2.INF
+
+# Find closest point on evaluated, rounded/deformed stem centreline. Retain the
+# corresponding material mark; the target follows the authored pose thereafter.
+func nearest_branch_target(pos):
+	var nearest={}
+	var radius=15.0*Giz.scale_ui()
+	for option in candidates_for_branch():
+		var d=option.pos.distance_to(pos)
+		if d<=radius:nearest=option;radius=d
+	if not branch_from:return nearest
+	for shape in art.document.get("shapes",[]):
+		if not Art.Branch.eligible(shape) or shape.svg_id==branch_from.get("id","") or not art.styled_shape(shape).ink_visible:continue
+		if art.preview_layer!="" and not art.preview_layer in shape.layers:continue
+		var data=Art.Branch.pose(art,shape)
+		var xf=host.canvas_for(art)*shape.matrix
+		for i in range(1,data.path.size()):
+			if data.path.size()!=data.marks.size():break
+			var a=xf*data.path[i-1]
+			var b=xf*data.path[i]
+			var ab=b-a
+			if ab.length_squared()<0.000001:continue
+			var u=clampf((pos-a).dot(ab)/ab.length_squared(),0.0,1.0)
+			var point=a+ab*u
+			var d=point.distance_to(pos)
+			if d+0.001>=radius:continue
+			var mark=clampf(lerpf(data.marks[i-1],data.marks[i],u),0,shape.curve.point_count-1)
+			if absf(roundf(mark)-mark)<0.00001:mark=roundf(mark)
+			var index=floori(mark)
+			nearest={"id":shape.svg_id,"point":shape.point_ids[index],"fraction":mark-index,"pos":point}
+			radius=d
+	return nearest
+
 func branch_input(e):
 	if e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE or e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_RIGHT:
 		cancel_preview()
@@ -186,18 +289,23 @@ func branch_input(e):
 		return true
 	if not e is InputEventMouseButton or e.button_index!=MOUSE_BUTTON_LEFT:return false
 	if not e.pressed or branch_draft:return true
-	var closest={}
-	var radius=15.0*Giz.scale_ui()
-	for option in candidates_for_branch():
-		var d=option.pos.distance_to(e.position)
-		if d<=radius:closest=option;radius=d
+	var closest=nearest_branch_target(e.position)
 	if not closest:return true
 	if not branch_from:
 		branch_from=closest
 		show_branch_hint()
 	else:
 		branch_draft={"id":Resource.generate_scene_unique_id(),"stem":closest.id,"anchor":closest.point,"limb":branch_from.id,"end":branch_from.point}
+		if closest.has("fraction") and closest.fraction>0.0:branch_draft.anchor_fraction=closest.fraction
 		preview_branch()
+		if branch_direct:
+			if not branch_done.disabled:
+				save_branch()
+				status.text=L10n.pair("Развилка закреплена.","Fork attached.")
+			else:
+				# Keep the selected endpoint and picker when a target is rejected.
+				# Another click can choose a valid target instead of restarting.
+				branch_draft={}
 	host.redraw_atelier()
 	return true
 
@@ -209,8 +317,13 @@ func draw_branch(overlay):
 	for p in candidates_for_branch():
 		Giz.ring(overlay,p.pos,Giz.B if branch_from else Giz.A,7)
 	if branch_from:
-		Giz.ring(overlay,branch_from.pos,Giz.A,8)
-		overlay.draw_dashed_line(branch_from.pos,overlay.get_local_mouse_position(),Giz.LINK,1.5,5)
+		var source=branch_source_position()
+		if not source.is_finite():return
+		Giz.ring(overlay,source,Giz.A,8)
+		var target=nearest_branch_target(overlay.get_local_mouse_position())
+		var endpoint=target.get("pos",overlay.get_local_mouse_position())
+		overlay.draw_dashed_line(source,endpoint,Giz.LINK,1.5,5)
+		if target:Giz.ring(overlay,endpoint,Giz.B,9)
 
 func row():
 	var r=HBoxContainer.new()

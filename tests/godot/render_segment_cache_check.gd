@@ -1,0 +1,161 @@
+extends SceneTree
+
+const Shape=preload("res://addons/atelier/runtime/shape.gd")
+const Art=preload("res://addons/atelier/runtime/art.gd")
+const RenderCurve=preload("res://addons/atelier/runtime/render_curve.gd")
+const Param=preload("res://addons/atelier/runtime/parameter.gd")
+
+# Original renderer path and material-mark math, retained independently as a
+# strict oracle. Raw path is sampled from the actual pose, not rest alone.
+func reference(art,s,marks,xf:Transform2D)->PackedVector2Array:
+	var c=art.pose_curve(s)
+	var delta=art.offsets(s)
+	if art.pose_draft.get("shape")==s and not art.pose_draft.delta.is_empty():
+		delta=delta.duplicate()
+		for i in art.pose_draft.delta:delta[i]+=art.pose_draft.delta[i]
+	c=art.drawing_curve(art.keyform_curve(s,c,delta))
+	var out:=PackedVector2Array()
+	var n:int=c.point_count
+	var close:bool=s.closed and c.get_point_position(0)!=c.get_point_position(n-1)
+	for j in range(1,n+int(close)):
+		var k:=j%n
+		var a:Vector2=c.get_point_position(j-1)
+		var d:Vector2=c.get_point_position(k)
+		var part:=RenderCurve.segment(a,a+c.get_point_out(j-1),d+c.get_point_in(k),d,xf)
+		if marks!=null:
+			var lengths:=[0.0]
+			for i in range(1,part.size()):lengths.append(lengths[-1]+part[i-1].distance_to(part[i]))
+			for i in range(0 if out.is_empty() else 1,part.size()):marks.append(j-1+float(lengths[i])/maxf(float(lengths[-1]),0.000001))
+		if not delta[j-1].is_zero_approx() or not delta[k].is_zero_approx():part=Param.displace(part,delta[j-1],delta[k])
+		if not out.is_empty():part.remove_at(0)
+		out.append_array(part)
+	if s.closed and out.size()>1:out[-1]=out[0]
+	return out
+
+func make_shape():
+	var s=Shape.new()
+	s.svg_id="Render-cache"
+	s.curve=Curve2D.new()
+	s.width=12.0
+	s.stroke=Color(0.1,0.6,0.8,0.8)
+	for i in 96:
+		var p=Vector2(i*12.0,sin(i*0.4)*32.0)
+		var a=Vector2(-5.0,cos(i*0.4)*9.0) if i%4!=0 else Vector2.ZERO
+		var b=Vector2(7.0,sin(i*0.7)*11.0) if i%5!=0 else Vector2.ZERO
+		s.curve.add_point(p,a,b)
+	s.ensure_ids()
+	s.line_style={"end":{"cap":"taper","length":25.0}}
+	return s
+
+func compare(art,s,xf:Transform2D):
+	assert(art.can_refine(s))
+	var expected_marks=[]
+	var expected=reference(art,s,expected_marks,xf)
+	var actual_marks=[]
+	var actual=art.rendered_contour(s,actual_marks,xf)
+	assert(actual==expected and actual_marks==expected_marks)
+	actual_marks=[]
+	assert(art.rendered_contour(s,actual_marks,xf)==expected and actual_marks==expected_marks)
+	assert(art.rendered_contour(s,null,xf)==expected)
+	return expected
+
+func _initialize():
+	var art=Art.new()
+	var s=make_shape()
+	art.document={"shapes":[s]}
+	var xf=Transform2D(0.52,Vector2(8,5),0.11,Vector2(405,-22))
+	var first=compare(art,s,xf)
+	var translated=xf
+	translated.origin+=Vector2(100,25)
+	assert(compare(art,s,translated)==first)
+	compare(art,s,Transform2D(0.71,Vector2(8,5),0.11,Vector2(405,-22)))
+	compare(art,s,Transform2D(0.52,Vector2(2,7),-0.18,Vector2.ZERO))
+	compare(art,s,Transform2D.FLIP_X*xf)
+	compare(art,s,xf)
+	s.curve.set_point_position(24,s.curve.get_point_position(24)+Vector2(12,4))
+	compare(art,s,xf)
+	s.curve.set_point_in(20,Vector2(-12,13))
+	s.curve.set_point_out(33,Vector2(12,9))
+	compare(art,s,xf)
+	s.closed=true
+	compare(art,s,xf)
+	s.curve.add_point(Vector2(50,22),Vector2(-2,3),Vector2(7,3),4)
+	s.point_ids.insert(4,s.new_point_id())
+	compare(art,s,xf)
+	s.curve.remove_point(4)
+	s.point_ids.remove_at(4)
+	s.closed=false
+	compare(art,s,xf)
+	art.pose_draft={"shape":s,"curve":s.curve.duplicate(),"delta":{24:Vector2(20,-10)}}
+	art.pose_draft.curve.set_point_out(45,Vector2(5,-11))
+	compare(art,s,xf)
+	art.pose_draft={}
+	compare(art,s,xf)
+	var second=Art.new()
+	second.document={"shapes":[s]}
+	second.pose_draft={"shape":s,"curve":s.curve.duplicate(),"delta":{12:Vector2(4,7)}}
+	second.pose_draft.curve.set_point_position(13,Vector2(120,-30))
+	compare(second,s,xf)
+	compare(art,s,xf)
+	# Direct raw-result mutation must never touch a retained array, including
+	# cached normalized marks.
+	var a=s.curve.get_point_position(0)
+	var d=s.curve.get_point_position(1)
+	var b=a+s.curve.get_point_out(0)
+	var c=d+s.curve.get_point_in(1)
+	var raw=s.render_segment(0,s.curve.point_count-1,a,b,c,d,xf,true)
+	raw.points[0]=Vector2(999,999)
+	raw.marks[0]=999.0
+	compare(art,s,xf)
+	var clone=s.duplicate(true)
+	assert(clone._render_controls.is_empty())
+	var other=Art.new()
+	other.document={"shapes":[clone]}
+	compare(other,clone,xf)
+	clone.curve.set_point_position(0,Vector2(-90,22))
+	compare(other,clone,xf)
+	compare(art,s,xf)
+	for item in s.get_property_list():
+		if item.name.begins_with("_render_"):assert(not (int(item.usage)&PROPERTY_USAGE_STORAGE))
+	var oversized=s.render_segment(0,1025,a,b,c,d,xf,false)
+	assert(oversized.points==RenderCurve.segment(a,b,c,d,xf) and s._render_controls.is_empty())
+	print("PASS Render segment cache matches original points and marks exactly across rigid/keyed pose, camera movement/rotation/scale/shear, topology, COW and independent actor/clone")
+	var bench=make_shape()
+	art.document={"shapes":[bench]}
+	var view=Transform2D(0.0,Vector2(8,8),0.0,Vector2.ZERO)
+	compare(art,bench,view)
+	var rounds=200
+	var tick=Time.get_ticks_usec()
+	for i in rounds:reference(art,bench,[],view)
+	var old_static=Time.get_ticks_usec()-tick
+	tick=Time.get_ticks_usec()
+	for i in rounds:art.rendered_contour(bench,[],view)
+	var new_static=Time.get_ticks_usec()-tick
+	var p=bench.curve.get_point_position(45)
+	tick=Time.get_ticks_usec()
+	for i in rounds:
+		bench.curve.set_point_position(45,p+Vector2(i%7,i%5))
+		reference(art,bench,[],view)
+	var old_move=Time.get_ticks_usec()-tick
+	tick=Time.get_ticks_usec()
+	for i in rounds:
+		bench.curve.set_point_position(45,p+Vector2(i%7,i%5))
+		art.rendered_contour(bench,[],view)
+	var new_move=Time.get_ticks_usec()-tick
+	compare(art,bench,view)
+	print("BENCH render 96 nodes @800%%, 200 iterations stable old/new %.3f/%.3f ms; moving old/new %.3f/%.3f ms" % [old_static/1000.0,new_static/1000.0,old_move/1000.0,new_move/1000.0])
+	for i in bench.curve.point_count:
+		bench.curve.set_point_in(i,Vector2.ZERO)
+		bench.curve.set_point_out(i,Vector2.ZERO)
+	compare(art,bench,view)
+	tick=Time.get_ticks_usec()
+	for i in rounds:reference(art,bench,[],view)
+	old_static=Time.get_ticks_usec()-tick
+	tick=Time.get_ticks_usec()
+	for i in rounds:art.rendered_contour(bench,[],view)
+	new_static=Time.get_ticks_usec()-tick
+	print("BENCH straight render 96 nodes @800%%, 200 iterations old/new %.3f/%.3f ms" % [old_static/1000.0,new_static/1000.0])
+	other.free()
+	second.free()
+	art.free()
+	quit()

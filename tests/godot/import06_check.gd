@@ -60,6 +60,7 @@ static func check(host):
 	assert(unit.svg_source.file==rev and unit.svg_source.id==src_id,r.report.text)
 	assert(art.document.item_id==art_id and art.document.shapes[0].point_ids==ids)
 	assert(is_equal_approx(art.document.shapes[0].fill.a,.6))
+	assert(art.document.shapes[0].line_style.get("join")=="round" and art.document.shapes[0].line_style.get("limit")==5.0,"SVG reimport must carry changed standard stroke style")
 	assert(find_art(unit,"button")!=null)
 	assert(str(find_art(unit,"button").get_parent().name)=="New details")
 	print("PASS import06: file dialog import/reimport, stable IDs on new filename, explicit new folder, alpha and geometry update")
@@ -83,6 +84,13 @@ static func check(host):
 	assert(is_equal_approx(cloned.document.shapes[0].fill.a,.6))
 	copy.free()
 	print("PASS import06: resource save/reopen retains provenance and geometry")
+	# A local style edit must win when a later source update also changes it.
+	var styled=art.document.shapes[0].duplicate()
+	styled.line_style=styled.line_style.duplicate(true)
+	styled.line_style.join="bevel"
+	var doc_local=art.document.duplicate()
+	doc_local.shapes=[styled]
+	art.document=doc_local
 	var external=ProjectSettings.globalize_path("user://external_source.svg")
 	var out=FileAccess.open(external,FileAccess.WRITE)
 	out.store_string(FileAccess.get_file_as_string(file))
@@ -92,6 +100,7 @@ static func check(host):
 	assert(not r.accept.disabled,r.report.text)
 	r.accept.pressed.emit()
 	assert(unit.svg_source.file=="external_source.svg" and Manifest.resolve(unit.svg_source)==ProjectSettings.localize_path(external))
+	assert(art.document.shapes[0].line_style.get("join")=="bevel","Locally edited stroke style must survive a conflicting source revision")
 	assert(hist.undo() and Manifest.resolve(unit.svg_source)==rev)
 	assert(hist.redo() and Manifest.resolve(unit.svg_source)==ProjectSettings.localize_path(external))
 	assert(book.pack(root)==OK and ResourceSaver.save(book,save)==OK)

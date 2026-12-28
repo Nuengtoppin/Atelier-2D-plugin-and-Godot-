@@ -15,7 +15,7 @@ func _notification(what):
 	elif what==NOTIFICATION_DRAG_END:hide()
 
 func accepts(data):
-	return is_instance_valid(library) and not library.host.edit_screen.active and library.accepts_drag(data)
+	return is_instance_valid(library) and not library.host.edit_screen.active and library.host.legacy_canvas_enabled() and library.accepts_drag(data)
 
 func _can_drop_data(_pos,data):
 	return accepts(data)

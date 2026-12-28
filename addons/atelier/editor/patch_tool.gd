@@ -38,6 +38,9 @@ var profiles={}
 var profile_stamp=""
 var remove_button=Button.new()
 var whole_button=Button.new()
+var swap_button=Button.new()
+var preview_key=null
+var preview_regions=[]
 
 func setup_controls(row):
 	for picker in [source,mask]:
@@ -173,6 +176,10 @@ func setup(plugin):
 	var tools=setup_controls(row)
 	source.item_selected.connect(func(_i):choose())
 	mask.item_selected.connect(func(_i):select_mask())
+	swap_button.text=L10n.pair("⇄ Роли","⇄ Roles")
+	swap_button.tooltip_text=L10n.pair("Поменять исходную фигуру и маску местами.","Swap source and mask roles.")
+	swap_button.pressed.connect(swap_roles)
+	row.add_child(swap_button)
 	enabled.text=L10n.t("Включён")
 	row.add_child(enabled)
 	enabled.toggled.connect(func(on):
@@ -282,7 +289,7 @@ func sync(force=false):
 	var root=host.rig.root
 	var nodes=root.find_children("*","Node2D",true,false) if is_instance_valid(root) else []
 	var items=[]
-	var sig=str([root,host.chosen])
+	var sig=str([root,host.chosen,host.picking.roots])
 	for n in nodes:
 		if not n is Art or n.figure!=root:continue
 		if host.edit_screen.active and host.workspace.layers.protected(n):continue
@@ -314,6 +321,44 @@ func sync(force=false):
 	if chosen>=0:source.select(chosen)
 	elif host.edit_screen.active:source.select(-1)
 	choose()
+	if host.edit_screen.active:select_pair()
+
+func pair_options(root,picker):
+	var result=[]
+	for i in picker.item_count:
+		var pair=picker.get_item_metadata(i)
+		if (pair[0]==root or root.is_ancestor_of(pair[0])) and pair[1].closed and pair[1].fill.a>0 and pair[0].is_visible_in_tree():result.append(i)
+	return result
+
+func select_pair():
+	var roots=host.picking.roots.duplicate()
+	if roots.size()!=2 or roots.any(func(n):return not is_instance_valid(n)):return
+	if roots[0]==host.chosen:roots.reverse()
+	var a=pair_options(roots[1],source)
+	var b=pair_options(roots[0],mask)
+	if a.size()!=1 or b.size()!=1:
+		hint.text=L10n.pair("На выделении несколько контуров. Выберите исходный и маску на холсте.","Several eligible paths in selection. Pick source and mask on the canvas.")
+		return
+	source.select(a[0])
+	choose()
+	mask.select(b[0])
+	select_mask()
+
+func find_pair(picker,node,path):
+	for i in picker.item_count:
+		var pair=picker.get_item_metadata(i)
+		if pair[0]==node and pair[1]==path:return i
+	return -1
+
+func swap_roles():
+	if not valid() or fixed.button_pressed:return
+	var a=find_pair(source,target,fill)
+	var b=find_pair(mask,ink,shape)
+	if a<0 or b<0:return
+	source.select(a)
+	choose()
+	mask.select(b)
+	select_mask()
 
 func choose():
 	cancel()
@@ -361,6 +406,7 @@ func select_mask():
 func refresh():
 	var ok=valid()
 	var r=current_rule()
+	swap_button.disabled=not ok or fixed.button_pressed or not shape.closed or shape.fill.a<=0
 	update_profiles()
 	pick_mask.disabled=not source_writable() or not shape
 	fixed.disabled=pick_mask.disabled
@@ -380,6 +426,8 @@ func refresh():
 	elif linked() and not r.enabled:hint.text=L10n.t("Эффект выключен. Включите его для просмотра.")
 	elif fixed.button_pressed:hint.text=L10n.pair("Срез закреплён на линии. Разметка → ЛКМ скрывает, Shift оставляет, ПКМ стирает разметку.","Fixed cut. Paint with LMB to hide, Shift to keep, RMB to erase marks.")
 	elif linked() and ink.clip_warning!="":hint.text=ink.clip_warning
+	elif not linked() and shape.closed and shape.fill.a>0 and not fixed.button_pressed:
+		hint.text=str(ink.name)+" → "+str(target.name)+" · "+L10n.pair("Красное — предпросмотр удаления. Нажмите «Отсечь заливку» для применения.","Red previews the removed fill. Press Clip fill to apply.")
 	elif brush.disabled:hint.text=L10n.t("Для залитой полосы включите «Отсечь заливку». Маска должна пересекать край.")
 	elif not ink.is_visible_in_tree() or not target.is_visible_in_tree():hint.text=L10n.t("Один из рисунков скрыт.")
 	elif ink.get_index()<target.get_index() and ink.get_parent()==target.get_parent() and ink.z_index==target.z_index:
@@ -453,7 +501,27 @@ func xf():
 
 func draw(overlay):
 	if not host.effect_context.overlay_visible():return
-	if not editing() or picking!="":return
+	if picking!="":return
+	if panel.is_visible_in_tree() and valid() and not fixed.button_pressed and not current_rule().get("band",false) and shape.closed and shape.fill.a>0:
+		var source_path=Patch.posed(ink,shape,[]).duplicate()
+		if source_path.size()>1 and source_path[0]==source_path[-1]:source_path.resize(source_path.size()-1)
+		var mask_path=Patch.mask_path(ink,shape,target,fill.svg_id)
+		var key=hash([source_path,mask_path])
+		if key!=preview_key:
+			preview_key=key
+			preview_regions=[]
+			if source_path.size()>2 and mask_path.size()>2 and Seams.clip_band(source_path,mask_path).error=="":preview_regions=Geometry2D.intersect_polygons(source_path,mask_path)
+		var x=xf()
+		for item in preview_regions:
+			if not Geometry2D.triangulate_polygon(item).is_empty():overlay.draw_colored_polygon(x*item,Color(1.0,0.2,0.18,0.34))
+		if source_path.size()>2:
+			source_path.append(source_path[0])
+			overlay.draw_polyline(x*source_path,Color("55dfff"),1.6,true)
+		if mask_path.size()>2:
+			mask_path=mask_path.duplicate()
+			mask_path.append(mask_path[0])
+			overlay.draw_polyline(x*mask_path,Color("f9bb48"),1.6,true)
+	if not editing():return
 	var marks=[]
 	var path=Patch.posed(ink,shape,marks)
 	var spans=drag.spans if drag else (current_rule().spans if linked() else [])

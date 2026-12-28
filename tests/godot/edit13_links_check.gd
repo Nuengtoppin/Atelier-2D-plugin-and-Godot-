@@ -21,6 +21,15 @@ static func drag(c,p,q,button=MOUSE_BUTTON_LEFT):
 	I.motion(c,q,1<<(button-1))
 	I.mouse(c,q,button,false)
 
+static func show_point(c,p):
+	var area=c.drawable_rect().grow(-5)
+	if not area.has_point(p):
+		var delta=area.get_center()-p
+		c.offset+=delta
+		p+=delta
+	assert(area.has_point(p))
+	return p
+
 static func candidate(n,target):
 	for c in n.links.candidates:
 		if c.node==target:return c
@@ -39,6 +48,7 @@ static func check(h):
 	for i in 300:
 		await tree.process_frame
 		if EditorInterface.get_edited_scene_root()!=null:break
+	tree.root.size=Vector2i(1920,1080)
 	for i in 60:await tree.process_frame
 	var root=EditorInterface.get_edited_scene_root()
 	assert(root.scene_file_path=="res://Workshop.tscn" and root.get_child_count()==0)
@@ -66,11 +76,25 @@ static func check(h):
 	h.workspace.run("folder")
 	w.draw_buttons.line.pressed.emit()
 	var thread=h.chosen
+	var samples=[Vector2(205,32),Vector2(215,142),Vector2(218,265),Vector2(205,398)]
 	var xf=h.canvas_for(silk)
-	for p in [Vector2(205,32),Vector2(215,142),Vector2(218,265),Vector2(205,398)]:
+	var bounds=Rect2(xf*samples[0],Vector2.ZERO)
+	for sample in samples:bounds=bounds.expand(xf*sample)
+	var view=c.drawable_rect().grow(-8)
+	if not view.encloses(bounds):
+		var ratio=minf(view.size.x/maxf(1.0,bounds.size.x),view.size.y/maxf(1.0,bounds.size.y))
+		if ratio<1.0:c.zoom_at(view.get_center(),ratio*0.95)
+		xf=h.canvas_for(silk)
+		bounds=Rect2(xf*samples[0],Vector2.ZERO)
+		for sample in samples:bounds=bounds.expand(xf*sample)
+		c.offset+=view.get_center()-bounds.get_center()
+		xf=h.canvas_for(silk)
+	for p in samples:
+		assert(c.drawable_rect().has_point(xf*p))
 		I.click(c,xf*p)
 	w.pen_finish.pressed.emit()
 	var s=thread.document.shapes[0]
+	assert(s.curve.point_count==4,"Fixture must draw all four intended knots")
 	var ids=s.point_ids.duplicate()
 	var undo=h.get_undo_redo().get_history_undo_redo(h.get_undo_redo().get_object_history_id(root))
 	w.modes.nodes.pressed.emit()
@@ -263,6 +287,12 @@ static func check(h):
 	w.choose("pick")
 	h.focus(tie)
 	w.choose("chain")
+	# The ruler-safe canvas rejects new gestures outside the artist viewport.
+	# Panel changes can reduce its height; pan the fixture's chain into view
+	# while preserving the original bone coordinates and angles.
+	if not c.drawable_rect().has_point(h.rig.canvas()*Vector2(230,70)) or not c.drawable_rect().has_point(h.rig.canvas()*Vector2(220,245)):
+		c.offset+=c.drawable_rect().get_center()-h.rig.canvas()*Vector2(225,157.5)
+	for sample in [Vector2(230,70),Vector2(230,145),Vector2(220,245)]:assert(c.drawable_rect().has_point(h.rig.canvas()*sample))
 	R.drag(h,Vector2(230,70),Vector2(230,145))
 	R.click(h,Vector2(220,245))
 	R.key(c,KEY_ENTER)
@@ -313,7 +343,7 @@ static func check(h):
 	f.heat.mode.select(0)
 	f.heat.radius.value=45
 	f.heat.power.value=100
-	p=f.xf()*silk.contour(t_shape)[silk.contour(t_shape).size()/2]
+	p=show_point(c,f.xf()*silk.contour(t_shape)[silk.contour(t_shape).size()/2])
 	drag(c,p,p+Vector2(1,2))
 	assert(not Heat.get_map(silk,t_shape,"bones").is_empty())
 	w.choose("pick")
@@ -325,6 +355,10 @@ static func check(h):
 	assert(f.heat.channel=="warp" and f.heat.button.button_pressed)
 	f.heat.mode.select(1)
 	p=f.xf()*silk.contour(t_shape)[silk.contour(t_shape).size()/2]
+	# Pan the same evaluated material sample onto visible ink, never
+	# synthesise a brush stroke below the shortened Influences canvas.
+	p=show_point(c,p)
+	assert(f.heat.nearest(f.heat.geometry(f,f.heat.profile(f)),p)>=0)
 	drag(c,p,p+Vector2(1,2))
 	assert(not Heat.get_map(silk,t_shape,"warp").is_empty())
 	w.choose("pick")
@@ -332,7 +366,7 @@ static func check(h):
 	w.choose("physics")
 	assert(f.heat.channel=="physics" and f.heat.button.button_pressed and not f.soft.active.disabled)
 	f.heat.mode.select(0)
-	p=f.xf()*thread.contour(s)[thread.contour(s).size()/2]
+	p=show_point(c,f.xf()*thread.contour(s)[thread.contour(s).size()/2])
 	drag(c,p,p+Vector2(1,2))
 	assert(not Heat.get_map(thread,s,"physics").is_empty() and thread.soft_settings.is_empty())
 	print("PASS Edit13: independent bone, Warp and physics line maps, soft executor not activated")
@@ -355,7 +389,7 @@ static func check(h):
 	h.effect_context.actions.joins.pressed.emit()
 	assert(j.valid() and j.pair(1)[0]==thread)
 	j.pick.button_pressed=true
-	for q in [j.points(0)[1],j.points(0)[2],j.points(1)[0],j.points(1)[2]]:I.click(c,q)
+	for sample in [[0,1],[0,2],[1,0],[1,2]]:I.click(c,show_point(c,j.points(sample[0])[sample[1]]))
 	assert(not j.pick.button_pressed and int(j.nums[0].value)==2 and int(j.nums[1].value)==3 and int(j.nums[2].value)==1 and int(j.nums[3].value)==3)
 	# Thread exits above the top of Silk. Its first span crosses the
 	# neighbouring edge of the closed silhouette in either direction.
@@ -374,7 +408,7 @@ static func check(h):
 	UI.press(j,LocaleText.t("Сохранить стык"))
 	assert(j.status.text==rejection and undo.get_version()==before_join and silk.seam_rules.is_empty(),j.status.text)
 	j.pick.button_pressed=true
-	for q in [j.points(0)[1],j.points(0)[2],j.points(1)[1],j.points(1)[2]]:I.click(c,q)
+	for sample in [[0,1],[0,2],[1,1],[1,2]]:I.click(c,show_point(c,j.points(sample[0])[sample[1]]))
 	assert(j.preview_ready() and j.nums.map(func(field):return int(field.value))==[2,3,2,3])
 	UI.press(j,LocaleText.t("Сохранить стык"))
 	assert(silk.seam_rules.size()==1)

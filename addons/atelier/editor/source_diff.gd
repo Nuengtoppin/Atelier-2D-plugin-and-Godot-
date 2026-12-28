@@ -24,7 +24,7 @@ static func signature(s: Shape) -> Dictionary:
 	return {"geometry":geometry,"matrix":s.matrix,"fill":s.fill,"stroke":s.stroke,"width":s.width,"layers":s.layers,
 		"fill_gradient":s.fill_gradient.signature() if s.fill_gradient else [],
 		"stroke_gradient":s.stroke_gradient.signature() if s.stroke_gradient else [],
-		"compound_curves":extra,"compound_closed":Array(s.compound_closed),"even_odd":s.even_odd}
+		"compound_curves":extra,"compound_closed":Array(s.compound_closed),"even_odd":s.even_odd,"line_style":s.line_style.duplicate(true)}
 
 static func equal(a, b) -> bool:
 	if typeof(a) != typeof(b):

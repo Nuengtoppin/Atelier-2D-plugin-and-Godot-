@@ -80,6 +80,29 @@ static func check(h):
 	var temp="user://sample-"+str(Time.get_ticks_usec())+"."+source.get_extension()
 	assert(DirAccess.copy_absolute(ProjectSettings.globalize_path(source),ProjectSettings.globalize_path(temp))==OK)
 	var files=w.add_file
+	# Guide detection must not silently erase the original artwork. Check the
+	# actual Add File choice, then deliberately opt in and confirm both routes.
+	var guides="user://q12-guides-"+str(Time.get_ticks_usec())+".svg"
+	var gf=FileAccess.open(guides,FileAccess.WRITE)
+	gf.store_string('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><g id="guide"><circle id="anchor" cx="20" cy="30" r="5" fill="none" stroke="black"/></g><rect id="visible" x="35" y="35" width="20" height="20" fill="red"/></svg>')
+	gf.close()
+	for convert in [false,true]:
+		files.open()
+		h.dialog.hide()
+		h.dialog.files_selected.emit(PackedStringArray([guides]))
+		await UI.frames(tree,6)
+		assert(files.question.visible and files.markers.visible and not files.markers.button_pressed)
+		files.markers.button_pressed=convert
+		files.question.confirmed.emit()
+		await UI.frames(tree,6)
+		var anchor_art=null
+		for n in root.find_children("*","Node2D",true,false):
+			if n is Adapter.Art and n.document.shapes[0].svg_id=="anchor":anchor_art=n
+		assert(anchor_art!=null and anchor_art.visible!=convert)
+		assert(root.find_children("*","Marker2D",true,false).any(func(n):return n.has_meta("atelier_svg_anchor"))==convert)
+		assert(History.native(w) and root.get_child_count()==0)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(guides))
+	print("PASS Q12 guide outlines visible by default; Marker2D conversion only on explicit opt-in")
 	files.open()
 	h.dialog.hide()
 	h.dialog.files_selected.emit(PackedStringArray([temp]))

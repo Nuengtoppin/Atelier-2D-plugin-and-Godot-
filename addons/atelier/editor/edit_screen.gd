@@ -33,6 +33,7 @@ var updating=false
 var locked=false
 var node_tools:HBoxContainer
 var pose_mode=OptionButton.new()
+var corrections=preload("pose_correction_bar.gd").new()
 var pose_driver=OptionButton.new()
 var pose_value=SpinBox.new()
 var rest_controls=[]
@@ -99,6 +100,8 @@ var bucket:Button
 var dropper:Button
 var magnifier:Button
 var color_tools=preload("canvas_color_tools.gd").new()
+var next_colors=preload("brush_defaults.gd").new()
+var width_tool:Button
 var command_menu=MenuButton.new()
 var commands={}
 const ALT_TOOLS={KEY_V:"pick",KEY_R:"marquee",KEY_L:"lasso",KEY_G:"frame"}
@@ -117,6 +120,7 @@ var mode_caption=Label.new()
 var last_mode=""
 var style_scroll:ScrollContainer
 var brush_scroll:ScrollContainer
+var view_state=preload("view_state.gd").new()
 var initial_fit_pending=false
 var initial_fit_queued=false
 var last_view_anchor=null
@@ -135,6 +139,7 @@ const TOOL_GLYPHS={
 	"lasso":"M8 17C-1 15 2 4 12 4C24 4 24 16 13 17C4 19 5 13 9 14C13 15 13 20 6 22",
 	"frame":"M5 7V17M7 19H17M19 17V7M17 5H7M3 3H7V7H3ZM17 3H21V7H17ZM17 17H21V21H17ZM3 17H7V21H3ZM9 12H15M12 9V15",
 	"zoom":"M16 16L22 22M10 3A7 7 0 1 0 10 17A7 7 0 1 0 10 3M7 10H13M10 7V13",
+	"width":"M3 19C8 11 15 13 21 5M3 5H21M6 3H3V8M18 3H21V8M12 5V19M9 19L12 22L15 19",
 	"fit":"M3 9V3H9M15 3H21V9M21 15V21H15M9 21H3V15M7 8H17V16H7Z",
 	"dropper":"M15 5L18 2Q23 1 22 6L19 9M12 4L20 12M14 6L4 16L3 21L8 20L18 10",
 	"bucket":"M4 3L13 12M3 13L13 3L21 11L11 21ZM5 11H20M20 15Q16 21 20 21Q24 21 20 15Z",
@@ -203,6 +208,8 @@ func setup(plugin):
 	var top=toolbar()
 	family_scroll=toolbar_rows.back()
 	top.add_child(family_tools)
+	next_colors.setup(host)
+	top.add_child(next_colors)
 	persistent_tools.columns=2
 	for spec in [["pick",L10n.t("Выбор (Alt+V)")],["marquee",L10n.t("Рамка выбора (Alt+R)")],["lasso",L10n.t("Лассо (Alt+L)")],["frame",L10n.t("Трансформация (Alt+G)")]]:
 		mode_button(persistent_tools,spec[0],spec[1],true)
@@ -250,6 +257,7 @@ func setup(plugin):
 	var fit_tool=button(persistent_tools,L10n.pair("Вписать рисунок (F)","Fit art (F)"),func():
 		if not gesture_active():canvas.fit())
 	compact_button(fit_tool,"fit")
+	fit_tool.hide() # Keep F and Tools > Fit Art, not a permanent palette button.
 	var row=top
 	top.add_child(VSeparator.new())
 	var spacer=Control.new()
@@ -387,7 +395,7 @@ func setup(plugin):
 	persistent_tools.add_theme_constant_override("v_separation",2)
 	palette_stack.add_child(persistent_tools)
 	palette("draw")
-	for spec in [["nodes",L10n.pair("Узлы (N)","Nodes (N)")],["pen",L10n.t("Перо")]]:mode_button(persistent_tools,spec[0],spec[1])
+	for spec in [["nodes",L10n.pair("Кривая · точки и ручки (N)","Curve · nodes and handles (N)")],["pen",L10n.t("Перо")]]:mode_button(persistent_tools,spec[0],spec[1])
 	for spec in [["pencil",L10n.pair("Карандаш · свободный штрих","Pencil · freehand stroke")],["erase_path",L10n.pair("Ластик · удалить выбранный контур целиком","Eraser · delete selected path")],["line",L10n.t("Линия +")],["outline",L10n.t("Контур +")],["form",L10n.t("Форма +")],["rectangle",L10n.t("Прямоугольник")],["ellipse",L10n.t("Эллипс")]]:
 		draw_buttons[spec[0]]=button(persistent_tools,spec[1],choose.bind(spec[0]))
 		# Presets remain callable from Layers and by legacy actions.
@@ -435,7 +443,8 @@ func setup(plugin):
 	var tools=HBoxContainer.new()
 	node_tools=tools
 	context_row(tools)
-	for caption in [L10n.t("Основа"),L10n.t("В позе · Основа"),L10n.t("В позе · Ключ")]:pose_mode.add_item(caption)
+	for caption in [L10n.t("Основа"),L10n.t("В позе · Основа"),L10n.t("В позе · Ключ"),host.nodes.pose.Correction.title()]:pose_mode.add_item(caption)
+	pose_mode.fit_to_longest_item=false
 	pose_mode.tooltip_text=L10n.t("Куда записать правку узлов и ручек Безье")
 	pose_mode.item_selected.connect(func(i):
 		host.nodes.cancel_drag()
@@ -496,22 +505,34 @@ func setup(plugin):
 	snap_button=button(tools,L10n.t("Магнит"),func():host.snap.magnet.button_pressed=snap_button.button_pressed)
 	snap_button.toggle_mode=true
 	sharpen=button(tools,L10n.t("Острый узел"),func():host.nodes.sharpen();refresh())
-	fill_button=button(persistent_tools,L10n.t("Заливка вкл/выкл"),func():host.workspace.layers.toggle_fill();refresh();canvas.grab_focus())
-	fill_button.tooltip_text=L10n.t("Показать или убрать заливку выбранного замкнутого контура одной операцией Undo.")
+	fill_button=button(persistent_tools,L10n.pair("Переключить заливку выделенного","Toggle selected fill"),func():host.workspace.layers.toggle_fill();refresh();canvas.grab_focus())
+	fill_button.tooltip_text=L10n.pair("Переключить заливку выделенной фигуры сразу","Toggle the selected shape fill now")
 	compact_button(fill_button,"fill")
-	bucket=button(persistent_tools,L10n.pair("Заливка · щёлкните в замкнутом контуре","Bucket · click inside a closed path"),color_tools.toggle.bind(self,"bucket"))
+	bucket=button(persistent_tools,L10n.pair("Залить внутри · щёлкните по фигуре","Fill inside · click a closed shape"),color_tools.toggle.bind(self,"bucket"))
 	dropper=button(persistent_tools,L10n.pair("Пипетка · цвет рисунка или подложки","Eyedropper · sample artwork or reference"),color_tools.toggle.bind(self,"dropper"))
 	magnifier=button(persistent_tools,L10n.pair("Масштаб · Shift для уменьшения","Zoom · Shift to zoom out"),color_tools.toggle.bind(self,"zoom"))
 	for pair in [[bucket,"bucket"],[dropper,"dropper"],[magnifier,"zoom"]]:
 		pair[0].toggle_mode=true
 		compact_button(pair[0],pair[1])
 	for id in ["bucket","dropper","hand","zoom","fit"]:commands[id]=palette_buttons[id]
-	var order=["pick","frame","marquee","lasso","nodes","pen","pencil","erase_path","rectangle","ellipse","bucket","dropper","hand","zoom","fit","fill"]
+	width_tool=button(persistent_tools,L10n.pair("Ширина и непрозрачность · на кривой","Width and opacity · on curve"),func():
+		if mode=="nodes" and host.line_style.canvas_mode:
+			host.line_style.close_canvas()
+		else:
+			if mode!="nodes":choose("nodes")
+			if mode=="nodes":host.line_style.open_canvas()
+		refresh()
+		canvas.grab_focus())
+	width_tool.toggle_mode=true
+	compact_button(width_tool,"width")
+	var order=["pick","frame","marquee","lasso","nodes","width","pen","pencil","erase_path","rectangle","ellipse","bucket","dropper","hand","zoom","fit","fill"]
 	for i in order.size():persistent_tools.move_child(palette_buttons[order[i]],i)
 	rest_controls=[markers,comparison,snap_button,sharpen]
 	info.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	info.clip_text=true
 	tools.add_child(info)
+	context_row(corrections)
+	corrections.setup(self)
 	context_row(pen_tools)
 	pen_paths.custom_minimum_size.x=125
 	pen_paths.tooltip_text=host.pen.list.tooltip_text
@@ -760,6 +781,18 @@ func fit_common_tools():
 func compact_button(b:Button,id:String,native_icon=""):
 	var scale=EditorInterface.get_editor_scale()
 	b.accessibility_name=b.text
+	match id:
+		"pick":b.tooltip_text=L10n.pair("Выбор · щёлкните по рисунку (Alt+V)","Select · click artwork (Alt+V)")
+		"frame":b.tooltip_text=L10n.pair("Трансформация · двигайте, поворачивайте или меняйте размер выделенного (Alt+G)","Transform · move, rotate or resize selection (Alt+G)")
+		"marquee":b.tooltip_text=L10n.pair("Рамка выбора · обведите нужные рисунки (Alt+R)","Box select · drag around artwork (Alt+R)")
+		"pen":b.tooltip_text=L10n.pair("Перо · щёлкните для точки, тяните для изгиба","Pen · click to place a point, drag to curve")
+		"joins":b.tooltip_text=L10n.pair("Швы · соедините концы и участки контуров","Stitches · connect path ends and spans")
+		"fx":b.tooltip_text=L10n.pair("Воздействия · мягкий контур, швы и температура","Influences · soft path, seams and temperature")
+		"weights":b.tooltip_text=L10n.pair("Сетка и веса · вершины и влияние костей","Mesh and weights · vertices and bone influence")
+		"patch":b.tooltip_text=L10n.pair("Автопатч · один рисунок закрывает другой","AutoPatch · mask a drawing with another")
+		"surface":b.tooltip_text=L10n.pair("Поверхность · высота, рельеф и привязка декора","Surface · height, relief and attached art")
+		"pose":b.tooltip_text=L10n.pair("Проба позы · перетащите готовую кость","Test pose · drag an existing bone")
+		"chain":b.tooltip_text=L10n.pair("Новая цепочка · создайте кости щелчками","New chain · click to create bones")
 	b.accessibility_description=b.tooltip_text
 	b.custom_minimum_size=Vector2(36,34)*scale if b.get_parent()==persistent_tools else Vector2(38,34)*scale
 	b.add_theme_color_override("icon_pressed_color",Color("73eed3"))
@@ -784,7 +817,10 @@ func compact_button(b:Button,id:String,native_icon=""):
 		b.get_parent().move_child(separator,b.get_index())
 	b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	b.focus_mode=Control.FOCUS_ALL
-	if id=="warp":b.icon=host.workspace.buttons.warp.icon
+	if id=="frame":
+		b.icon=preload("tabler_icons.gd").icon("transform_point",21,b.get_theme_color("font_color","Button"),scale*0.9 if b.get_parent()==persistent_tools else scale)
+		if b.icon!=null:b.set_meta("atelier_icon_source","tabler/transform-point")
+	elif id=="warp":b.icon=host.workspace.buttons.warp.icon
 	elif TOOL_GLYPHS.has(id):
 		var color=b.get_theme_color("font_color","Button").to_html(false)
 		var svg='<svg xmlns="http://www.w3.org/2000/svg" width="21" height="21" viewBox="0 0 24 24"><path d="%s" stroke="#%s" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>'%[TOOL_GLYPHS[id],color]
@@ -868,6 +904,32 @@ func canvas_resized():
 	last_canvas=current
 	last_view_anchor=anchor
 
+# Keep a read-only snapshot of the actual native viewport the user last saw.
+# Godot's internal zoom and view_offset are intentionally never modified.
+func capture_native_view(overlay):
+	if active or not is_instance_valid(overlay) or not overlay.is_visible_in_tree():return
+	var scene=EditorInterface.get_edited_scene_root()
+	if not is_instance_valid(scene) or not scene is Node2D:return
+	var native=EditorInterface.get_editor_viewport_2d()
+	if not is_instance_valid(native):return
+	view_state.remember_native(scene,native.global_canvas_transform,overlay.size)
+
+# Observe only actual native canvas navigation, never handle or consume it.
+func observe_native_navigation(e):
+	if active or e==null:return
+	var scene=EditorInterface.get_edited_scene_root()
+	if not is_instance_valid(scene) or not scene is Node2D:return
+	if e is InputEventMouseButton and e.pressed and e.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN,MOUSE_BUTTON_WHEEL_LEFT,MOUSE_BUTTON_WHEEL_RIGHT,MOUSE_BUTTON_MIDDLE]:
+		view_state.note_navigation(scene)
+	elif e is InputEventMouseMotion and ((e.button_mask&MOUSE_BUTTON_MASK_MIDDLE) or (Input.is_key_pressed(KEY_SPACE) and (e.button_mask&MOUSE_BUTTON_MASK_LEFT))):
+		view_state.note_navigation(scene)
+	elif e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_F and not e.is_command_or_control_pressed():
+		view_state.note_navigation(scene)
+func remember_edit_view():
+	if initial_fit_pending or not is_instance_valid(current_scene) or canvas.size.x<120 or canvas.size.y<120:return
+	var center=(canvas.drawable_rect().get_center()-canvas.offset)/maxf(canvas.zoom,0.001)
+	view_state.remember_edit(current_scene,canvas.zoom,center)
+
 # The first fit is valid only when both the reopened scene and the bounded
 # canvas are ready. Keep the pending flag through earlier zero-size layouts.
 func fit_initial():
@@ -875,6 +937,13 @@ func fit_initial():
 	if not active or not initial_fit_pending or not is_instance_valid(current_scene) or not current_scene is Node2D or not current_scene.is_inside_tree():return
 	if canvas.size.x<120 or canvas.size.y<120:return
 	initial_fit_pending=false
+	var saved=view_state.resolve(current_scene)
+	if not saved.is_empty():
+		canvas.zoom=saved.zoom
+		canvas.offset=canvas.drawable_rect().get_center()-saved.center*saved.zoom
+		update_view_label()
+		canvas.queue_redraw()
+		return
 	# Leave room for the first track in an animated scene. Only the initial
 	# framing may do this. Opening a tool never changes the artist's zoom.
 	var reserve=0.0
@@ -955,6 +1024,7 @@ func supports(id):
 func set_active(on):
 	if on==active:return
 	if not on:
+		remember_edit_view()
 		cancel_gestures(true)
 		host.warp_tool.stop()
 		host.weights.stop()
@@ -980,7 +1050,15 @@ func set_active(on):
 		active=false
 		host.context_inspector.schedule()
 		host.workspace.layers.set_edit_controls(false)
-		if host.picking.mode=="frame":host.workspace.run("pick")
+		if host.legacy_canvas_enabled():
+			if host.picking.mode=="frame":host.workspace.run("pick")
+		else:
+			host.workspace.stop()
+			host.picking.outside()
+			host.workspace.native_selection=true
+			if host.workspace.pages.is_visible_in_tree():host.hide_bottom_panel()
+			host.workspace.refresh()
+			host.update_overlays()
 		host.brush_quick.refresh()
 		host.effect_context.schedule()
 		hide()
@@ -1011,6 +1089,7 @@ func show_svg_error(path,reason):
 func sync_scene(scene):
 	if not active:return
 	if current_scene!=scene:
+		remember_edit_view()
 		svg_issue.hide()
 		current_scene=scene
 		initial_fit_pending=true
@@ -1127,6 +1206,7 @@ func choose(id):
 		leave_motion()
 		refresh()
 	if locked:return
+	if host.line_style.canvas_mode:host.line_style.close_canvas()
 	if id in ["svg","import"] and gesture_active():return
 	color_tools.clear(self)
 	if id=="frame" and not host.picking.frame_allowed():return
@@ -1290,7 +1370,16 @@ func refresh():
 	snap_button.set_pressed_no_signal(host.snap.magnet.button_pressed)
 	snap_button.disabled=paths.disabled
 	sharpen.disabled=paths.disabled or node.selection.is_empty()
-	fill_button.disabled=not can_edit or not is_instance_valid(host.workspace.layers.closed_shape(host.chosen))
+	var closed=host.workspace.layers.closed_shape(host.chosen) if can_edit else null
+	fill_button.disabled=closed==null
+	if closed:
+		fill_button.tooltip_text=L10n.pair("Убрать заливку выделенной фигуры","Remove fill from selected shape") if closed.fill.a>0 else L10n.pair("Включить заливку выделенной фигуры","Enable fill of selected shape")
+	else:fill_button.tooltip_text=L10n.pair("Выберите замкнутую фигуру","Select a closed shape")
+	fill_button.accessibility_description=fill_button.tooltip_text
+	width_tool.disabled=not can_edit
+	width_tool.set_pressed_no_signal(mode=="nodes" and host.line_style.canvas_mode)
+	next_colors.visible=category=="draw"
+	next_colors.sync(base_locked or preview)
 	# Native editor menu/shortcut owns committed history. These controls
 	# only cancel temporary gestures: never call the underlying history.
 	var draft_history=transient_history()
@@ -1306,6 +1395,7 @@ func refresh():
 	node_tools.visible=mode=="nodes"
 	pose_mode.disabled=paths.disabled or node.drag!=null
 	pose_mode.select(node.pose.mode)
+	pose_mode.custom_minimum_size.x=(223 if node.pose.mode==node.pose.CORRECTION else 156)*EditorInterface.get_editor_scale()
 	var posing=node.in_pose() and node_tools.visible
 	for ctrl in rest_controls:ctrl.visible=not posing
 	pose_driver.visible=posing
@@ -1313,7 +1403,9 @@ func refresh():
 	if posing:
 		var a=node.art
 		var editor=node.pose
-		var drivers=editor.drivers(a)
+		var path=a.document.shapes[node.active] if node.active>=0 and node.active<a.document.get("shapes",[]).size() else null
+		var drivers=editor.drivers(a,path)
+		pose_value.tooltip_text=""
 		pose_driver.clear()
 		for token in drivers:
 			pose_driver.add_item(editor.source_name(a,token))
@@ -1326,13 +1418,26 @@ func refresh():
 			pose_value.set_value_no_signal(src.value)
 		else:
 			var limit=180 if src is Bone2D else 100
-			preload("parameter_slider.gd").limits(pose_value,-limit,limit,1)
+			if src is Bone2D and editor.mode==editor.CORRECTION and path:
+				var ticks=a.parameters[editor.token].tracks[path.svg_id].keys()
+				ticks.append(0)
+				var low=ticks.min()
+				var high=ticks.max()
+				var now=editor.value(a,editor.token)
+				# Keep a pre-existing out-of-range pose visible until the artist
+				# brings it back. Do not silently clamp the actual bone on entry.
+				preload("parameter_slider.gd").limits(pose_value,minf(low,now),maxf(high,now),0.1)
+				pose_value.tooltip_text=L10n.pair("Ключи этого контура · %s° … %s° от исходного угла","Keys on this path · %s° … %s° from rest")%[low,high]
+			else:preload("parameter_slider.gd").limits(pose_value,-limit,limit,1)
 			pose_value.suffix="°" if src is Bone2D else "%"
 			pose_value.set_value_no_signal(editor.value(a,editor.token))
-		pose_driver.disabled=pose_mode.disabled
-		pose_value.editable=not pose_mode.disabled
+		pose_driver.disabled=pose_mode.disabled or drivers.is_empty()
+		pose_value.editable=not pose_driver.disabled
+		pose_driver.visible=not drivers.is_empty()
+		pose_value.visible=pose_driver.visible
 		paths.disabled=pose_mode.disabled
 		tangent.disabled=paths.disabled
+	corrections.sync()
 	style_slot.visible=not posing and not locked and (color_tools.active=="bucket" or mode in ["nodes","pen","pencil","rectangle","ellipse"] or (mode in ["pick","frame","marquee","lasso"] and category=="draw" and (host.chosen is Art or host.picking.roots.size()>1)))
 	strip.visible=(category=="draw" or mode in ["pen","pencil","nodes","rectangle","ellipse"]) and not posing and not locked
 	if style_slot.visible or strip.visible:host.pen.style_sync()
@@ -1532,7 +1637,9 @@ func route(e):
 	if mode=="pen" and host.pen.enabled.button_pressed:
 		if host.pen.draft and e is InputEventMouseMotion and (e.button_mask&MOUSE_BUTTON_MASK_LEFT)==0:
 			host.pen._cancel();refresh();return true
-		if host.pen._forward_canvas_gui_input(e):refresh();return true
+		if host.pen._forward_canvas_gui_input(e):
+			if not e is InputEventMouseMotion:refresh()
+			return true
 		return false
 	if mode in RIG_MODES and host.rig.mode.selected>0:
 		if host.rig.moving!=null and e is InputEventMouseMotion and (e.button_mask&MOUSE_BUTTON_MASK_LEFT)==0:
@@ -1550,7 +1657,14 @@ func route(e):
 			refresh()
 			return true
 		if host.line_style.input(e):return true
-		if host.nodes._forward_canvas_gui_input(e):refresh();return true
+		if host.line_style.canvas_mode:
+			if host.picking.passive(e,true):refresh();return true
+			return false
+		if host.nodes._forward_canvas_gui_input(e):
+			# Held preview changes only geometry/overlay. Do not rebuild mode,
+			# selection and inspector panels on every raw pointer sample.
+			if not e is InputEventMouseMotion:refresh()
+			return true
 		if host.picking.passive(e,true):refresh();return true
 		return false
 	if mode=="frame":

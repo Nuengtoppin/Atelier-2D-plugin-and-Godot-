@@ -200,6 +200,9 @@ func ready():
 	# Also provide a way back for projects last saved in Edit by an
 	# older Atelier version, before it stored separate tab selections.
 	initial_tabs=current_tabs()
+	layers.set_edit_controls(false)
+	host.menu.visible=host.legacy_canvas_enabled()
+	side.visible=host.legacy_canvas_enabled()
 	for toggle_button in [host.nodes.toggle,host.pen.enabled,host.keys.edit,host.weights.paint,host.patch_tool.brush,host.influences.edit]:
 		toggle_button.toggled.connect(func(_on):refresh.call_deferred())
 	host.rig.mode.item_selected.connect(func(_i):refresh.call_deferred())

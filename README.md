@@ -1,6 +1,6 @@
 # Atelier 2D for Godot
 
-**[Download the current Edit preview](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/archive/refs/heads/development/edit.zip)** · [Инструкция и изменения](docs/willow.md) · [Quick start](docs/willow.md#quick-start-in-english) · [Русский](#русский)
+**[Download the current Edit preview](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/archive/refs/heads/main.zip)** · [Инструкция и изменения](docs/willow.md) · [Quick start](docs/willow.md#quick-start-in-english) · [Русский](#русский)
 
 ## Willow and Wave · Godot 4.7.2
 
@@ -11,6 +11,19 @@ Import the extracted `project.godot`. Open [Willow](examples/Willow/Studio.tscn)
 - Open [Wave](examples/Wave/Pair.tscn) and press **F6**. Play **surge** and move **X** or **Y** to control one of two independent instances.
 
 [Windows checks and limitations](docs/windows-acceptance.md) · [Earlier Sprout preview](docs/edit-preview.md) · [Artist guide](docs/README.md)
+
+
+### Willow update · 28 December 2026
+
+- Draw and edit open curves with direct width/opacity handles, configurable caps, rounding, tapers and a persistent tool strip.
+- Attach branch strokes to arbitrary positions on a support curve, preview sliding seams, match widths and trim overlaps with AutoPatch.
+- Soft contours support whole-path or local temperature, pins, and optional **Free rope** with independent stretch resistance.
+- Use four anchors and eight tangent handles in Bézier Warp, four-corner or manually authored Mesh topology, and **Correct current pose** for combined-driver shape corrections without replacing ordinary keys.
+- Edit remembers the view per scene, native 2D remains unobstructed, and visible contour segments are cached/culled without changing source geometry. SVG guide markers are opt-in and standard stroke caps/joins are retained.
+
+[Illustrated step-by-step guide / Наглядная инструкция](docs/willow-workflows.md) · [Correct current pose](docs/pose-correction.md) · [Windows acceptance](docs/windows-acceptance.md).
+
+The tested candidate passed **182 suites / 935 checks per language (EN and RU), no errors or skips**, plus 10 Python bridge checks in each. Graphical checks were run separately. These are automated results, not a guarantee of discoverability or stable 60 FPS. The older Beta 2 release ZIPs are unchanged; use the current source download for Willow.
 
 ## Try Sprout in Godot 4.7.2
 
@@ -86,11 +99,14 @@ Use **Save Scene As…** before editing a sample. The Tie stripe can fall back t
 
 ## Русский
 
-**[Скачать текущую сборку Edit](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/archive/refs/heads/development/edit.zip)** · [Запуск и изменения](docs/willow.md) · [Проверки на Windows](docs/windows-acceptance.md)
+**[Скачать текущую сборку Edit](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/archive/refs/heads/main.zip)** · [Запуск и изменения](docs/willow.md) · [Проверки на Windows](docs/windows-acceptance.md)
 
 Импортируйте `project.godot` в Godot 4.7.2. Откройте [иву](examples/Willow/Studio.tscn) и нажмите **F6**. Потяните красную нить. Нажмите **F8**, чтобы вернуться в Edit. В этом проекте **F5** запускает Mole.
 
 В [Willow](docs/live-ink.md) можно менять ширину и прозрачность линии, настраивать маски и швы, двигать ветви параметром Wind. [Весь контур](docs/temperature-b2.md) задаёт общую температуру с сохранением локальной раскраски. В [Wave](docs/q09-wave.md) два экземпляра одного рисунка позволяют сравнить анимацию с исходной позой.
+
+
+**Обновление Willow:** прямые ручки ширины/альфы, заострения и радиусы, шов к произвольной точке, свободная физическая нить с отдельным сопротивлением растяжению, Bézier Warp (12 ручек), ручная сетка и «Поправка текущей позы». [Наглядная инструкция с реальными кадрами редактора](docs/willow-workflows.md#кратко-по-русски). Полная проверка: по 935 успешных тестов EN/RU, без пропусков и ошибок. Это не заменяет ручную проверку удобства.
 
 ### Пример Sprout
 

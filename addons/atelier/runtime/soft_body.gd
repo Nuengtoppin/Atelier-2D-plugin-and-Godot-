@@ -62,7 +62,14 @@ func prepare(art,s,path,marks,settings):
 	var seam=-1
 	if rule.get("source")==s.svg_id and rule.enabled and rule.count==s.curve.point_count and rule.strength>0 and is_instance_valid(art.slide_guide):
 		seam=rule.index
-	var key=hash([s.curve,s.closed,path,marks,m,seam,settings])
+	# For a free rope, an explicitly sewn branch terminal is a support.
+	# Its final position is still solved by the existing one-way junction.
+	var branch_pin=-1
+	if settings.get("free_rope",false) and not s.closed:
+		var branch=art.Branch.limb_rule(art,s.svg_id)
+		if not branch.is_empty() and art.Branch.reason(art,branch,art.live_branches()).is_empty():
+			branch_pin=s.point_ids.find(branch.end)
+	var key=hash([s.curve,s.closed,path,marks,m,seam,branch_pin,settings])
 	if stamp==key:return
 	stamp=key
 	config=settings
@@ -86,7 +93,7 @@ func prepare(art,s,path,marks,settings):
 		var u=clampf((t-marks[j-1])/maxf(0.000001,marks[j]-marks[j-1]),0,1)
 		next.append(path[j-1].lerp(path[j],u))
 		coords.append(t)
-		var pin=m.pins.has(i) or (seam>=0 and Heat.distance(m,i,m.starts[seam])<0.00001)
+		var pin=m.pins.has(i) or (seam>=0 and Heat.distance(m,i,m.starts[seam])<0.00001) or (branch_pin>=0 and i==m.starts[branch_pin])
 		var heat=Heat.value(m,i,-1)
 		weights.append(0.0 if pin else 0.12+heat*0.88)
 	var old=rest
@@ -279,14 +286,22 @@ func project_area():
 	var factor=fraction*(area0-area(p))/denominator
 	for i in p.size():p[i]+=gradients[i]*factor*mobility[i]
 
+func valid_loop(points):
+	var a=area(points)
+	return a*area0>0 and not Geometry2D.triangulate_polygon(points).is_empty() and (config.area!=1.0 or absf(a/area0-1.0)<=0.025)
+
 func step():
 	if sleeping or p.size()<2:return
 	var previous=p.duplicate()
 	var decay=exp(-config.damping*STEP)
 	var stiffness=config.elastic
+	var free_rope=not closed and config.get("free_rope",false)
+	var stretch=clampf(config.get("stretch",0.9),0.0,1.0) if free_rope else stiffness
+	# Free rope resists changes of length but has no preferred position or curvature.
+	var passes=PASSES+int(stretch*15.0) if free_rope else PASSES
 	for i in p.size():
 		if mobility[i]==0:continue
-		var spring=(rest[i]-p[i])*(65.0+stiffness*440.0)*(1.3-mobility[i]*0.77)
+		var spring=Vector2.ZERO if free_rope else (rest[i]-p[i])*(65.0+stiffness*440.0)*(1.3-mobility[i]*0.77)
 		velocity[i]=(velocity[i]+(spring+Vector2(0,config.gravity*mobility[i]))*STEP)*decay
 		p[i]+=velocity[i]*STEP
 	if held>=0:
@@ -296,7 +311,7 @@ func step():
 			if closed:d=minf(d,perimeter-d)
 			var influence=1.0-smoothstep(0,maxf(1,perimeter*0.19),d)
 			p[i]+=pull*influence*mobility[i]*0.28
-	for iteration in PASSES:
+	for iteration in passes:
 		for k in lengths.size():
 			var i=k if iteration%2==0 else lengths.size()-1-k
 			var j=(i+1)%p.size()
@@ -305,11 +320,11 @@ func step():
 			var edge=p[j]-p[i]
 			var length=edge.length()
 			if length<0.00001:continue
-			var strength=(0.22+stiffness*0.6)*(1.0-w*0.23)
+			var strength=lerpf(0.08,1.0,stretch) if free_rope else (0.22+stiffness*0.6)*(1.0-w*0.23)
 			var correction=edge*((length-lengths[i])/length*strength/w)
 			p[i]+=correction*mobility[i]
 			p[j]-=correction*mobility[j]
-		if iteration%2==0:
+		if not free_rope and iteration%2==0:
 			for i in range(int(not closed),p.size()-int(not closed)):
 				var j=(i+1)%p.size()
 				var bend=(p[i-1]+p[j]-2.0*p[i])-(rest[i-1]+rest[j]-2.0*rest[i])
@@ -319,14 +334,31 @@ func step():
 				p[j]-=correction*mobility[j]
 		project_area()
 		if rods:project_rods()
-	if closed and (area(p)*area0<=0 or Geometry2D.triangulate_polygon(p).is_empty() or (config.area==1.0 and absf(area(p)/area0-1.0)>0.025)):
-		p=previous
-		velocity.fill(Vector2.ZERO)
-		pull_scale*=0.25
+	if closed and not valid_loop(p):
+		# Preserve the established grab guard during an active pull.
+		if held>=0:
+			p=previous
+			velocity.fill(Vector2.ZERO)
+			pull_scale*=0.25
+			limited+=1
+			return
+		# Reject a fold without teleporting the released shape to its rest pose.
+		# Backtrack to the largest valid fraction of this attempted step.
+		var attempted=p.duplicate()
+		var accepted=previous.duplicate()
+		var lo=0.0
+		var hi=1.0
+		for attempt in 8:
+			var u=(lo+hi)*0.5
+			for i in p.size():p[i]=previous[i].lerp(attempted[i],u)
+			if valid_loop(p):
+				accepted=p.duplicate()
+				lo=u
+			else:hi=u
+		p=accepted
+		pull_scale=maxf(0.01,pull_scale*0.25)
 		limited+=1
-		if held<0:reset()
-		return
-	pull_scale=minf(1,pull_scale+0.03)
+	else:pull_scale=minf(1,pull_scale+0.03)
 	var motion=0.0
 	for i in p.size():
 		velocity[i]=((p[i]-previous[i])/STEP).limit_length(1450)
@@ -336,7 +368,11 @@ func step():
 		if quiet>=45:
 			sleeping=true
 			velocity.fill(Vector2.ZERO)
-			if config.gravity==0:p=rest.duplicate()
+			if config.gravity==0 and not free_rope:
+				var near=true
+				for i in p.size():
+					if p[i].distance_to(rest[i])>0.25:near=false
+				if near:p=rest.duplicate()
 	else:quiet=0
 
 func advance(delta):

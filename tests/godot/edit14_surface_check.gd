@@ -58,6 +58,15 @@ static func check(h):
 	assert(not art.relief.is_empty() and art.relief.height==0.0 and art.relief.enabled)
 	assert(surf.mesh.button_pressed and art.surface_field().prepare(art))
 	assert(art.surface_field().field.triangles.size()>0)
+	var surface=art.surface_field()
+	var edge_samples=surf.clipped_mesh_edges(surface,art.relief.loop)
+	assert(not edge_samples.is_empty())
+	assert(edge_samples.any(func(edge):return edge[2]>0.0001 or edge[3]<0.9999),"Surface boundary edges must meet contour rather than positive-height sample boundary")
+	for edge in edge_samples:
+		var a=surface.field.rest[edge[0]]
+		var b=surface.field.rest[edge[1]]
+		assert(Geometry2D.is_point_in_polygon(a.lerp(b,(edge[2]+edge[3])*0.5),art.relief.loop))
+	print("PASS Surface: clipped material edge intervals reach actual brush boundary")
 	surf.pick_decal.button_pressed=true
 	var line=h.canvas_for(decal)*ds.matrix*decal.contour(ds)
 	I.click(c,line[line.size()/2])

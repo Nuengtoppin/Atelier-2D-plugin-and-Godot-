@@ -45,6 +45,11 @@ var quick_title:Label
 var mode:Button
 var content:VBoxContainer
 var compound=preload("line_compound.gd").new()
+var canvas_mode=false
+var direct_hover={}
+var edge_menu:PopupMenu
+var edge_context={}
+var corner_focus=-1
 
 func row(parent):
 	var group=HBoxContainer.new()
@@ -268,6 +273,8 @@ func source():
 
 func open(node_index=-1):
 	if not is_instance_valid(host) or not source():return
+	canvas_mode=false
+	direct_hover={}
 	button.set_pressed_no_signal(true)
 	show_page(1 if node_index>=0 else 0)
 	active_node=node_index
@@ -280,6 +287,33 @@ func open(node_index=-1):
 
 # Dock reflow can move the selected point under the tools. Keep the current
 # zoom and avoid moving the drawing if the selection still fits on screen.
+# Compact authoring mode for the common toolbar. The numeric inspector stays
+# available through W; both modes edit the same saved profile and key system.
+func open_canvas():
+	if not source() or host.edit_screen.mode!="nodes":return false
+	cancel()
+	canvas_mode=true
+	button.set_pressed_no_signal(false)
+	panel.hide()
+	section.select(0)
+	mode.set_pressed_no_signal(true)
+	host.edit_screen.strip.handles.button_pressed=false
+	refresh()
+	host.edit_screen.canvas.grab_focus()
+	host.redraw_atelier()
+	return true
+
+func close_canvas():
+	if not canvas_mode:return
+	cancel()
+	canvas_mode=false
+	direct_hover={}
+	edge_context={}
+	corner_focus=-1
+	if is_instance_valid(edge_menu):edge_menu.hide()
+	refresh()
+	host.redraw_atelier()
+
 func reveal():
 	if not is_instance_valid(host) or not is_instance_valid(panel) or not panel.is_visible_in_tree() or not source():return
 	if host.edit_screen.gesture_active():return
@@ -309,6 +343,8 @@ func reveal():
 
 func hide():
 	cancel()
+	canvas_mode=false
+	direct_hover={}
 	button.set_pressed_no_signal(false)
 	panel.hide()
 	host.redraw_atelier()
@@ -329,6 +365,7 @@ func close():
 	cancel()
 	if is_instance_valid(panel):panel.queue_free()
 	if is_instance_valid(button):button.queue_free()
+	if is_instance_valid(edge_menu):edge_menu.queue_free()
 	target=null
 	host=null
 
@@ -360,7 +397,10 @@ func refresh():
 	var s=source()
 	button.disabled=not s or host.nodes.in_pose()
 	panel.visible=button.button_pressed and not button.disabled and host.edit_screen.mode=="nodes" and not host.edit_screen.locked
-	if not panel.visible:
+	if canvas_mode and (button.disabled or host.edit_screen.mode!="nodes" or host.edit_screen.locked):
+		canvas_mode=false
+		direct_hover={}
+	if not panel.visible and not canvas_mode:
 		cancel()
 		target=null
 		return
@@ -378,6 +418,8 @@ func refresh():
 		active_node=-1
 		message.hide()
 		painting={}
+		corner_focus=-1
+		direct_hover={}
 	s=host.line_keys.display(a,s)
 	var style=s.line_style
 	status.text=str(a.name)+"  /  "+s.svg_id+"  ·  "+(L.pair("Замкнут","Closed") if s.closed else L.pair("Линия","Open"))
@@ -482,7 +524,7 @@ func refresh_paint(a,s,style):
 	for key in ["dash","gap","phase"]:show_value(key,style.get(key,0.0))
 
 func editable_shape():
-	if updating or drag or not panel.visible:return null
+	if updating or drag or (not panel.visible and not canvas_mode):return null
 	var s=source()
 	if not s or s!=target:
 		refresh()
@@ -805,7 +847,7 @@ func detach():
 	save(s)
 
 func enabled():
-	return is_instance_valid(panel) and panel.visible and section.selected==0 and mode.button_pressed and not mode.disabled and source()!=null and not host.nodes.links.pending and not host.edit_screen.strip.handles.button_pressed
+	return is_instance_valid(panel) and (canvas_mode or (panel.visible and section.selected==0)) and mode.button_pressed and not mode.disabled and source()!=null and not host.nodes.links.pending and not host.edit_screen.strip.handles.button_pressed
 
 func geometry(s):
 	var art=host.nodes.art
@@ -835,8 +877,79 @@ func geometry(s):
 		var direction=axis.normalized()
 		var left=center+direction*maxf(12*scale,axis.length()*pin.left)
 		var right=center-direction*maxf(12*scale,axis.length()*pin.right)
-		handles.append({"center":center,"l":left,"r":right,"axis":axis,"id":pin.id})
-	return {"path":screen,"marks":marks,"handles":handles}
+		var alpha_handle=center+direction.orthogonal()*20*scale
+		handles.append({"center":center,"l":left,"r":right,"a":alpha_handle,"alpha":pin.alpha,"axis":axis,"id":pin.id})
+	return {"path":screen,"marks":marks,"handles":handles,"local_path":path,"xf":xf,"orientation":orientation}
+
+func geometry_handle(s,geo,t,pin):
+	var j=clampi(geo.marks.bsearch(t),1,geo.marks.size()-1)
+	var u=clampf((t-geo.marks[j-1])/maxf(0.00001,geo.marks[j]-geo.marks[j-1]),0,1)
+	var center=geo.path[j-1].lerp(geo.path[j],u)
+	var normal=(geo.local_path[j]-geo.local_path[j-1]).normalized().orthogonal()*geo.orientation
+	var axis=geo.xf.basis_xform(normal)*P.legacy_width(s,t)*0.5
+	if axis.length_squared()<0.000001:axis=Vector2.UP
+	var direction=axis.normalized()
+	return {"center":center,"l":center+direction*maxf(12*scale,axis.length()*pin.x),"r":center-direction*maxf(12*scale,axis.length()*pin.y),"a":center+direction.orthogonal()*20*scale,"alpha":pin.z,"axis":axis,"t":t}
+
+func closest_part(handle,point,radius):
+	var part=""
+	var best=radius
+	for key in ["l","r","center","a"]:
+		var d=point.distance_to(handle[key])
+		if d<best:
+			part=key
+			best=d
+	return part
+
+# The ghost is anchored in material space, not in stale screen coordinates.
+# A narrow stroke always has a visual grab target outside its actual edge.
+func ghost_at(s,geo,point):
+	if direct_hover.has("t") and direct_hover.get("shape")==source():
+		var old=geometry_handle(s,geo,direct_hover.t,P.sample(P.prepare(s),direct_hover.t))
+		var part=closest_part(old,point,8.5*scale)
+		if part in ["l","r","a"]:return old
+	var hit=pick(geo,point)
+	if not hit or hit.distance>16*scale:return {}
+	for handle in geo.handles:
+		if closest_part(handle,point,8.5*scale)!="":return {}
+	return geometry_handle(s,geo,hit.t,P.sample(P.prepare(s),hit.t))
+
+func end_handles(s,geo):
+	if s.closed:return []
+	var lengths=P.lengths(s)
+	var total=lengths[-1]
+	var result=[]
+	for side in ["start","end"]:
+		var style=s.line_style.get(side,{})
+		if style.get("cap","butt")!="taper" and not style.get("alpha",false):continue
+		var distance=clampf(style.get("length",12.0),0.01,total)
+		var t=P.at_arc(lengths,distance if side=="start" else total-distance)
+		var h=geometry_handle(s,geo,t,Vector3.ONE)
+		var tip_t=0.0 if side=="start" else float(s.curve.point_count-1)
+		var tip_handle=geometry_handle(s,geo,tip_t,Vector3.ONE)
+		var tip=float(style.get("tip",0.0 if style.get("cap","butt")=="taper" else 1.0))
+		result.append({"side":side,"center":h.center,"tip":tip_handle.center,"width_handle":tip_handle.center+tip_handle.axis.normalized()*maxf(12*scale,absf(tip)*tip_handle.axis.length()),"axis":tip_handle.axis})
+	return result
+
+func corner_handle(s,geo):
+	if corner_focus<0 or corner_focus>=s.curve.point_count:return {}
+	if not s.closed and corner_focus in [0,s.curve.point_count-1]:return {}
+	var center=geometry_handle(s,geo,float(corner_focus),Vector3.ONE).center
+	var a=geometry_handle(s,geo,float(corner_focus)-0.02 if corner_focus>0 else float(s.curve.point_count)-0.02,Vector3.ONE).center
+	var b=geometry_handle(s,geo,float(corner_focus)+0.02,Vector3.ONE).center
+	var dir=((a-center).normalized()+(b-center).normalized()).normalized()
+	if dir.is_zero_approx():dir=(b-a).normalized().orthogonal()
+	if dir.is_zero_approx():dir=Vector2.UP
+	var xf=geo.xf
+	var local=xf.affine_inverse().basis_xform(dir) if absf(xf.determinant())>0.000001 else dir
+	var unit=1.0/maxf(0.0001,local.length())
+	var radius=float(s.line_style.get("corners",{}).get(s.point_ids[corner_focus],{}).get("radius",0.0))
+	return {"center":center,"pos":center+dir*maxf(24*scale,radius*unit),"dir":dir,"unit":unit}
+
+func draw_alpha(canvas,h):
+	canvas.draw_line(h.center,h.a,Graph.Alpha,1.1*scale,true)
+	canvas.draw_circle(h.a,4.0*scale,Graph.Alpha,true,-1,true)
+	canvas.draw_string(canvas.get_theme_default_font(),h.a+Vector2(7,-4)*scale,"%d%%" % roundi(h.alpha*100),HORIZONTAL_ALIGNMENT_LEFT,-1,roundi(11*scale),Graph.Alpha)
 
 func draw(canvas):
 	if not enabled():return
@@ -844,8 +957,31 @@ func draw(canvas):
 	var s=drag.edited if drag else host.line_keys.display(host.nodes.art,target)
 	var geo=geometry(s)
 	if not geo:return
+	if canvas_mode:
+		var corner=corner_handle(s,geo)
+		if corner:
+			canvas.draw_line(corner.center,corner.pos,Graph.Alpha,1.1*scale,true)
+			canvas.draw_circle(corner.pos,6.0*scale,Graph.Alpha,false,1.6*scale,true)
+			canvas.draw_string(canvas.get_theme_default_font(),corner.pos+Vector2(7,-6)*scale,L.pair("Радиус","Radius"),HORIZONTAL_ALIGNMENT_LEFT,-1,roundi(11*scale),Graph.Alpha)
+		for mark in end_handles(s,geo):
+			canvas.draw_line(mark.tip,mark.center,Graph.Alpha,1.4*scale,true)
+			canvas.draw_circle(mark.center,5.5*scale,Graph.Alpha,true,-1,true)
+			canvas.draw_string(canvas.get_theme_default_font(),mark.center+Vector2(7,-6)*scale,L.pair("Переход","Taper length"),HORIZONTAL_ALIGNMENT_LEFT,-1,roundi(11*scale),Graph.Alpha)
+			canvas.draw_line(mark.tip,mark.width_handle,Graph.Right,1.4*scale,true)
+			canvas.draw_circle(mark.width_handle,4.0*scale,Graph.Right,true,-1,true)
+		if not drag and direct_hover.get("shape")==source() and direct_hover.has("t"):
+			var ghost=geometry_handle(s,geo,direct_hover.t,P.sample(P.prepare(s),direct_hover.t))
+			canvas.draw_line(ghost.l,ghost.r,Color(1,1,1,0.65),1.2*scale,true)
+			draw_alpha(canvas,ghost)
+			var node=context_node(s,geo,ghost.center)
+			if node>=0:
+				var caption=L.pair("ПКМ · Кончик","RMB · Cap") if not s.closed and node in [0,s.curve.point_count-1] else L.pair("ПКМ · Угол","RMB · Corner")
+				canvas.draw_string(canvas.get_theme_default_font(),ghost.center+Vector2(6,18)*scale,caption,HORIZONTAL_ALIGNMENT_LEFT,-1,roundi(11*scale),Color.WHITE)
+			for pair in [[ghost.l,Graph.Left],[ghost.r,Graph.Right],[ghost.center,Color.WHITE]]:
+				canvas.draw_circle(pair[0],4.5*scale,Color(pair[1],0.65),false,1.4*scale,true)
 	for handle in geo.handles:
 		var active=handle.id==selected
+		if canvas_mode and active:draw_alpha(canvas,handle)
 		var dark=Color("142331")
 		canvas.draw_line(handle.l,handle.r,dark,3.0*scale,true)
 		canvas.draw_line(handle.l,handle.r,Color.WHITE,1.1*scale,true)
@@ -867,16 +1003,118 @@ func pick(geo,position):
 			found={"t":lerpf(geo.marks[j-1],geo.marks[j],f),"distance":d}
 	return found
 
+func context_node(s,geo,pos):
+	var best=12.0*scale
+	var result=-1
+	for i in s.curve.point_count:
+		var center=geometry_handle(s,geo,float(i),Vector3.ONE).center
+		var d=pos.distance_to(center)
+		if d<best:
+			best=d
+			result=i
+	return result
+
+func show_edge_menu(s,index):
+	if not is_instance_valid(edge_menu):
+		edge_menu=PopupMenu.new()
+		host.get_tree().root.add_child(edge_menu)
+		edge_menu.id_pressed.connect(edge_command)
+	edge_menu.clear()
+	edge_context={"shape":source(),"index":index}
+	if not s.closed and index in [0,s.curve.point_count-1]:
+		edge_context.side="start" if index==0 else "end"
+		var cap=s.line_style.get(edge_context.side,{}).get("cap","butt")
+		for i in CAPS.size():
+			edge_menu.add_radio_check_item([L.pair("Плоский","Butt"),L.pair("Квадратный","Square"),L.pair("Круглый","Round"),L.pair("Острый","Taper")][i],i)
+			edge_menu.set_item_checked(edge_menu.item_count-1,cap==CAPS[i])
+		edge_menu.add_check_item(L.pair("Прозрачный кончик","Fade tip"),4)
+		edge_menu.set_item_checked(edge_menu.item_count-1,s.line_style.get(edge_context.side,{}).get("alpha",false))
+	else:
+		var current_corner=s.line_style.get("corners",{}).get(s.point_ids[index],{}).get("join","")
+		for i in 4:
+			edge_menu.add_radio_check_item([L.pair("Как у линии","Inherit join"),L.pair("Острый угол","Miter"),L.pair("Скошенный","Bevel"),L.pair("Круглый","Round")][i],10+i)
+			edge_menu.set_item_checked(edge_menu.item_count-1,(10+i)==(10+1+JOINS.find(current_corner)))
+		edge_menu.add_item(L.pair("Радиус: ручка на холсте","Radius: canvas handle"),14)
+		edge_menu.add_item(L.pair("Радиус: изменить числом","Radius: edit value"),15)
+	for pin in s.line_style.get("profile",[]):
+		var t=P.position(s,pin)
+		if absf(t-index)<0.00001 or (s.closed and index==0 and absf(t-s.curve.point_count)<0.00001):
+			edge_context.pin=pin.id
+			edge_menu.add_separator()
+			edge_menu.add_item(L.pair("Убрать точку ширины / альфа","Remove width / alpha point"),20)
+			break
+	edge_menu.popup(Rect2i(Vector2i(host.get_tree().root.get_mouse_position()),Vector2i.ZERO))
+
+func edge_command(id):
+	if edge_context.get("shape")!=source() or source()==null:return
+	var s=editable_shape()
+	if not s:return
+	var index=int(edge_context.index)
+	if id==20 and edge_context.has("pin"):
+		selected=edge_context.pin
+		remove_marker()
+		return
+	if edge_context.has("side"):
+		var side=edge_context.side
+		var end=s.line_style.get(side,{})
+		if id in [0,1,2,3]:
+			end.cap=CAPS[id]
+			end.erase("tip")
+		elif id==4:end.alpha=not end.get("alpha",false)
+		else:return
+		s.line_style[side]=end
+	elif id==14:
+		corner_focus=index
+		host.redraw_atelier()
+		return
+	elif id==15:
+		open(index)
+		return
+	elif id>=10 and id<=13:
+		if not s.line_style.has("corners"):s.line_style.corners={}
+		var key=s.point_ids[index]
+		var corner=s.line_style.corners.get(key,{})
+		if id==10:corner.erase("join")
+		else:corner.join=JOINS[id-11]
+		if corner:s.line_style.corners[key]=corner
+		else:s.line_style.corners.erase(key)
+	else:return
+	save(s)
+
+func begin_end(event,s,geo):
+	for mark in end_handles(s,geo):
+		var part=""
+		if event.position.distance_to(mark.center)<8*scale:part="taper_length"
+		elif event.position.distance_to(mark.width_handle)<8*scale:part="tip_width"
+		if part=="" or event.button_index!=MOUSE_BUTTON_LEFT:continue
+		var end=s.line_style.get(mark.side,{})
+		drag={"art":host.nodes.art,"original":target,"edited":s,"part":part,"press":event.position,"side":mark.side,"handle":mark,"initial":end.duplicate(true),"changed":false,"fresh":false,"geo":geo,"lengths":P.lengths(s)}
+		return true
+	return false
+
 func begin(event):
 	var s=editable_shape()
 	if not s or s.line_style.has("preset"):return false
 	var geo=geometry(s)
 	if not geo:return false
+	if canvas_mode:
+		var corner=corner_handle(s,geo)
+		if corner and event.button_index==MOUSE_BUTTON_LEFT and event.position.distance_to(corner.pos)<8*scale:
+			var id=s.point_ids[corner_focus]
+			var initial=s.line_style.get("corners",{}).get(id,{}).duplicate(true)
+			drag={"art":host.nodes.art,"original":target,"edited":s,"part":"corner_radius","press":event.position,"id":id,"handle":corner,"initial":initial,"changed":false,"fresh":false}
+			return true
+		if event.button_index==MOUSE_BUTTON_RIGHT:
+			var node=context_node(s,geo,event.position)
+			if node>=0:
+				show_edge_menu(s,node)
+				return true
+		elif begin_end(event,s,geo):return true
 	var handle=null
 	var part=""
 	var best=8.5*scale
 	for value in geo.handles:
-		for key in ["center","l","r"]:
+		for key in (["center","l","r","a"] if canvas_mode and value.id==selected else ["center","l","r"]):
 			var distance=event.position.distance_to(value[key])
 			if distance<best:
 				handle=value
@@ -890,10 +1128,12 @@ func begin(event):
 	var fresh=handle==null
 	if fresh:
 		var hit=pick(geo,event.position)
-		if not hit or hit.distance>12*scale:return false
-		insert_marker(s,hit.t)
+		var ghost=ghost_at(s,geo,event.position) if canvas_mode else {}
+		var ghost_part=closest_part(ghost,event.position,8.5*scale) if ghost else ""
+		if not hit or (hit.distance>12*scale and ghost_part==""):return false
+		insert_marker(s,ghost.t if ghost_part in ["l","r","a"] else hit.t)
 		handle=geometry(s).handles[-1]
-		part="size"
+		part=ghost_part if ghost_part in ["l","r","a"] else "size"
 	var switch_pin=selected!=handle.id
 	selected=handle.id
 	var pin=s.line_style.profile[pin_index(s.line_style.profile)]
@@ -909,6 +1149,16 @@ func preview():
 	drag.art.queue_redraw()
 	# Only mirror the draft values. Emitting value_changed would create
 	# separate edits, and rebuilding the full list on every motion is costly.
+	if drag.part=="corner_radius":
+		show_value("radius",drag.edited.line_style.corners.get(drag.id,{}).get("radius",0.0))
+		host.redraw_atelier()
+		return
+	if drag.part in ["taper_length","tip_width"]:
+		var end=drag.edited.line_style.get(drag.side,{})
+		show_value("length",end.get("length",12.0))
+		show_value("tip",100*end.get("tip",0.0))
+		host.redraw_atelier()
+		return
 	for key in ["left","right","alpha"]:show_value(key,100*drag.pin[key])
 	if drag.part=="center":
 		var pos=100*P.arc(drag.lengths,P.position(drag.edited,drag.pin))/drag.lengths[-1]
@@ -921,6 +1171,33 @@ func preview():
 	host.redraw_atelier()
 
 func update_drag(event):
+	if drag.part=="corner_radius":
+		var corner=drag.initial.duplicate(true)
+		var delta=event.position-drag.press
+		var radius=clampf(float(corner.get("radius",0.0))+delta.dot(drag.handle.dir)/maxf(0.0001,drag.handle.unit),0.0,100000.0)
+		if radius>0:corner.radius=radius
+		else:corner.erase("radius")
+		if not drag.edited.line_style.has("corners"):drag.edited.line_style.corners={}
+		if corner:drag.edited.line_style.corners[drag.id]=corner
+		else:drag.edited.line_style.corners.erase(drag.id)
+		drag.changed=corner!=drag.initial
+		preview()
+		return
+	if drag.part in ["taper_length","tip_width"]:
+		var end=drag.initial.duplicate(true)
+		var delta=event.position-drag.press
+		if drag.part=="taper_length":
+			var hit=pick(drag.geo,event.position)
+			if not hit:return
+			var distance=P.arc(drag.lengths,hit.t)
+			end.length=clampf(distance if drag.side=="start" else drag.lengths[-1]-distance,0.01,drag.lengths[-1])
+		else:
+			var axis=drag.handle.axis
+			end.tip=clampf(float(drag.initial.get("tip",0.0 if drag.initial.get("cap","butt")=="taper" else 1.0))+delta.dot(axis)/maxf(0.0001,axis.length_squared()),0.0,64.0)
+		drag.edited.line_style[drag.side]=end
+		drag.changed=end!=drag.initial
+		preview()
+		return
 	if event.position.distance_to(drag.press)<0.5:
 		if drag.changed and drag.pin!=drag.initial:
 			drag.pin.assign(drag.initial)
@@ -930,7 +1207,7 @@ func update_drag(event):
 	var delta=event.position-drag.press
 	var pin=drag.pin
 	var axis=drag.handle.axis
-	if event.shift_pressed:
+	if event.shift_pressed or drag.part=="a":
 		pin.alpha=clampf(drag.initial.alpha-delta.y/(100*scale),0,1)
 	elif drag.part=="center":
 		var hit=pick(drag.geo,event.position)
@@ -960,6 +1237,9 @@ func input(e):
 		if drag and (e.keycode==KEY_ESCAPE or (e.is_command_or_control_pressed() and e.keycode in [KEY_Z,KEY_Y])):
 			cancel()
 			return true
+		if canvas_mode and not drag and e.keycode==KEY_ESCAPE:
+			close_canvas()
+			return true
 		if not drag and e.get_modifiers_mask()==0 and (e.keycode==KEY_W or e.physical_keycode==KEY_W):
 			if panel.visible:hide()
 			else:open()
@@ -982,6 +1262,14 @@ func input(e):
 			else:refresh()
 		return true
 	if not enabled() or host.nodes.drag:return false
+	if canvas_mode and e is InputEventMouseMotion:
+		var displayed=host.line_keys.display(host.nodes.art,source())
+		var geo=geometry(displayed)
+		var ghost=ghost_at(displayed,geo,e.position) if geo else {}
+		var next_hover={"shape":source(),"t":ghost.t} if ghost else {}
+		if next_hover!=direct_hover:
+			direct_hover=next_hover
+			host.redraw_atelier()
 	if e is InputEventMouseButton and e.pressed and e.button_index in [MOUSE_BUTTON_LEFT,MOUSE_BUTTON_RIGHT]:
 		return begin(e)
 	return false

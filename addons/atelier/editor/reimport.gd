@@ -10,7 +10,7 @@ const Layer=preload("../runtime/layer.gd")
 const Contour=preload("contour.gd")
 static var Names={"fill":L10n.t("заливка"),"stroke":L10n.t("штрих"),"width":L10n.t("толщина"),"geometry":L10n.t("форма"),"matrix":L10n.t("трансформация"),
 	"fill_gradient":L10n.pair("градиент заливки","fill gradient"),"stroke_gradient":L10n.pair("градиент штриха","stroke gradient"),
-	"even_odd":L10n.pair("правило заливки","fill rule")}
+	"even_odd":L10n.pair("правило заливки","fill rule"),"line_style":L10n.pair("стиль штриха","stroke style")}
 var host
 var panel=VBoxContainer.new()
 var bar=HBoxContainer.new()
@@ -381,7 +381,7 @@ func plan(unit,file):
 				updates.append([art,{"modulate":tint}])
 				notes.append(L10n.pair("Обновить непрозрачность · ","Update opacity · ")+id)
 		for field in Names:
-			var prior=record.base.get(field,false if field=="even_odd" else [])
+			var prior=record.base.get(field,false if field=="even_odd" else ({} if field=="line_style" else []))
 			if Diff.equal(src[field],prior):continue
 			if Diff.equal(local[field],src[field]):
 				record.base[field]=src[field]

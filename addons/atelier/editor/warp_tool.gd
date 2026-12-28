@@ -9,6 +9,8 @@ const Warp=preload("../runtime/warp.gd")
 const Cage=Warp.Cage
 const Bezier=Warp.Bezier
 var cubic=Button.new()
+var mode_menu:PopupMenu
+var menu_button=MenuButton.new()
 var clear_cubic=Button.new()
 var draft_owner
 var host
@@ -43,6 +45,12 @@ func setup(plugin):
 	host=plugin
 	panel.add_child(bar)
 	handles.setup(panel,host)
+	bar.add_child(menu_button)
+	menu_button.text=L10n.pair("Режим ▾","Mode ▾")
+	mode_menu=menu_button.get_popup()
+	mode_menu.about_to_popup.connect(refresh_menu)
+	mode_menu.id_pressed.connect(select_mode)
+	handles.level.item_selected.connect(func(_i):update_mode_label())
 	cubic.text="Bézier"
 	cubic.toggle_mode=true
 	cubic.toggled.connect(toggle_cubic)
@@ -78,6 +86,30 @@ func setup(plugin):
 			sync()
 		else:stop())
 
+func update_mode_label():
+	menu_button.text=("Bézier" if cubic.button_pressed else handles.level.get_item_text(handles.level.selected))+" ▾"
+	menu_button.disabled=not valid()
+
+func refresh_menu():
+	mode_menu.clear()
+	for i in handles.level.item_count:
+		mode_menu.add_radio_check_item(handles.level.get_item_text(i),i)
+		mode_menu.set_item_checked(i,not cubic.button_pressed and handles.level.selected==i)
+		mode_menu.set_item_disabled(i,not valid() or (warp.grid.has(Bezier.KEY) if valid() else false))
+	mode_menu.add_radio_check_item("Bézier",10)
+	mode_menu.set_item_checked(mode_menu.item_count-1,cubic.button_pressed)
+	mode_menu.set_item_disabled(mode_menu.item_count-1,not cubic_allowed())
+
+func select_mode(id):
+	if not valid():return
+	if id==10:
+		if cubic_allowed() and not cubic.button_pressed:toggle_cubic(true)
+	elif id>=0 and id<handles.level.item_count and not warp.grid.has(Bezier.KEY):
+		if cubic.button_pressed:toggle_cubic(false)
+		handles.level.select(id)
+		handles.level.item_selected.emit(id)
+	update_mode_label()
+
 func cubic_allowed():
 	return valid() and not warp.limited and warp.grid.get("smooth",false) and not warp.grid.get("pins",[])
 
@@ -93,6 +125,7 @@ func refresh_cubic():
 	var allowed=cubic_allowed()
 	var on=allowed and (stored or draft_owner==warp)
 	cubic.set_pressed_no_signal(on)
+	update_mode_label()
 	cubic.disabled=not allowed or stored
 	cubic.tooltip_text=L10n.pair("Четыре опоры и восемь ручек. Включите плавный Warp и снимите закрепления.","Four anchors and eight handles. Enable smooth Warp and remove pins first.")
 	clear_cubic.visible=stored
@@ -404,7 +437,12 @@ func input(e):
 			return true
 		if e.ctrl_pressed and e.keycode==KEY_Z:cancel()
 	if e is InputEventMouseButton and e.button_index==2 and e.pressed:
-		cancel()
+		if index>=0 or handles.boxing:
+			cancel()
+		else:
+			refresh_menu()
+			mode_menu.position=DisplayServer.mouse_get_position()
+			mode_menu.popup()
 		return true
 	if e is InputEventMouseButton and e.button_index==1:
 		if e.pressed:

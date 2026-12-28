@@ -53,13 +53,31 @@ static func nearest(items,pos):
 			best=d
 	return hit
 
-static func segment(s,xf,i):
+# A cubic stays within its control hull. Reject distant segments before
+# tessellation, but never reject a visible arc whose endpoints are off screen.
+static func segment_controls(s,xf,i):
 	var c=s.curve
 	var j=(i+1)%c.point_count
 	var a=xf*c.get_point_position(i)
 	var b=xf*c.get_point_position(j)
-	var x=a+xf.basis_xform(c.get_point_out(i))
-	var y=b+xf.basis_xform(c.get_point_in(j))
+	return [a,a+xf.basis_xform(c.get_point_out(i)),b+xf.basis_xform(c.get_point_in(j)),b]
+
+static func hull_intersects(points,rect:Rect2):
+	var box=Rect2(points[0],Vector2.ZERO)
+	for p in points:box=box.expand(p)
+	return box.grow(0.01).intersects(rect,true)
+
+static func viewport_rect(o):
+	return (o.drawable_rect() if o.has_method("drawable_rect") else Rect2(Vector2.ZERO,o.size)).grow(16.0*scale_ui())
+
+static func segment(s,xf,i):
+	return sample_controls(segment_controls(s,xf,i))
+
+static func sample_controls(c):
+	var a=c[0]
+	var x=c[1]
+	var y=c[2]
+	var b=c[3]
 	var pts=PackedVector2Array([a])
 	var steps=clampi(ceili((a.distance_to(x)+x.distance_to(y)+y.distance_to(b))/6.0),12,192)
 	for k in range(1,steps+1):pts.append(a.bezier_interpolate(x,y,b,float(k)/steps))
@@ -69,7 +87,9 @@ static func edge_at(s,xf,pos):
 	var best=7.0*scale_ui()
 	var index=-1
 	for i in Heat.count(s):
-		var pts=segment(s,xf,i)
+		var controls=segment_controls(s,xf,i)
+		if not hull_intersects(controls,Rect2(pos-Vector2.ONE*best,Vector2.ONE*best*2)):continue
+		var pts=sample_controls(controls)
 		for j in range(1,pts.size()):
 			var d=Geometry2D.get_closest_point_to_segment(pos,pts[j-1],pts[j]).distance_to(pos)
 			if d<best:
@@ -79,18 +99,23 @@ static func edge_at(s,xf,pos):
 
 static func draw_curve(o,s,xf,items,active,others,hot,dragging,edges,hover_edge):
 	var count=Heat.count(s)
+	var view=viewport_rect(o)
 	for i in count:
+		var controls=segment_controls(s,xf,i)
+		if not hull_intersects(controls,view):continue
 		var color=IDLE
 		if i in edges:color=ACTIVE if i==edges.back() else SELECTED
 		elif i==hover_edge:color=HOT
-		path(o,segment(s,xf,i),color,1.65 if i in edges or i==hover_edge else 1.0)
+		path(o,sample_controls(controls),color,1.65 if i in edges or i==hover_edge else 1.0)
 	draw_controls(o,items,active,others,hot,dragging)
 
 static func draw_controls(o,items,active,others,hot,dragging):
+	var view=viewport_rect(o)
 	for h in items:
-		if h[1]!=0:
+		if h[1]!=0 and hull_intersects([h[3],h[2]],view):
 			path(o,PackedVector2Array([h[3],h[2]]),Color(HOT,0.85),1.0)
 	for h in items:
+		if not view.has_point(h[2]):continue
 		var key=[h[0],h[1]]
 		var current=key==active
 		var other=h[1]==0 and h[0] in others
@@ -174,7 +199,9 @@ static func paint_links(o,host,rows,focus,filter):
 			ends.append(pair)
 			if chosen or focus.is_empty():
 				for i in range(side[2],side[3]):
-					var pts=segment(s,xf,i)
+					var controls=segment_controls(s,xf,i)
+					if not hull_intersects(controls,viewport_rect(o)):continue
+					var pts=sample_controls(controls)
 					o.draw_polyline(pts,Color(color,0.9 if chosen else 0.48),(1.8 if chosen else 1.15)*scale_ui(),true)
 		if chosen and ends.size()==2:
 			if row[6]:ends[1].reverse()

@@ -110,6 +110,20 @@ static func check(h):
 	I.mouse(c,b,1,false)
 	var box=h.chosen
 	assert(box is Art and box!=art and box!=guide and box.document.shapes[0].closed)
+	w.choose("pick")
+	h.picking.select_nodes([guide,box])
+	w.modes.patch.pressed.emit()
+	await frames(tree,5)
+	var auto=h.patch_tool
+	assert(auto.valid() and auto.ink in [guide,box] and auto.target in [guide,box] and auto.ink!=auto.target,auto.hint.text)
+	var old_ink=auto.ink
+	var old_mask=auto.target
+	assert(not auto.swap_button.disabled)
+	auto.swap_button.pressed.emit()
+	assert(auto.ink==old_mask and auto.target==old_ink)
+	assert(auto.current_rule().is_empty())
+	print("PASS AutoPatch: selected two figures, explicit reverse roles, no mutation before confirmation")
+	w.choose("pick")
 	h.focus(fig)
 	w.draw_buttons.line.pressed.emit()
 	var thread=h.chosen
@@ -235,6 +249,7 @@ static func check(h):
 	print("PASS C03 PackedScene round trip preserves three assignments and remaps targets independently for two instances")
 	await source_drag(h,w,c,thread,stroke,original)
 	await fork(h,w,c,fig,root)
+	await held_corner(h,w,c,fig)
 	tree.quit(0)
 
 static func fork(h,w,c,fig,root):
@@ -326,6 +341,110 @@ static func fork(h,w,c,fig,root):
 	assert(Art.Branch.plan(copy,copy.document.shapes).size()==3)
 	clone.free()
 	print("PASS C03 T/Y fork through canvas, two retained axes, width matching, merged translucent silhouette, Undo/Redo, reopen")
+	# Keep legacy proof unchanged. Exercise new fractional contact independently.
+	assert(H.native(w) and a.branch_rules.size()==1)
+	await frames(tree,3)
+	assert(j.begin_branch_from(doc.shapes[2],doc.shapes[2].point_ids[0]))
+	var original_pos=j.branch_source_position()
+	c.zoom_at(c.camera()*Vector2(45,50),1.25)
+	await frames(tree,3)
+	var current=j.branch_source_position()
+	var expected=h.canvas_for(a)*doc.shapes[2].matrix*doc.shapes[2].curve.get_point_position(0)
+	assert(current.distance_to(expected)<TOLERANCE and original_pos.distance_to(current)>1)
+	j.branch_ratio.button_pressed=true
+	j.branch_strength.value=75
+	var target=Art.Branch.anchor_at(Art.Branch.pose(a,doc.shapes[0]),1.5)
+	var target_screen=h.canvas_for(a)*doc.shapes[0].matrix*target
+	I.click(c,target_screen)
+	assert(a.branch_rules.size()==2 and not j.branch_pick.button_pressed,j.status.text)
+	var rule=a.branch_rules[-1]
+	assert(rule.get("anchor_fraction",0)>0.1 and rule.get("anchor_fraction",0)<0.9 and rule.proportional and is_equal_approx(rule.width_strength,0.75))
+	assert(doc.shapes[0].curve.point_count==3 and doc.shapes[2].curve.point_count==2)
+	var mark=Art.Branch.anchor_mark(doc.shapes[0],rule)
+	assert((doc.shapes[2].matrix*a.contour(doc.shapes[2])[0]).distance_to(doc.shapes[0].matrix*Art.Branch.anchor_at(Art.Branch.pose(a,doc.shapes[0]),mark))<TOLERANCE)
+	assert(H.native(w) and a.branch_rules.size()==1)
+	assert(H.native(w,true) and a.branch_rules.size()==2)
+	var anchor_before=Art.Branch.anchor_at(Art.Branch.pose(a,doc.shapes[0]),mark)
+	var top=preload("res://addons/atelier/editor/topology.gd").new()
+	assert(top.split(h,a,doc.shapes[0],1,0.25)=="")
+	var stem=a.document.shapes[0]
+	assert(stem.curve.point_count==4)
+	var new_rule=a.branch_rules[-1]
+	var new_mark=Art.Branch.anchor_mark(stem,new_rule)
+	var anchor_after=Art.Branch.anchor_at(Art.Branch.pose(a,stem),new_mark)
+	assert(anchor_before.distance_to(anchor_after)<1.0,str([anchor_before,anchor_after,new_mark]))
+	assert(H.native(w) and a.document.shapes[0].curve.point_count==3 and a.branch_rules[-1]==rule)
+	print("PASS C03 direct fractional fork, marker after zoom, no extra node, native Undo/Redo and material remap on split")
+
+# Existing endpoint is held while the acute angle crosses the miter limit in
+# both directions. Use the actual Nodes gesture; test the evaluated stroke,
+# not the tool's selection overlay or just creation of the third point.
+static func actual_stroke(a,s):
+	var path=a.contour(s)
+	var result=a.stroke_representation(s,path,null)
+	if result.kind=="mesh":return result.ink
+	assert(result.kind=="line")
+	return Art.ScreenRenderer.strip_mesh(Art.ScreenRenderer.affine_stroke_sides(path,s.width))
+
+static func held_corner(h,w,c,fig):
+	var tree=h.get_tree()
+	w.choose("pick")
+	h.focus(fig)
+	w.draw_buttons.line.pressed.emit()
+	var a=h.chosen
+	var middle=Vector2(350,220)
+	var finish=middle+Vector2(115,0)
+	var first=middle-Vector2.RIGHT.rotated(deg_to_rad(-120.0))*10
+	c.fit_rect(Rect2(250,110,300,215))
+	for q in [first,middle,finish]:I.click(c,h.canvas_for(a)*q)
+	w.pen_finish.pressed.emit()
+	var doc=a.document.duplicate()
+	doc.shapes=doc.shapes.duplicate()
+	var styled=doc.shapes[0].duplicate()
+	styled.width=4.0
+	styled.line_style={}
+	doc.shapes[0]=styled
+	h.change(a,"document",a.document,doc,"QA plain stroke width")
+	w.modes.nodes.pressed.emit()
+	await frames(tree,3)
+	var ids=a.document.shapes[0].point_ids
+	for zoom in [1.0,2.0,3.98,6.96]:
+		c.zoom_at(h.nodes.matrix()*middle,zoom/c.zoom)
+		var xf=h.nodes.matrix()
+		var start=xf*a.document.shapes[0].curve.get_point_position(0)
+		I.mouse(c,start,1,true)
+		assert(h.nodes.drag!=null)
+		var prev=-1.0
+		var forward={}
+		var last_mesh={}
+		var at=start
+		var angles=[138,139,140,141,142,143,144,145,144,143,142,141,140,139,138]
+		for angle in angles:
+			at=xf*(middle-Vector2.RIGHT.rotated(deg_to_rad(-angle))*10)
+			I.motion(c,at,1)
+			await frames(tree,1)
+			assert(h.nodes.drag!=null and a.document.shapes[0].point_ids==ids)
+			last_mesh=actual_stroke(a,a.document.shapes[0])
+			var area=0.0
+			for i in range(0,last_mesh.indices.size(),3):
+				var u=last_mesh.points[last_mesh.indices[i]]
+				var v=last_mesh.points[last_mesh.indices[i+1]]
+				var z=last_mesh.points[last_mesh.indices[i+2]]
+				assert(u.is_finite() and v.is_finite() and z.is_finite())
+				area+=absf((v-u).cross(z-u))*0.5
+			assert(area>300)
+			if prev>=0:assert(absf(area-prev)<8.0,str([zoom,angle,area,prev]))
+			if forward.has(angle):assert(absf(forward[angle]-area)<0.01)
+			forward[angle]=area
+			prev=area
+		capture(tree,"held-acute-%d"%roundi(zoom*100))
+		I.mouse(c,at,1,false)
+		var final_shape=a.document.shapes[0]
+		var final_mesh=actual_stroke(a,final_shape)
+		assert(final_shape.point_ids==ids and final_mesh.points==last_mesh.points and final_mesh.indices==last_mesh.indices)
+		assert(H.native(w))
+		assert(a.document.shapes[0].curve.get_point_position(0).distance_to(first)<TOLERANCE)
+	print("PASS C03 held ordinary 3-node acute line 100/200/398/696%, reversible continuous miter threshold, same released geometry")
 
 static func source_drag(h,w,c,a,s,ids):
 	var tree=h.get_tree()

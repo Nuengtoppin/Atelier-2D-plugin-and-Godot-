@@ -24,6 +24,14 @@ static func check(h):
 	var root=EditorInterface.get_edited_scene_root()
 	var history=h.get_undo_redo().get_history_undo_redo(h.get_undo_redo().get_object_history_id(root))
 	assert(c.paper==Color.WHITE and c.stage_rect()==Rect2(0,0,960,640))
+	assert(w.modes.frame.icon!=null and w.modes.frame.get_meta("atelier_icon_source","")=="tabler/transform-point")
+	assert(not w.palette_buttons.fit.visible and w.commands.fit==w.palette_buttons.fit)
+	assert(w.width_tool.visible and w.width_tool.icon!=null)
+	print("PASS Approved Transform Point glyph, width entry and Fit command without permanent button")
+	# Per-project brush metadata deliberately survives an editor restart. Make
+	# this fixture independent of colors selected by any earlier test run.
+	w.next_colors.swatches[0].color=Color("f09353")
+	w.next_colors.swatches[0].color_changed.emit(Color("f09353"))
 	await Buttons.click_button(tree,w.draw_buttons.rectangle,w.palette_scroll)
 	c.offset=Vector2(80,50)
 	c.zoom=1
@@ -35,7 +43,17 @@ static func check(h):
 	UI.drag(tree,b-Vector2(70,60),b+Vector2(70,60))
 	await UI.frames(tree)
 	var second=h.chosen
-	assert(first!=second)
+	assert(first!=second and first.document.shapes[0].fill==Color("f09353") and second.document.shapes[0].fill==Color("f09353"))
+	var saved_defaults=h.pen.brush.duplicate()
+	var first_fill=first.document.shapes[0].fill
+	var second_fill=second.document.shapes[0].fill
+	var default_version=history.get_version()
+	w.next_colors.swatches[0].color=Color("214aaf")
+	w.next_colors.swatches[0].color_changed.emit(Color("214aaf"))
+	assert(h.pen.brush[0]==Color("214aaf") and first.document.shapes[0].fill==first_fill and second.document.shapes[0].fill==second_fill)
+	assert(history.get_version()==default_version)
+	w.next_colors.swatches[0].color_changed.emit(saved_defaults[0])
+	print("PASS Next drawing colors do not recolor the previous path or edit scene history")
 	await Buttons.click_button(tree,w.modes.pick,w.palette_scroll)
 	await Buttons.click_button(tree,w.strip.colors[5])
 	assert(second.document.shapes[0].fill==Color("ce3548"))
@@ -62,6 +80,12 @@ static func check(h):
 	await Buttons.click_button(tree,w.modes.pick,w.palette_scroll)
 	await Buttons.click_button(tree,w.dropper,w.palette_scroll)
 	var original=second.document.shapes[0].fill
+	var sample_version=history.get_version()
+	UI.click(tree,b)
+	await UI.frames(tree)
+	assert(second.document.shapes[0].fill==original and history.get_version()==sample_version and not w.dropper.button_pressed)
+	print("PASS Identical sampled color leaves scene history unchanged")
+	await Buttons.click_button(tree,w.dropper,w.palette_scroll)
 	UI.click(tree,a)
 	await UI.frames(tree)
 	assert(not w.dropper.button_pressed and h.chosen==second and second.document.shapes[0].fill==first.document.shapes[0].fill)

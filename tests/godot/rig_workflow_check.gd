@@ -19,6 +19,11 @@ static func check(h):
 	h.focus(fig)
 	for i in 5:await tree.process_frame
 	w.canvas.fit()
+	# Keep the entire fixture chain inside the actual drawable viewport.
+	# Old synthetic clicks silently created an off-canvas bone outside the viewport.
+	w.canvas.offset+=w.canvas.drawable_rect().get_center()-r.canvas()*Vector2(200,100)
+	for point in [Vector2(100,100),Vector2(200,100),Vector2(300,100)]:
+		assert(w.canvas.drawable_rect().has_point(r.canvas()*point))
 	w.modes.chain.pressed.emit()
 	R.drag(h,Vector2(100,100),Vector2(200,100))
 	R.click(h,Vector2(300,100))

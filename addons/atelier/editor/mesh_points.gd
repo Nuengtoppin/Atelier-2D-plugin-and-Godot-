@@ -126,6 +126,54 @@ func move(w,idx,delta):
 	if pinned:data.protected_weights[mesh.vertices[idx]]=true
 	commit(w,mesh,data,L10n.t("Переместить вершину"))
 
+# Flip a triangulation diagonal without resampling any vertex or weight.
+# Only a convex two-triangle quad can be flipped; silhouette edges are fixed.
+func flip(w,edge:Vector2i):
+	if not w.available() or w.target.skin_data.has("pose_offsets"):return false
+	var data=w.target.skin_data.duplicate(true)
+	var mesh=Silhouette.new()
+	mesh.read(data)
+	mesh.faces=data.faces.duplicate()
+	var a=edge.x
+	var b=edge.y
+	for ring in mesh.rings:
+		for i in ring.size():
+			if (ring[i-1]==a and ring[i]==b) or (ring[i-1]==b and ring[i]==a):return false
+	var pair=[]
+	for i in range(0,mesh.faces.size(),3):
+		var tri=[mesh.faces[i],mesh.faces[i+1],mesh.faces[i+2]]
+		if a in tri and b in tri:
+			pair.append([i,tri.filter(func(v):return v!=a and v!=b)[0]])
+	if pair.size()!=2:return false
+	var c=pair[0][1]
+	var d=pair[1][1]
+	if c==d or mesh.area(c,d,a)*mesh.area(c,d,b)>=-Silhouette.EPS:return false
+	if mesh.area(a,b,c)*mesh.area(a,b,d)>=-Silhouette.EPS:return false
+	for i in range(0,mesh.faces.size(),3):
+		var tri=[mesh.faces[i],mesh.faces[i+1],mesh.faces[i+2]]
+		if c in tri and d in tri:return false
+	if mesh.area(c,d,a)>0:mesh.put(pair[0][0],c,d,a)
+	else:mesh.put(pair[0][0],d,c,a)
+	if mesh.area(c,d,b)>0:mesh.put(pair[1][0],c,d,b)
+	else:mesh.put(pair[1][0],d,c,b)
+	mesh.write(data)
+	w.host.change(w.target,"skin_data",w.target.skin_data,data,L10n.pair("Повернуть ребро сетки","Flip mesh diagonal"))
+	w.report()
+	w.host.redraw_atelier()
+	return true
+
+func flip_near(w,pts,p):
+	var best=7.0*Giz.scale_ui()
+	var nearest=Vector2i(-1,-1)
+	for edge in w.target.field.edges:
+		var dist=Geometry2D.get_closest_point_to_segment(p,pts[edge.x],pts[edge.y]).distance_to(p)
+		if dist<best:
+			best=dist
+			nearest=edge
+	if nearest.x<0 or not flip(w,nearest):
+		w.hint.text=L10n.pair("Выберите внутреннюю диагональ выпуклого участка. Граница сетки не меняется.","Choose an internal diagonal of a convex patch. Boundary edges stay fixed.")
+	return true
+
 func input(w,e):
 	var m=w.target.field
 	if e is InputEventKey and e.pressed:
@@ -155,6 +203,7 @@ func input(w,e):
 		w.host.redraw_atelier()
 		return true
 	var pts=w.xf()*m.posed
+	if e.ctrl_pressed and e.button_index==1:return flip_near(w,pts,e.position)
 	var idx=-1
 	var best=7.0*Giz.scale_ui()
 	for i in pts.size():

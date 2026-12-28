@@ -367,6 +367,12 @@ static func solve(owner,s,watch=-1,before_slide=false):
 			if i==watch:trace.append([owner.parameter_name(id),result[i]-prev,blocked])
 	if owner.preview_key.get("shape")==s.svg_id and not owner.preview_key.has("id"):
 		for i in owner.preview_key.delta:result[i]+=owner.preview_key.delta[i]
+	# Apply residuals to the mixed shape before enforcing links and contacts.
+	if owner.pose_corrections.has(s.svg_id):
+		var previous=result[watch] if watch>=0 and watch<n else Vector2.ZERO
+		owner.Corrections.displace(owner,s,result)
+		if watch>=0 and watch<n and previous!=result[watch]:
+			trace.append([L10n.pair("Поправка позы","Pose correction"),result[watch]-previous,false])
 	info.rank=rank
 	if before_slide:return info
 	var pair=contact_plan(owner) if has_contact(owner) else {}

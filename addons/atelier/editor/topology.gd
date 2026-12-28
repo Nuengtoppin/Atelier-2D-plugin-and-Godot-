@@ -6,6 +6,7 @@ const MaterialEdit=preload("material_edit.gd")
 const Heat=preload("../runtime/line_heat.gd")
 const Contour=preload("contour.gd")
 const Relief=preload("../runtime/relief.gd")
+const Art=preload("../runtime/art.gd")
 
 # Coordinates of corresponding material landmarks before and after the edit.
 var old_marks=[]
@@ -193,6 +194,20 @@ func prepare(art,next):
 		if s.point_ids.size()!=n or next.point_ids.size()!=next.curve.point_count:return L10n.t("Несовместимые ID узлов.")
 		for anchor in s.point_ids:
 			if not next.point_ids.has(anchor) and art.references_anchor(s,anchor):return L10n.t("Узел закреплён в стыке. Сначала измените границы стыка.")
+		var correction_paths=art.pose_corrections.get(id,[])
+		if not correction_paths.is_empty():
+			# A correction stores stable point IDs, but offsets are blended over
+			# the *posed* segment arc and may also change its length via tangents.
+			# Without an exact transfer for both, preserve the saved result.
+			var affected=[]
+			if inserted>=0:
+				affected=[s.point_ids[source_a],s.point_ids[source_b]]
+			elif removed>=0:
+				affected=[s.point_ids[removed-1],s.point_ids[removed],s.point_ids[(removed+1)%n]]
+			else:return L10n.pair("Контур использует поправки позы. Сначала снимите их.","Path uses pose corrections. Remove them first.")
+			for record in correction_paths:
+				for point_id in record.points:
+					if point_id in affected or not next.point_ids.has(point_id):return L10n.pair("Этот участок используется в поправке позы. Сначала снимите поправку.","This segment is used in a pose correction. Remove that correction first.")
 		if "relief" in art and art.relief.get("shape")==id:
 			var surface=transfer_surface(art.relief,s,next)
 			if not surface:
@@ -200,6 +215,21 @@ func prepare(art,next):
 			updates.relief=surface
 		var material_error=MaterialEdit.rest(self,s,next)
 		if material_error!="":return material_error
+		# Fractional fork anchors are material coordinates, not screen coordinates.
+		# Map through the same split/removal landmarks used for width profiles.
+		var forks=art.branch_rules.duplicate(true)
+		var fork_changed=false
+		for fork in forks:
+			if fork.stem!=id or not fork.has("anchor_fraction"):continue
+			if old_marks.is_empty():return L10n.pair("Сначала отсоедините развилку.","Detach fractional fork before replacing topology.")
+			var marker=Art.Branch.anchor_mark(s,fork)
+			if marker<0:return L10n.pair("Проверьте развилку.","Check the fork anchor.")
+			var u=clampf(material_position(marker,old_marks,new_marks),0,next.curve.point_count-1)
+			if absf(roundf(u)-u)<0.00001:u=roundf(u)
+			fork.anchor=next.point_ids[floori(u)]
+			fork.anchor_fraction=u-floorf(u)
+			fork_changed=true
+		if fork_changed:updates.branch_rules=forks
 		var params=art.parameters.duplicate(true)
 		var effects=art.effects.duplicate(true)
 		var patch=art.patch_rule.duplicate(true)

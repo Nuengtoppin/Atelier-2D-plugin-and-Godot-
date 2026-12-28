@@ -135,6 +135,12 @@ func refresh(c):
 				x=src.value
 				times=times.map(src.display_value)
 			note.text=n.pose.source_name(art,token)+" · "+str(x)+L10n.t("\nКлючи · ")+str(times)+"\n"+(L10n.t("Изменится только ключ текущей позы") if n.pose.mode==2 else L10n.t("Изменится основа во всех позах"))
+			if n.pose.mode==n.pose.CORRECTION:
+				title.text="Atelier · "+n.pose.Correction.title()
+				var state_now=n.pose.Correction.capture(art,c.shape)
+				note.text=n.pose.Correction.describe(art,state_now.axes)+"\n"
+				var why=n.pose.reason(n,c.shape)
+				note.text+=why if why!="" else L10n.pair("Потяните узел или ручку. Запишется поправка сочетания, основа и ключи останутся прежними.","Drag a point or handle to correct this combination. Base and individual keys stay intact.")
 			if c.point>=0:
 				var pos=n.pose.geometry(n,c.shape).anchors.get(c.point)
 				if pos!=null:note.text+=L10n.t("\nУзел в позе · ")+str((n.matrix().affine_inverse()*pos).snapped(Vector2(0.1,0.1)))

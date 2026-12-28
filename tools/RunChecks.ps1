@@ -51,13 +51,19 @@ function Check([string]$Name,[string[]]$Arguments,[int]$Minimum=1,[int]$Expected
   # and the actual engine have exited. Wait for the engine and read its log.
   $engine=$Godot -replace '_console\.exe$','.exe'
   if($Name -eq 'RasterSVG' -and $env:OS -eq 'Windows_NT' -and $engine -ne $Godot -and (Test-Path -LiteralPath $engine)){
-    $options=@('--headless','--language',$Language,'--path',('"'+$ProjectDir+'"'),'--log-file',('"'+$file+'"'))+$Arguments
+    $options=@('--headless','--resolution','1920x1080','--language',$Language,'--path',('"'+$ProjectDir+'"'),'--log-file',('"'+$file+'"'))+$Arguments
     $process=Start-Process -FilePath $engine -ArgumentList $options -WindowStyle Hidden -PassThru
     if(!$process.WaitForExit(120000)){throw 'Timed out waiting for the SVG raster check.'}
     $code=$process.ExitCode
   } else {
-    & $Godot --headless --language $Language --path $ProjectDir @Arguments 2>&1 | ForEach-Object {"$_"} | Set-Content -LiteralPath $file -Encoding UTF8
-    $code=$LASTEXITCODE
+    # Windows PowerShell 5 treats native stderr as a terminating error under Stop.
+    # Capture the complete suite and let the existing error/exit/PASS checks decide.
+    $savedPreference=$ErrorActionPreference
+    try {
+      $ErrorActionPreference='Continue'
+      & $Godot --headless --resolution 1920x1080 --language $Language --path $ProjectDir @Arguments 2>&1 | ForEach-Object {"$_"} | Set-Content -LiteralPath $file -Encoding UTF8
+      $code=$LASTEXITCODE
+    } finally {$ErrorActionPreference=$savedPreference}
   }
   $lines=Get-Content -LiteralPath $file
   $pass=@($lines|Where-Object {$_ -match '\bPASS\b'}).Count
@@ -116,6 +122,11 @@ Runtime 'LookRuntime' 'look_runtime.gd' 2
 Runtime 'SproutRuntime' 'sprout_runtime_check.gd' 3 240
 Editor 'Publish' '--publish-check' 4 1100 0 'res://examples/Look/Studio.tscn' $false
 Runtime 'PublishRuntime' 'publish_runtime.gd' 6
+Editor 'PoseCorrection' '--pose-correction-check' 8 760 0 'res://examples/Look/Studio.tscn' $false
+Editor 'PoseCorrectionReopen' '--pose-correction-check' 1 540 0 'res://tests/proof/PoseCorrections.tscn' $false
+Runtime 'PoseCorrectionRuntime' 'pose_correction_runtime.gd' 6 180
+Runtime 'ButlerPoseEffects' 'butler_pose_effects_runtime.gd' 6 900
+Runtime 'ViewState' 'view_state_check.gd' 4 150
 Editor 'Keyforms' '--keyforms-check' 9 1100 0 'res://examples/Look/Studio.tscn' $false
 Editor 'KeyformsReopen' '--keyforms-check' 1 650 0 'res://tests/proof/Keyforms.tscn' $false
 Runtime 'KeyformsRuntime' 'keyforms_runtime.gd' 6
@@ -143,11 +154,11 @@ Editor 'Links' '--links-check' 6
 Runtime 'LinksRuntime' 'links_runtime_check.gd' 1
 Editor 'Contact' '--contact-check' 11 650 0 'res://Workshop.tscn' $false
 Runtime 'ContactRuntime' 'contact_runtime_check.gd' 2
-Editor 'Mesh' '--mesh-cage-check' 8
+Editor 'Mesh' '--mesh-cage-check' 9
 Runtime 'MeshRuntime' 'mesh_cage_runtime_check.gd' 1
 Editor 'MeshAnchor' '--mesh-anchor-check' 7
 Runtime 'MeshAnchorRuntime' 'mesh_anchor_runtime_check.gd' 1
-Editor 'Import' '--import06-check' 4
+Editor 'Import' '--import06-check' 5
 Runtime 'EditableSVG' 'svg_compound_check.gd' 24
 Runtime 'RasterSVG' 'svg_raster_check.gd' 4
 Editor 'OpenArtwork' '--artwork-entry-check' 3 900 0 'res://examples/Willow/Studio.tscn' $false
@@ -179,10 +190,10 @@ Editor 'Edit09' '--edit09-check' 10 1400 0 'res://examples/Sleeve/SleeveStudio07
 Editor 'Edit10Rig' '--edit10-rig-check' 8 1400 0 'res://Workshop.tscn' $false
 Editor 'RevisionEffectsRig' '--revision-b-check' 16 1400 0 'res://Workshop.tscn' $false
 Runtime 'WarpLinksB2' 'warp_links_b2_runtime.gd' 1
-Editor 'BezierWarp' '--bezier-warp-check' 3 460 0 'res://Workshop.tscn' $false
+Editor 'BezierWarp' '--bezier-warp-check' 5 850 0 'res://Workshop.tscn' $false
 Runtime 'BezierWarpRuntime' 'bezier_warp_runtime.gd' 3
-Editor 'WholePath' '--whole-path-check' 7 1600 0 'res://examples/Willow/Studio.tscn' $false
-Runtime 'WholePathRuntime' 'whole_path_runtime.gd' 3 600
+Editor 'WholePath' '--whole-path-check' 9 1600 0 'res://examples/Willow/Studio.tscn' $false
+Runtime 'WholePathRuntime' 'whole_path_runtime.gd' 4 600
 Editor 'TemperatureB2' '--temperature-b2-check' 2 1400 0 'res://Workshop.tscn' $false
 Runtime 'TemperatureB2Runtime' 'temperature_b2_runtime.gd' 4 600
 Editor 'RevisionMotionReport' '--revision-c-motion-report-check' 5 1200 0 'res://examples/Look/Studio.tscn' $false
@@ -197,10 +208,11 @@ Editor 'XYAutoKey' '--xy-auto-key-editor-check' 1 1200 0 'res://examples/Look/St
 Editor 'RevisionImportReport' '--revision-c-import-report-check' 5 1400 0 'res://Workshop.tscn' $false
 Runtime 'RevisionMixedImportRuntime' 'revision_c_import_runtime_check.gd' 1 300
 Editor 'RevisionWorkspace' '--revision-qa-workspace-check' 3 1200 0 'res://Workshop.tscn' $false
+Editor 'ButlerCanvas' '--butler-canvas-check' 6 1200
 Editor 'CanvasNavigation' '--canvas-navigation-check' 5 1200 0 'res://Workshop.tscn' $false
 Editor 'DrawingHierarchy' '--drawing-hierarchy-check' 6 1200 0 'res://Workshop.tscn' $false
 Check 'DrawingPrefs' @('--editor','res://Workshop.tscn','--quit-after','650','--','--drawing-hierarchy-check','--reopen') 1
-Editor 'CommonTools' '--common-tools-check' 6 1600 0 'res://Workshop.tscn' $false
+Editor 'CommonTools' '--common-tools-check' 9 1600 0 'res://Workshop.tscn' $false
 Editor 'Pencil' '--pencil-check' 6 1200 0 'res://Workshop.tscn' $false
 Runtime 'PencilRuntime' 'pencil_runtime.gd' 1
 Editor 'CurveUX' '--curve-ux-check' 8 1000 0 'res://Workshop.tscn' $false
@@ -210,7 +222,7 @@ Editor 'DeformUX' '--deform-ux-check' 5 930 0 'res://Workshop.tscn' $false
 Runtime 'DeformUXRuntime' 'deform_ux_runtime.gd' 2
 Editor 'Edit12Deform' '--edit12-deform-check' 6 1400 0 'res://Workshop.tscn'
 Editor 'Edit13Links' '--edit13-links-check' 14 1400 0 'res://Workshop.tscn'
-Editor 'Edit14Surface' '--edit14-surface-check' 9 1400 0 'res://Workshop.tscn'
+Editor 'Edit14Surface' '--edit14-surface-check' 10 1400 0 'res://Workshop.tscn'
 Runtime 'SeamSurfaceRuntime' 'seam_surface_runtime.gd' 3
 Editor 'SurfaceXYFill' '--surface-xy-fill-check' 3 350 0 'res://Workshop.tscn' $false
 Runtime 'SurfaceXYFillRuntime' 'surface_xy_fill_runtime.gd' 1
@@ -225,6 +237,7 @@ Editor 'Edit18Polish' '--edit18-polish-check' 7 1100 0 'res://examples/Sleeve/Sl
 Editor 'Edit19Layout' '--edit19-layout-check' 9 1400 0 'res://examples/Sleeve/SleeveStudio07.tscn' $false
 Editor 'Edit19Activation' '--edit19-activation-check' 5 1400 0 'res://examples/Sleeve/SleeveStudio07.tscn' $false
 Editor 'Edit20Palette' '--edit20-palette-check' 7 1800 0 'res://examples/Sleeve/SleeveStudio07.tscn' $false
+Editor 'Native2DIsolation' '--native-2d-isolation-check' 3 1500 0 'res://examples/Sleeve/SleeveStudio07.tscn' $false
 Editor 'Edit21Inspector' '--edit21-inspector-check' 5 1800 0 'res://examples/Sleeve/SleeveStudio07.tscn' $false
 Editor 'LayerStack' '--layer-stack-check' 19 2000 0 'res://Workshop.tscn' $false
 Editor 'DrawOrderGroup' '--layer-draw-order-demo-check' 5 2000 0 'res://Workshop.tscn' $false
@@ -245,10 +258,12 @@ Runtime 'AnimateFrames' 'animate_frames_check.gd' 3
 Runtime 'AnimateTemplates' 'animate_templates_check.gd' 5
 Editor 'StabilityEditor' '--stability-editor-check' 3 800 0 'res://examples/Mole/Studio.tscn' $false
 Editor 'C01' '--c01-editor-check' 8 1100
-Editor 'C02' '--c02-editor-check' 10 1100
+Editor 'C02' '--c02-editor-check' 11 1100
 Runtime 'LineStyle' 'line_style_runtime.gd' 10
-Editor 'C03' '--c03-editor-check' 8 1100 0 'res://examples/Sprout/Travel.tscn' $false
-Runtime 'C03Runtime' 'c03_runtime_check.gd' 2
+Runtime 'ProfileArcCache' 'profile_arc_cache_check.gd' 2 900
+Runtime 'RenderSegmentCache' 'render_segment_cache_check.gd' 1 900
+Editor 'C03' '--c03-editor-check' 11 1100 0 'res://examples/Sprout/Travel.tscn' $false
+Runtime 'C03Runtime' 'c03_runtime_check.gd' 4
 Editor 'C04Materials' '--c04-material-check' 3 1400 0 'res://Workshop.tscn' $false
 Editor 'AtelierGizmos' '--atelier-gizmos-check' 10 1500 0 'res://examples/Sleeve/SleeveStudio07.tscn' $false
 Editor 'Q02' '--q02-editor-check' 8 1500
@@ -261,12 +276,13 @@ Editor 'Q07Ribbon' '--q07-editor-check' 9 1500
 Editor 'Q07Reopen' '--q07-editor-check' 3 1500 0 'res://tests/proof/Q07Ribbon.tscn'
 Runtime 'Q07Runtime' 'q07_runtime_check.gd' 2 400
 Runtime 'Q08Boundary' 'q08_boundary_check.gd' 4 400
+Runtime 'FreeRope' 'free_rope_check.gd' 3 1500
 Editor 'Q09Wave' '--q09-editor-check' 5 1300 0 'res://Workshop.tscn' $false
 Editor 'Q09Reopen' '--q09-editor-check' 2 850 0 'res://tests/proof/Q09Wave.tscn' $false
 Runtime 'Q09Actors' 'q09_runtime_check.gd' 2
 Editor 'Q09Source' '--q09-editor-check' 1 800 0 'res://examples/Wave/Figure.tscn' $false
 Runtime 'Q09Pair' 'q09_pair_runtime.gd' 2 400
-Editor 'Q12Document' '--q12-editor-check' 2 1200 0 'res://Workshop.tscn' $false
+Editor 'Q12Document' '--q12-editor-check' 3 1200 0 'res://Workshop.tscn' $false
 Editor 'Q12Reopen' '--q12-editor-check' 1 800 0 'res://tests/proof/Q12Document.tscn' $false
 Runtime 'Q12Runtime' 'q12_runtime_check.gd' 1
 Editor 'Q12Library' '--q12-library-check' 2 1500 0 'res://Workshop.tscn' $false
@@ -284,7 +300,7 @@ if(!$SkipPython){
   $python=Get-Command python -ErrorAction SilentlyContinue
   if($python -and (Test-Path -LiteralPath (Join-Path $ProjectDir 'tests\animate\test_xfl_static.py'))){
     Push-Location (Join-Path $ProjectDir 'tests\animate')
-    try {& $python.Source -B -m unittest -v test_xfl_static.py 2>&1 | ForEach-Object {"$_"} | Set-Content -LiteralPath (Join-Path $logDir 'Python.log') -Encoding UTF8; $pyCode=$LASTEXITCODE} finally {Pop-Location}
+    try {$savedPreference=$ErrorActionPreference; $ErrorActionPreference='Continue'; & $python.Source -B -m unittest -v test_xfl_static.py 2>&1 | ForEach-Object {"$_"} | Set-Content -LiteralPath (Join-Path $logDir 'Python.log') -Encoding UTF8; $pyCode=$LASTEXITCODE} finally {$ErrorActionPreference=$savedPreference; Pop-Location}
     if($pyCode -ne 0){throw 'Python bridge tests failed — see Python.log'}
     Write-Host 'PASS Python bridge tests (see Python.log)'
   } else {Write-Host 'SKIP Python bridge tests (optional Python executable or tests missing)'}

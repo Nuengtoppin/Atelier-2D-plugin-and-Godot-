@@ -25,6 +25,13 @@ static func verify(scene):
 	var file=FileAccess.open(IDS,FileAccess.READ)
 	assert(file and file.get_var()==identity(scene))
 	var figure=scene.get_node("Figure")
+	# The generated identity manifest alone cannot detect an originally malformed sheet.
+	var paper=figure.get_node("Paper")
+	assert(paper.document.shapes.size()==1)
+	var sheet=paper.document.shapes[0]
+	assert(sheet.closed and sheet.curve.point_count==5)
+	var corners=[Vector2.ZERO,Vector2(960,0),Vector2(960,640),Vector2(0,640),Vector2.ZERO]
+	for i in corners.size():assert((sheet.matrix*sheet.curve.get_point_position(i)).distance_to(corners[i])<0.01)
 	var ribbon=figure.get_node("Ribbon")
 	var silk=ribbon.get_node("Silk")
 	var hem=ribbon.get_node("Hem")
