@@ -35,20 +35,21 @@ func setup(w):
 	canvas.paper=settings.get_project_metadata(PREF,"paper",Color.WHITE)
 	canvas.show_grid=settings.get_project_metadata(PREF,"grid",false)
 	canvas.spacing=clampi(settings.get_project_metadata(PREF,"step",32),1,1000)
+	var paper = screen.toolbar_view.paper
 	var menu=MenuButton.new()
 	menu.text=L.pair("Холст","Canvas")
 	menu.tooltip_text=L.pair("Фон только в редакторе","Editor background only")
-	add_child(menu)
+	paper.add_child(menu)
 	var popup=menu.get_popup()
 	for label in [L.pair("Белый","White"),L.pair("Серый","Gray"),L.pair("Тёмный","Dark")]:popup.add_item(label)
 	popup.index_pressed.connect(func(k):set_paper([Color.WHITE,Color("a6a8af"),Color("232a35")][k]))
-	add_child(bg)
+	paper.add_child(bg)
 	bg.custom_minimum_size.x=32
 	bg.edit_alpha=false
 	bg.color=canvas.paper
 	bg.tooltip_text=menu.tooltip_text
 	bg.color_changed.connect(set_paper)
-	add_child(grid)
+	paper.add_child(grid)
 	grid.text=L.pair("Сетка","Grid")
 	grid.tooltip_text=L.pair("Показать сетку независимо от привязки","Show grid independently of snapping")
 	grid.button_pressed=canvas.show_grid
@@ -57,7 +58,7 @@ func setup(w):
 		step.visible=on
 		settings.set_project_metadata(PREF,"grid",on)
 		canvas.queue_redraw())
-	add_child(step)
+	paper.add_child(step)
 	step.min_value=1
 	step.max_value=1000
 	step.value=canvas.spacing
@@ -67,7 +68,7 @@ func setup(w):
 		canvas.spacing=int(v)
 		settings.set_project_metadata(PREF,"step",int(v))
 		canvas.queue_redraw())
-	add_child(VSeparator.new())
+	paper.add_child(VSeparator.new())
 	layers.fit_to_longest_item=false
 	layers.custom_minimum_size.x=126
 	layers.tooltip_text=L.t("Слои")
@@ -78,8 +79,8 @@ func setup(w):
 			screen.host.focus(n)
 			screen.refresh())
 	layers.get_popup().about_to_popup.connect(refresh_layers)
-	add_child(layers)
-	add_child(VSeparator.new())
+	paper.add_child(layers)
+	paper.add_child(VSeparator.new())
 	add_child(channel)
 	channel.add_item(L.t("Заливка"))
 	channel.add_item(L.t("Штрих"))
@@ -116,8 +117,7 @@ func setup(w):
 		tile.pressed.connect(func():swatch(color))
 		colors.append(tile)
 		tiles.add_child(tile)
-	# Keep the paint channel and all swatches within reach before optional
-	# layer and paper settings when the editor has both docks open.
+	# Keep the paint channel and the swatches first at narrow widths.
 	for control in [kind,tiles,channel]:move_child(control,0)
 	resize_palette()
 	for text in [L.pair("Цвет","Solid"),L.pair("Линейный","Linear"),L.pair("Радиальный","Radial")]:kind.add_item(text)

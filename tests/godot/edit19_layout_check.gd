@@ -1,6 +1,7 @@
 @tool
 extends RefCounted
 const I=preload("edit09_check.gd")
+const Buttons = preload("edit20_palette_check.gd")
 const ReliefGeometry=preload("res://addons/atelier/runtime/relief_geometry.gd")
 
 static func frames(tree,n=12):
@@ -40,6 +41,12 @@ static func check(h):
 	await frames(tree,20)
 	for dock in [h.workspace.layers.dock,h.workspace.library.dock,h.workspace.desk.dock,h.effect_context.dock]:
 		assert(dock.get_combined_minimum_size().y<=100)
+	var shared := {}
+	for item in [h.pen.primitive_destination, h.snap.magnet, h.snap.radius, h.snap.options,
+			h.pen.style_title, h.pen.apply_style, h.pen.fill_hex, h.pen.stroke_hex,
+			h.group_keys.finish_button, h.weights.points.button, h.patch_tool.brush,
+			h.joins.pick, h.surface.brush, h.warp_tool.menu_button]:
+		shared[item] = [item.get_parent(), item.get_index(), item.custom_minimum_size]
 	EditorInterface.set_main_screen_editor("Edit")
 	await frames(tree,40)
 	assert(c.draw_pass>0 and c.rendered_ids.has(art.get_instance_id()))
@@ -115,6 +122,17 @@ static func check(h):
 	c._gui_input(key)
 	assert(w.mode=="nodes" and w.category=="rig" and w.modes.nodes.is_visible_in_tree())
 	print("PASS Edit19: Nodes and selection shortcuts preserve the chosen view")
+	var view_bar = w.toolbar_view
+	assert(view_bar.row.is_ancestor_of(h.snap.magnet) and view_bar.row.is_ancestor_of(h.pen.width))
+	assert(view_bar.row.get_global_rect().end.y <= c.get_global_rect().position.y)
+	assert(view_bar.footer.get_global_rect().position.y >= c.get_global_rect().end.y)
+	assert(view_bar.footer.is_ancestor_of(w.strip) and view_bar.footer.is_ancestor_of(w.timeline_button))
+	await Buttons.click_button(tree, view_bar.more)
+	assert(view_bar.popup.visible and view_bar.popup.is_ancestor_of(h.snap.radius))
+	assert(view_bar.popup.is_ancestor_of(h.pen.fill_hex) and h.pen.fill_hex.is_visible_in_tree())
+	view_bar.popup.hide()
+	await frames(tree, 5)
+	assert(undo.get_version() == v and w.mode == "nodes" and h.chosen == art)
 	w.modes.pick.pressed.emit()
 	w.category_buttons.motion.pressed.emit()
 	w.modes.motors.pressed.emit()
@@ -153,5 +171,8 @@ static func check(h):
 	await frames(tree,15)
 	assert(not w.active and not w.visible and h.pen.style_row.get_parent()!=w.style_slot and h.brush_quick.bar.get_parent()!=w.brush_slot)
 	assert(undo.get_version()==v)
+	for item in shared:
+		assert([item.get_parent(), item.get_index(), item.custom_minimum_size] == shared[item], str(item))
+	print("PASS Edit19: More uses the original fields and releases every borrowed control at its native index")
 	print("PASS Edit19: native 2D remains usable with shared controls restored; no scene or Art edits")
 	tree.quit()

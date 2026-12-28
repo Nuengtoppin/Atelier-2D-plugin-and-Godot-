@@ -103,7 +103,7 @@ static func check(h):
 		assert(w.palette_buttons[id].is_visible_in_tree() and w.persistent_tools.is_ancestor_of(w.palette_buttons[id]),"Missing persistent tool in Rig: "+id)
 	await click_button(tree,w.category_buttons.draw)
 	await click_button(tree,w.modes.nodes,w.palette_scroll)
-	assert(w.mode=="nodes" and h.nodes.art==art and w.mode_caption.text==w.modes.nodes.accessibility_name)
+	assert(w.mode=="nodes" and h.nodes.art==art and not w.mode_caption.text.is_empty() and w.mode_caption.tooltip_text==w.modes.nodes.accessibility_name)
 	await click_button(tree,w.category_buttons.deform)
 	assert(w.category=="deform" and w.mode=="nodes" and h.chosen==art and w.node_tools.visible)
 	for id in persistent:

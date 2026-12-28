@@ -1,0 +1,309 @@
+@tool
+extends RefCounted
+
+## Owns layout only. The same controls move between Godot and Edit, so a
+## picker, a brush stroke or a value change still has exactly one handler.
+const L = preload("localization.gd")
+
+
+class Placement:
+	var item: Control
+	var parent: Node
+	var index: int
+
+	func _init(control: Control, destination: Container):
+		item = control
+		parent = item.get_parent()
+		index = item.get_index()
+		item.reparent(destination, false)
+
+	func restore():
+		if is_instance_valid(item) and is_instance_valid(parent):
+			item.reparent(parent, false)
+			parent.move_child(item, mini(index, parent.get_child_count() - 1))
+
+
+var screen
+var row := HBoxContainer.new()
+var fields := HBoxContainer.new()
+var target := Label.new()
+var more := Button.new()
+var popup := PopupPanel.new()
+var details := VBoxContainer.new()
+var panels := HBoxContainer.new()
+var shortcuts := HBoxContainer.new()
+var advanced := HBoxContainer.new()
+var magnet := HBoxContainer.new()
+var colors := HBoxContainer.new()
+var codes := HBoxContainer.new()
+var defaults := HBoxContainer.new()
+var paper := HBoxContainer.new()
+var select := HBoxContainer.new()
+var snap := HBoxContainer.new()
+var exits := HBoxContainer.new()
+var key_actions := HBoxContainer.new()
+var footer := HBoxContainer.new()
+var scroll: ScrollContainer
+var palette: ScrollContainer
+var borrowed: Array[Placement] = []
+var hidden_fields: Array[Control] = []
+var sections: Dictionary[String, HBoxContainer] = {}
+var scale: float
+var magnet_text: String
+var magnet_icon: Texture2D
+var magnet_disabled: bool
+var magnet_name: String
+var destination_minimum: Vector2
+
+
+func setup(owner):
+	screen = owner
+	scale = EditorInterface.get_editor_scale()
+	screen.layout.add_child(row)
+	row.add_child(screen.mode_caption)
+	row.add_child(target)
+	for label in [screen.mode_caption, target]:
+		label.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		label.custom_minimum_size.y = 33 * scale
+		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	target.add_theme_color_override("font_color", Color("9cb5ca"))
+	target.mouse_filter = Control.MOUSE_FILTER_PASS
+	scroll = screen.scroll_wrap(fields, row)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_RESERVE
+	screen.toolbar_rows.append(scroll)
+	row.add_child(more)
+	more.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	more.text = L.pair("Ещё", "More")
+	more.tooltip_text = L.pair("Дополнительные настройки и панели", "More settings and panels")
+	more.pressed.connect(open_more)
+	screen.exit_scroll = screen.scroll_wrap(exits, row)
+	screen.exit_scroll.size_flags_horizontal = Control.SIZE_SHRINK_END
+	screen.exit_scroll.hide()
+	exits.minimum_size_changed.connect(screen.fit_header)
+	exits.add_child(key_actions)
+	key_actions.hide()
+	screen.add_child(popup)
+	popup.add_child(details)
+	details.add_theme_constant_override("separation", roundi(6 * scale))
+	for group in [advanced, magnet, codes, colors, defaults, paper, panels, shortcuts]:
+		details.add_child(group)
+		group.add_theme_constant_override("separation", roundi(5 * scale))
+	screen.next_colors.setup(screen.host)
+	defaults.add_child(screen.next_colors)
+
+
+func section(id: String) -> HBoxContainer:
+	var group := HBoxContainer.new()
+	group.add_theme_constant_override("separation", roundi(4 * scale))
+	fields.add_child(group)
+	group.hide()
+	sections[id] = group
+	return group
+
+
+func open_more():
+	popup.reset_size()
+	var corner := more.get_screen_position() + Vector2(more.size.x, more.size.y + 2 * scale)
+	corner.x -= popup.size.x
+	popup.popup(Rect2i(Vector2i(corner), popup.size))
+
+
+func borrow(item: Control, place: Container):
+	borrowed.append(Placement.new(item, place))
+
+
+func enter():
+	if not borrowed.is_empty():
+		return
+	var host = screen.host
+	var pen = host.pen
+	for control in [pen.style_title, pen.apply_style, pen.copy_defaults]:
+		borrow(control, colors)
+	for pair in [[pen.fill_switch, pen.fill_hex], [pen.stroke_switch, pen.stroke_hex]]:
+		var label := Label.new()
+		label.text = pair[0].text
+		codes.add_child(label)
+		borrow(pair[1], codes)
+	for control in pen.style_row.get_children():
+		if control is VSeparator:
+			borrow(control, colors)
+	borrow(host.snap.magnet, snap)
+	magnet_text = host.snap.magnet.text
+	magnet_disabled = host.snap.magnet.disabled
+	magnet_name = host.snap.magnet.accessibility_name
+	destination_minimum = pen.primitive_destination.custom_minimum_size
+	magnet_icon = host.snap.magnet.icon
+	for control in [host.snap.radius, host.snap.options, host.snap.grid_step]:
+		borrow(control, magnet)
+	borrow(screen.strip.width_policy, defaults)
+	_mount_operations(host)
+
+
+func leave():
+	popup.hide()
+	_restore_fields()
+	screen.host.snap.magnet.disabled = magnet_disabled
+	screen.host.snap.magnet.accessibility_name = magnet_name
+	screen.host.pen.primitive_destination.custom_minimum_size = destination_minimum
+	screen.host.snap.magnet.text = magnet_text
+	screen.host.snap.magnet.icon = magnet_icon
+	# Indices were recorded at removal time, so undo placements in reverse.
+	while not borrowed.is_empty():
+		var entry: Placement = borrowed.pop_back()
+		entry.restore()
+	for label in codes.get_children():
+		codes.remove_child(label)
+		label.queue_free()
+
+
+func _mount_operations(host):
+	var warp = host.warp_tool
+	var weights = host.weights
+	var joins = host.joins
+	var patch = host.patch_tool
+	var group = host.group_keys
+	for control in [group.commit_button, group.discard_button, group.finish_button]:
+		borrow(control, key_actions)
+	for control in [warp.menu_button, warp.smooth, warp.lock]:
+		borrow(control, sections.warp)
+	for control in [weights.points.button, weights.cage_pose.button, weights.paint, weights.heat, weights.grid]:
+		borrow(control, sections.weights)
+	for control in [joins.edge_pick, joins.pick, joins.branch_pick, joins.sources, joins.guides]:
+		borrow(control, sections.joins)
+	for control in [patch.brush, patch.modes, patch.pick_source, patch.pick_mask, patch.remove_button]:
+		borrow(control, sections.patch)
+	for control in [host.surface.brush, host.surface.pick_decal]:
+		borrow(control, sections.surface)
+
+
+func sync():
+	var host = screen.host
+	var mode: String = screen.mode
+	var drawing: bool = mode in ["pick", "frame", "marquee", "lasso", "pen", "nodes", "pencil", "rectangle", "ellipse"]
+	for id in sections:
+		sections[id].visible = mode == id
+	select.visible = mode in ["pick", "frame", "marquee", "lasso"] and screen.color_tools.active != "bucket"
+	snap.visible = mode == "pen" or (mode == "nodes" and not host.nodes.in_pose())
+	magnet.visible = snap.visible
+	advanced.visible = mode == "nodes" and not host.nodes.in_pose()
+	colors.visible = screen.style_slot.visible
+	codes.visible = colors.visible
+	defaults.visible = drawing and not screen.locked
+	screen.pen_close.visible = mode == "pen"
+	screen.pen_finish.visible = mode == "pen"
+	screen.pen_hint.visible = mode == "pen"
+	screen.pen_cancel.visible = mode == "pen"
+	screen.pen_cancel.text = L.pair("Отмена", "Cancel") if host.pen.draft else L.pair("Выйти", "Exit")
+	screen.pen_cancel.tooltip_text = L.pair("Esc · отменить текущий жест или выйти из пера. Завершённые точки останутся.", "Esc · cancel the current gesture or leave Pen. Committed points are kept.")
+	key_actions.visible = host.group_keys.active
+	var preview: bool = host.rig.has_preview() and mode == "pose"
+	screen.rig_apply.visible = preview
+	screen.rig_reset.visible = preview
+	if preview:
+		screen.done_button.hide()
+		screen.cancel_button.hide()
+	screen.rig_hint.visible = screen.rig_tools.visible
+	screen.info.visible = mode == "nodes"
+	screen.notice.visible = screen.locked or host.rig.has_preview() or not (screen.info.visible or screen.pen_hint.visible or screen.rig_hint.visible)
+	for label in [screen.info, screen.pen_hint, screen.rig_hint]:
+		if screen.notice.visible:
+			label.hide()
+		label.tooltip_text = label.text
+	_sync_target(host, mode)
+	_sync_brush(host.brush_quick)
+	fit()
+
+
+func _sync_target(host, mode: String):
+	var pen = host.pen
+	target.tooltip_text = ""
+	target.text = ""
+	if mode in ["keys", "group_keys"] or pen.editing_line_key():
+		target.text = L.pair("Ключ", "Key")
+	elif mode in screen.MOTION_MODES:
+		target.text = L.pair("Просмотр", "Preview")
+	elif mode == "warp" and host.warp_tool.members:
+		var members: Array = host.warp_tool.members
+		target.text = L.pair("Слоёв %d", "Layers %d") % members.size()
+		var paths := PackedStringArray()
+		for member in members:
+			if is_instance_valid(member) and member.is_inside_tree():
+				paths.append(str(screen.current_scene.get_path_to(member)))
+		target.tooltip_text = "\n".join(paths)
+	elif mode == "nodes" or (pen.primitive_destination.visible and screen.style_slot.visible and pen.creating()):
+		# The pose or primitive picker already names the active write destination.
+		pass
+	elif screen.color_tools.active == "bucket":
+		target.text = L.pair("Под курсором", "At cursor")
+	elif screen.style_slot.visible:
+		target.tooltip_text = pen.style_title.tooltip_text
+		if pen.creating():
+			target.text = L.pair("Новый", "New")
+		elif pen.style_target():
+			target.text = L.pair("Выбор", "Selected")
+		else:
+			target.text = L.pair("Выбор пути", "Choose path") if host.picking.roots.size() <= 1 else L.pair("Слоёв %d", "Layers %d") % host.picking.roots.size()
+	elif mode in ["joint", "chain", "bind", "weights"]:
+		target.text = L.pair("Основа", "Base")
+	elif mode == "pose":
+		target.text = L.pair("Поза", "Pose")
+	target.visible = not target.text.is_empty()
+
+
+# Range.share() in QuickBrush remains the only connection to the active
+# brush. Hide the original field only while its quick field is visible.
+func _restore_fields():
+	for control in hidden_fields:
+		if is_instance_valid(control):
+			control.show()
+	hidden_fields.clear()
+
+
+func _sync_brush(quick):
+	var sources: Array[Control] = []
+	if quick.bar.visible:
+		for field in [quick.radius_source, quick.power_source]:
+			if not field:
+				continue
+			var i: int = field.get_index()
+			if i > 0 and field.get_parent().get_child(i - 1) is Label:
+				sources.append(field.get_parent().get_child(i - 1))
+			sources.append(field)
+	if sources == hidden_fields:
+		return
+	_restore_fields()
+	for control in sources:
+		if control.visible:
+			hidden_fields.append(control)
+			control.hide()
+
+
+func fit():
+	var width: float = screen.size.x / scale
+	var compact := width < 900.0
+	var tiny := width < 580.0
+	var caption: Label = screen.mode_caption
+	caption.custom_minimum_size.x = (62 if compact else 102) * scale
+	var button: Button = screen.host.snap.magnet
+	if not borrowed.is_empty():
+		button.icon = preload("tabler_icons.gd").icon("magnet", 20, Color.WHITE, scale)
+		button.text = "" if compact else magnet_text
+		button.accessibility_name = magnet_text
+		screen.host.pen.primitive_destination.custom_minimum_size.x = (110 if compact else 170) * scale
+	caption.visible = not tiny or not screen.exit_scroll.visible
+	var pose = screen.host.nodes.pose
+	var pose_width := 223 if pose.mode == pose.CORRECTION else 156
+	screen.pose_mode.custom_minimum_size.x = (102 if compact and pose.mode == 0 else pose_width) * scale
+	screen.paths.custom_minimum_size.x = (102 if compact else 130) * scale
+	screen.tangent.custom_minimum_size.x = (113 if compact else 146) * scale
+	screen.tangent.fit_to_longest_item = false
+
+	screen.strip.channel.fit_to_longest_item = false
+	screen.strip.channel.custom_minimum_size.x = (97 if compact else 130) * scale
+	screen.strip.kind.fit_to_longest_item = false
+	screen.strip.kind.custom_minimum_size.x = (98 if compact else 134) * scale
+	screen.view_label.visible = not tiny
+	more.text = "…" if tiny else L.pair("Ещё", "More")
+	palette.size_flags_stretch_ratio = 3.4 if compact else 2.2
+	screen.timeline_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	screen.timeline_button.text = L.pair("Время", "Time") if tiny else L.pair("Таймлайн", "Timeline")

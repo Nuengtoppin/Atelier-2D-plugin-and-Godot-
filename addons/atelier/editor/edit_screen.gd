@@ -81,6 +81,8 @@ var motion_exiting=false
 # vertical stack fits inside that allocation; horizontal overflow never
 # turns the entire workspace into a minimum-size feedback loop.
 var layout=VBoxContainer.new()
+var toolbar_view = preload("workspace_toolbar.gd").new()
+var pen_cancel: Button
 var body=HBoxContainer.new()
 var palette_scroll=ScrollContainer.new()
 var palette_stack=VBoxContainer.new()
@@ -118,8 +120,6 @@ var toolbar_rows=[]
 var context_rows={}
 var mode_caption=Label.new()
 var last_mode=""
-var style_scroll:ScrollContainer
-var brush_scroll:ScrollContainer
 var view_state=preload("view_state.gd").new()
 var initial_fit_pending=false
 var initial_fit_queued=false
@@ -150,14 +150,13 @@ func setup(plugin: EditorPlugin):
 	var header := HBoxContainer.new()
 	var tabs := HBoxContainer.new()
 	var files := MenuButton.new()
-	var exits := HBoxContainer.new()
 	_build_menu_bar(header, tabs, files)
-	var top := toolbar()
-	_build_view_tools(top)
-	_build_file_commands(top, files)
-	_build_workspace_commands(top)
-	_build_categories(header, tabs, exits)
-	_build_palette(exits)
+	toolbar_view.setup(self)
+	_build_view_tools(tabs)
+	_build_file_commands(toolbar_view.panels, files)
+	_build_workspace_commands(toolbar_view.shortcuts)
+	_build_categories(header, tabs, toolbar_view.exits)
+	_build_palette(toolbar_view.exits)
 	_mount_canvas()
 	_build_node_tools(host.nodes)
 	_build_paint_tools()
@@ -172,6 +171,7 @@ func _build_menu_bar(header: HBoxContainer, tabs: HBoxContainer, files: MenuButt
 	layout.add_child(header)
 	tabs.add_theme_constant_override("separation",4)
 	category_scroll=scroll_wrap(tabs,header)
+	category_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_RESERVE
 	toolbar_rows.append(category_scroll)
 	files.text=L10n.pair("Файл","File")
 	files.tooltip_text=L10n.pair("Открыть файл или проект · Добавить слой · Экспорт PNG / SVG","Open a file or project · Add a layer · Export PNG / SVG")
@@ -189,15 +189,11 @@ func _build_menu_bar(header: HBoxContainer, tabs: HBoxContainer, files: MenuButt
 		if index>=0:invoke(menu.get_item_metadata(index)))
 	tabs.add_child(VSeparator.new())
 
-func _build_view_tools(top: HBoxContainer):
-	family_scroll=toolbar_rows.back()
-	# A row of icons and an empty row must occupy the same vertical space,
-	# even during a captured drag where the camera cannot be recentered.
-	family_tools.custom_minimum_size.y = 34 * EditorInterface.get_editor_scale()
-	family_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_RESERVE
-	top.add_child(family_tools)
-	next_colors.setup(host)
-	top.add_child(next_colors)
+func _build_view_tools(header: HBoxContainer):
+	family_scroll = category_scroll
+	header.add_child(family_tools)
+	var top: HBoxContainer = toolbar_view.select
+	toolbar_view.fields.add_child(top)
 	persistent_tools.columns=2
 	for spec in [
 		["pick",L10n.t("Выбор (Alt+V)")],
@@ -206,7 +202,7 @@ func _build_view_tools(top: HBoxContainer):
 		["frame",L10n.t("Трансформация (Alt+G)")],
 	]:
 		mode_button(persistent_tools,spec[0],spec[1],true)
-	for t in [L10n.t("Рисунок"),L10n.t("Кривая"),L10n.t("Заливка"),L10n.t("Штрих"),L10n.t("Папка")]:targets.add_item(t)
+	for t in [L10n.pair("Слой", "Layer"),L10n.t("Кривая"),L10n.t("Заливка"),L10n.t("Штрих"),L10n.t("Папка")]:targets.add_item(t)
 	targets.fit_to_longest_item=false
 	targets.allow_reselect = true
 	targets.custom_minimum_size.x=96
@@ -225,15 +221,11 @@ func _build_view_tools(top: HBoxContainer):
 	hand_tool.toggle_mode=true
 	compact_button(hand_tool,"hand","ToolPan")
 	top.add_child(targets)
+	targets.tooltip_text = L10n.pair("Что выделять на холсте", "What to select on the canvas")
 	transform_button=button(top,"X/Y…",measure_selection)
 	transform_button.tooltip_text=L10n.pair("Положение опоры, ширина, высота и поворот","Pivot position, width, height and rotation")
 	_build_measurements()
-	top.add_child(VSeparator.new())
-	view_label.tooltip_text=L10n.pair("Колесо — масштаб · Пробел + ЛКМ или СКМ — панорама","Wheel to zoom · Space + drag or middle mouse to pan")
-
-	button(top,"−",func():canvas.zoom_at(canvas.size*0.5,1.0/1.15))
-	top.add_child(view_label)
-	button(top,"+",func():canvas.zoom_at(canvas.size*0.5,1.15))
+	view_label.tooltip_text = L10n.pair("Колесо — масштаб · Пробел + ЛКМ или СКМ — панорама", "Wheel to zoom · Space + drag or middle mouse to pan")
 	var fit_tool=button(persistent_tools,L10n.pair("Вписать рисунок (F)","Fit art (F)"),func():
 		if not gesture_active():canvas.fit())
 	compact_button(fit_tool,"fit")
@@ -355,15 +347,10 @@ func _build_categories(header: HBoxContainer, tabs: HBoxContainer, exits: HBoxCo
 		add_icon(tab,{"draw":"Curve2D","rig":"Bone2D","deform":"MeshInstance2D","motion":"AnimationPlayer"}[id])
 		tab.tooltip_text = L10n.pair("Вид %s · сохраняет инструмент, выделение и жест", "View %s · keeps the tool, selection and gesture") % CATEGORIES[id]
 		tab.set_meta("wide_icon",tab.icon)
+		tabs.move_child(tab, category_buttons.size())
 		category_buttons[id]=tab
-	mode_caption.clip_text=true
-	mode_caption.custom_minimum_size.x=96*EditorInterface.get_editor_scale()
-	mode_caption.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	# Keep motion exits outside both the mode switch and scrolling tool strip.
-	exit_scroll=scroll_wrap(exits,header)
-	exit_scroll.size_flags_horizontal=Control.SIZE_SHRINK_END
+	mode_caption.clip_text = true
 	header.resized.connect(fit_header)
-	exits.minimum_size_changed.connect(fit_header)
 	tabs.add_spacer(false)
 	_build_history(tabs)
 	tabs.add_child(VSeparator.new())
@@ -373,8 +360,11 @@ func _build_categories(header: HBoxContainer, tabs: HBoxContainer, exits: HBoxCo
 func _build_history(row: HBoxContainer):
 	undo_button = button(row, L10n.pair("Отменить", "Undo"), scene_history.press.bind(self, false))
 	redo_button = button(row, L10n.pair("Повторить", "Redo"), scene_history.press.bind(self, true))
-	add_icon(undo_button, "Undo", true)
-	add_icon(redo_button, "Redo", true)
+	for pair in [[undo_button, "arrow-back-up"], [redo_button, "arrow-forward-up"]]:
+		var b: Button = pair[0]
+		b.icon = preload("tabler_icons.gd").icon(pair[1], 20, Color.WHITE, EditorInterface.get_editor_scale())
+		if b.icon:
+			b.text = ""
 	scene_history.connect_buttons(self)
 
 func _build_palette(exits: HBoxContainer):
@@ -518,9 +508,7 @@ func _build_node_tools(nodes):
 		nodes.pose.set_value(nodes,v)
 		refresh())
 	tools.add_child(pose_value)
-	var path_title=Label.new()
-	path_title.text=L10n.t("Контур:")
-	tools.add_child(path_title)
+	paths.tooltip_text = L10n.pair("Выбранный контур", "Selected path")
 	paths.fit_to_longest_item=false
 	paths.custom_minimum_size.x=155
 	paths.item_selected.connect(func(i):
@@ -540,21 +528,17 @@ func _build_node_tools(nodes):
 		nodes.mark_filter=i
 		nodes.focus_link=[]
 		host.redraw_atelier())
-	tools.add_child(markers)
+	toolbar_view.advanced.add_child(markers)
 	var comparison=CheckButton.new()
 	comparison.text=L10n.t("Итог")
 	comparison.tooltip_text=L10n.t("Показать видимый результат деформации поверх редактируемой основы.")
 	comparison.toggled.connect(func(on):
 		nodes.comparison=on
 		canvas.queue_redraw())
-	tools.add_child(comparison)
-	snap_button=button(tools,L10n.t("Магнит"),func():host.snap.magnet.button_pressed=snap_button.button_pressed)
-	snap_button.toggle_mode=true
-	sharpen=button(tools,L10n.t("Острый узел"),func():nodes.sharpen();refresh())
-	rest_controls=[markers,comparison,snap_button,sharpen]
-	info.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	info.clip_text=true
-	tools.add_child(info)
+	toolbar_view.advanced.add_child(comparison)
+	snap_button = host.snap.magnet
+	sharpen = button(toolbar_view.advanced, L10n.t("Острый узел"), func(): nodes.sharpen(); refresh())
+	rest_controls = [markers, comparison, sharpen]
 	context_row(corrections)
 	corrections.setup(self)
 
@@ -583,6 +567,9 @@ func _build_paint_tools():
 	for i in order.size():persistent_tools.move_child(palette_buttons[order[i]],i)
 
 func _build_pen_tools(pen):
+	var view = toolbar_view
+	view.fields.add_child(view.snap)
+	view.fields.add_child(style_slot)
 	context_row(pen_tools)
 	pen_paths.custom_minimum_size.x=125
 	pen_paths.tooltip_text=pen.list.tooltip_text
@@ -592,15 +579,19 @@ func _build_pen_tools(pen):
 	pen_paths.item_selected.connect(func(i):
 		if not locked and not updating:pen._choose(i);refresh())
 	pen_new=button(pen_tools,L10n.t("+ Путь"),func():pen._new();refresh())
-	pen_finish=button(pen_tools,L10n.t("Готово"),func():pen._finish();refresh())
-	pen_close=button(pen_tools,L10n.t("Замкнуть"),func():pen._close();refresh())
-	pen_tools.add_child(pen_hint)
-	pen_hint.clip_text=true
-	pen_hint.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	style_scroll=scroll_wrap(style_slot,layout)
-	context_row(strip)
+	pen_close = button(pen_tools, L10n.t("Замкнуть"), func(): pen._close(); refresh())
+	pen_tools.move_child(pen_close, 0)
+	pen_finish = button(view.exits, L10n.t("Готово"), func(): pen._finish(); refresh())
+	pen_cancel = button(view.exits, L10n.pair("Выйти", "Exit"), func():
+		var escape := InputEventKey.new()
+		escape.pressed = true
+		escape.keycode = KEY_ESCAPE
+		route(escape)
+		canvas.grab_focus())
 	strip.setup(self)
-	brush_scroll=scroll_wrap(brush_slot,layout)
+	for id in ["warp", "weights", "joins", "patch", "surface"]:
+		view.section(id)
+	view.fields.add_child(brush_slot)
 
 func _build_rig_tools(rig):
 	context_row(rig_tools)
@@ -648,30 +639,33 @@ func _build_rig_tools(rig):
 	bone_dialog.title=rig_delete.text
 	bone_dialog.get_ok_button().text=rig_delete.text
 	bone_dialog.confirmed.connect(confirm_bone_delete)
-	rig_apply=button(rig_tools,L10n.t("Применить FK"),func():rig.apply_preview();refresh())
-	rig_reset=button(rig_tools,L10n.t("Сброс позы"),func():rig.cancel();refresh())
+	rig_apply=button(toolbar_view.exits,L10n.t("Применить FK"),func():rig.apply_preview();refresh())
+	rig_reset=button(toolbar_view.exits,L10n.t("Сброс позы"),func():rig.cancel();refresh())
 	rig_hint.clip_text=true
-	layout.add_child(rig_hint)
 	rig_tools.hide()
 	rig_hint.hide()
 
 func _build_status_bar():
-	var footer=toolbar()
-	notice.clip_text=true
-	notice.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	notice.custom_minimum_size.x=120*EditorInterface.get_editor_scale()
-	footer.add_child(mode_caption)
-	footer.add_child(notice)
+	var footer: HBoxContainer = toolbar_view.footer
+	layout.add_child(footer)
+	var swatches = scroll_wrap(strip, footer)
+	toolbar_view.palette = swatches
+	swatches.size_flags_stretch_ratio = 2
+	swatches.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	mode_caption.add_theme_color_override("font_color", Color("77ddc6"))
+	mode_caption.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	mode_caption.mouse_filter = Control.MOUSE_FILTER_PASS
+	for label in [notice, info, pen_hint, rig_hint]:
+		footer.add_child(label)
+		label.clip_text = true
+		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		label.mouse_filter = Control.MOUSE_FILTER_PASS
+		label.add_theme_color_override("font_color", Color("a7b9cc"))
+	footer.add_child(view_label)
 	timeline_button = button(footer, L10n.pair("Таймлайн", "Timeline"), show_timeline)
 	timeline_button.toggle_mode = true
 	_style_timeline_button()
-	mode_caption.add_theme_color_override("font_color",Color("77ddc6"))
-	for label in [notice,mode_caption]:
-		label.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-		label.mouse_filter=Control.MOUSE_FILTER_PASS
-	notice.size_flags_stretch_ratio=2
-	notice.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
-	notice.add_theme_color_override("font_color",Color("a7b9cc"))
 	for shared in [host.pen.style_row,host.brush_quick.bar]:
 		shared.visibility_changed.connect(schedule_layout)
 		for child in shared.get_children():
@@ -688,7 +682,8 @@ func fit_header():
 	for tab in category_buttons.values():
 		tab.icon=tab.get_meta("wide_icon") if width>=700 else null
 	end_motion_button.text=L10n.pair("Выйти","Exit") if compact else L10n.pair("Выйти из просмотра","Exit preview")
-	exit_scroll.custom_minimum_size.x=minf(exit_scroll.get_child(0).get_combined_minimum_size().x,width*scale*0.45)
+	exit_scroll.custom_minimum_size.x = minf(toolbar_view.exits.get_combined_minimum_size().x, maxf(0, width - 58) * scale)
+	toolbar_view.fit()
 
 func scroll_wrap(content:Control,parent:Control)->ScrollContainer:
 	var scroll=ScrollContainer.new()
@@ -701,12 +696,6 @@ func scroll_wrap(content:Control,parent:Control)->ScrollContainer:
 	scroll.add_child(content)
 	return scroll
 
-func toolbar()->HBoxContainer:
-	var row=HBoxContainer.new()
-	row.add_theme_constant_override("separation",4)
-	toolbar_rows.append(scroll_wrap(row,layout))
-	return row
-
 func palette(id:String)->HBoxContainer:
 	var row=HBoxContainer.new()
 	row.add_theme_constant_override("separation",2)
@@ -717,7 +706,12 @@ func palette(id:String)->HBoxContainer:
 
 func context_row(row:HBoxContainer):
 	row.add_theme_constant_override("separation",4)
-	context_rows[row]=scroll_wrap(row,layout)
+	# Keep the row's wrapper local. Some controls (e.g. the gradient)
+	# hide their own parent when no compatible path is selected.
+	var holder := HBoxContainer.new()
+	toolbar_view.fields.add_child(holder)
+	holder.add_child(row)
+	context_rows[row] = toolbar_view.scroll
 
 func request_bone_delete():
 	var rig=host.rig
@@ -863,25 +857,23 @@ func schedule_layout():
 
 func sync_context_rows():
 	if not active:return
-	for row in context_rows:context_rows[row].visible=row.visible
-	# Preserve the existing shared HFlowContainer and its native 2D wrapping;
-	# inside Edit, give the row enough width for all visible children and let
-	# the outer ScrollContainer present overflow without vertical wrapping.
-	for pair in [[style_slot,style_scroll,host.pen.style_row],[brush_slot,brush_scroll,host.brush_quick.bar]]:
-		var slot=pair[0]
-		var scroll=pair[1]
-		var row=pair[2]
-		var visible_row=slot.visible and row.get_parent()==slot and row.visible
-		scroll.visible=visible_row
-		var width=0.0
-		var count=0
-		if visible_row:
+	for row in context_rows:
+		row.get_parent().visible = row.visible
+	brush_slot.visible = host.brush_quick.bar.visible
+	# Keep each shared native HFlowContainer on one line inside the single
+	# horizontal scroller without changing its layout in the 2D editor.
+	for pair in [[style_slot, host.pen.style_row], [brush_slot, host.brush_quick.bar]]:
+		var slot: VBoxContainer = pair[0]
+		var row: HFlowContainer = pair[1]
+		var width := 0.0
+		var count := 0
+		if slot.visible and row.get_parent() == slot and row.visible:
 			for child in row.get_children():
 				if child is Control and child.visible and not child.is_set_as_top_level():
-					width+=child.get_combined_minimum_size().x
-					count+=1
-			width+=maxi(0,count-1)*row.get_theme_constant("h_separation")
-		slot.custom_minimum_size.x=ceilf(width)
+					width += child.get_combined_minimum_size().x
+					count += 1
+			width += maxi(0, count - 1) * row.get_theme_constant("h_separation")
+		slot.custom_minimum_size.x = ceilf(width)
 
 func canvas_resized():
 	if not active:return
@@ -1063,6 +1055,7 @@ func set_active(on):
 		if mode in ["warp","weights"]+FX_MODES+KEY_MODES+MOTION_MODES:host.hide_bottom_panel()
 		host.pen.enabled.button_pressed=false
 		host.workspace.layers.cancel_primitive()
+		toolbar_view.leave()
 		if host.pen.style_row.get_parent()==style_slot:
 			style_slot.remove_child(host.pen.style_row)
 			host.add_control_to_container(EditorPlugin.CONTAINER_CANVAS_EDITOR_BOTTOM,host.pen.style_row)
@@ -1098,6 +1091,7 @@ func set_active(on):
 	if host.brush_quick.bar.get_parent()!=brush_slot:
 		host.remove_control_from_container(EditorPlugin.CONTAINER_CANVAS_EDITOR_BOTTOM,host.brush_quick.bar)
 		brush_slot.add_child(host.brush_quick.bar)
+	toolbar_view.enter()
 	show()
 	canvas.set_active(true)
 	host.sync()
@@ -1381,6 +1375,7 @@ func refresh():
 	host.brush_quick.refresh()
 	host.line_keys.refresh()
 	host.line_style.refresh()
+	toolbar_view.sync()
 	sync_context_rows()
 	updating = false
 	canvas.queue_redraw()
@@ -1480,11 +1475,13 @@ func _resolve_mode():
 	if mode=="nodes" and (not host.chosen is Art or not host.nodes.toggle.button_pressed):mode="pick"
 	if mode!=last_mode:
 		last_mode=mode
+		toolbar_view.scroll.scroll_horizontal = 0
 		reveal_mode.call_deferred(mode)
 	for id in ["pencil","rectangle","ellipse"]:draw_buttons[id].set_pressed_no_signal(mode==id)
 	var tool=modes.get(mode,draw_buttons.get(mode))
 	mode_caption.text=(tool.accessibility_name if tool and tool.accessibility_name!="" else mode)
 	mode_caption.tooltip_text=mode_caption.text
+	mode_caption.text = mode_caption.text.get_slice(" · ", 0).get_slice(" (", 0)
 
 func _sync_commands(state: ToolAvailability):
 	var preview := state.preview
@@ -1494,7 +1491,7 @@ func _sync_commands(state: ToolAvailability):
 	resume_key_button.visible=host.workspace.key_held()
 	done_button.visible=MODE_CATEGORY.get(mode,"") in ["rig","deform"]
 	cancel_button.visible=done_button.visible
-	exit_scroll.visible=done_button.visible or end_motion_button.visible or end_key_button.visible or resume_key_button.visible
+	exit_scroll.visible = mode == "pen" or host.group_keys.active or done_button.visible or end_motion_button.visible or end_key_button.visible or resume_key_button.visible
 	actions_button.disabled=locked or preview or host.picking.roots.is_empty() or mode not in ["pick","marquee","lasso"]
 	create_figure.disabled=locked or preview
 	var library_reason=host.workspace.library.placement_reason()
@@ -1513,8 +1510,7 @@ func _sync_node_controls(node, state: ToolAvailability):
 	paths.disabled=not state.can_edit or mode!="nodes"
 	tangent.select(node.tangents.selected)
 	tangent.disabled=paths.disabled
-	snap_button.set_pressed_no_signal(host.snap.magnet.button_pressed)
-	snap_button.disabled=paths.disabled
+	snap_button.disabled = not state.can_edit or mode not in ["nodes", "pen"]
 	sharpen.disabled=paths.disabled or node.selection.is_empty()
 	var closed=host.workspace.layers.closed_shape(host.chosen) if state.can_edit else null
 	fill_button.disabled=closed==null
@@ -1587,7 +1583,7 @@ func _sync_paint_controls(pen, state: ToolAvailability):
 	var show_style: bool = color_tools.active == "bucket" or drawing or (selection and (host.chosen is Art or host.picking.roots.size() > 1))
 	var editing: bool = not (host.nodes.in_pose() and node_tools.visible) and not locked
 	style_slot.visible = editing and show_style
-	strip.visible = editing and (selection or drawing)
+	strip.visible = true
 	if style_slot.visible or strip.visible:
 		pen.style_sync()
 	strip.sync()
