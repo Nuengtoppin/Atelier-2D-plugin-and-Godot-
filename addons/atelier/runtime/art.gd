@@ -814,7 +814,7 @@ func _replace_document(value: Dictionary, redraw_native: bool):
 	bodies.clear()
 	motion_version += 1
 	textures.clear()
-	animated_strokes.clear()
+	_profile_cache.clear()
 	if redraw_native:
 		queue_redraw()
 
@@ -885,33 +885,13 @@ func stroke_representation(shape,path,marks,run_style:Dictionary={}):
 		return VariableStroke.scene_width(shape,path,marks,global_transform*shape.matrix,run_style)
 	return VariableStroke.representation(shape,path,marks,run_style)
 
-# Animating one contour redraws the entire CanvasItem. Keep a single
-# evaluated profile per slot, never shared across actors or serialized.
-var animated_strokes={}
+const ProfileCache = preload("profile_cache.gd")
+var _profile_cache := ProfileCache.new()
+var animated_strokes: Dictionary:
+	get: return _profile_cache.slots
 
-func animated_profile(s,path,marks,slot):
-	var lengths=VariableStroke.Profile.lengths(s)
-	var old=animated_strokes.get(slot)
-	if old and old.path==path and old.marks==marks and old.lengths==lengths and old.ids==s.point_ids \
-			and old.width==s.width and old.color==s.stroke and old.closed==s.closed \
-			and old.profile==s.width_profile and old.style==s.line_style:
-		return old.result
-	var result=VariableStroke.representation(s,path,marks)
-	if result.kind!="mesh":
-		animated_strokes.erase(slot)
-		return result
-	var ink=result.ink
-	# Boundaries depend on triangle connectivity only. Motion may change
-	# positions and alpha every frame without changing a single index.
-	if not ink.has("outlines"):
-		if old and not old.result.ink.get("folded",false) and ink.indices==old.result.ink.indices:
-			ink.outlines=old.result.ink.outlines
-		else:
-			ink.outlines=VariableStroke.editor_ink(ink).outlines
-	animated_strokes[slot]={"path":path.duplicate(),"marks":marks.duplicate(),"lengths":lengths,
-		"ids":s.point_ids.duplicate(),"width":s.width,"color":s.stroke,"closed":s.closed,
-		"profile":s.width_profile.duplicate(true),"style":s.line_style.duplicate(true),"result":result}
-	return result
+func animated_profile(s, path, marks, slot):
+	return _profile_cache.evaluate(s, path, marks, slot, Engine.is_editor_hint())
 
 func emit_stroke(sink,shape,path,marks,shape_index,record_overlay,run_style:Dictionary={}):
 	# The Edit canvas redraws every visible layer during a held gesture. The

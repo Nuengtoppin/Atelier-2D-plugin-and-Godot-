@@ -166,6 +166,7 @@ func cache_invalidation(art):
 	var marks=[0.0,1.0,2.0]
 	var s=path_shape(p)
 	s.line_style={"join":"round","profile":[Profile.new_pin(s,0.75,Vector3(1.6,0.3,0.7))]}
+	check_view_cache(s, p, marks)
 	var previous=art.animated_profile(s,p,marks,0)
 	assert(is_same(previous,art.animated_profile(s,p,marks,0)))
 	for change in 9:
@@ -192,6 +193,42 @@ func cache_invalidation(art):
 	art.document={"shapes":[s]}
 	assert(art.animated_strokes.is_empty())
 	print("PASS Q11 animated profiles reuse only matching geometry, materials and connectivity per actor")
+
+func check_view_cache(shape: Shape, points: PackedVector2Array, marks: Array):
+	var cache := preload("res://addons/atelier/runtime/profile_cache.gd").new()
+	var close := points.duplicate()
+	close.insert(1, points[0].lerp(points[1], 0.4))
+	var dense := [0.0, 0.4, 1.0, 2.0]
+	var first := cache.evaluate(shape, points, marks, 0, true)
+	var second := cache.evaluate(shape, close, dense, 0, true)
+	assert(not is_same(first, second))
+	assert(is_same(first, cache.evaluate(shape, points, marks, 0, true)))
+	assert(is_same(second, cache.evaluate(shape, close, dense, 0, true)))
+	# Never take a previous zoom's colors on a material edit.
+	var color := shape.stroke
+	shape.stroke.a = 0.125
+	var edited := cache.evaluate(shape, points, marks, 0, true)
+	var fresh = V.representation(shape, points, marks)
+	assert(not is_same(first, edited) and edited.ink.colors == fresh.ink.colors)
+	assert(edited.ink.points == fresh.ink.points and edited.ink.indices == fresh.ink.indices)
+	shape.stroke = color
+	assert(cache.previous_points > 0)
+	cache.clear()
+	assert(cache.slots.is_empty() and cache.previous.is_empty() and cache.previous_points == 0)
+	cache.evaluate(shape, points, marks, 0, false)
+	cache.evaluate(shape, close, dense, 0, false)
+	assert(cache.previous.is_empty())
+	# A large number of shapes share one Art budget for the extra view.
+	var total := 0
+	for slot in 2048:
+		cache.evaluate(shape, points, marks, slot, true)
+		total += cache.slots[slot].weight()
+		cache.evaluate(shape, close, dense, slot, true)
+		if total > cache.PREVIOUS_POINT_LIMIT:
+			assert(not cache.previous.has(slot))
+			break
+	assert(total > cache.PREVIOUS_POINT_LIMIT and cache.previous_points <= cache.PREVIOUS_POINT_LIMIT)
+	print("PASS exact profile zoom reuse rejects edited paint, respects a shared budget and stays off at runtime")
 
 func folded_profile_limits():
 	var shape=Shape.new()
