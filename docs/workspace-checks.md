@@ -26,8 +26,10 @@
 
 ```powershell
 python -B tools/run_checks.py --godot godot --language en --out ../qa-edit-en --filter "^(WorkspaceActions|Edit19Layout|Edit20Palette|CommonTools|WindowGestures)$"
-python -B tools/run_checks.py --godot godot --language ru --gpu --out ../qa-edit-ru --filter "^(PlayWorkspace|PlayArtist|PlayWillow|PlayWave|WindowArtistRuntime|WindowGestures|Native2DIsolation)$"
+python -B tools/run_checks.py --godot godot --language ru --gpu --out ../qa-edit-ru --filter "^(PlayWorkspace|PlayArtist|PlayWillow|PlayWave|WindowArtistRuntime|WindowMesh|WindowGestures|Native2DIsolation)$"
 ```
+
+[WindowMesh](../tests/godot/window_mesh_check.gd) открывает Daisy на 1280 × 720. Для ручной проверки выберите слой Stalk, откройте «Сетка и веса» и переключите «Кисть» → «Поза · изгиб» → «Основа · узлы» → «Вес %». Проверьте цель вверху. У позы есть свой уровень ручек и радиус влияния. Поля кисти весов видны только при активной кисти. У Warp уровень и Bézier выбираются в одном меню.
 
 [WorkspaceActions](../tests/godot/workspace_actions_check.gd) начинает с пустой сцены, использует настоящие кнопки и меню и проверяет отмену и повторное чтение с диска. В этом сценарии предпросмотр шва отменяется. [WindowArtist](../tests/godot/window_artist_check.gd) отдельно записывает сетку, шов, AutoPatch и мягкий контур. [Проверка игровых процессов](../tests/godot/play_shortcuts_check.gd) ждёт подтверждения от игрового окна и останавливает его даже при потере ответа. В режиме без графики используется сохранение через API редактора. Нажатие **Ctrl+S**, кадры и запуск игры требуют графического прогона.
 

@@ -35,6 +35,7 @@ var brush_button:=0
 var active_id=""
 var last_key:=""
 var prepared:=false
+var pose_button: Button
 var draft_button:=Button.new()
 var draft:=PackedVector2Array()
 var draft_owner
@@ -59,7 +60,7 @@ func spin(row,control,title,minimum,maximum,value):
 
 func setup(plugin):
 	host=plugin
-	var row=HBoxContainer.new()
+	var row := HFlowContainer.new()
 	panel.add_child(row)
 	name_tag.custom_minimum_size.x=125
 	name_tag.clip_text=true
@@ -71,7 +72,9 @@ func setup(plugin):
 		var menu=pick.get_popup()
 		menu.set_item_checked(i,not menu.is_item_checked(i))
 		hint.text=L10n.t("Для изменения состава нажмите «Сетка»"))
-	spin(row,density,L10n.t("Плотность"),4,48,22)
+	var resolution := HBoxContainer.new()
+	row.add_child(resolution)
+	spin(resolution, density, L10n.t("Плотность"), 4, 48, 22)
 	button(row,L10n.t("Сетка"),func():build(false)).tooltip_text=L10n.t("Создать или перестроить с сохранением весов")
 	button(row,L10n.t("По контуру"),func():build(false,true)).tooltip_text=L10n.t("Построить заново по силуэту, перенести температуру. Ручные точки будут заменены.")
 	button(row,L10n.pair("4 угла","4 corners"),build_quad).tooltip_text=L10n.pair("Простая сетка вокруг рисунка: четыре вершины, два треугольника.","Start with four corners and two triangles around the artwork.")
@@ -82,7 +85,7 @@ func setup(plugin):
 	row.add_child(draft_button)
 	button(row,L10n.t("Автовеса"),func():build(true)).tooltip_text=L10n.t("Заново распределить веса по расстоянию до костей")
 	button(row,L10n.t("Снять"),clear_mesh)
-	button(row,L10n.t("Поза"),show_pose)
+	pose_button = button(row, L10n.t("Поза"), show_pose)
 	button(row,L10n.t("В исходную"),reset_pose)
 	var tools=HFlowContainer.new()
 	panel.add_child(tools)
@@ -325,16 +328,19 @@ func can_start_manual():
 	return true
 
 func build_quad():
-	stop()
 	if not can_start_manual():return
+	stop()
 	var box=host.frame.geometry_bounds(target,false,true)
 	if box==null:return
 	box=box.grow(maxf(maxf(box.size.x,box.size.y)*0.02,0.5))
 	build_manual(PackedVector2Array([box.position,Vector2(box.end.x,box.position.y),box.end,Vector2(box.position.x,box.end.y)]))
 
 func toggle_draft(on):
+	if on and not can_start_manual():
+		draft_button.set_pressed_no_signal(false)
+		return
 	stop()
-	if not on or not can_start_manual():return
+	if not on:return
 	host.stop_drawing()
 	host.stop_move()
 	host.rig.select(host.rig.OFF)

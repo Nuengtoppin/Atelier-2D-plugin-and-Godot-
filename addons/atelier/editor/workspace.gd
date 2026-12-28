@@ -203,11 +203,14 @@ func ready():
 	layers.set_edit_controls(false)
 	host.menu.visible=host.legacy_canvas_enabled()
 	side.visible=host.legacy_canvas_enabled()
-	for toggle_button in [host.nodes.toggle,host.pen.enabled,host.keys.edit,host.weights.paint,host.patch_tool.brush,host.influences.edit]:
-		toggle_button.toggled.connect(func(_on):refresh.call_deferred())
+	# Each editor can clear its sibling toggles without emitting a signal.
+	# Read the final owner after the clicked control has finished its callback.
+	var weights = host.weights
+	for button in [host.nodes.toggle, host.pen.enabled, host.keys.edit, host.patch_tool.brush,
+			host.influences.edit, host.influences.heat.button, host.surface.brush,
+			weights.points.button, weights.paint, weights.cage_pose.button, weights.exact.mode, weights.draft_button]:
+		button.toggled.connect(func(_on): refresh.call_deferred())
 	host.rig.mode.item_selected.connect(func(_i):refresh.call_deferred())
-	for b in [host.influences.heat.button,host.surface.brush,host.weights.points.button]:
-		b.toggled.connect(func(_on):refresh.call_deferred())
 	host.nodes.picker.item_selected.connect(func(_i):
 		layers.schedule()
 		host.pen.style_sync())

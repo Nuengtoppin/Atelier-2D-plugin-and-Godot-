@@ -58,6 +58,9 @@ class HintPlacement extends Placement:
 var screen
 var influence_rows: Array[HBoxContainer] = []
 var influence_navigation: bool
+var mesh_handles := HBoxContainer.new()
+var pose_shortcut_visible: bool
+var brush_title_visible: bool
 var reset_label: String
 var row := HBoxContainer.new()
 var fields := HBoxContainer.new()
@@ -149,6 +152,8 @@ func section(id: String) -> HBoxContainer:
 	fields.add_child(group)
 	group.hide()
 	sections[id] = group
+	if id == "weights":
+		group.add_child(mesh_handles)
 	return group
 
 
@@ -238,6 +243,8 @@ func leave():
 		var entry: Placement = borrowed.pop_back()
 		entry.restore()
 	screen.host.warp_tool.arrange_controls()
+	screen.host.weights.pose_button.visible = pose_shortcut_visible
+	screen.host.brush_quick.title.visible = brush_title_visible
 	for group in influence_rows:
 		sections.fx.remove_child(group)
 		group.queue_free()
@@ -245,6 +252,12 @@ func leave():
 	for label in codes.get_children():
 		codes.remove_child(label)
 		label.queue_free()
+
+
+func _borrow_falloff(handles, destination: HBoxContainer):
+	borrow(handles.radius, destination, 148)
+	borrow(handles.strength, destination, 158)
+	borrow(handles.falloff, destination)
 
 
 func _mount_operations(host):
@@ -259,12 +272,17 @@ func _mount_operations(host):
 		borrow(control, key_actions)
 	for control in [warp.menu_button, warp.clear_cubic, warp.smooth, warp.lock]:
 		borrow(control, sections.warp)
-	borrow(warp.handles.radius, sections.warp, 148)
-	borrow(warp.handles.strength, sections.warp, 158)
-	borrow(warp.handles.falloff, sections.warp)
+	_borrow_falloff(warp.handles, sections.warp)
 	warp.arrange_controls()
-	for control in [weights.points.button, weights.cage_pose.button, weights.paint, weights.heat, weights.grid]:
+	pose_shortcut_visible = weights.pose_button.visible
+	brush_title_visible = host.brush_quick.title.visible
+	weights.pose_button.hide() # FK already has its own entry in Bones.
+	for control in [weights.points.button, weights.cage_pose.button, weights.paint, weights.exact.mode, weights.heat, weights.grid]:
 		borrow(control, sections.weights)
+	sections.weights.move_child(mesh_handles, -1)
+	var handles = weights.cage_pose.handles
+	borrow(handles.level, mesh_handles)
+	_borrow_falloff(handles, mesh_handles)
 	for control in [joins.edge_pick, joins.pick, joins.sources, joins.guides, joins.flip, joins.branch_pick]:
 		borrow(control, sections.joins)
 	borrowed.append(HintPlacement.new(joins.status, footer, screen.view_label))
@@ -370,6 +388,8 @@ func sync():
 			if label.visible:
 				label.tooltip_text = label.text
 				screen.notice.hide()
+	mesh_handles.visible = host.weights.cage_pose.button.button_pressed
+	host.brush_quick.title.visible = mode != "weights" and brush_title_visible
 	_sync_target(host, mode)
 	_sync_brush(host.brush_quick)
 	fit()
@@ -410,6 +430,10 @@ func _sync_target(host, mode: String):
 			target.text = L.pair("Выбор", "Selected")
 		else:
 			target.text = "" if pen.style_path.visible else L.pair("Выбор пути", "Choose path")
+	elif mode == "weights" and host.weights.cage_pose.button.button_pressed:
+		target.text = L.pair("Поза", "Pose")
+	elif mode == "weights" and (host.weights.paint.button_pressed or host.weights.exact.mode.button_pressed):
+		target.text = L.t("Веса")
 	elif mode in ["joint", "chain", "bind", "weights"]:
 		target.text = L.pair("Основа", "Base")
 	elif mode == "pose":
@@ -418,7 +442,7 @@ func _sync_target(host, mode: String):
 
 
 # Range.share() in QuickBrush remains the only connection to the active
-# brush. Hide the original field only while its quick field is visible.
+# brush. Keep inactive mesh fields hidden until the toolbar is returned.
 func _restore_fields():
 	for control in hidden_fields:
 		if is_instance_valid(control):
@@ -428,14 +452,20 @@ func _restore_fields():
 
 func _sync_brush(quick):
 	var sources: Array[Control] = []
-	if quick.bar.visible:
-		for field in [quick.radius_source, quick.power_source]:
-			if not field:
-				continue
-			var i: int = field.get_index()
-			if i > 0 and field.get_parent().get_child(i - 1) is Label:
-				sources.append(field.get_parent().get_child(i - 1))
-			sources.append(field)
+	var fields_to_hide := []
+	if screen.mode == "weights":
+		# Paint is the only mesh operation using these settings. Keep the
+		# inactive brush out of Rest, Pose and numeric vertex weights.
+		fields_to_hide = [screen.host.weights.radius, screen.host.weights.power]
+	elif quick.bar.visible:
+		fields_to_hide = [quick.radius_source, quick.power_source]
+	for field in fields_to_hide:
+		if not field:
+			continue
+		var i: int = field.get_index()
+		if i > 0 and field.get_parent().get_child(i - 1) is Label:
+			sources.append(field.get_parent().get_child(i - 1))
+		sources.append(field)
 	if sources == hidden_fields:
 		return
 	_restore_fields()

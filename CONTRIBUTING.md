@@ -42,13 +42,14 @@ For a new suite add a named `Editor`, `Runtime` or `Check` entry in the manifest
 Run these on a desktop with a working OpenGL driver. They start Godot windows and child game processes. Keep other input away while they run.
 
 ```sh
-python -B tools/run_checks.py --godot godot --gpu --language en --out ../qa-window --filter "^(WindowGestures|WindowManual|WindowBone|WindowShared|WindowArtistRuntime|WorkspaceActions|Edit19Layout|Edit20Palette|LayerStack|CanvasNavigation|Native2DIsolation|PlayWillow|PlayWave|PlayArtist|PlayWorkspace)$"
+python -B tools/run_checks.py --godot godot --gpu --language en --out ../qa-window --filter "^(WindowGestures|WindowManual|WindowBone|WindowShared|WindowMesh|WindowArtistRuntime|WorkspaceActions|Edit19Layout|Edit20Palette|LayerStack|CanvasNavigation|Native2DIsolation|PlayWillow|PlayWave|PlayArtist|PlayWorkspace)$"
 python -B tools/run_checks.py --godot godot --gpu --language ru --out ../qa-render --filter "^(LineGPU|AffineGPU|GradientGPU|LayerOpacityGPU|QualityGPU|LayerOrderGPU|ButlerClipGPU)$"
 ```
 
 - **WindowGestures** sends presses, motion, held wheel in both directions and release through Godot input. One Ctrl+Z must restore anchors and both tangents. Esc must keep the previous redo branch.
 - **WindowManual**, **WindowBone** and **WindowShared** operate native parameter sliders. Check Escape followed by more movement before release. The first two suites also save a scene during a drag and verify that an external edit survives.
 - **WindowArtistRuntime** starts from a blank document, draws with Pen, binds a rig, edits Warp and a weighted mesh, stitches, paints a patch, grabs a soft stroke, assigns a motor, saves, reopens and instances twice. The graphical run uses Ctrl+S. Headless uses `save_scene_as(path, false)` to avoid a thumbnail on the dummy renderer.
+- **WindowMesh** opens Daisy at 1280 × 720, switches from weight painting to mesh pose, rest nodes and exact weights, then checks the target, available controls, original geometry and scene history on return to 2D.
 - **WorkspaceActions** uses the [group menus and shared toolbar](docs/workspace-commands.md) to edit three paths on one layer, select two layers, choose bones, Mesh, Stitches and Warp directly from each preset and save a manual key. **Edit19Layout** and **Edit20Palette** exercise resizing, the shared controls and the command catalog.
 - **PlayWillow** and **PlayWave** send F5/F6/F8 in the editor and verify the child scene and pixels. **PlayArtist** and **PlayWorkspace** run F6 on newly authored scenes. They include their producer tests automatically. **Native2DIsolation** exercises pan and wheel on the native screen. These are automated window events. Repeat with a physical mouse or tablet when changing capture, focus or pressure.
 - A manual pass should include a text field, Shift/Ctrl layer selection, a held drag across a ruler, losing window focus, cancel, save and reopen. Check both locales and narrow docks. Use [the artist workflow](docs/willow-workflows.md) for a longer session.
