@@ -59,6 +59,12 @@ static func check(h):
 	var inside: Vector2 = (points[0]+points[1]+points[2]+points[3])/4.0
 	print("PASS four separate visible Line commands produce one layer with exact distinct open boundaries")
 	await shot(tree,"01-boundary")
+	# The last authored curve remains selected. Explicitly choose its layer.
+	if w.targets.selected!=0:
+		await Actions.option(h,w.targets,0,w.toolbar_view.scroll)
+	Actions.click(points[2].lerp(points[3],0.5))
+	await UI.frames(tree,6)
+	assert(h.chosen==art and not h.picking.path_intent())
 	await Actions.tool(h,"bucket")
 	assert(w.bucket.button_pressed)
 	await UI.click_button(tree,w.strip.colors[13],w.toolbar_view.palette)
