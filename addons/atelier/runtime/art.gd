@@ -138,15 +138,21 @@ var parameter_outputs={}
 var line_preview={}
 var textures := {}
 const Patch=preload("autopatch.gd")
+var _mask_pending := false
+
+func _patch_changed():
+	_mask_pending = true
+	mask_stamp = null
+	queue_redraw()
+
 @export var patch_mask:Node2D:
 	set(value):
-		patch_mask=value
-		queue_redraw()
+		patch_mask = value
+		_patch_changed()
 @export var patch_masks:Array[Node2D]=[]:
 	set(value):
-		patch_masks=value
-		mask_stamp=null
-		queue_redraw()
+		patch_masks = value
+		_patch_changed()
 
 # Active brush gestures never update serialized properties.
 var patch_preview:Dictionary={}:
@@ -159,13 +165,28 @@ func patch_entries(shape=null)->Array:
 
 @export_storage var patch_rule:Dictionary={}:
 	set(value):
-		patch_rule=value
-		mask_stamp=null
-		queue_redraw()
-# Retained first-mask geometry for legacy diagnostics and contact probes.
-# Multiple masks are always rendered from a per-shape plan.
-var mask_cache=PackedVector2Array()
-var mask_stamp=null
+		patch_rule = value
+		_patch_changed()
+# Retain the single-mask inspection API. Drawing already samples every
+# enabled mask in Patch.prepare, including drafts and additional masks.
+# Do not evaluate a second posed contour unless a diagnostic asks for it.
+var mask_cache: PackedVector2Array:
+	get:
+		if _mask_pending:
+			_mask_pending = false
+			mask_cache = _inspection_mask()
+		return mask_cache
+	set(value):
+		_mask_pending = false
+		mask_cache = value
+var mask_stamp = null
+
+func _inspection_mask() -> PackedVector2Array:
+	if not patch_rule.is_empty() and not patch_rule.get("fixed", false):
+		for shape in document.get("shapes", []):
+			if Patch.applies(patch_rule, shape):
+				return mask_for(shape)
+	return PackedVector2Array()
 
 func active_patches(s)->Array:
 	var entries=patch_entries(s) if patch_preview.is_empty() else Patch.entries(patch_preview.patch_rule,patch_preview.patch_mask,patch_preview.patch_masks,s)
@@ -369,11 +390,7 @@ func _process(delta):
 		var stamp=mask_state()
 		if stamp!=mask_stamp:
 			mask_stamp=stamp
-			mask_cache=PackedVector2Array()
-			for s in document.get("shapes",[]):
-				if Patch.applies(patch_rule,s) and not patch_rule.get("fixed",false):
-					mask_cache=mask_for(s)
-					break
+			_mask_pending = true
 			queue_redraw()
 
 # Transient motion never overwrites the artist's saved rest values.
