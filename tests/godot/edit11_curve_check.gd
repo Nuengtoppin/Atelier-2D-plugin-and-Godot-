@@ -3,6 +3,15 @@ extends RefCounted
 const NativeHistory=preload("res://tests/godot/native_history_check_helper.gd")
 const I=preload("edit09_check.gd")
 const C=preload("res://addons/atelier/editor/contour.gd")
+# Fit the complete synthetic drawing area, not whatever native 2D view was
+# last remembered. All authored coordinates below remain Figure-relative.
+static func frame_fixture(c,fig):
+	c.fit_rect(fig.global_transform*Rect2(50,50,365,260))
+
+static func visible_click(c,p):
+	assert(c.drawable_rect().has_point(p),"Edit11 fixture click outside drawable canvas: %s vs %s"%[p,c.drawable_rect()])
+	I.click(c,p)
+
 static func check(h):
 	var tree=h.get_tree()
 	for i in 300:
@@ -19,11 +28,12 @@ static func check(h):
 	w.create_figure.pressed.emit()
 	var fig=h.rig.root
 	h.change(fig,"transform",fig.transform,Transform2D(0.13,Vector2(1.15,0.93),0.0,Vector2(20,30)),"Fixture")
+	frame_fixture(c,fig)
 	w.draw_buttons.line.pressed.emit()
 	var line=h.chosen
 	assert(w.mode=="pen" and h.pen.creation_kind=="line" and h.pen.enabled.button_pressed)
 	var coords=[Vector2(70,80),Vector2(180,100),Vector2(240,185)]
-	for p in coords:I.click(c,h.canvas_for(line)*p)
+	for p in coords:visible_click(c,h.canvas_for(line)*p)
 	w.pen_finish.pressed.emit()
 	assert(line.document.shapes.size()==1)
 	var s=line.document.shapes[0]
@@ -33,7 +43,7 @@ static func check(h):
 	# Existing Pen style controls are the real controls in this Main Screen.
 	w.draw_buttons.outline.pressed.emit()
 	var outline=h.chosen
-	for q in [Vector2(70,220),Vector2(145,220),Vector2(115,285)]:I.click(c,h.canvas_for(outline)*q)
+	for q in [Vector2(70,220),Vector2(145,220),Vector2(115,285)]:visible_click(c,h.canvas_for(outline)*q)
 	w.pen_finish.pressed.emit()
 	assert(outline.document.shapes[0].closed and outline.document.shapes[0].fill.a==0)
 	w.modes.nodes.pressed.emit()
@@ -49,7 +59,7 @@ static func check(h):
 	var form=h.chosen
 	assert(w.mode=="pen" and h.pen.creation_kind=="form")
 	var points=[Vector2(290,75),Vector2(390,85),Vector2(380,190),Vector2(275,170)]
-	for p in points:I.click(c,h.canvas_for(form)*p)
+	for p in points:visible_click(c,h.canvas_for(form)*p)
 	w.pen_close.pressed.emit()
 	assert(form.document.shapes.size()==1 and form.document.shapes[0].closed and form.document.shapes[0].fill.a>0 and w.mode=="pick")
 	w.modes.nodes.pressed.emit()
@@ -57,6 +67,7 @@ static func check(h):
 	var ids=form.document.shapes[0].point_ids.duplicate()
 	var initial=form.document.shapes[0].curve.get_point_position(1)
 	var xf=h.nodes.matrix()
+	assert(c.drawable_rect().has_point(xf*initial) and c.drawable_rect().has_point(xf*(initial+Vector2(12,-5))))
 	I.mouse(c,xf*initial,MOUSE_BUTTON_LEFT,true)
 	I.motion(c,xf*(initial+Vector2(12,-5)),MOUSE_BUTTON_MASK_LEFT)
 	I.mouse(c,xf*(initial+Vector2(12,-5)),MOUSE_BUTTON_LEFT,false)
@@ -75,26 +86,32 @@ static func check(h):
 	print("PASS Edit11: filled closure and direct node drag retain IDs; Undo/Redo cross screen and same style control")
 	w.draw_buttons.rectangle.pressed.emit()
 	assert(h.workspace.layers.primitive_mode=="rectangle")
+	c.fit_rect(Rect2(fig.global_transform*Vector2(430,80)-Vector2(30,30),Vector2(200,150)))
 	var a=h.canvas_for(fig)*Vector2(430,80)
 	var b=a+Vector2(85,65)
+	assert(c.drawable_rect().has_point(a) and c.drawable_rect().has_point(b))
 	I.mouse(c,a,MOUSE_BUTTON_LEFT,true)
 	I.motion(c,b,MOUSE_BUTTON_MASK_LEFT)
 	I.mouse(c,b,MOUSE_BUTTON_LEFT,false)
 	var rect=h.chosen
 	assert(rect.document.shapes[0].closed and rect.document.shapes[0].curve.point_count==5)
 	w.draw_buttons.ellipse.pressed.emit()
+	c.fit_rect(Rect2(fig.global_transform*Vector2(440,200)-Vector2(30,30),Vector2(200,150)))
 	a=h.canvas_for(fig)*Vector2(440,200)
 	b=a+Vector2(70,48)
+	assert(c.drawable_rect().has_point(a) and c.drawable_rect().has_point(b))
 	I.mouse(c,a,MOUSE_BUTTON_LEFT,true)
 	I.motion(c,b,MOUSE_BUTTON_MASK_LEFT)
 	I.mouse(c,b,MOUSE_BUTTON_LEFT,false)
 	var ellipse=h.chosen
 	assert(ellipse.document.shapes[0].closed and ellipse.document.shapes[0].curve.get_point_out(1).length()>0)
 	print("PASS Edit11: rectangle and ellipse use canonical primitive drag on Edit path, editable Bezier")
+	frame_fixture(c,fig)
 	w.modes.pick.pressed.emit()
 	h.focus(line)
 	w.modes.nodes.pressed.emit()
 	var src=h.nodes.matrix()*line.document.shapes[0].curve.get_point_position(0)
+	assert(c.drawable_rect().has_point(src))
 	I.mouse(c,src,MOUSE_BUTTON_RIGHT,true)
 	assert(h.nodes.node_menu.get_item_index(9)>=0)
 	h.nodes.node_menu.id_pressed.emit(9)
@@ -102,6 +119,7 @@ static func check(h):
 	assert(line.document.shapes[0].width_profile.get(line.document.shapes[0].point_ids[0],100.0)==0.0)
 	var before=line.document.shapes[0].curve.point_count
 	var middle=h.nodes.matrix()*line.document.shapes[0].curve.sample(0,0.5)
+	assert(c.drawable_rect().has_point(middle))
 	I.mouse(c,middle,MOUSE_BUTTON_RIGHT,true)
 	assert(h.nodes.node_menu.get_item_index(3)>=0)
 	h.nodes.node_menu.id_pressed.emit(3)
@@ -109,12 +127,14 @@ static func check(h):
 	assert(line.document.shapes[0].curve.point_count==before+1)
 	src=h.nodes.matrix()*line.document.shapes[0].curve.get_point_position(0)
 	print("PASS Edit11: point menu taper and insertion into existing path work directly on Edit canvas")
+	assert(c.drawable_rect().has_point(src))
 	I.mouse(c,src,MOUSE_BUTTON_RIGHT,true)
 	assert(h.nodes.node_menu.get_item_index(30)>=0)
 	h.nodes.node_menu.id_pressed.emit(30)
 	h.nodes.node_menu.hide()
 	assert(not h.nodes.links.pending.is_empty())
 	var goal=h.canvas_for(form)*form.document.shapes[0].matrix*form.document.shapes[0].curve.get_point_position(0)
+	assert(c.drawable_rect().has_point(goal))
 	I.mouse(c,src,MOUSE_BUTTON_LEFT,true)
 	I.motion(c,goal,MOUSE_BUTTON_MASK_LEFT)
 	I.mouse(c,goal,MOUSE_BUTTON_LEFT,false)
