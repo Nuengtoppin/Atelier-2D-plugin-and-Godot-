@@ -641,6 +641,12 @@ func _navigation_button(event: InputEventMouseButton) -> bool:
 		return true
 
 	if event.pressed:
+		# An embedded popup can lose focus before Godot hides it. Its outside
+		# click must not start a paint stroke or add a point under the menu.
+		if button == MOUSE_BUTTON_LEFT and not held and not panning:
+			for window: Window in get_viewport().get_embedded_subwindows():
+				if window.popup_window and window.visible:
+					return true
 		var pan: bool = button == MOUSE_BUTTON_MIDDLE or (button == MOUSE_BUTTON_LEFT and (space_down or screen.hand_tool.button_pressed))
 		if not held and not pan and not drawable_rect().has_point(event.position):
 			return true # Rulers cannot create points or paint weights.

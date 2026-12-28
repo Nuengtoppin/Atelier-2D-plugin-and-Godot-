@@ -173,6 +173,33 @@ static func check_selection(host, history: UndoRedo):
 	assert(snapshot(art) == original and history.get_current_action() == action)
 	print("PASS Shift and Ctrl node selection survives all palette tabs, moves together and undoes in one step")
 
+static func dismiss_over_drawing(host, history: UndoRedo):
+	var tree = host.get_tree()
+	var screen = host.edit_screen
+	var canvas = screen.canvas
+	var art = host.chosen
+	var original := snapshot(art)
+	var version := history.get_version()
+	var group = screen.tool_palette.groups.select
+	for popup in [group.arrow.get_popup(), screen.toolbar_view.popup]:
+		if popup == screen.toolbar_view.popup:
+			await Buttons.click_button(tree, screen.toolbar_view.more)
+		else:
+			await Buttons.click_button(tree, group.arrow, screen.palette_scroll)
+		var at: Vector2 = canvas.global_position + canvas.size * 0.8
+		assert(popup.visible and not Rect2(Vector2(popup.position), Vector2(popup.size)).has_point(at))
+		button(at, true)
+		await Buttons.frames(tree, 3)
+		var captured: bool = canvas.held or screen.gesture_active()
+		motion(at, at + Vector2(12, 4))
+		button(at + Vector2(12, 4), false)
+		await Buttons.frames(tree, 5)
+		assert(not popup.visible and not captured and not screen.gesture_active(), popup.name)
+		assert(screen.mode == "pen" and host.chosen == art and snapshot(art) == original)
+		assert(history.get_version() == version)
+	print("PASS a dismissing press and drag over Pen closes the popup without adding an anchor")
+
+
 static func check(host):
 	var tree = host.get_tree()
 	for i in 300:
@@ -191,6 +218,7 @@ static func check(host):
 	var canvas = screen.canvas
 	await check_first_shapes(host, history)
 	await Buttons.click_button(tree, screen.modes.pen, screen.palette_scroll)
+	await dismiss_over_drawing(host, history)
 	var art = host.chosen
 	var origin = canvas.global_position + Vector2(280, 220)
 	for offset in [Vector2.ZERO, Vector2(140, 50), Vector2(280, 0), Vector2(250, 170)]:
