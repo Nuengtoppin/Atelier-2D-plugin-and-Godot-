@@ -6,6 +6,7 @@ const Art=preload("res://addons/atelier/runtime/art.gd")
 const LegacyCanvas = preload("legacy_canvas_fixture.gd")
 const CHECKS={
 	"--window-parameter-check":"res://tests/godot/window_parameter_check.gd",
+	"--workspace-actions-check":"res://tests/godot/workspace_actions_check.gd",
 	"--atelier-window-artist-check":"res://tests/godot/window_artist_check.gd",
 	"--atelier-profile-check":"res://tests/godot/profile_editor.gd",
 	"--atelier-play-check":"res://tests/godot/play_shortcuts_check.gd",

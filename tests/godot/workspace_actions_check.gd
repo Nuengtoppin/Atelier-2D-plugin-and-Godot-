@@ -1,0 +1,357 @@
+@tool
+extends RefCounted
+
+## A blank Workshop, routed menu/Window input and native history. No fixtures
+## are written to the source checkout by the isolated runner.
+const Events = preload("window_gesture_check.gd")
+const UI = preload("edit20_palette_check.gd")
+const Contour = preload("res://addons/atelier/editor/contour.gd")
+
+
+static func tool(h, id: String):
+	var w = h.edit_screen
+	var preset: String = w.category
+	var command = w.commands[id]
+	await UI.click_button(h.get_tree(), command, w.palette_scroll)
+	assert(w.category == preset and command.get_parent().face == command, id)
+
+
+static func option(h, control: OptionButton, index: int, clip: Control = null):
+	var tree = h.get_tree()
+	await UI.click_button(tree, control, clip)
+	await UI.select_item(tree, control.get_popup(), index)
+	assert(control.selected == index, str([control, index, control.selected]))
+
+
+static func click(p: Vector2, shift := false):
+	Events.button(p, true, MOUSE_BUTTON_LEFT, 0, shift)
+	Events.button(p, false, MOUSE_BUTTON_LEFT, 0, shift)
+
+
+static func double_click(p: Vector2):
+	var event := InputEventMouseButton.new()
+	event.position = p
+	event.global_position = p
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.button_mask = MOUSE_BUTTON_MASK_LEFT
+	event.double_click = true
+	event.pressed = true
+	Input.parse_input_event(event)
+	Events.button(p, false)
+
+
+static func drag(at: Vector2, to: Vector2):
+	Events.button(at, true)
+	Events.motion(at, to)
+	Events.button(to, false)
+
+
+static func point(h, art, path: int, index: int) -> Vector2:
+	var s = art.document.shapes[path]
+	return h.edit_screen.canvas.global_position + h.canvas_for(art) * s.matrix * s.curve.get_point_position(index)
+
+
+static func paths(art) -> Array:
+	return art.document.shapes.map(func(s): return [s.svg_id, s.point_ids.duplicate(), s.fill, s.stroke, s.width])
+
+
+static func check(h):
+	var tree = h.get_tree()
+	for i in 300:
+		await tree.process_frame
+		if EditorInterface.get_edited_scene_root():
+			break
+	tree.root.size = Vector2i(1920, 1080)
+	Input.use_accumulated_input = false
+	await UI.frames(tree, 50)
+	EditorInterface.set_main_screen_editor("Edit")
+	await UI.frames(tree, 24)
+	var root = EditorInterface.get_edited_scene_root()
+	var manager = h.get_undo_redo()
+	var history: UndoRedo = manager.get_history_undo_redo(manager.get_object_history_id(root))
+	assert(root.get_child_count() == 0 and root.scene_file_path == "res://Workshop.tscn")
+	var art = await draw_layer(h, history)
+	await paint_path(h, art, history)
+	await edit_nodes(h, art, history)
+	var first_paths := paths(art)
+	var second = await use_presets(h, art, history)
+	var track_id = await shape_key(h, second, history)
+	await save_and_reload(h, art, second, history, track_id, first_paths)
+	tree.quit()
+
+
+static func draw_layer(h, history: UndoRedo):
+	var tree = h.get_tree()
+	var w = h.edit_screen
+	var c = w.canvas
+	await UI.click_button(tree, h.workspace.layers.edit_new)
+	var art = h.chosen
+	assert(w.active and art.document.shapes.is_empty())
+	var origin: Vector2 = c.global_position + Vector2(148, 106)
+	var figure = art.figure
+	var children: int = figure.get_child_count()
+	for id in ["line", "outline", "form"]:
+		var version: int = history.get_version()
+		await tool(h, id)
+		assert(w.mode == "pen" and h.pen.creation_kind == id and h.pen.target == art)
+		assert(figure.get_child_count() == children and history.get_version() == version)
+		var start := origin + Vector2(0, 154 * art.document.shapes.size())
+		for delta in [Vector2.ZERO, Vector2(164, 0), Vector2(284, 65), Vector2(62, 92)]:
+			click(start + delta)
+		await UI.frames(tree, 4)
+		await UI.click_button(tree, w.pen_finish, w.exit_scroll)
+		assert(w.mode == "pick" and h.chosen == art)
+		var s = art.document.shapes.back()
+		assert(Contour.count(s) == 4 and s.closed == (id != "line"))
+		assert((s.fill.a > 0) == (id == "form"))
+	assert(art.document.shapes.size() == 3 and figure.get_child_count() == children)
+	var original := paths(art)
+	assert(original[0][0] != original[1][0] and original[1][0] != original[2][0])
+	print("PASS one visible layer accepts Line, Outline and Shape without creating extra layers or adding Undo on entry")
+	return art
+
+
+static func paint_path(h, art, history: UndoRedo):
+	var tree = h.get_tree()
+	var w = h.edit_screen
+	var original := paths(art)
+	await option(h, w.targets, 1, w.toolbar_view.scroll)
+	click(point(h, art, 2, 1))
+	await UI.frames(tree, 8)
+	assert(h.picking.path_primary().id == original[2][0] and h.pen.style_target() == art.document.shapes[2])
+	var defaults = h.pen.brush.duplicate(true)
+	var action: int = history.get_current_action()
+	await option(h, w.strip.channel, 0, w.toolbar_view.palette)
+	await UI.click_button(tree, w.strip.colors[5], w.toolbar_view.palette)
+	assert(art.document.shapes[2].fill == Color("ce3548") and history.get_current_action() == action + 1)
+	await tool(h, "stroke")
+	assert(w.strip.channel.selected == 1)
+	await UI.click_button(tree, w.strip.colors[13], w.toolbar_view.palette)
+	assert(art.document.shapes[2].stroke == Color("3478df") and history.get_current_action() == action + 2)
+	assert(h.pen.brush == defaults and paths(art).slice(0, 2) == original.slice(0, 2))
+	assert(paths(art)[2].slice(0, 2) == original[2].slice(0, 2))
+	var recolored := paths(art)
+	await tool(h, "gradient")
+	await UI.select_item(tree, w.strip.kind.get_popup(), 1)
+	assert(art.document.shapes[2].stroke_gradient and history.get_current_action() == action + 3)
+	await UI.click_button(tree, w.undo_button, w.category_scroll)
+	assert(not art.document.shapes[2].stroke_gradient and paths(art) == recolored)
+	await UI.click_button(tree, w.undo_button, w.category_scroll)
+	await UI.click_button(tree, w.undo_button, w.category_scroll)
+	assert(history.get_current_action() == action and paths(art) == original)
+	await UI.click_button(tree, w.redo_button, w.category_scroll)
+	await UI.click_button(tree, w.redo_button, w.category_scroll)
+	assert(paths(art) == recolored and history.get_current_action() == action + 2)
+	print("PASS selected Fill, Stroke and Gradient update only the addressed path, defaults and other IDs exact after Undo and Redo")
+
+
+static func edit_nodes(h, art, history: UndoRedo):
+	var tree = h.get_tree()
+	var w = h.edit_screen
+	var c = w.canvas
+	var original := paths(art)
+	click(point(h, art, 0, 1))
+	await UI.frames(tree, 8)
+	assert(h.picking.path_primary().id == original[0][0])
+	await tool(h, "nodes")
+	assert(h.nodes.active == 0 and h.nodes.art == art)
+	var mid := point(h, art, 0, 0).lerp(point(h, art, 0, 1), 0.5)
+	var bent := mid + Vector2(0, 40)
+	var action := history.get_current_action()
+	drag(mid, bent)
+	await UI.frames(tree, 5)
+	var first = art.document.shapes[0]
+	assert((c.global_position + h.nodes.matrix() * first.curve.sample(0, 0.5)).distance_to(bent) < 0.1)
+	assert(history.get_current_action() == action + 1 and first.point_ids == original[0][1])
+	double_click(bent)
+	await UI.frames(tree, 6)
+	var split = art.document.shapes[0]
+	assert(split.curve.point_count == 5 and history.get_current_action() == action + 2)
+	for token in original[0][1]:
+		assert(split.point_ids.has(token))
+	var new_token: String = split.point_ids[1]
+	assert(not original[0][1].has(new_token))
+	click(point(h, art, 0, 1))
+	await UI.frames(tree, 6)
+	await option(h, w.tangent, 2, w.toolbar_view.scroll)
+	assert(Contour.node_mode(art.document.shapes[0], 1) == 2 and history.get_current_action() == action + 3)
+	assert(art.document.shapes[0].point_ids == split.point_ids)
+	print("PASS real segment bend, double-click insert and symmetric tangent retain all original anchor identities")
+
+	click(point(h, art, 0, 0))
+	await UI.frames(tree, 5)
+	var before_tip = Events.snapshot(art)
+	await tool(h, "taper")
+	var tip = art.document.shapes[0]
+	assert(tip.width_profile[tip.point_ids[0]] == 0 and history.get_current_action() == action + 4)
+	assert(Events.snapshot(art) == before_tip)
+	await tool(h, "join")
+	assert(not h.nodes.pending_join.is_empty())
+	Events.key(KEY_ESCAPE)
+	await UI.frames(tree, 5)
+	assert(h.nodes.pending_join.is_empty() and Events.snapshot(art) == before_tip)
+	assert(history.get_current_action() == action + 4)
+	print("PASS zero width changes no Bezier handles, Escape cancels the independent join command")
+
+	await tool(h, "magnet")
+	assert(h.snap.magnet.button_pressed and w.snap_button == h.snap.magnet)
+	var destination := point(h, art, 1, 0)
+	var from := point(h, art, 0, 0)
+	var close := destination + Vector2(-4, -3)
+	Events.button(from, true)
+	Events.motion(from, close)
+	assert(h.snap.marker.is_finite())
+	Events.button(close, false)
+	await UI.frames(tree, 6)
+	assert(point(h, art, 0, 0).distance_to(destination) < 0.1)
+	assert(history.get_current_action() == action + 5 and art.seam_rules.is_empty())
+	Events.key(KEY_Z, true)
+	await UI.frames(tree, 6)
+	assert(Events.snapshot(art) == before_tip and history.get_current_action() == action + 4)
+	Events.key(KEY_Z, true, true)
+	await UI.frames(tree, 6)
+	assert(point(h, art, 0, 0).distance_to(destination) < 0.1)
+	Events.key(KEY_Z, true)
+	await UI.frames(tree, 6)
+	await UI.click_button(tree, w.snap_button, w.toolbar_view.scroll)
+	assert(not h.snap.magnet.button_pressed and Events.snapshot(art) == before_tip)
+	print("PASS magnet snaps across contours without a seam, one Undo restores all points and handles, Redo exact")
+
+
+static func use_presets(h, art, history: UndoRedo):
+	var tree = h.get_tree()
+	var w = h.edit_screen
+	var c = w.canvas
+	await tool(h, "pick")
+	await option(h, w.targets, 0, w.toolbar_view.scroll)
+	assert(not h.picking.path_intent() and h.picking.roots == [art])
+	await tool(h, "rectangle")
+	var base: Vector2 = c.global_position + Vector2(600, 222)
+	drag(base, base + Vector2(148, 105))
+	await UI.frames(tree, 8)
+	var second = h.chosen
+	assert(second != art and second.figure == art.figure and not h.picking.path_intent())
+	await tool(h, "pick")
+	click(point(h, art, 2, 1))
+	await UI.frames(tree, 5)
+	click(point(h, second, 0, 0).lerp(point(h, second, 0, 2), 0.5), true)
+	await UI.frames(tree, 5)
+	var roots: Array = h.picking.roots.duplicate()
+	assert(roots.size() == 2 and roots.has(art) and roots.has(second), str(roots))
+	var shape_data := paths(art)
+	var view: Transform2D = c.get_global_transform_with_canvas() * c.camera()
+	var action := history.get_current_action()
+	for preset in ["rig", "deform", "draw", "motion", "draw"]:
+		await UI.click_button(tree, w.category_buttons[preset], w.category_scroll)
+		assert(w.category == preset and h.picking.roots == roots and w.mode == "pick" and not w.motion_visible())
+		assert(history.get_current_action() == action and paths(art) == shape_data)
+		assert((c.get_global_transform_with_canvas() * c.camera()).is_equal_approx(view))
+	print("PASS two independent selected layers keep their order, camera, tool and Undo through all presets")
+	click(point(h, second, 0, 0).lerp(point(h, second, 0, 2), 0.5))
+	await UI.frames(tree, 6)
+	assert(h.chosen == second and h.picking.roots == [second])
+	await tool(h, "chain")
+	var pivot := base + Vector2(-30, 60)
+	drag(pivot, pivot + Vector2(130, 12))
+	Events.key(KEY_ENTER)
+	await UI.frames(tree, 8)
+	assert(h.rig.bones().size() == 1 and h.chosen == second)
+	await UI.click_button(tree, w.done_button, w.exit_scroll)
+	for preset in ["draw", "rig", "deform", "motion"]:
+		await UI.click_button(tree, w.category_buttons[preset], w.category_scroll)
+		for id in ["chain", "weights", "joins", "warp"]:
+			var prior = history.get_current_action()
+			var previous_cage = second.warp
+			await tool(h, id)
+			assert(w.mode == id and h.chosen == second and h.picking.roots == [second], str([preset,id,h.chosen,h.picking.roots,w.mode]))
+			assert(w.category == preset and not w.motion_visible() and w.exit_scroll.visible)
+			var active = w.commands.values().filter(func(b): return b.toggle_mode and b.id != "bones" and b.button_pressed)
+			assert(active.size() == 1 and active[0] == w.commands[id], str([preset, id, active]))
+			assert(w.commands[id].is_visible_in_tree() and w.done_button.is_visible_in_tree() and w.cancel_button.is_visible_in_tree())
+			for key in w.toolbar_view.sections:
+				assert(w.toolbar_view.sections[key].is_visible_in_tree() == (key == id))
+			if id == "warp":
+				assert(h.warp_tool.active and second.warp and second in h.warp_tool.members)
+				assert(art.warp == null and w.toolbar_view.target.tooltip_text.contains(str(second.name)))
+			elif id == "weights":
+				assert(h.weights.target == second and h.weights.points.button.is_visible_in_tree())
+			elif id == "joins":
+				assert(h.joins.art == second and h.joins.edge_pick.is_visible_in_tree())
+			if id != "warp" or previous_cage:
+				assert(history.get_current_action() == prior and second.warp == previous_cage)
+			await UI.click_button(tree, w.done_button, w.exit_scroll)
+			assert(w.mode == "pick" and w.category == preset and h.chosen == second)
+		print("PASS direct chain, mesh, seam and Warp with one active command and no preset switch from ", preset)
+	return second
+
+
+static func shape_key(h, second, history: UndoRedo):
+	var tree = h.get_tree()
+	var w = h.edit_screen
+	var c = w.canvas
+	await tool(h, "keys")
+	var key = h.keys
+	assert(key.ready() and key.art == second and key.track.item_count == 1)
+	await option(h, key.source, key.source.item_count - 1, h.workspace.bottom_view)
+	assert(key.id == "@manual" and not key.bound())
+	var assign: Button
+	for control in key.panel.find_children("*", "Button", true, false) + w.toolbar_view.row.find_children("*", "Button", true, false):
+		if control.text == preload("res://addons/atelier/editor/localization.gd").t("Назначить") and control.is_visible_in_tree():
+			assign = control
+			break
+	assert(assign)
+	await UI.click_button(tree, assign)
+	assert(key.editing() and w.locked and w.end_key_button.is_visible_in_tree())
+	await UI.click_button(tree, key.quick[0], h.workspace.bottom_view)
+	assert(key.current() == 45)
+	var at: Vector2 = c.global_position + key.xf() * second.anchors(key.shape)[1]
+	var before_key = Events.snapshot(second)
+	var action := history.get_current_action()
+	drag(at, at + Vector2(22, -9))
+	await UI.frames(tree, 8)
+	assert(key.keys().has(45) and action + 1 == history.get_current_action(), str([at,key.hint.text,key.keys(),key.shape.svg_id]))
+	assert(Events.snapshot(second) == before_key)
+	var track_id = key.shape.svg_id
+	await UI.click_button(tree, w.category_buttons.draw, w.category_scroll)
+	assert(w.mode == "keys" and key.editing() and key.keys().has(45) and key.current() == 45)
+	await UI.click_button(tree, w.end_key_button, w.exit_scroll)
+	await UI.frames(tree, 6)
+	assert(w.mode == "pick" and not w.locked and second.parameters["@manual"].tracks[track_id].has(45))
+	print("PASS explicit manual shape key at 45, passive preset and pinned exit leave the base points unchanged")
+	return track_id
+
+
+static func save_and_reload(h, art, second, history: UndoRedo, track_id: String, shape_data: Array):
+	var tree = h.get_tree()
+	var w = h.edit_screen
+	var root = EditorInterface.get_edited_scene_root()
+	var out := "res://tests/proof/WorkspaceActions.tscn"
+	EditorInterface.save_scene_as(out, false)
+	await UI.frames(tree, 10)
+	assert(root.scene_file_path == out and EditorInterface.get_unsaved_scenes().is_empty())
+	var saved_version := history.get_version()
+	await tool(h, "nodes")
+	var selected = point(h, second, 0, 0)
+	var base_source = Events.snapshot(second)
+	drag(selected, selected + Vector2(11, 12))
+	await UI.frames(tree, 6)
+	# After Save As, 4.7 may still report the original tab name until Ctrl+S.
+	var dirty := EditorInterface.get_unsaved_scenes()
+	assert(Events.snapshot(second) != base_source and history.get_version() != saved_version)
+	assert(dirty.size() == 1 and dirty[0] in [out, "res://Workshop.tscn"])
+	var final_source = Events.snapshot(second)
+	if DisplayServer.get_name() == "headless":
+		EditorInterface.save_scene_as(out, false)
+	else:
+		Events.key(KEY_S, true)
+	await UI.frames(tree, 30)
+	assert(root.scene_file_path == out and EditorInterface.get_unsaved_scenes().is_empty())
+	var saved = ResourceLoader.load(out, "PackedScene", ResourceLoader.CACHE_MODE_IGNORE).instantiate()
+	var stored = saved.get_node(root.get_path_to(second))
+	var stored_paths = saved.get_node(root.get_path_to(art))
+	assert(stored.parameters["@manual"].tracks[track_id].has(45) and stored.warp)
+	assert(Events.snapshot(stored) == final_source and paths(stored_paths) == shape_data)
+	assert(Events.snapshot(stored_paths) == Events.snapshot(art))
+	saved.free()
+	var key_name := "save_scene_as" if DisplayServer.get_name() == "headless" else "Ctrl+S"
+	print("PASS %s writes current geometry, two layers, color, stable IDs, Warp and manual key, loaded without cache" % key_name)
