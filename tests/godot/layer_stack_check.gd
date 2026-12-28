@@ -1,5 +1,6 @@
 @tool
 extends RefCounted
+const Buttons = preload("edit20_palette_check.gd")
 const Stack=preload("res://addons/atelier/editor/layer_stack.gd")
 const NativeHistory=preload("native_history_check_helper.gd")
 const Polish=preload("workshop_polish_check.gd")
@@ -129,6 +130,22 @@ static func check(h):
 	await click_row(tree,l,arts[4],false,true)
 	assert(not l.items[arts[4]].is_selected(0) and h.picking.roots.size()==2)
 	print("PASS Layer selection: real native Tree click, Shift range and Ctrl toggle synchronize selection with canvas")
+	var screen = h.edit_screen
+	var manager = h.get_undo_redo()
+	var history: UndoRedo = manager.get_history_undo_redo(manager.get_object_history_id(root))
+	var version := history.get_version()
+	var selected_nodes = EditorInterface.get_selection().get_selected_nodes()
+	var picked_layers = h.picking.roots.duplicate()
+	for category in ["rig", "deform", "motion", "draw"]:
+		await Buttons.click_button(tree, screen.category_buttons[category], screen.category_scroll)
+		# Browsing Motion from Pick opens the timeline. Leaving restores Pick.
+		assert(screen.category == category and h.rig.root == figure)
+		assert(screen.mode == ("clips" if category == "motion" else "pick"))
+		assert(screen.opened_timeline == (category == "motion"))
+		assert(EditorInterface.get_selection().get_selected_nodes() == selected_nodes and h.picking.roots == picked_layers)
+		assert(l.items[arts[5]].is_selected(0) and l.items[arts[3]].is_selected(0) and not l.items[arts[4]].is_selected(0))
+		assert(history.get_version() == version)
+	print("PASS two nonadjacent layers stay selected across Draw, Rig, Deform and Motion")
 	var before={}
 	for a in arts:before[a]=[a.document,a.global_transform,a.z_index,a.get_parent()]
 	h.picking.select_nodes([arts[0],arts[2]])
