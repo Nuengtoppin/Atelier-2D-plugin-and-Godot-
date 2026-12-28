@@ -3,6 +3,12 @@ extends RefCounted
 const C=preload("res://addons/atelier/editor/contour.gd")
 const I=preload("edit09_check.gd")
 const UI=preload("xy_pin_check.gd")
+const Gestures = preload("window_gesture_check.gd")
+const ITERATIONS = 100
+const WARMUP = 20
+
+# Preserve the direct-Control series and forced draw for old captures.
+# WindowGestures exercises routing. profile_editor measures natural frames.
 
 static func pct(values,f):
 	values.sort()
@@ -49,12 +55,13 @@ static func check(h):
 			canvas.queue_redraw()
 			await UI.frames(tree,8)
 			var point=h.nodes.matrix()*art.document.shapes[0].curve.get_point_position(1)
+			var original := Gestures.snapshot(art)
 			I.mouse(canvas,point,1,true)
 			assert(h.nodes.drag!=null)
 			var input=[]
 			var total=[]
 			var draw=[]
-			for i in 100:
+			for i in ITERATIONS:
 				var destination=point+Vector2(sin(i*0.13)*35,cos(i*0.13)*20)
 				var event=InputEventMouseMotion.new()
 				event.position=destination
@@ -68,7 +75,7 @@ static func check(h):
 				var pre_render=Time.get_ticks_usec()
 				if DisplayServer.get_name()!="headless":RenderingServer.force_draw(true)
 				var done=Time.get_ticks_usec()
-				if i>=20:
+				if i >= WARMUP:
 					input.append(replied-now)
 					total.append(done-now)
 					draw.append(done-pre_render)
@@ -77,7 +84,8 @@ static func check(h):
 			cancel.pressed=true
 			canvas._gui_input(cancel)
 			I.mouse(canvas,point,1,false)
-			assert(h.nodes.drag==null and art.document.shapes[0].point_ids==shape.point_ids)
-			print("BENCH count=",count," zoom=",z," input_p95_ms=",pct(input,.95)," frame_p50_ms=",pct(total,.5)," frame_p95_ms=",pct(total,.95)," frame_max_ms=",pct(total,1.0)," forced_draw_p95_ms=",pct(draw,.95)," canvas=",canvas.size," driver=",DisplayServer.get_name())
+			assert(h.nodes.drag == null and Gestures.snapshot(art) == original)
+			assert(total.size() == ITERATIONS - WARMUP)
+			print("BENCH count=",count," zoom=",z," input_p95_ms=",pct(input,.95)," frame_p50_ms=",pct(total,.5)," frame_p95_ms=",pct(total,.95)," frame_max_ms=",pct(total,1.0)," forced_draw_p95_ms=",pct(draw,.95)," canvas=",canvas.size," driver=",DisplayServer.get_name()," n=",total.size()," warmup=",WARMUP," route=direct_control")
 			await UI.frames(tree,5)
 	print("PASS Butler input benchmark 6 cases and cancellation")

@@ -5,6 +5,7 @@ extends RefCounted
 const Art=preload("res://addons/atelier/runtime/art.gd")
 const CHECKS={
 	"--atelier-profile-check":"res://tests/godot/profile_editor.gd",
+	"--atelier-play-check":"res://tests/godot/play_shortcuts_check.gd",
 	"--native-2d-isolation-check":"res://tests/godot/native_2d_isolation_check.gd",
 	"--pose-correction-check":"res://tests/godot/pose_correction_check.gd",
 	"--butler-input-bench-check":"res://tests/godot/butler_input_bench.gd",

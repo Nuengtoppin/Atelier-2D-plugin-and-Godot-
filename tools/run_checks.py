@@ -62,13 +62,40 @@ def main():
     return run_suites(opt, work, out, env)
 
 
+PLAY_SCENES = {"PlayWillow": "Willow/Studio", "PlayWave": "Wave/Pair"}
+
+
+def configure_playback(work, position, *, willow=False):
+    """Only modify the disposable test project's launch configuration."""
+    config = work / "project.godot"
+    data = config.read_text(encoding="utf-8")
+    if willow:
+        data = re.sub(r'(?m)^run/main_scene=.*$', 'run/main_scene="res://examples/Willow/Studio.tscn"', data)
+    else:
+        data += '\n[autoload]\nAtelierPlayProbe="*res://tests/godot/play_observer.gd"\n'
+    data += f'\n[editor]\nrun/main_run_args="--position {position} --windowed --single-window --audio-driver Dummy --quit-after 2400"\n'
+    config.write_text(data, encoding="utf-8", newline="\n")
+
+
+def configure_windows(out, work, position, launch_game):
+    for settings in out.rglob("editor_settings-4.7.tres"):
+        if work in settings.parents:
+            continue
+        text = settings.read_text(encoding="utf-8")
+        text = re.sub(r"(?m)^interface/editor/appearance/display_scale = \d+",
+                      "interface/editor/appearance/display_scale = 2", text)
+        if launch_game:
+            for name, value in (("game_embed_mode", "-1"), ("rect", "2"),
+                                ("rect_custom_position", f"Vector2({position})")):
+                key = "run/window_placement/" + name
+                text = re.sub(r"(?m)^" + key + r" = .*\n?", "", text)
+                text += f"\n{key} = {value}\n"
+        settings.write_text(text, encoding="utf-8")
+
+
 def run_suites(opt, work, out, env):
     if opt.play_willow:
-        # Keep the repository main scene and the user's Godot settings intact.
-        config=work/'project.godot'
-        data=re.sub(r'(?m)^run/main_scene=.*$', 'run/main_scene="res://examples/Willow/Studio.tscn"',config.read_text(encoding="utf-8"))
-        data+=f'\n[editor]\nrun/main_run_args="--position {opt.position} --windowed --single-window --audio-driver Dummy --quit-after 2400"\n'
-        config.write_text(data,encoding="utf-8",newline="\n")
+        configure_playback(work, opt.position, willow=True)
     results=[]
     def run(name,cmd,minimum,skips):
         t=time.monotonic()
@@ -100,10 +127,18 @@ def run_suites(opt, work, out, env):
         ]:
             manifest.append((name, ['--script', f'res://tests/godot/{script}.gd', '--quit-after', '900'],
                              minimum, 0, False))
+        for name, scene in PLAY_SCENES.items():
+            args = ["--editor", f"res://examples/{scene}.tscn", "--quit-after", "3500", "--", "--atelier-play-check"]
+            manifest.append((name, args, 3 if name == "PlayWillow" else 2, 0, True))
+        args = ["--editor", "res://examples/Willow/Studio.tscn", "--quit-after", "1200", "--", "--butler-input-bench-check"]
+        manifest.append(("DirectInput", args, 1, 0, True))
     # These probes consume files saved by a preceding editor session.
     # Preserve the manifest order even when requesting only the last stage.
     selected={name for name,*_ in manifest if re.search(opt.filter,name)}
     if opt.play_willow:selected.update(['LiveInk','LiveReopen'])
+    launch_game = bool(selected.intersection(PLAY_SCENES))
+    if launch_game and opt.play_willow:
+        raise ValueError("Use PlayWillow / PlayWave with the original main scene in a separate run")
     if not selected:
         raise ValueError(f"No suite matches {opt.filter!r}")
     for child,parent in [('LayerOrderGPU','DrawOrderGroup'),('WarpLinksB2','RevisionEffectsRig'),('BezierWarpRuntime','BezierWarp'),
@@ -132,17 +167,21 @@ def run_suites(opt, work, out, env):
                 args.append('--press-f5')
                 minimum+=1
             if name in ('C01','C06Svg'):args.append('--atelier-evidence')
-        run(name,[opt.godot,*driver,'--resolution','1920x1080','--language',opt.language,'--path',str(work)]+args,minimum,skips)
-        if name=='WarmImport' and opt.gpu:
-            for settings in out.rglob('editor_settings-4.7.tres'):
-                if work in settings.parents:continue
-                text=settings.read_text(encoding='utf-8')
-                text=re.sub(r'(?m)^interface/editor/appearance/display_scale = \d+', 'interface/editor/appearance/display_scale = 2',text)
-                if opt.play_willow:
-                    text=re.sub(r'(?m)^run/window_placement/game_embed_mode = -?\d+', 'run/window_placement/game_embed_mode = -1',text)
-                    text=re.sub(r'(?m)^run/window_placement/rect = \d+', 'run/window_placement/rect = 2',text)
-                    text+=f'\nrun/window_placement/rect_custom_position = Vector2({opt.position})\n'
-                settings.write_text(text,encoding='utf-8')
+        command = [opt.godot, *driver, "--resolution", "1920x1080", "--language", opt.language, "--path", str(work), *args]
+        if name in PLAY_SCENES:
+            # F5 needs the original main scene. Limit the runtime observer
+            # to this one child-process test and restore the copy on failure.
+            config = work / "project.godot"
+            original = config.read_bytes()
+            try:
+                configure_playback(work, opt.position)
+                run(name, command, minimum, skips)
+            finally:
+                config.write_bytes(original)
+        else:
+            run(name, command, minimum, skips)
+        if name == "WarmImport" and opt.gpu:
+            configure_windows(out, work, opt.position, opt.play_willow or launch_game)
         if name=='WarmImport' and any('Parse Error' in e for e in results[-1]['warnings']):break
     run('Python',[sys.executable,'-B','-m','unittest','discover','-v','-s','tests/animate','-p','test_xfl_static.py'],0,0)
     print(len(results),'suites',sum(r['passed'] for r in results),'PASS',sum(r['skipped'] for r in results),'SKIP')
