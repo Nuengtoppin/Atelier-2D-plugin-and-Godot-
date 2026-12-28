@@ -6,6 +6,8 @@ extends RefCounted
 const Events = preload("window_gesture_check.gd")
 const UI = preload("edit20_palette_check.gd")
 const Contour = preload("res://addons/atelier/editor/contour.gd")
+const L = preload("res://addons/atelier/editor/localization.gd")
+const Inspector = preload("edit21_inspector_check.gd")
 
 
 static func tool(h, id: String):
@@ -72,6 +74,7 @@ static func check(h):
 	assert(root.get_child_count() == 0 and root.scene_file_path == "res://Workshop.tscn")
 	var art = await draw_layer(h, history)
 	await paint_path(h, art, history)
+	await inspect_paths(h, art, history)
 	await edit_nodes(h, art, history)
 	var first_paths := paths(art)
 	var second = await use_presets(h, art, history)
@@ -143,6 +146,44 @@ static func paint_path(h, art, history: UndoRedo):
 	await UI.click_button(tree, w.redo_button, w.category_scroll)
 	assert(paths(art) == recolored and history.get_current_action() == action + 2)
 	print("PASS selected Fill, Stroke and Gradient update only the addressed path, defaults and other IDs exact after Undo and Redo")
+
+
+static func show_inspector(h):
+	var dock: Node = EditorInterface.get_inspector()
+	while dock and not dock is EditorDock:
+		dock = dock.get_parent()
+	assert(dock is EditorDock)
+	dock.make_visible()
+	await UI.frames(h.get_tree(), 15)
+	assert(EditorInterface.get_inspector().is_visible_in_tree())
+
+
+static func check_summary(w, text: String):
+	assert(not w.style_slot.visible and w.toolbar_view.target.text.ends_with(" 2"))
+	assert(text.count(L.pair("различается", "varies")) == 2, text)
+	assert(text.contains(L.pair("Базовая толщина", "Base width") + " · 4.0 px"), text)
+
+
+static func inspect_paths(h, art, history: UndoRedo):
+	var tree = h.get_tree()
+	var w = h.edit_screen
+	var version := history.get_version()
+	var original := paths(art)
+	click(point(h, art, 0, 1))
+	await UI.frames(tree, 6)
+	click(point(h, art, 2, 1), true)
+	await show_inspector(h)
+	var panel = Inspector.panel(h, art)
+	assert(panel and panel.style_apply.disabled and not panel.style_box.visible)
+	assert(h.picking.selected_paths().map(func(row): return row.id) == [original[0][0], original[2][0]])
+	check_summary(w, panel.note.text)
+	click(point(h, art, 2, 1))
+	await UI.frames(tree, 10)
+	panel = Inspector.panel(h, art)
+	assert(panel and not panel.style_apply.disabled and panel.style_box.visible)
+	assert(panel.stroke.color == original[2][3] and h.pen.stroke.color == panel.stroke.color)
+	assert(w.style_slot.visible and history.get_version() == version and paths(art) == original)
+	print("PASS Shift-selected paths show common and mixed paint in the native Inspector, single-path fields return without an edit")
 
 
 static func edit_nodes(h, art, history: UndoRedo):
@@ -238,6 +279,11 @@ static func use_presets(h, art, history: UndoRedo):
 	await UI.frames(tree, 5)
 	var roots: Array = h.picking.roots.duplicate()
 	assert(roots.size() == 2 and roots.has(art) and roots.has(second), str(roots))
+	await show_inspector(h)
+	var note: Label = h.context_inspector.summary.get_ref()
+	assert(note.is_visible_in_tree() and note.text.contains(L.pair("Видимые контуры", "Visible paths") + " · 4"))
+	check_summary(w, note.text)
+	print("PASS native multi-layer Inspector summarizes the selected layers without borrowing the last active swatch")
 	var shape_data := paths(art)
 	var view: Transform2D = c.get_global_transform_with_canvas() * c.camera()
 	var action := history.get_current_action()

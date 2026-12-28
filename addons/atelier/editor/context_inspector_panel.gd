@@ -115,7 +115,7 @@ func refresh(c):
 	if not visible:return
 	var identity_changed=state.get("token",[])!=c.token or state.get("shape")!=c.shape or state.get("values",[])!=c.values or state.get("reason")!=c.reason or state.get("style_reason")!=c.style_reason
 	state=c
-	path_label.text=L10n.t("Контур · ")+controller.host.pen.contour_caption(c.shape) if c.shape else L10n.t("Нет выбранной кривой")
+	path_label.text=L10n.t("Контур · ")+controller.host.pen.contour_caption(c.shape) if c.shape else c.get("summary_title", L10n.t("Нет выбранной кривой"))
 	path_label.tooltip_text=c.shape.svg_id if c.shape else ""
 	note.text=c.reason if c.reason!="" else (L10n.t("Координаты в системе пути; ручки — смещения от узла. Запись после «Применить».") if c.point>=0 else L10n.t("Выберите узел на холсте для его координат."))
 	refresh_links(c)

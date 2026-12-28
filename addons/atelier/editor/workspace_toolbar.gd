@@ -235,6 +235,9 @@ func _sync_target(host, mode: String):
 		pass
 	elif screen.color_tools.active == "bucket":
 		target.text = L.pair("Под курсором", "At cursor")
+	elif mode in ["pick", "frame", "marquee", "lasso"] and (host.picking.roots.size() > 1 or pen.selected_path_count() > 1):
+		target.text = preload("selection_summary.gd").title(host)
+		target.tooltip_text = L.pair("Общие свойства в Инспекторе", "Shared properties in the Inspector")
 	elif screen.style_slot.visible:
 		target.tooltip_text = pen.style_title.tooltip_text
 		if pen.creating():
@@ -242,7 +245,7 @@ func _sync_target(host, mode: String):
 		elif pen.style_target():
 			target.text = L.pair("Выбор", "Selected")
 		else:
-			target.text = L.pair("Выбор пути", "Choose path") if host.picking.roots.size() <= 1 else L.pair("Слоёв %d", "Layers %d") % host.picking.roots.size()
+			target.text = "" if pen.style_path.visible else L.pair("Выбор пути", "Choose path")
 	elif mode in ["joint", "chain", "bind", "weights"]:
 		target.text = L.pair("Основа", "Base")
 	elif mode == "pose":

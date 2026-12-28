@@ -1435,7 +1435,8 @@ func _sync_pose_controls(node):
 func _sync_paint_controls(pen, state: ToolAvailability):
 	var drawing: bool = mode in ["nodes", "pen", "pencil", "rectangle", "ellipse"]
 	var selection: bool = mode in ["pick", "frame", "marquee", "lasso"]
-	var show_style: bool = color_tools.active == "bucket" or drawing or (selection and (host.chosen is Art or host.picking.roots.size() > 1))
+	var single: bool = host.chosen is Art and host.picking.roots.size() <= 1 and pen.selected_path_count() <= 1
+	var show_style: bool = color_tools.active == "bucket" or drawing or (selection and single)
 	var editing: bool = not (host.nodes.in_pose() and node_tools.visible) and not locked
 	style_slot.visible = editing and show_style
 	strip.visible = true

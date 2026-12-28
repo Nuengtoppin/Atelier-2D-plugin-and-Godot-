@@ -6,6 +6,9 @@ const Art=preload("../runtime/art.gd")
 const Contour=preload("contour.gd")
 const Topology=preload("topology.gd")
 const ContextPanel=preload("context_inspector_panel.gd")
+const Summary = preload("selection_summary.gd")
+var summary: WeakRef
+var inspected_id: int
 var host:EditorPlugin
 var panels:Array[WeakRef]=[]
 var pending=false
@@ -27,11 +30,26 @@ func close():
 			panel.controller=null
 			panel.art=null
 	panels.clear()
+	_refresh_summary()
 	host=null
 
-func _can_handle(object):return object is Art
+func _can_handle(object):
+	if object is Art:
+		return true
+	# Godot owns MultiNodeEdit. Only contribute a read-only note for a
+	# selection made entirely of drawing layers in an active Edit screen.
+	return alive and object.get_class() == "MultiNodeEdit" and Summary.layers_only(EditorInterface.get_selection().get_selected_nodes())
 
 func _parse_begin(object):
+	if not object is Art:
+		var note := Label.new()
+		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		note.hide()
+		add_custom_control(note)
+		summary = weakref(note)
+		inspected_id = object.get_instance_id()
+		schedule()
+		return
 	var panel=ContextPanel.new()
 	panel.setup(self,object)
 	add_custom_control(panel)
@@ -53,6 +71,20 @@ func refresh():
 			survivors.append(r)
 			panel.refresh(context(panel.art))
 	panels=survivors
+	_refresh_summary()
+
+func _refresh_summary():
+	var note: Label = summary.get_ref() if summary else null
+	if not is_instance_valid(note) or note.is_queued_for_deletion():
+		return
+	var current = EditorInterface.get_inspector().get_edited_object()
+	var nodes = EditorInterface.get_selection().get_selected_nodes()
+	if not alive or not host.edit_screen.active or not current or current.get_instance_id() != inspected_id or not Summary.layers_only(nodes):
+		note.hide()
+		return
+	var text := Summary.new().describe(host, nodes)
+	note.visible = not text.is_empty()
+	note.text = "Atelier · " + Summary.title(host) + "\n" + text
 
 func context(art):
 	var c={"reason":L10n.t("Выберите рисунок в Edit."),"style_reason":"","token":[],"shape":null,"point":-1,"values":[],"effects":false}
@@ -63,7 +95,9 @@ func context(art):
 		c.reason=L10n.t("Выберите один рисунок. Закреплённый инспектор не меняет другой объект.")
 		return c
 	if host.pen.selected_path_count()>1:
-		c.reason=L10n.pair("Выберите один контур для правки свойств.","Select one contour to edit its properties.")
+		c.summary_title = Summary.title(host)
+		c.reason = Summary.new().describe(host, selected) + "\n"
+		c.reason += L10n.pair("Выберите один контур для правки свойств.","Select one contour to edit its properties.")
 		return c
 	c.effects=true
 	var w=host.workspace
