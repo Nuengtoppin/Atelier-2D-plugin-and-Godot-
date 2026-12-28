@@ -194,4 +194,99 @@ static func check(h):
 	assert(stored.point_ids==ids and stored.fill.is_equal_approx(first.document.shapes[0].fill))
 	copy.free()
 	print("PASS Save and reopen preserve artwork without editor controls")
+	await pen_dropper_channels(h,tree,w,history,first)
 	tree.quit()
+
+# Samoth's route: ordinary Pen, a closed filled path, then sample a reference
+# color without changing the deliberately fixed translucent outline.
+static func pen_dropper_channels(h,tree,w,history,source_art):
+	var c=w.canvas
+	tree.root.size=Vector2i(1920,1080)
+	await UI.frames(tree,28)
+	h.focus(source_art)
+	await UI.frames(tree)
+	var source_stroke=Color("34567880")
+	h.pen.stroke.color=source_stroke
+	h.pen.stroke.color_changed.emit(source_stroke)
+	h.pen.width.value=12.0
+	await UI.frames(tree)
+	var source_shape=source_art.document.shapes[0]
+	assert(source_shape.stroke==source_stroke and source_shape.width==12.0)
+	await Buttons.click_button(tree,w.strip.channel,w.toolbar_view.palette)
+	await Buttons.select_item(tree,w.strip.channel.get_popup(),0)
+	assert(w.strip.channel.selected==0)
+	h.workspace.layers.show()
+	h.workspace.layers.dock.make_visible()
+	await UI.frames(tree)
+	await Buttons.click_button(tree,h.workspace.layers.edit_new)
+	var art=h.chosen
+	assert(art!=source_art and art.document.shapes.is_empty())
+	if w.mode!="pen":await Buttons.click_button(tree,w.modes.pen,w.palette_scroll)
+	assert(w.mode=="pen" and h.pen.target==art and h.pen.creating())
+	var fixed_stroke=Color("18121b68")
+	var original_fill=Color("c37843d0")
+	h.pen.fill.color=original_fill
+	h.pen.fill.color_changed.emit(original_fill)
+	h.pen.stroke.color=fixed_stroke
+	h.pen.stroke.color_changed.emit(fixed_stroke)
+	h.pen.width.value=9.0
+	c.offset=Vector2(80,50)
+	c.zoom=1
+	var origin=c.global_position+c.offset+Vector2(570,300)
+	for delta in [Vector2.ZERO,Vector2(140,12),Vector2(120,115),Vector2(10,95)]:
+		UI.click(tree,origin+delta)
+		await UI.frames(tree,4)
+	assert(art.document.shapes.size()==1 and not art.document.shapes[0].closed)
+	assert(w.strip.channel.selected==1 and w.strip.channel.is_item_disabled(0))
+	await Buttons.click_button(tree,w.pen_close,w.toolbar_view.scroll)
+	await UI.frames(tree)
+	assert(art.document.shapes[0].closed and w.strip.channel.selected==0 and not w.strip.channel.is_item_disabled(0))
+	await Buttons.click_button(tree,w.modes.pick,w.palette_scroll)
+	await UI.frames(tree)
+	var original=art.document.shapes[0]
+	assert(original.fill==original_fill and original.stroke==fixed_stroke and original.width==9.0 and h.pen.style_target()==original)
+	var source_xf=h.picking.art_canvas(source_art)*source_shape.matrix
+	var edge=c.global_position+source_xf*((source_shape.curve.get_point_position(0)+source_shape.curve.get_point_position(1))*0.5)
+	var center=c.global_position+source_xf*((source_shape.curve.get_point_position(0)+source_shape.curve.get_point_position(2))*0.5)
+	var version=history.get_version()
+	await Buttons.click_button(tree,w.dropper,w.palette_scroll)
+	assert(w.notice.text.contains(w.strip.channel.get_item_text(0)) and w.dropper.button_pressed)
+	await shot(tree,w,"pen_dropper_fill")
+	UI.click(tree,edge)
+	await UI.frames(tree)
+	var painted=art.document.shapes[0]
+	assert(painted.fill==source_stroke and painted.stroke==fixed_stroke and painted.width==original.width)
+	assert(painted.point_ids==original.point_ids and source_art.document.shapes[0]==source_shape)
+	assert(history.get_version()==version+1 and not w.dropper.button_pressed)
+	assert(History.native(w) and art.document.shapes[0].fill==original_fill)
+	assert(History.native(w,true) and art.document.shapes[0].fill==source_stroke)
+
+	var pixel_color=Color("62a5dc91")
+	var image=Image.create_empty(2,2,false,Image.FORMAT_RGBA8)
+	image.fill(pixel_color)
+	var source=preload("res://addons/atelier/runtime/image_source.gd").new()
+	assert(source.encode(image,Rect2(760,280,50,50),"test_alpha.png"))
+	var layer=preload("res://addons/atelier/runtime/image_layer.gd").new()
+	layer.source=source
+	var root=EditorInterface.get_edited_scene_root()
+	root.add_child(layer)
+	layer.owner=root
+	await UI.frames(tree)
+	await Buttons.click_button(tree,w.dropper,w.palette_scroll)
+	UI.click(tree,c.global_position+h.picking.art_canvas(layer)*source.rect.get_center())
+	await UI.frames(tree)
+	painted=art.document.shapes[0]
+	assert(painted.fill.is_equal_approx(pixel_color) and painted.stroke==fixed_stroke and painted.width==original.width)
+	assert(History.native(w) and art.document.shapes[0].fill==source_stroke)
+	assert(History.native(w,true) and art.document.shapes[0].fill.is_equal_approx(pixel_color))
+	await Buttons.click_button(tree,w.strip.channel,w.toolbar_view.palette)
+	await Buttons.select_item(tree,w.strip.channel.get_popup(),1)
+	await Buttons.click_button(tree,w.dropper,w.palette_scroll)
+	assert(w.notice.text.contains(w.strip.channel.get_item_text(1)) and w.dropper.button_pressed)
+	UI.click(tree,center)
+	await UI.frames(tree)
+	painted=art.document.shapes[0]
+	assert(painted.stroke==source_shape.fill and painted.fill.is_equal_approx(pixel_color) and painted.width==original.width)
+	assert(History.native(w) and art.document.shapes[0].stroke==fixed_stroke)
+	assert(History.native(w,true) and art.document.shapes[0].stroke==source_shape.fill)
+	print("PASS Pen closure restores Fill intent; stroke and alpha-image samples paint only Fill, reverse Stroke preserves Fill, width and IDs, native Undo/Redo exact")

@@ -255,6 +255,7 @@ Editor 'LayerStack' '--layer-stack-check' 21 2000 0 'res://Workshop.tscn' $false
 Editor 'BlockAFocus' '--block-a-focus-check' 4 1200 0 'res://Workshop.tscn' $false
 Editor 'BlockASelection' '--block-a-selection-check' 5 1800 0 'res://Workshop.tscn' $false
 Editor 'BlockADrawingTarget' '--block-a-drawing-target-check' 4 1200 0 'res://Workshop.tscn' $false
+Editor 'ArtistRegion' '--artist-region-check' 4 3000 0 'res://Workshop.tscn' $false
 Editor 'DrawOrderGroup' '--layer-draw-order-demo-check' 5 2000 0 'res://Workshop.tscn' $false
 Editor 'LayerRig' '--layer-rig-check' 5 2000 0 'res://examples/Sleeve/SleeveTemplate07.tscn' $false
 Runtime 'LayerRigRuntime' 'layer_rig_runtime_check.gd' 3

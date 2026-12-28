@@ -12,6 +12,10 @@ var bg=ColorPickerButton.new()
 var grid=CheckButton.new()
 var step=SpinBox.new()
 var channel=OptionButton.new()
+# Bucket and open strokes may temporarily constrain paint channels. Keep the
+# artist's explicit choice separate so closing a path restores it.
+var channel_intent:=0
+var forced_channel:=-1
 var colors=[]
 var tiles=GridContainer.new()
 var kind=OptionButton.new()
@@ -84,7 +88,9 @@ func setup(w):
 	add_child(channel)
 	channel.add_item(L.t("Заливка"))
 	channel.add_item(L.t("Штрих"))
-	channel.item_selected.connect(func(_i):stop_index=0;sync())
+	channel.allow_reselect=true
+	channel.tooltip_text=L.pair("Куда применить цвет палитры или пипетки: заливка или штрих.","Destination for palette or eyedropper color: fill or stroke.")
+	channel.item_selected.connect(_choose_channel)
 	add_child(kind)
 	width_policy.add_item(L.pair("Масштабировать штрих","Scale stroke"))
 	width_policy.add_item(L.pair("Сохранять толщину","Preserve width"))
@@ -168,6 +174,12 @@ func set_paper(color):
 	EditorInterface.get_editor_settings().set_project_metadata(PREF,"paper",canvas.paper)
 	canvas.queue_redraw()
 
+func _choose_channel(index:int):
+	channel_intent=index
+	stop_index=0
+	sync()
+	if screen.color_tools.sampling:screen.refresh()
+
 func paint(s):
 	return (s.fill_gradient if channel.selected==0 else s.stroke_gradient) if s else null
 
@@ -214,9 +226,14 @@ func sync():
 	if not layers.item_count or (owner and not [owner.get_instance_id(),str(owner.name)] in last):refresh_layers()
 	else:select_current()
 	layers.disabled=screen.locked or screen.gesture_active()
-	channel.disabled=screen.mode=="pencil" or screen.color_tools.active=="bucket"
-	if screen.color_tools.active=="bucket":channel.select(0)
-	elif channel.disabled or (shape and not shape.closed and channel.selected==0):channel.select(1)
+	# Also accept existing callers that select the option programmatically.
+	if forced_channel<0 or channel.selected!=forced_channel:channel_intent=channel.selected
+	var bucket=screen.color_tools.active=="bucket"
+	var stroke_only=screen.mode=="pencil" or pen.creation_kind=="line" or (shape and not shape.closed)
+	forced_channel=0 if bucket else (1 if stroke_only else -1)
+	channel.disabled=screen.mode=="pencil" or bucket
+	channel.set_item_disabled(0,not bucket and stroke_only)
+	channel.select(forced_channel if forced_channel>=0 else channel_intent)
 	var disabled=not screen.style_slot.visible or not pen.style_row.visible or (pen.fill.disabled if channel.selected==0 else pen.stroke.disabled)
 	for tile in colors:tile.disabled=disabled
 	width_policy.visible=shape!=null and channel.selected==1

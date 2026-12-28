@@ -72,6 +72,7 @@ const CHECKS={
 	"--block-a-focus-check":"res://tests/godot/block_a_focus_check.gd",
 	"--block-a-selection-check":"res://tests/godot/block_a_selection_check.gd",
 	"--block-a-drawing-target-check":"res://tests/godot/block_a_drawing_target_check.gd",
+	"--artist-region-check":"res://tests/godot/artist_region_check.gd",
 	"--localization-check":"res://tests/godot/localization_check.gd",
 	"--stability-editor-check":"res://tests/godot/stability_editor_check.gd",
 	"--layout-review-check":"res://tests/godot/workspace_review.gd",

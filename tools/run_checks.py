@@ -125,6 +125,7 @@ PREREQUISITES = {
     "WindowArtistRuntime": ("WindowArtistReopen",),
     "PlayArtist": ("WindowArtistReopen",),
     "PlayWorkspace": ("WorkspaceActions",),
+    "PlayRegionArtist": ("ArtistRegion",),
     "DrawingPrefs": ("DrawingHierarchy",),
     "PencilRuntime": ("Pencil",),
     "DeformUXRuntime": ("DeformUX",),
@@ -185,6 +186,7 @@ PLAY_SCENES = {
     "PlayWave": "res://examples/Wave/Pair.tscn",
     "PlayArtist": "res://tests/proof/WindowArtist.tscn",
     "PlayWorkspace": "res://tests/proof/WorkspaceActions.tscn",
+    "PlayRegionArtist": "res://tests/proof/ArtistRegion.tscn",
 }
 
 

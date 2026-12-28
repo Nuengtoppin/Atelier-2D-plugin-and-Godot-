@@ -63,7 +63,13 @@ func sync(w,preview,base_locked):
 	w.canvas.mouse_default_cursor_shape=Control.CURSOR_CROSS
 	w.mode_caption.text=tool.accessibility_name.get_slice(" · ",0)
 	w.mode_caption.tooltip_text=tool.accessibility_name
-	w.notice.text=feedback if feedback!="" else tool.accessibility_name
+	if sampling:
+		# Show the destination *before* clicking a source, independently of
+		# whether the source will be a stroke, fill, gradient or image pixel.
+		var destination=w.strip.channel.get_item_text(w.strip.channel.selected)
+		var label=L.pair("Пипетка → ","Eyedropper → ")+destination
+		w.notice.text=label+(" · "+feedback if feedback!="" else L.pair(" · Укажите цвет"," · Pick color"))
+	else:w.notice.text=feedback if feedback!="" else tool.accessibility_name
 	w.notice.tooltip_text=w.notice.text
 
 func input(w,event):

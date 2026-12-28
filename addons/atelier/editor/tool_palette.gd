@@ -169,7 +169,7 @@ func _rigging():
 	screen.create_figure = _add(group, "create_figure", "user-plus", L.pair("Создать Figure со скелетом", "Create Figure with skeleton"),
 		Role.ACTION, screen.host.new_group)
 	group = _group("deform", L.pair("Деформация", "Deform"), "deform")
-	_add(group, "warp", "grid-3x3", L.pair("Warp · решётка", "Warp · lattice"))
+	_add(group, "warp", "mesh", L.pair("Warp · решётка", "Warp · lattice"))
 	_add(group, "weights", "polygon", L.pair("Сетка и веса", "Mesh and weights"))
 	_add(group, "surface", "sphere", L.pair("Поверхность", "Surface"))
 	_add(group, "fx", "adjustments", L.pair("Воздействия", "Influences"))
@@ -179,7 +179,7 @@ func _rigging():
 
 func _connections():
 	var group := _group("connections", L.pair("Соединения", "Connections"), "deform")
-	_add(group, "joins", "vector-triangle", L.pair("Швы", "Stitches"))
+	_add(group, "joins", "needle-thread", L.pair("Швы", "Stitches"))
 	_add(group, "stitch_points", "point", L.pair("Шов · четыре точки", "Stitch · four points"),
 		Role.TOGGLE, actions.open_stitch.bind(screen.host.joins.pick))
 	_add(group, "stitch_edges", "line-dotted", L.pair("Шов · два участка", "Stitch · two spans"),
@@ -315,9 +315,12 @@ func show_view(id: String, reveal: bool):
 		var focus := group.view == id
 		if focus and not first:
 			first = group
-		var tint := Color("71e1cf") if focus else group.get_theme_color("font_color", "Button")
+		# A view hints at related families; it is not their active tool.
+		# Keep arrows neutral and reserve the teal accent for a pressed tool.
+		var foreground := group.get_theme_color("font_color", "Button")
+		var tint := foreground if focus else Color(foreground, 0.72)
 		group.arrow.add_theme_color_override("icon_normal_color", tint)
-		group.arrow.add_theme_stylebox_override("normal", _box("accent" if focus else "normal"))
+		group.arrow.add_theme_stylebox_override("normal", _box("view_hint" if focus else "normal"))
 	if first and reveal and screen.active:
 		screen.palette_scroll.ensure_control_visible(first)
 
@@ -364,10 +367,10 @@ func _box(state: String) -> StyleBoxFlat:
 	var foreground: Color = screen.get_theme_color("font_color", "Button")
 	box.bg_color = Color(foreground, 0.075)
 	match state:
-		"accent":
-			box.bg_color = Color("214655")
-			box.border_color = Color("65d9c1")
-			box.border_width_right = maxi(1, roundi(2 * scale))
+		"view_hint":
+			box.bg_color = Color(foreground, 0.13)
+			box.border_color = Color(foreground, 0.32)
+			box.border_width_right = maxi(1, roundi(scale))
 		"hover":
 			box.bg_color = Color(foreground, 0.15)
 			box.border_color = Color(foreground, 0.46)

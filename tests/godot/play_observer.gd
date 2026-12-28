@@ -41,6 +41,11 @@ func observe():
 			assert(scene.left.get_parameter("surge") != null and scene.right.get_parameter("surge") == null)
 		"res://examples/Willow/Studio.tscn":
 			assert(scene.get_node("Figure/Willow") is Art)
+		"res://tests/proof/ArtistRegion.tscn":
+			var drawing: Art = scene.get_node("Figure/Ink")
+			assert(drawing.document.shapes.size()==5 and drawing.document.shapes[0].closed and drawing.document.shapes[0].fill==Color("3478df"))
+			for i in range(1,5):
+				assert(not drawing.document.shapes[i].closed and drawing.document.shapes[i].curve.point_count==2)
 		"res://tests/proof/WorkspaceActions.tscn":
 			var drawing: Art = scene.get_node("Figure/Ink")
 			var keyed: Art = scene.get_node("Figure/Rectangle")
