@@ -3,6 +3,7 @@ extends Control
 const L10n = preload("localization.gd")
 
 const Giz=preload("gizmos.gd")
+const LayerStack = preload("layer_stack.gd")
 const SceneLink=preload("scene_link.gd")
 ## Editor-only viewport. It draws the actual scene's Art through render_to();
 ## no copy of an editable document, bone, shape, or solver lives here.
@@ -264,10 +265,8 @@ func visible_art():
 		if n is Art and n.is_visible_in_tree() and (n==scene or n.owner==scene or SceneLink.root(n,scene)!=null):list.append(n)
 	# Reverse painter's order of the existing hit test, but also draw locked
 	# layers. Locks are authoring restrictions, not a visibility operation.
-	list.sort_custom(func(a,b):
-		var x=host.picking.depth(a)
-		var y=host.picking.depth(b)
-		return x<y if x!=y else b.is_greater_than(a))
+	LayerStack.sort_front_first(list, LayerStack.paint_depth)
+	list.reverse()
 	return list
 
 func tint_for(art):

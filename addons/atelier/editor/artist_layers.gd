@@ -760,7 +760,7 @@ func _collect_layers() -> Dictionary:
 			collect(scene,scene)
 		else:collect(scene,null)
 	relations.collect(rows)
-	order.sort_custom(func(a,b):return above(a,b,{}))
+	LayerStack.sort_front_first(order, depth.bind({}))
 	var rank={}
 	for i in order.size():rank[order[i]]=i
 	for i in range(rows.size()-1,-1,-1):

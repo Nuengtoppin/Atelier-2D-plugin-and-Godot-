@@ -51,6 +51,27 @@ static func key_group(tree,control,shift=false):
 	e.pressed=false
 	tree.root.push_input(e,true)
 	for i in 6:await tree.process_frame
+static func check_paint_order(host, arts: Array, front: Array):
+	var canvas = host.edit_screen.canvas
+	assert(host.picking.hit_artwork() == front and canvas.visible_art() == arts)
+	var layer = arts[0]
+	var z = layer.z_index
+	layer.z_index += 2
+	var hits = host.picking.hit_artwork()
+	var painted = canvas.visible_art()
+	assert(hits[0] == layer and painted[-1] == layer)
+	painted.reverse()
+	assert(painted == hits)
+	layer.set_meta("_edit_lock_", true)
+	assert(not host.picking.hit_artwork().has(layer) and canvas.visible_art().has(layer))
+	layer.remove_meta("_edit_lock_")
+	layer.hide()
+	assert(not host.picking.hit_artwork().has(layer) and not canvas.visible_art().has(layer))
+	layer.show()
+	layer.z_index = z
+	assert(host.picking.artwork() == front and canvas.visible_art() == arts)
+	print("PASS paint and pick order reflect live Z, ties, hidden and locked layers immediately")
+
 static func check(h):
 	var tree=h.get_tree()
 	for i in 180:
@@ -101,6 +122,7 @@ static func check(h):
 	var initial=arts.duplicate()
 	initial.reverse()
 	assert(l.order==initial)
+	check_paint_order(h, arts, initial)
 	await click_row(tree,l,arts[5])
 	await click_row(tree,l,arts[3],true)
 	assert(l.items[arts[5]].is_selected(0) and l.items[arts[4]].is_selected(0) and l.items[arts[3]].is_selected(0) and h.picking.roots.size()==3)

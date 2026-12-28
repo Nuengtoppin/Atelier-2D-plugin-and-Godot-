@@ -3,6 +3,7 @@ extends RefCounted
 const L10n = preload("localization.gd")
 const Giz=preload("gizmos.gd")
 
+const LayerStack = preload("layer_stack.gd")
 const SceneLink=preload("scene_link.gd")
 const Art=preload("../runtime/art.gd")
 const Layer=preload("../runtime/layer.gd")
@@ -164,36 +165,32 @@ func leave():
 	select_nodes([pair[1]] if valid(pair[1]) else [])
 	host.workspace.run("pick")
 
-func artwork():
-	var items=[]
-	if not is_instance_valid(canvas_scene):return items
-	for n in canvas_scene.find_children("*","Node2D",true,false):
-		if n is Art and allowed(n):items.append(n)
-	items.sort_custom(func(a,b):
-		var x=depth(a)
-		var y=depth(b)
-		return x>y if x!=y else a.is_greater_than(b))
+func artwork() -> Array:
+	return _collect_art(false)
+
+func hit_artwork() -> Array:
+	return _collect_art(true)
+
+func _collect_art(include_linked: bool) -> Array:
+	var items := []
+	if not is_instance_valid(canvas_scene):
+		return items
+	for node in canvas_scene.find_children("*", "Node2D", true, false):
+		if not node is Art:
+			continue
+		if node.owner == canvas_scene and allowed(node):
+			items.append(node)
+		elif include_linked and node.is_visible_in_tree():
+			# The instance root owns selection. Internal locks do not make
+			# a separate selectable host layer out of its private children.
+			var linked = SceneLink.root(node, canvas_scene)
+			if linked and allowed(linked):
+				items.append(node)
+	LayerStack.sort_front_first(items, LayerStack.paint_depth)
 	return items
 
-func hit_artwork():
-	var items=artwork()
-	if is_instance_valid(canvas_scene):
-		for n in canvas_scene.find_children("*","Node2D",true,false):
-			var linked=SceneLink.root(n,canvas_scene)
-			if n is Art and linked and allowed(linked) and n.is_visible_in_tree():items.append(n)
-	items.sort_custom(func(a,b):
-		var x=depth(a)
-		var y=depth(b)
-		return x>y if x!=y else a.is_greater_than(b))
-	return items
-
-func depth(n):
-	var z=0
-	while n is Node2D:
-		z+=n.z_index
-		if not n.z_as_relative:break
-		n=n.get_parent()
-	return z
+func depth(n: Node) -> int:
+	return LayerStack.paint_depth(n)
 
 # Mirror the vector renderer, including cut stroke intervals.
 func screen_ink(xf,ink):
