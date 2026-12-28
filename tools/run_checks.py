@@ -123,6 +123,7 @@ PREREQUISITES = {
     "RevisionMixedImportRuntime": ("RevisionImportReport",),
     "WindowArtistReopen": ("WindowArtist",),
     "WindowArtistRuntime": ("WindowArtistReopen",),
+    "DrawingPrefs": ("DrawingHierarchy",),
     "PencilRuntime": ("Pencil",),
     "DeformUXRuntime": ("DeformUX",),
     "SeamSurfaceRuntime": ("Edit13Links", "Edit14Surface"),
@@ -270,6 +271,14 @@ def run_suites(opt, work, out, env):
         configure_playback(work, opt.position, willow=True)
     results = []
 
+    def record(result, text):
+        results.append(result)
+        (out / "results.json").write_text(json.dumps(results, indent=2, ensure_ascii=False), encoding="utf-8")
+        print("OK" if result["ok"] else "FAIL", result["suite"], result["passed"], result["skipped"], result["code"],
+              result["warnings"][:1], flush=True)
+        if not result["ok"]:
+            print("\n".join(text.splitlines()[-12:]), flush=True)
+
     def run(name, cmd, minimum, skips):
         started = time.monotonic()
         log = out / (name + ".log")
@@ -282,15 +291,19 @@ def run_suites(opt, work, out, env):
         text = log.read_text(encoding="utf-8", errors="replace")
         result = check_log(text, name, code, minimum, skips)
         result["seconds"] = round(time.monotonic() - started, 2)
-        results.append(result)
-        (out / "results.json").write_text(json.dumps(results, indent=2, ensure_ascii=False), encoding="utf-8")
-        print("OK" if result["ok"] else "FAIL", name, result["passed"], result["skipped"], code,
-              result["warnings"][:1], flush=True)
-        if not result["ok"]:
-            print("\n".join(text.splitlines()[-12:]), flush=True)
+        record(result, text)
 
+    failed = set()
     for name, args, minimum, skips, reset in manifest:
         if name not in selected:
+            continue
+        # A previous output file does not establish that its producer passed.
+        blocked = failed.intersection(PREREQUISITES.get(name, ()))
+        if blocked:
+            reason = "Blocked by failed prerequisite: " + ", ".join(sorted(blocked))
+            (out / (name + ".log")).write_text(reason + "\n", encoding="utf-8")
+            record(dict(suite=name, passed=0, skipped=1, code=None, warnings=[reason], ok=False, seconds=0), reason)
+            failed.add(name)
             continue
         if reset:
             for file in ("editor_layout.cfg", "project_metadata.cfg"):
@@ -308,6 +321,8 @@ def run_suites(opt, work, out, env):
                 config.write_bytes(original)
         else:
             run(name, command, minimum, skips)
+        if not results[-1]["ok"]:
+            failed.add(name)
         if name == "WarmImport":
             if not results[-1]["ok"]:
                 break

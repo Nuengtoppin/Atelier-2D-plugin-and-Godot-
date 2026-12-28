@@ -10,27 +10,45 @@ from pathlib import Path
 import shutil
 import subprocess
 
+if __package__:
+    from .run_checks import PROJECT_PATHS, ignore_local_files
+else:
+    from run_checks import PROJECT_PATHS, ignore_local_files
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = 'tests/godot/c03_travel_bench.gd'
 FLAG = '--c03-travel-bench-check'
 
 
-def instrument(work):
-    canvas = work / 'addons/atelier/editor/edit_canvas.gd'
-    text = canvas.read_text(encoding='utf-8')
+def instrument_canvas(text):
+    # Include the layer walk in both implementations. Older Travel builds
+    # enumerate art directly in the loop, Edit retains it for its view stamp.
+    walk = '\tvar items = visible_art()\n\tfor a in items:\n\t\tvar sink='
+    if walk not in text:
+        walk = '\tfor a in visible_art():\n\t\tvar sink='
     for before, after in [
         ('func _draw():', 'var ink_geometry_us=0\nvar ink_overlay_us=0\n\nfunc _draw():'),
-        ('\tfor a in visible_art():\n\t\tvar sink=', '\tvar ink_start=Time.get_ticks_usec()\n\tfor a in visible_art():\n\t\tvar sink='),
+        (walk, '\tvar ink_start=Time.get_ticks_usec()\n' + walk),
         ('\tdraw_guides(contrast)', '\tvar ink_mid=Time.get_ticks_usec()\n\tink_geometry_us=ink_mid-ink_start\n\tdraw_guides(contrast)'),
         ('\t\tscreen.strip.draw_handles()', '\t\tscreen.strip.draw_handles()\n\tink_overlay_us=Time.get_ticks_usec()-ink_mid'),
     ]:
         if text.count(before)!=1:
             raise RuntimeError(f"Unknown canvas implementation near {before!r}")
         text = text.replace(before, after)
+    return text
+
+
+def instrument(work):
+    work = work.resolve()
+    if work == ROOT or ROOT in work.parents or (work / '.git').exists():
+        raise ValueError('Use a disposable project outside the checkout.')
+    canvas = work / 'addons/atelier/editor/edit_canvas.gd'
+    text = canvas.read_text(encoding='utf-8')
+    text = instrument_canvas(text)
     canvas.write_text(text,encoding='utf-8',newline='\n')
     # The 66d4497 artist archive omits tests and calls its fixture TravelQA.
     (work/SCRIPT).parent.mkdir(parents=True,exist_ok=True)
-    for name in ['atelier_dev_harness','edit09_check','native_history_check_helper']:
+    for name in ['atelier_dev_harness', 'legacy_canvas_fixture', 'edit09_check', 'native_history_check_helper']:
         dest=work/'tests/godot'/(name+'.gd')
         if not dest.exists():shutil.copyfile(ROOT/'tests/godot'/dest.name,dest)
     travel=work/'examples/Sprout/Travel.tscn'
@@ -53,7 +71,13 @@ def run(args):
         raise ValueError('Use a new folder outside the project.')
     out.mkdir(parents=True,exist_ok=False)
     work=out/'project'
-    shutil.copytree(source,work,ignore=shutil.ignore_patterns('.git','.godot','__pycache__','dist','docs'))
+
+    def ignore(directory, names):
+        if Path(directory) == source:
+            return set(names) - PROJECT_PATHS - {"TravelQA.tscn"}
+        return ignore_local_files(directory, names)
+
+    shutil.copytree(source, work, ignore=ignore)
     (work/'tests/.gdignore').unlink(missing_ok=True)
     instrument(work)
     env=dict(os.environ,XDG_CONFIG_HOME=str(out/'config'),XDG_CACHE_HOME=str(out/'cache'),XDG_DATA_HOME=str(out/'data'))
@@ -84,7 +108,7 @@ def run(args):
         for file in ['editor_layout.cfg','project_metadata.cfg']:(work/'.godot/editor'/file).unlink(missing_ok=True)
         argv=['--editor','res://examples/Sprout/Travel.tscn','--rendering-method','gl_compatibility',
               '--resolution','1920x1080','--position',args.position,'--disable-vsync','--windowed','--single-window','--language','en',
-              '--audio-driver','Dummy','--quit-after','750','--',FLAG]
+              '--audio-driver','Dummy','--quit-after','750','--',FLAG,f'--atelier-test-position={args.position}']
         if name=='Simple':argv.append('--simple-drag')
         if args.baseline:argv.append('--baseline')
         command(name,argv)

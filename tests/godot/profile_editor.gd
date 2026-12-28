@@ -4,6 +4,7 @@ extends RefCounted
 const Meter = preload("profile_meter.gd")
 const Contour = preload("res://addons/atelier/editor/contour.gd")
 const UI = preload("xy_pin_check.gd")
+const Gestures = preload("window_gesture_check.gd")
 
 # A phase comparison needs deterministic event coordinates. Opt in to the
 # window route to exercise Godot's focus, capture and shortcut dispatch too.
@@ -76,8 +77,10 @@ static func check(host):
 			await UI.frames(tree, 8)
 			var point = canvas.global_position + host.nodes.matrix() * shape.curve.get_point_position(1)
 			var test = "Edit/%d/%.2f" % [count, zoom]
+			var before := Gestures.snapshot(art)
 			await drag_series(canvas, view, test, point, zoom, func(): return host.nodes.drag != null)
 			assert(host.nodes.drag == null and art.document.shapes[0] == shape)
+			assert(Gestures.snapshot(art) == before)
 			await UI.frames(tree, 6)
 
 	screen.choose("joint")
@@ -92,6 +95,10 @@ static func check(host):
 	var start = canvas.global_position + rig.canvas() * original
 	await drag_series(canvas, view, "Edit/Willow/joint", start, 1.0, func(): return rig.moving == bone)
 	assert(rig.moving == null and rig.end(bone).is_equal_approx(original))
+	if Meter.comparing_frames():
+		print("PASS editor frame comparison")
+		tree.quit()
+		return
 	# Measure only the synchronous work of refreshing a stable toolbar. Its
 	# deferred inspector and rendering cost is covered by the frame series.
 	var samples := []
@@ -109,7 +116,8 @@ static func drag_series(canvas, view: RID, test: String, point: Vector2, zoom: f
 	assert(active.call())
 	var rows := []
 	var last = point
-	for i in 120:
+	var compare := Meter.comparing_frames()
+	for i in (28 if compare else 120):
 		var pos = point + Vector2(sin(i * 0.13) * 35, cos(i * 0.13) * 20)
 		var event = InputEventMouseMotion.new()
 		event.position = pos
@@ -133,7 +141,10 @@ static func drag_series(canvas, view: RID, test: String, point: Vector2, zoom: f
 			send(canvas, wheel)
 		Meter.input = Time.get_ticks_usec() - start
 		await RenderingServer.frame_post_draw
-		if i >= 20:
+		if compare:
+			if i in [3, 5, 8, 12, 24]:
+				capture(canvas, test + "/" + str(i))
+		elif i >= 20:
 			rows.append(Meter.sample(view, Time.get_ticks_usec() - start))
 		assert(active.call(), str([i, test, zoom, canvas.held, canvas.has_focus(), canvas.screen.mode]))
 		if i % 10 == 8:
@@ -148,4 +159,15 @@ static func drag_series(canvas, view: RID, test: String, point: Vector2, zoom: f
 	cancel.pressed = false
 	send(canvas, cancel)
 	button(canvas, last, false)
-	Meter.report(test, rows)
+	if compare:
+		await RenderingServer.frame_post_draw
+		capture(canvas, test + "/cancel")
+	else:
+		Meter.report(test, rows)
+
+# Compare the actual art region. Rulers, status text, timers and the desktop
+# cursor do not belong to the image of the drawing.
+static func capture(canvas: Control, label: String):
+	var rect := Rect2i(Vector2i(canvas.global_position) + Vector2i(44, 44), Vector2i(canvas.size) - Vector2i(70, 70))
+	var area := canvas.get_viewport().get_texture().get_image().get_region(rect)
+	print("FRAME ", label, " ", Meter.digest(area.get_data()), " ", rect)

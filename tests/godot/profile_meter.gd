@@ -55,3 +55,14 @@ static func report(label: String, rows: Array):
 static func percentiles(data: Array) -> Array:
 	data.sort()
 	return [data[ceili(0.5 * data.size()) - 1], data[ceili(0.95 * data.size()) - 1], data[-1]]
+
+static func comparing_frames() -> bool:
+	return "--compare-frames" in OS.get_cmdline_user_args()
+
+static func digest(data: PackedByteArray) -> String:
+	assert(not data.is_empty())
+	var hash := HashingContext.new()
+	var started := hash.start(HashingContext.HASH_SHA256)
+	var updated := hash.update(data)
+	assert(started == OK and updated == OK)
+	return hash.finish().hex_encode()
