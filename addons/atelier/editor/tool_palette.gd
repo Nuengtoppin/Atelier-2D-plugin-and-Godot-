@@ -59,6 +59,10 @@ func setup(owner):
 		_show(group, item)
 		if group.items.size() > 1:
 			_build_menu(group)
+	# Expanding a dock can shrink the rail several frames after a tool
+	# becomes active. Wait for the new scroll range. A user scrolling
+	# changes value only, so looking at another group remains possible.
+	screen.palette_scroll.get_v_scroll_bar().changed.connect(reveal, CONNECT_DEFERRED)
 	fit()
 
 
@@ -309,9 +313,11 @@ func show_view(id: String, reveal: bool):
 		screen.palette_scroll.ensure_control_visible(first)
 
 
-func reveal(id: String):
+func reveal(id := ""):
+	if not is_instance_valid(screen) or not screen.active:
+		return
 	var item := commands.get(actions.active_id(), commands.get(id)) as Command
-	if screen.active and item and item.is_visible_in_tree():
+	if item and item.is_visible_in_tree():
 		screen.palette_scroll.ensure_control_visible(item)
 
 

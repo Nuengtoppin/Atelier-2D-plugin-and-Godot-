@@ -155,6 +155,26 @@ static func check(h):
 	await frames(tree,15)
 	assert(not w.motion_visible() and not w.locked and w.mode=="pick" and undo.get_version()==version and art.document==doc)
 	print("PASS Edit19: motion preview/lock survives browsing palettes; visible exit route returns to source without a write")
+	# A visible tree node may still be fully clipped after opening the lower dock.
+	tree.root.size = Vector2i(1280, 720)
+	await frames(tree, 22)
+	var origin = c.get_global_transform_with_canvas() * c.camera()
+	await Buttons.click_button(tree, w.timeline_button)
+	await frames(tree, 16)
+	var clip = w.commands.clips
+	assert(w.motion_visible() and clip.is_visible_in_tree() and clip.button_pressed)
+	var rail: Rect2 = w.palette_scroll.get_global_rect()
+	assert(rail.grow(1).encloses(clip.get_global_rect()), str([rail, clip.get_global_rect()]))
+	assert((c.get_global_transform_with_canvas() * c.camera()).is_equal_approx(origin))
+	w.palette_scroll.scroll_vertical = 0
+	await frames(tree, 5)
+	assert(w.palette_scroll.scroll_vertical == 0)
+	await Buttons.click_button(tree, w.end_motion_button, w.exit_scroll)
+	await frames(tree, 15)
+	assert(not w.motion_visible() and h.chosen == art and undo.get_version() == version)
+	tree.root.size = Vector2i(1920, 1080)
+	await frames(tree, 22)
+	print("PASS opening Timeline reveals the whole active command, leaves the view fixed and allows manual rail scroll")
 	# Native dock content, not fake placeholders, stays accessible; using the
 	# actual widgets must not return to the stale oversized minimum problem.
 	for dock in [h.workspace.layers.dock,h.workspace.library.dock,h.workspace.desk.dock,h.effect_context.dock]:
