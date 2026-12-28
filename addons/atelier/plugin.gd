@@ -81,9 +81,10 @@ func _enter_tree():
 	# Subscribe before mounting: the editor may restore its tabs during startup.
 	# Do not operate the workspace until all its dependent tools are ready.
 	main_screen_changed.connect(_on_main_screen_changed)
-	set_input_event_forwarding_always_enabled()
 	set_force_draw_over_forwarding_enabled()
 	setup_optional_dev_harness()
+	if legacy_canvas_enabled():
+		set_input_event_forwarding_always_enabled()
 	add_control_to_container(CONTAINER_CANVAS_EDITOR_MENU,menu)
 	workspace.setup(self)
 	picking.setup(self)
@@ -278,7 +279,7 @@ func redraw_atelier():
 
 # Main-screen plugins which claim every Node2D can be auto-selected by
 # Godot after a selection/Undo, even when the artist explicitly chose 2D.
-# Native forwarding-always remains enabled independently of _handles.
+# Production observes view changes without registering for native canvas input.
 func _handles(object):return edit_screen.active and object is Node2D
 
 # Serialization must see the neutral drawing. Seek only after Godot has
@@ -639,128 +640,17 @@ func change(node,key,prev,value,title):
 	h.commit_action()
 
 func _forward_canvas_force_draw_over_viewport(overlay):
-	if not edit_screen.active:edit_screen.capture_native_view(overlay)
-	if edit_screen.active or not legacy_canvas_enabled():return
-	if group_keys.active:return
-	if workspace.enabled.button_pressed and menu.visible:
-		surface.draw(overlay)
-		joins.draw(overlay)
-		picking.paint(overlay)
-		warp_tool.paint(overlay)
-		clips.pad.draw(overlay)
-		snap.paint(overlay)
-		effect_context.draw(overlay)
+	if edit_screen.active:
+		return
+	edit_screen.capture_native_view(overlay)
+	if legacy_canvas_enabled():
+		dev_harness.LegacyCanvas.draw_top(self, overlay)
 
 func _forward_canvas_draw_over_viewport(overlay):
-	if edit_screen.active or not legacy_canvas_enabled():return
-	if not workspace.enabled.button_pressed or warp_tool.active:return
-	if group_keys.active:
-		group_keys.draw(overlay)
-		return
-	if workspace.layers.draw_primitive(overlay):return
-	if influences.editing():
-		influences.draw(overlay)
-		return
-	if patch_tool.editing():
-		patch_tool.draw(overlay)
-		return
-	if keys.editing():
-		keys.draw(overlay)
-		return
-	weights.draw(overlay)
-	if weights.editing():
-		return
-	if pen.enabled.button_pressed:
-		pen._forward_canvas_draw_over_viewport(overlay)
-		return
-	if nodes.toggle.button_pressed:
-		nodes._forward_canvas_draw_over_viewport(overlay)
-		return
-	if picking.mode!="":return
-	if not is_instance_valid(rig.root):return
-	rig.draw_tools(overlay)
-	var n=subject if move_tool.button_pressed else chosen
-	if rig.mode.selected==rig.BIND and rig.layer.selected>=0:n=rig.targets[rig.layer.selected]
-	elif rig.mode.selected!=rig.OFF:return
-	if not is_instance_valid(n) or not n.is_inside_tree() or n is Bone2D:return
-	frame.paint(overlay,n,move_tool.button_pressed)
+	if not edit_screen.active and legacy_canvas_enabled():
+		dev_harness.LegacyCanvas.draw(self, overlay)
 
-func _forward_canvas_gui_input(e):
+func _forward_canvas_gui_input(event: InputEvent) -> bool:
 	if edit_screen.active or not legacy_canvas_enabled():
 		return false
-	if not workspace.enabled.button_pressed:return false
-	# The editor may finish loading a saved scene after our initial deferred sync.
-	if picking.canvas_scene!=EditorInterface.get_edited_scene_root():sync()
-	if group_keys.active:return group_keys.input(e)
-	# Canvas-local chords only. Leave native/global shortcuts alone,
-	# and do not route shortcuts through the grouped key transaction.
-	if menu.visible and e is InputEventKey and e.pressed and not e.echo and not e.is_command_or_control_pressed() and e.alt_pressed and not e.shift_pressed:
-		match e.keycode:
-			KEY_UP:
-				if workspace.layers.pose_lock_reason().is_empty():picking.parent_choice()
-				return true
-			KEY_N:
-				workspace.run("nodes")
-				return true
-			KEY_V:
-				workspace.run("pick")
-				return true
-			KEY_L:
-				workspace.run("lasso")
-				return true
-			KEY_R:
-				workspace.run("marquee")
-				return true
-			KEY_G:
-				workspace.run("frame")
-				return true
-			KEY_M:
-				if pen.style_row.visible and workspace.layers.pose_lock_reason().is_empty():
-					snap.magnet.button_pressed=not snap.magnet.button_pressed
-					return true
-	if workspace.key_held() and not workspace.returning:
-		if workspace.layers.canvas_input(e):return true
-		if picking.handle(e):
-			update_overlays()
-			return true
-		if e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT:return true
-		return false
-	if menu.visible and clips.pad.input(e):
-		update_overlays()
-		return true
-	if dev_harness and dev_harness.input_before(e):return true
-	if warp_tool.active:
-		var used_warp=warp_tool.input(e)
-		if used_warp:update_overlays()
-		return used_warp
-	if surface.input(e):return true
-	if joins.input(e):return true
-	if workspace.layers.canvas_input(e):return true
-	if picking.handle(e):
-		update_overlays()
-		return true
-	if influences.editing():return influences.input(e)
-	if patch_tool.editing():return patch_tool.input(e)
-	if keys.editing():return keys.input(e)
-	if weights.editing():return weights.input(e)
-	if pen.enabled.button_pressed:return pen._forward_canvas_gui_input(e)
-	if nodes.toggle.button_pressed:
-		if nodes._forward_canvas_gui_input(e):return true
-		# Node controls get first refusal; otherwise select the actual visible
-		# path (including a different path in the same Art), preserving Nodes.
-		if picking.passive(e,true):return true
-		if e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT and e.pressed:return true
-		return false
-	if dev_harness and dev_harness.has_after_input():return dev_harness.input_after(e)
-	if not move_tool.button_pressed and rig.mode.selected==rig.OFF and not workspace.native_selection:
-		if picking.passive(e):return true
-	if not is_instance_valid(rig.root):return false
-	if move_tool.button_pressed:
-		if not is_instance_valid(subject):return false
-		var handled=frame.input(self,subject,e)
-		if handled:update_overlays()
-		return handled
-	if rig.mode.selected==rig.OFF:return false
-	var used=rig.input(e)
-	update_overlays()
-	return used
+	return dev_harness.LegacyCanvas.input(self, event)

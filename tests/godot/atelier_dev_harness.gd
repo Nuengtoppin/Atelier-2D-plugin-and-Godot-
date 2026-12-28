@@ -3,6 +3,7 @@ extends RefCounted
 ## Optional project-local development harness. Do not copy into an artist's
 ## recipient project. Normal EditorPlugin never imports this as a dependency.
 const Art=preload("res://addons/atelier/runtime/art.gd")
+const LegacyCanvas = preload("legacy_canvas_fixture.gd")
 const CHECKS={
 	"--atelier-profile-check":"res://tests/godot/profile_editor.gd",
 	"--atelier-play-check":"res://tests/godot/play_shortcuts_check.gd",
