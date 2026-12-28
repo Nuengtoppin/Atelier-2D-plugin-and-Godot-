@@ -14,6 +14,9 @@ var shapes=OptionButton.new()
 var guide=OptionButton.new()
 var mode=OptionButton.new()
 var row=OptionButton.new()
+var earlier: Button
+var later: Button
+var apply_button: Button
 var blend=OptionButton.new()
 var priority=SpinBox.new()
 var strength=SpinBox.new()
@@ -49,11 +52,12 @@ func line():
 	panel.add_child(box)
 	return box
 
-func btn(box,name,cb):
+func btn(box,name,cb) -> Button:
 	var b=Button.new()
 	b.text=name
 	b.pressed.connect(cb)
 	box.add_child(b)
+	return b
 
 func pick(box,picker,width):
 	picker.fit_to_longest_item=false
@@ -73,7 +77,7 @@ func setup(plugin):
 	host=plugin
 	var a=line()
 	pick(a,shapes,155)
-	shapes.item_selected.connect(func(_i):select_shape())
+	shapes.item_selected.connect(_choose_shape)
 	edit.text=L10n.t("Точки")
 	edit.toggle_mode=true
 	a.add_child(edit)
@@ -111,8 +115,8 @@ func setup(plugin):
 	var c=line()
 	pick(c,row,158)
 	row.item_selected.connect(func(_i):select_row())
-	btn(c,"↑",func():reorder(-1))
-	btn(c,"↓",func():reorder(1))
+	earlier = btn(c, "↑", func(): reorder(-1))
+	later = btn(c, "↓", func(): reorder(1))
 	enabled.text=L10n.t("Вкл")
 	c.add_child(enabled)
 	pick(c,blend,119)
@@ -120,7 +124,7 @@ func setup(plugin):
 	blend.add_item(L10n.t("Смешать"))
 	spin(c,priority,L10n.t("Приоритет"),100,0)
 	spin(c,strength,L10n.t("Сила %"),100,100)
-	btn(c,L10n.t("Применить"),apply)
+	apply_button = btn(c, L10n.t("Применить"), apply)
 	panel.add_child(pair_bar)
 	paired.text=L10n.t("Парная зона (эксп.)")
 	paired.tooltip_text=L10n.t("Внутри свободно, снаружи источник и опора делят поправку. Поддержана одна пара на Figure, простая выпуклая опора; без Warp, soft, поверхности, стыков и целевой сетки.")
@@ -184,7 +188,11 @@ func sync(force=false):
 	var active=""
 	if is_instance_valid(next) and host.nodes.art==next and host.nodes.active>=0 and host.nodes.active<next.document.shapes.size():
 		active=next.document.shapes[host.nodes.active].svg_id
-	var sig=str([next,active])
+	var explicit: bool = host.edit_screen.active and host.picking.path_intent()
+	if explicit:
+		var selected: Array = host.picking.selected_paths()
+		active = selected[0].id if selected.size() == 1 and selected[0].art == next else ""
+	var sig = str([next, active, explicit])
 	if next:
 		for node in host.rig.root.find_children("*","Node2D",true,false):
 			if not node is Art or node.figure!=next.figure:continue
@@ -209,8 +217,27 @@ func sync(force=false):
 		list.set_item_tooltip(list.item_count-1,str(host.rig.root.get_path_to(pair[0]))+" / "+pair[1].svg_id)
 		if list==shapes and (active if active!="" else art.effects.get("slide",{}).get("source"))==pair[1].svg_id:shapes.select(shapes.item_count-1)
 	if host.edit_screen.active:guide.select(-1)
+	if explicit and (active == "" or shapes.selected < 0 or shapes.get_item_metadata(shapes.selected)[1].svg_id != active):
+		shapes.select(-1)
 	select_shape()
 	if ready():edit.button_pressed=true
+
+# Commit only an explicit user choice back to the existing selection.
+# Rebuilding the list or inspecting a member of a group is passive.
+func _choose_shape(i: int):
+	if host.edit_screen.active and host.picking.path_intent():
+		var pair = shapes.get_item_metadata(i)
+		if not host.picking.select_path_targets([{"art": pair[0], "id": pair[1].svg_id}]):
+			sync(true)
+			hint.text = L10n.pair("Проверьте доступность контура.", "Check path access.")
+			return
+	var was_empty: bool = shape == null
+	select_shape()
+	if was_empty and ready():
+		edit.button_pressed = true
+	if host.edit_screen.active:
+		host.edit_screen.refresh()
+
 
 func select_shape():
 	soft.stop()
@@ -277,11 +304,19 @@ func refresh():
 	heat.refresh(self)
 	row.clear()
 	edit.disabled=not ready()
+	guide.disabled = guide.item_count == 0
+	if guide.selected < 0:
+		guide.text = L10n.pair("Нет пути", "No guide") if guide.disabled else L10n.pair("Выберите путь", "Choose guide")
+	if shapes.selected < 0:
+		shapes.text = L10n.pair("Выберите контур", "Choose path")
 	travel_label.text=L10n.t("Ход")
 	travel.editable=false
 	pair_bar.hide()
 	if not ready():
 		hint.text=L10n.t("Выберите в дереве векторный рисунок. Для шва нужен второй рисунок в той же Figure.")
+		_rule_availability()
+		if shapes.item_count > 0 and shapes.selected < 0:
+			hint.text = L10n.pair("Укажите один контур сверху.", "Choose one path in the toolbar.")
 		trace.text=""
 		return
 	var order=FX.ids(art,shape)
@@ -310,9 +345,24 @@ func refresh():
 		if token==FX.SEAM or token=="":row.select(row.item_count-1)
 	select_row()
 
+func _rule_availability():
+	var empty: bool = row.selected < 0
+	row.disabled = empty
+	if empty:
+		row.text = L10n.pair("Нет влияний", "No influences")
+	var ordered: int = row.item_count - (1 if has_slide() else 0)
+	earlier.disabled = row.selected <= 0 or row.selected >= ordered
+	later.disabled = empty or row.selected >= ordered - 1
+	apply_button.disabled = empty
+	enabled.disabled = empty
+	priority.editable = not empty
+	strength.editable = not empty
+	blend.disabled = empty or token == FX.SEAM
+
+
 func select_row():
 	token=row.get_item_metadata(row.selected) if row.selected>=0 else ""
-	blend.disabled=token==FX.SEAM
+	_rule_availability()
 	pair_bar.visible=token==FX.SEAM and has_slide() and art.effects.slide.mode==FX.ZONE
 	if pair_bar.visible:
 		paired.set_pressed_no_signal(art.effects.slide.get("paired",false))
@@ -393,7 +443,11 @@ func link(data,node):
 	refresh()
 
 func bind_slide():
-	if not writable() or guide.selected<0:return
+	if not writable():
+		return
+	if guide.selected < 0:
+		hint.text = L10n.pair("Нужен контур на другом слое.", "Choose a path on another layer.") if guide.disabled else L10n.pair("Выберите направляющую сверху.", "Choose the guide in the toolbar.")
+		return
 	if host.edit_screen.active and art.effects.has("slide"):
 		hint.text=L10n.pair("Связь уже есть. Снимите её перед новым назначением или измените свойства.","A link already exists. Detach it first or edit its properties.")
 		return

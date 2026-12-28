@@ -215,8 +215,9 @@ static func check(h):
 	await UI.frames(tree, 4)
 	assert(thread.patch_mask == rect and not thread.patch_rule.spans.is_empty(), patch.hint.text)
 	print("PASS Window AutoPatch picks a mask and paints the overlapping stroke")
-	await tool(h, "fx")
-	await UI.click_button(tree, h.workspace.desk.part[3])
+	await preload("workspace_actions_check.gd").tool(h, "soft")
+	assert(w.mode == "fx" and h.workspace.desk.fx_mode == 3)
+	assert(not h.workspace.desk.part[3].is_visible_in_tree())
 	var soft = h.influences.soft
 	await UI.click_button(tree, soft.active)
 	assert(thread.dynamic(path) and soft.grab.button_pressed)

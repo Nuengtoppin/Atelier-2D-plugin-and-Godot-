@@ -547,7 +547,15 @@ func _side_changed(_index: int):
 		host.edit_screen.refresh()
 
 
+func _label_sides():
+	if sources.selected < 0:
+		sources.text = L10n.pair("Выберите форму", "Choose shape") if sources.item_count else L10n.pair("Нет формы", "No shape")
+	if guides.selected < 0:
+		guides.text = L10n.pair("Выберите путь", "Choose guide") if guides.item_count else L10n.pair("Нет пути", "No guide")
+
+
 func limits():
+	_label_sides()
 	pick.disabled=not valid()
 	if not valid():return
 	status.text=L10n.t("Выберите четыре точки: форма (бирюзовая), затем направляющая (золотая).")
@@ -567,6 +575,7 @@ func choose(idx):
 	travel.value=50
 	flip.button_pressed=false
 	if idx==0:
+		_label_sides()
 		pick.disabled=not valid()
 		if not valid():
 			status.text=L10n.pair("Выберите два края на холсте или укажите путь для четырёх точек.","Pick two edges on canvas or choose a guide for four-point mode.")
@@ -582,6 +591,7 @@ func choose(idx):
 			var item=p.get_item_metadata(j)
 			if (p==sources and item[1].svg_id==r.source) or (p==guides and item[0]==g and item[1].svg_id==r.shape):p.select(j)
 	if not valid():
+		_label_sides()
 		pick.disabled=true
 		status.text=L10n.t("Направляющая потеряна. Удалите стык или выберите путь.")
 		return

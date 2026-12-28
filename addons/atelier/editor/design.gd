@@ -647,6 +647,9 @@ func change_part(i):
 	tools.brush.visible=i==2
 	tools.soft.visible=i==3
 	if f.ready():f.inspect()
+	if host.edit_screen.active and f.panel.is_visible_in_tree():
+		host.edit_screen.toolbar_view.scroll.scroll_horizontal = 0
+		host.edit_screen.refresh.call_deferred()
 	schedule()
 
 func partition(f):

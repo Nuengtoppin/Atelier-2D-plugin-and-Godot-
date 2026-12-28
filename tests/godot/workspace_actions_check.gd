@@ -76,6 +76,7 @@ static func check(h):
 	var art = await draw_layer(h, history)
 	await paint_path(h, art, history)
 	await inspect_paths(h, art, history)
+	await inspect_influences(h, art, history)
 	await edit_nodes(h, art, history)
 	var first_paths := paths(art)
 	var second = await use_presets(h, art, history)
@@ -200,6 +201,44 @@ static func inspect_paths(h, art, history: UndoRedo):
 	assert(h.picking.path_primary().id == original[1][0] and w.mode == "pick")
 	assert(history.get_version() == version and not w.exit_scroll.visible)
 	print("PASS shape key rejects multiple paths, opens the selected third path, keeps explicit second track through exit without Undo")
+
+
+static func inspect_influences(h, art, history: UndoRedo):
+	var tree = h.get_tree()
+	var w = h.edit_screen
+	var f = h.influences
+	var desk = h.workspace.desk
+	var scroll = w.toolbar_view.scroll
+	var data := Events.snapshot(art)
+	var version := history.get_version()
+	click(point(h, art, 2, 1), true)
+	await UI.frames(tree, 8)
+	assert(h.picking.selected_paths().size() == 2)
+	await tool(h, "fx")
+	assert(f.shape == null and f.shapes.selected == -1 and f.edit.disabled and not f.shapes.text.is_empty())
+	assert(f.row.disabled and f.earlier.disabled and f.later.disabled and f.apply_button.disabled)
+	await option(h, f.shapes, 2, scroll)
+	assert(f.shape == art.document.shapes[2] and h.picking.path_primary().shape == f.shape)
+	assert(h.picking.selected_paths().size() == 1 and f.editing())
+	var controls := {"soft": f.soft.active, "heat": f.heat.target, "slide": f.guide, "fx": f.row}
+	for id in controls:
+		await tool(h, id)
+		assert(w.mode == "fx" and w.commands[id].is_visible_in_tree() and w.commands[id].button_pressed)
+		assert(f.shape == art.document.shapes[2] and h.nodes.active == 2 and f.editing())
+		assert(not desk.part[desk.fx_mode].is_visible_in_tree())
+		assert(f.hint.get_parent() == w.toolbar_view.footer and f.hint.is_visible_in_tree())
+		assert(not w.notice.is_visible_in_tree() and scroll.is_ancestor_of(controls[id]))
+		for key in controls:
+			assert(controls[key].is_visible_in_tree() == (key == id))
+		if id == "heat":
+			await UI.click_button(tree, f.heat.button, scroll)
+			assert(h.brush_quick.bar.is_visible_in_tree() and not f.heat.radius.is_visible_in_tree())
+			assert(h.brush_quick.radius_source == f.heat.radius)
+	await option(h, f.shapes, 1, scroll)
+	await UI.click_button(tree, w.done_button, w.exit_scroll)
+	assert(h.picking.path_primary().shape == art.document.shapes[1] and h.nodes.active == 1)
+	assert(w.mode == "pick" and Events.snapshot(art) == data and history.get_version() == version)
+	print("PASS Soft, Heat and sliding seam share one path selection and context row, no implicit effect or Undo")
 
 
 static func edit_nodes(h, art, history: UndoRedo):
@@ -370,6 +409,8 @@ static func stitch_paths(h, art, second, history: UndoRedo):
 	await UI.frames(tree, 8)
 	assert(h.picking.path_primary().shape == art.document.shapes[2])
 	await tool(h, "stitch_points")
+	assert(not j.guides.text.is_empty() and j.status.get_parent() == w.toolbar_view.footer)
+	assert(j.status.is_visible_in_tree() and not w.notice.is_visible_in_tree())
 	var popup: PopupMenu = j.guides.get_popup()
 	assert(popup.visible and j.pair(0)[1] == art.document.shapes[2])
 	await UI.menu_key(tree, KEY_ESCAPE)

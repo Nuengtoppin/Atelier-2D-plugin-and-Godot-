@@ -471,7 +471,7 @@ func _build_pen_tools(pen):
 		route(escape)
 		canvas.grab_focus())
 	strip.setup(self)
-	for id in ["warp", "weights", "joins", "patch", "surface", "keys", "clips", "motors"]:
+	for id in ["warp", "weights", "joins", "patch", "surface", "fx", "keys", "clips", "motors"]:
 		view.section(id)
 	view.fields.add_child(brush_slot)
 

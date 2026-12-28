@@ -23,7 +23,36 @@ class Placement:
 			parent.move_child(item, mini(index, parent.get_child_count() - 1))
 
 
+class HintPlacement extends Placement:
+	var flags: int
+	var filter: int
+	var hint: String
+	var was_visible: bool
+
+	func _init(label: Label, destination: Container, before: Control):
+		flags = label.size_flags_horizontal
+		filter = label.mouse_filter
+		hint = label.tooltip_text
+		was_visible = label.visible
+		super(label, destination)
+		destination.move_child(label, before.get_index())
+		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		label.mouse_filter = Control.MOUSE_FILTER_PASS
+		label.hide()
+
+	func restore():
+		if is_instance_valid(item):
+			item.size_flags_horizontal = flags
+			item.mouse_filter = filter
+			item.tooltip_text = hint
+			item.visible = was_visible
+		super()
+
+
 var screen
+var influence_rows: Array[HBoxContainer] = []
+var influence_navigation: bool
+var reset_label: String
 var row := HBoxContainer.new()
 var fields := HBoxContainer.new()
 var target := Label.new()
@@ -172,6 +201,7 @@ func enter():
 	track_minimum = host.keys.track.custom_minimum_size
 	source_minimum = host.keys.source.custom_minimum_size
 	_mount_operations(host)
+	_mount_influences(host)
 	_mount_motion(host)
 
 
@@ -183,6 +213,8 @@ func leave():
 	fill_controls.clear()
 	stroke_controls.clear()
 	screen.host.workspace.desk.topic.get_parent().visible = navigation_visible
+	screen.host.workspace.desk.part[0].get_parent().visible = influence_navigation
+	screen.host.joins.cancel_button.text = reset_label
 	screen.host.keys.track.custom_minimum_size = track_minimum
 	screen.host.keys.source.custom_minimum_size = source_minimum
 	screen.host.snap.magnet.disabled = magnet_disabled
@@ -198,6 +230,10 @@ func leave():
 	while not borrowed.is_empty():
 		var entry: Placement = borrowed.pop_back()
 		entry.restore()
+	for group in influence_rows:
+		sections.fx.remove_child(group)
+		group.queue_free()
+	influence_rows.clear()
 	for label in codes.get_children():
 		codes.remove_child(label)
 		label.queue_free()
@@ -217,12 +253,38 @@ func _mount_operations(host):
 		borrow(control, sections.warp)
 	for control in [weights.points.button, weights.cage_pose.button, weights.paint, weights.heat, weights.grid]:
 		borrow(control, sections.weights)
-	for control in [joins.edge_pick, joins.pick, joins.branch_pick, joins.sources, joins.guides]:
+	for control in [joins.edge_pick, joins.pick, joins.sources, joins.guides, joins.flip, joins.branch_pick]:
 		borrow(control, sections.joins)
+	borrowed.append(HintPlacement.new(joins.status, footer, screen.view_label))
+	reset_label = joins.cancel_button.text
+	joins.cancel_button.text = L.pair("Сбросить выбор (Esc)", "Reset picks (Esc)")
 	for control in [patch.brush, patch.modes, patch.pick_source, patch.pick_mask, patch.remove_button]:
 		borrow(control, sections.patch)
 	for control in [host.surface.brush, host.surface.pick_decal]:
 		borrow(control, sections.surface)
+
+
+func _mount_influences(host):
+	var fx = host.influences
+	var navigation = host.workspace.desk.part[0].get_parent()
+	influence_navigation = navigation.visible
+	navigation.hide()
+	for field in [fx.shapes, fx.edit]:
+		borrow(field, sections.fx)
+	# Same order as Design.partition. Controls left in the original page
+	# still own detailed numeric settings and advanced editing.
+	for controls in [
+		[fx.row, fx.earlier, fx.later, fx.enabled],
+		[fx.guide, fx.mode],
+		[fx.heat.target, fx.heat.button],
+		[fx.soft.active, fx.soft.grab, fx.soft.materials],
+	]:
+		var group := HBoxContainer.new()
+		sections.fx.add_child(group)
+		influence_rows.append(group)
+		for field in controls:
+			borrow(field, group)
+	borrowed.append(HintPlacement.new(fx.hint, footer, screen.view_label))
 
 
 func _mount_motion(host):
@@ -249,6 +311,8 @@ func sync():
 	var drawing: bool = mode in ["pick", "frame", "marquee", "lasso", "pen", "nodes", "pencil", "rectangle", "ellipse"]
 	for id in sections:
 		sections[id].visible = mode == id
+	for index in influence_rows.size():
+		influence_rows[index].visible = host.workspace.desk.fx_mode == index
 	sections.clips.visible = host.clips.is_visible_in_tree()
 	sections.keys.visible = mode == "keys" and host.keys.panel.is_visible_in_tree() and not host.workspace.key_held()
 	select.visible = mode in ["pick", "frame", "marquee", "lasso"] and screen.color_tools.active != "bucket"
@@ -287,6 +351,13 @@ func sync():
 		if screen.notice.visible:
 			label.hide()
 		label.tooltip_text = label.text
+	if not borrowed.is_empty():
+		for label in [host.joins.status, host.influences.hint]:
+			var context := "joins" if label == host.joins.status else "fx"
+			label.visible = mode == context and not screen.locked
+			if label.visible:
+				label.tooltip_text = label.text
+				screen.notice.hide()
 	_sync_target(host, mode)
 	_sync_brush(host.brush_quick)
 	fit()
