@@ -9,6 +9,7 @@ const Topology=preload("topology.gd")
 const C=preload("contour.gd")
 const P=preload("../runtime/ink_profile.gd")
 const Graph=preload("width_graph.gd")
+const Handles = preload("line_handles.gd")
 const Paint=preload("../runtime/svg_paint.gd")
 const PRESETS=&"_atelier_line_presets"
 const CAPS=["butt","square","round","taper"]
@@ -863,43 +864,13 @@ func geometry(s):
 		path=local*path
 		orientation=signf(local.determinant())
 		xf=host.viewport_for(art)
-	var screen=xf*path
-	var handles=[]
-	for pin in P.pins(s):
-		var t=P.position(s,pin)
-		if t<0:continue
-		var j=clampi(marks.bsearch(t),1,marks.size()-1)
-		var u=(t-marks[j-1])/maxf(0.00001,marks[j]-marks[j-1])
-		var center=screen[j-1].lerp(screen[j],u)
-		var normal=(path[j]-path[j-1]).normalized().orthogonal()*orientation
-		var axis=xf.basis_xform(normal)*P.legacy_width(s,t)*0.5
-		if axis.length_squared()<0.000001:axis=Vector2.UP
-		var direction=axis.normalized()
-		var left=center+direction*maxf(12*scale,axis.length()*pin.left)
-		var right=center-direction*maxf(12*scale,axis.length()*pin.right)
-		var alpha_handle=center+direction.orthogonal()*20*scale
-		handles.append({"center":center,"l":left,"r":right,"a":alpha_handle,"alpha":pin.alpha,"axis":axis,"id":pin.id})
-	return {"path":screen,"marks":marks,"handles":handles,"local_path":path,"xf":xf,"orientation":orientation}
+	return Handles.project(s, path, marks, xf, orientation, scale)
 
-func geometry_handle(s,geo,t,pin):
-	var j=clampi(geo.marks.bsearch(t),1,geo.marks.size()-1)
-	var u=clampf((t-geo.marks[j-1])/maxf(0.00001,geo.marks[j]-geo.marks[j-1]),0,1)
-	var center=geo.path[j-1].lerp(geo.path[j],u)
-	var normal=(geo.local_path[j]-geo.local_path[j-1]).normalized().orthogonal()*geo.orientation
-	var axis=geo.xf.basis_xform(normal)*P.legacy_width(s,t)*0.5
-	if axis.length_squared()<0.000001:axis=Vector2.UP
-	var direction=axis.normalized()
-	return {"center":center,"l":center+direction*maxf(12*scale,axis.length()*pin.x),"r":center-direction*maxf(12*scale,axis.length()*pin.y),"a":center+direction.orthogonal()*20*scale,"alpha":pin.z,"axis":axis,"t":t}
+func geometry_handle(s, guide: Dictionary, t: float, pin: Vector3) -> Dictionary:
+	return Handles.sample(s, guide, t, pin, scale)
 
-func closest_part(handle,point,radius):
-	var part=""
-	var best=radius
-	for key in ["l","r","center","a"]:
-		var d=point.distance_to(handle[key])
-		if d<best:
-			part=key
-			best=d
-	return part
+func closest_part(handle: Dictionary, point: Vector2, radius: float) -> String:
+	return Handles.nearest(handle, point, radius)
 
 # The ghost is anchored in material space, not in stale screen coordinates.
 # A narrow stroke always has a visual grab target outside its actual edge.
@@ -914,37 +885,11 @@ func ghost_at(s,geo,point):
 		if closest_part(handle,point,8.5*scale)!="":return {}
 	return geometry_handle(s,geo,hit.t,P.sample(P.prepare(s),hit.t))
 
-func end_handles(s,geo):
-	if s.closed:return []
-	var lengths=P.lengths(s)
-	var total=lengths[-1]
-	var result=[]
-	for side in ["start","end"]:
-		var style=s.line_style.get(side,{})
-		if style.get("cap","butt")!="taper" and not style.get("alpha",false):continue
-		var distance=clampf(style.get("length",12.0),0.01,total)
-		var t=P.at_arc(lengths,distance if side=="start" else total-distance)
-		var h=geometry_handle(s,geo,t,Vector3.ONE)
-		var tip_t=0.0 if side=="start" else float(s.curve.point_count-1)
-		var tip_handle=geometry_handle(s,geo,tip_t,Vector3.ONE)
-		var tip=float(style.get("tip",0.0 if style.get("cap","butt")=="taper" else 1.0))
-		result.append({"side":side,"center":h.center,"tip":tip_handle.center,"width_handle":tip_handle.center+tip_handle.axis.normalized()*maxf(12*scale,absf(tip)*tip_handle.axis.length()),"axis":tip_handle.axis})
-	return result
+func end_handles(s, guide: Dictionary) -> Array:
+	return Handles.ends(s, guide, scale)
 
-func corner_handle(s,geo):
-	if corner_focus<0 or corner_focus>=s.curve.point_count:return {}
-	if not s.closed and corner_focus in [0,s.curve.point_count-1]:return {}
-	var center=geometry_handle(s,geo,float(corner_focus),Vector3.ONE).center
-	var a=geometry_handle(s,geo,float(corner_focus)-0.02 if corner_focus>0 else float(s.curve.point_count)-0.02,Vector3.ONE).center
-	var b=geometry_handle(s,geo,float(corner_focus)+0.02,Vector3.ONE).center
-	var dir=((a-center).normalized()+(b-center).normalized()).normalized()
-	if dir.is_zero_approx():dir=(b-a).normalized().orthogonal()
-	if dir.is_zero_approx():dir=Vector2.UP
-	var xf=geo.xf
-	var local=xf.affine_inverse().basis_xform(dir) if absf(xf.determinant())>0.000001 else dir
-	var unit=1.0/maxf(0.0001,local.length())
-	var radius=float(s.line_style.get("corners",{}).get(s.point_ids[corner_focus],{}).get("radius",0.0))
-	return {"center":center,"pos":center+dir*maxf(24*scale,radius*unit),"dir":dir,"unit":unit}
+func corner_handle(s, guide: Dictionary) -> Dictionary:
+	return Handles.corner(s, guide, corner_focus, scale)
 
 func draw_alpha(canvas,h):
 	canvas.draw_line(h.center,h.a,Graph.Alpha,1.1*scale,true)
@@ -989,19 +934,8 @@ func draw(canvas):
 			canvas.draw_circle(pair[0],(6 if active else 5)*scale,dark,true,-1,true)
 			canvas.draw_circle(pair[0],(4.5 if active else 3.2)*scale,pair[1],true,-1,true)
 
-func pick(geo,position):
-	var best=INF
-	var found={}
-	for j in range(1,geo.path.size()):
-		var p=geo.path[j-1]
-		var q=geo.path[j]
-		var at=Geometry2D.get_closest_point_to_segment(position,p,q)
-		var d=position.distance_to(at)
-		if d<best:
-			best=d
-			var f=p.distance_to(at)/maxf(0.00001,p.distance_to(q))
-			found={"t":lerpf(geo.marks[j-1],geo.marks[j],f),"distance":d}
-	return found
+func pick(guide: Dictionary, position: Vector2) -> Dictionary:
+	return Handles.pick(guide, position)
 
 func context_node(s,geo,pos):
 	var best=12.0*scale
