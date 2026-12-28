@@ -838,9 +838,20 @@ func open_tool(action,extra={},epoch=-1):
 		return
 	var route="fx" if action=="soft" else ("group_keys" if action=="parameter" else action)
 	if not host.workspace.layers.guard(route):return
+	var existing_warp := false
+	if host.edit_screen.active and route == "warp" and art.warp:
+		var drawings: Array = host.warp_tool.drawings()
+		existing_warp = not drawings.is_empty() and drawings.all(func(a): return a.warp == art.warp)
+	# Focusing the inspected Art would turn a contour selection into a layer.
+	# Ask the workspace before that happens, including for the Mesh shortcut.
+	var scope: String = host.workspace.path_scope_reason("weights" if route == "mesh" else route, existing_warp)
+	if not scope.is_empty():
+		notice.text = scope
+		notice.show()
+		return
 	effects.overlay.button_pressed=true
-	if host.edit_screen.active and route=="warp" and art.warp and host.warp_tool.drawings().all(func(a):return a.warp==art.warp):
-		host.workspace.run("warp")
+	if existing_warp:
+		host.workspace.run("warp", true)
 		return
 	# Explicit card click can focus a member of an inspected group. Merely
 	# selecting from the scope list above never changes the scene selection.

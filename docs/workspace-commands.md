@@ -1,6 +1,6 @@
 # Edit command map
 
-The starting point for the workspace change is `5d6aa64`. The table records the entry points found there, including tools that used to require a specific tab. File names refer to [addons/atelier/editor](../addons/atelier/editor/). The scene format, runtime class names and serialized IDs do not depend on these captions.
+The starting point for the workspace change is `5d6aa64`. The table records the entry points found there, including tools that used to require a specific tab. File names refer to the [Edit screen](../addons/atelier/editor/edit_screen.gd) and its sibling scripts. The scene format, runtime class names and serialized IDs do not depend on these captions.
 
 | Operation | Original entry and requirement | Owner and effect |
 | --- | --- | --- |

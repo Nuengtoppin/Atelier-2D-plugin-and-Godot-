@@ -208,9 +208,16 @@ func _build_view_tools(top: HBoxContainer):
 		mode_button(persistent_tools,spec[0],spec[1],true)
 	for t in [L10n.t("Рисунок"),L10n.t("Кривая"),L10n.t("Заливка"),L10n.t("Штрих"),L10n.t("Папка")]:targets.add_item(t)
 	targets.fit_to_longest_item=false
+	targets.allow_reselect = true
 	targets.custom_minimum_size.x=96
 	targets.item_selected.connect(func(i):
-		if updating or locked:return
+		if updating or locked or gesture_active():
+			targets.select(host.picking.target_kind)
+			return
+		# Explicitly returning to layer depth is different from switching
+		# tools or inspecting a different view. Keep the same owner roots.
+		if i == 0:
+			host.picking.clear_path_targets()
 		host.picking.target_kind=i
 		if mode=="nodes":choose("pick")
 		refresh())
@@ -986,7 +993,10 @@ func toggle_hand():
 	canvas.grab_focus()
 
 func unavailable(id):
-	if not commands.has(id) or not commands[id].disabled:return ""
+	if not commands.has(id):return ""
+	var scope: String = host.workspace.path_scope_reason(id)
+	if not scope.is_empty():return scope
+	if not commands[id].disabled:return ""
 	if host.rig.has_preview():return L10n.pair("Примените или сбросьте FK","Apply or reset FK")
 	if locked:return notice.text
 	if SceneLink.selected(current_scene):return L10n.pair("Откройте оригинал связанного экземпляра","Open the linked original")
@@ -997,6 +1007,8 @@ func unavailable(id):
 		if gesture_active():return L10n.pair("Завершите текущий жест","Finish the current gesture")
 		return host.workspace.layers.erase_reason()
 	if id=="pencil" and host.chosen is Art and host.chosen.symbol:return L10n.pair("Выберите независимый рисунок","Select an independent drawing")
+	if id == "frame" and host.picking.path_intent():
+		return L10n.pair("Выберите слой целиком для трансформации", "Select the whole layer to transform it")
 	if id=="frame":return L10n.pair("Выделите доступный рисунок или папку","Select unlocked artwork or a folder")
 	return L10n.pair("Выберите редактируемый векторный рисунок","Select editable vector artwork")
 
@@ -1251,6 +1263,14 @@ func _cancel_deformation(reset_pose: bool):
 
 func choose(id):
 	if not active or not is_instance_valid(current_scene) or not supports(id):return
+	# A rejected whole-layer command must leave the current draft and all
+	# selected contours intact, even when called by a shortcut or a card.
+	var scope: String = host.workspace.path_scope_reason(id)
+	if not scope.is_empty():
+		host.workspace.layers.status.text = scope
+		notice.text = scope
+		notice.tooltip_text = scope
+		return
 	if hand_tool.button_pressed:
 		hand_tool.set_pressed_no_signal(false)
 		toggle_hand()
@@ -1401,6 +1421,9 @@ func _sync_modes(state: ToolAvailability):
 	bones_button.set_pressed_no_signal(bones_visible)
 	modes.warp.disabled = locked or preview or host.warp_tool.drawings().is_empty()
 	modes.weights.disabled = locked or preview or (not chosen is Layer and host.weights.selection_owner() == null)
+	for id in ["warp", "weights", "bind"]:
+		if not host.workspace.path_scope_reason(id).is_empty():
+			modes[id].disabled = true
 	for id in FX_MODES:
 		var subject = host.influences.target_art() if id == "fx" else chosen
 		var protected_art = state.protected_layer if subject == chosen else layers.protected(subject)

@@ -137,6 +137,8 @@ static func check(h):
 	var rect = h.chosen
 	assert(rect != art and rect.document.shapes[0].closed and art.driver == tip)
 	var source = Events.snapshot(rect)
+	# A new independent drawing is selected as a layer, ready for Mesh.
+	assert(not h.picking.path_intent() and h.picking.roots == [rect])
 	await tool(h, "weights")
 	var weights = h.weights
 	assert(weights.target == rect and weights.panel.is_visible_in_tree())
