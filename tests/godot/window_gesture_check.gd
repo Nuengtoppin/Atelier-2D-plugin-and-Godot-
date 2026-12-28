@@ -123,6 +123,15 @@ static func check_first_shapes(host, history: UndoRedo):
 		await Buttons.frames(tree, 5)
 		assert(root.get_child_count() == 0)
 	print("PASS first rectangle and ellipse each share a single native history entry with their Figure")
+	# Check the actual editor dirty marker as well as UndoRedo's action index.
+	var path: String = root.scene_file_path
+	assert(path != "" and not path in EditorInterface.get_unsaved_scenes())
+	await Buttons.click_button(tree, screen.redo_button, screen.category_scroll)
+	assert(root.get_child_count() == 1 and path in EditorInterface.get_unsaved_scenes())
+	await Buttons.click_button(tree, screen.undo_button, screen.category_scroll)
+	assert(root.get_child_count() == 0 and not path in EditorInterface.get_unsaved_scenes())
+	assert(history.has_redo())
+	print("PASS toolbar Redo and Undo use native Scene history and restore the clean save marker")
 
 static func check_selection(host, history: UndoRedo):
 	var tree = host.get_tree()

@@ -27,7 +27,7 @@ var sharpen:Button
 var fill_button:Button
 var undo_button:Button
 var redo_button:Button
-var history_hint:Label
+var scene_history = preload("workspace_history.gd").new()
 var current_scene:Node
 var updating=false
 var locked=false
@@ -364,15 +364,11 @@ func _build_categories(header: HBoxContainer, tabs: HBoxContainer, exits: HBoxCo
 	exit_scroll.hide()
 
 func _build_history(row: HBoxContainer):
-	undo_button=button(row,L10n.pair("↶ Отменить", "↶ Undo"),history.bind(false))
-	redo_button=button(row,L10n.pair("↷ Повторить", "↷ Redo"),history.bind(true))
-	add_icon(undo_button,"Undo",true)
-	add_icon(redo_button,"Redo",true)
-	history_hint=Label.new()
-	history_hint.text="Ctrl+Z / Ctrl+Shift+Z"
-	history_hint.tooltip_text=L10n.pair("История Godot: отменить / повторить через клавиатуру или меню Сцена.", "Godot history: undo / redo via keyboard or Scene menu.")
-	history_hint.mouse_filter=Control.MOUSE_FILTER_PASS
-	row.add_child(history_hint)
+	undo_button = button(row, L10n.pair("Отменить", "Undo"), scene_history.press.bind(self, false))
+	redo_button = button(row, L10n.pair("Повторить", "Redo"), scene_history.press.bind(self, true))
+	add_icon(undo_button, "Undo", true)
+	add_icon(redo_button, "Redo", true)
+	scene_history.connect_buttons(self)
 
 func _build_palette(exits: HBoxContainer):
 	# One vertical mode palette beside the actual canvas. Reserved scrollbar
@@ -677,17 +673,13 @@ func _build_status_bar():
 				child.minimum_size_changed.connect(schedule_layout)
 
 func fit_header():
-	if not is_instance_valid(history_hint) or not is_instance_valid(end_motion_button):return
+	if not is_instance_valid(undo_button) or not is_instance_valid(end_motion_button):return
 	# Size to the currently visible exits, not the longest possible combination.
 	var scale=EditorInterface.get_editor_scale()
 	var width=category_scroll.get_parent().size.x/scale
 	var compact=width<900
 	for tab in category_buttons.values():
 		tab.icon=tab.get_meta("wide_icon") if width>=700 else null
-	if undo_button.icon==null:
-		undo_button.accessibility_name=L10n.pair("Отменить черновик","Undo draft")
-		undo_button.text="↶" if compact else L10n.pair("↶ Отменить","↶ Undo")
-	history_hint.visible=not compact
 	end_motion_button.text=L10n.pair("Выйти","Exit") if compact else L10n.pair("Выйти из просмотра","Exit preview")
 	exit_scroll.custom_minimum_size.x=minf(exit_scroll.get_child(0).get_combined_minimum_size().x,width*scale*0.45)
 
@@ -1361,7 +1353,7 @@ func refresh():
 	_sync_modes(state)
 	_sync_commands(state)
 	_sync_node_controls(host.nodes, state)
-	_sync_history()
+	sync_history()
 	refresh_rig(host.rig, state.rigged, state)
 	_sync_pose_controls(host.nodes)
 	_sync_paint_controls(host.pen, state)
@@ -1512,17 +1504,10 @@ func _sync_node_controls(node, state: ToolAvailability):
 	next_colors.visible = mode in ["pick", "marquee", "lasso", "frame", "nodes", "pen", "pencil", "rectangle", "ellipse"]
 	next_colors.sync(locked or state.preview)
 
-func _sync_history():
-	# Native editor menu/shortcut owns committed history. These controls
-	# only cancel temporary gestures: never call the underlying history.
-	var draft_history=transient_history()
-	undo_button.disabled=not draft_history
-	undo_button.visible=draft_history
-	redo_button.disabled=true
-	redo_button.hide()
-	fit_header()
-	undo_button.tooltip_text=L10n.pair("Отмена Godot: Ctrl+Z (или меню Сцена). Кнопка отменяет только черновик.", "Godot Undo: Ctrl+Z (or Scene menu). This button only cancels a draft.")
-	redo_button.tooltip_text=L10n.pair("Повтор Godot: Ctrl+Shift+Z или Ctrl+Y", "Godot Redo: Ctrl+Shift+Z or Ctrl+Y")
+func sync_history():
+	if active and is_instance_valid(undo_button):
+		scene_history.update(self)
+		fit_header()
 
 func _sync_pose_controls(node):
 	pen_tools.visible=mode=="pen"
