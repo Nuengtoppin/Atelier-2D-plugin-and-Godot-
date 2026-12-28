@@ -252,6 +252,29 @@ static func check(host):
 	assert(history.get_version() == version)
 	print("PASS tool change and window focus loss release capture and restore exact geometry")
 
+	# Another tool may replace only a tangent. Stable IDs and the same point
+	# count are not proof that the old gesture still owns the document.
+	var source: Dictionary = art.document
+	for with_motion in [false, true]:
+		at = drag_with_zoom(host)
+		var incoming := source.duplicate()
+		incoming.shapes = source.shapes.duplicate()
+		incoming.shapes[0] = source.shapes[0].duplicate()
+		var replacement: Curve2D = source.shapes[0].curve.duplicate()
+		replacement.set_point_in(2, replacement.get_point_in(2) + Vector2(9, -17))
+		incoming.shapes[0].curve = replacement
+		art.document = incoming
+		var expected := snapshot(art)
+		assert(expected != original)
+		if with_motion:
+			motion(at, at + Vector2(14, -3))
+		button(at + Vector2(17, 5), false)
+		assert(not canvas.held and host.nodes.drag == null)
+		assert(is_same(art.document, incoming) and snapshot(art) == expected)
+		assert(history.get_version() == version and history.has_redo())
+		art.document = source
+	print("PASS replacing a curve during a drag preserves the incoming handles and history")
+
 	var modified := InputEventKey.new()
 	modified.keycode = KEY_SPACE
 	modified.ctrl_pressed = true

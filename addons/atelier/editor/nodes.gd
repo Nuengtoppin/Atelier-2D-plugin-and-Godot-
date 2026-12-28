@@ -297,13 +297,18 @@ func on_history():
 	host.pen.style_sync()
 	host.workspace.draw_quick.refresh()
 
+func _stale_drag() -> bool:
+	return drag is Gesture and (not is_instance_valid(art) or not drag.owns(art.document))
+
 func sync_document():
 	# History changes can add/remove/reorder contours without a canvas input.
 	# Rebuild immediately and resolve the selected contour and anchor by ID.
-	if indices()!=snapshot:
+	if indices() != snapshot:
 		cancel_drag()
 		links.cancel()
 		refresh_shapes()
+	elif _stale_drag():
+		cancel_drag()
 
 func usable() -> bool:
 	if host.group_keys.active:return false
@@ -785,6 +790,9 @@ func _forward_canvas_gui_input(event: InputEvent) -> bool:
 	if links.input(event):return true
 	if join_input(event):return true
 	if not usable():
+		if drag is Gesture:
+			cancel_drag()
+			return true
 		return false
 	if drag:
 		if event is InputEventKey and event.pressed and event.keycode==KEY_ESCAPE:
@@ -928,7 +936,7 @@ func cancel_drag():
 		update_overlays()
 
 func commit_drag():
-	if drag==area_gesture:
+	if drag == area_gesture or _stale_drag():
 		cancel_drag()
 		return
 	if drag==pose:
