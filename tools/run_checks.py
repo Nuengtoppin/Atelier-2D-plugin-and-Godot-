@@ -89,15 +89,24 @@ def run_suites(opt, work, out, env):
     group=1
     manifest=list(jobs(work))
     if opt.gpu:
-        manifest.append(('LineGPU',['--script','res://tests/godot/line_style_gpu.gd','--quit-after','900'],7,0,False))
-        manifest.append(('ButlerClipGPU',['--script','res://tests/godot/butler_clip_gpu.gd','--quit-after','900'],4,0,False))
+        for name, script, minimum in [
+            ('LineGPU', 'line_style_gpu', 7),
+            ('ButlerClipGPU', 'butler_clip_gpu', 4),
+            ('QualityGPU', 'render_quality_gpu_check', 30),
+            ('GradientGPU', 'svg_gradient_gpu_check', 11),
+            ('AffineGPU', 'affine_stroke_gpu_check', 128),
+            ('LayerOpacityGPU', 'layer_opacity_gpu_check', 3),
+            ('LayerOrderGPU', 'layer_draw_order_gpu_check', 1),
+        ]:
+            manifest.append((name, ['--script', f'res://tests/godot/{script}.gd', '--quit-after', '900'],
+                             minimum, 0, False))
     # These probes consume files saved by a preceding editor session.
     # Preserve the manifest order even when requesting only the last stage.
     selected={name for name,*_ in manifest if re.search(opt.filter,name)}
     if opt.play_willow:selected.update(['LiveInk','LiveReopen'])
     if not selected:
         raise ValueError(f"No suite matches {opt.filter!r}")
-    for child,parent in [('WarpLinksB2','RevisionEffectsRig'),('BezierWarpRuntime','BezierWarp'),
+    for child,parent in [('LayerOrderGPU','DrawOrderGroup'),('WarpLinksB2','RevisionEffectsRig'),('BezierWarpRuntime','BezierWarp'),
                          ('TemperatureB2Runtime','TemperatureB2'),('MeshRuntime','Mesh'),('MeshAnchorRuntime','MeshAnchor'),
                          ('Q09Actors','Q09Reopen'),('Q09Reopen','Q09Wave'),
                          ('Q02Reopen','Q02'),('Q02Runtime','Q02'),('Q05Reopen','Q05'),('Q05Runtime','Q05'),

@@ -996,84 +996,121 @@ func styled_shape(s):
 func line_material(s):
 	return LineMotion.effective(self,s) if parameters else s
 
-func render_to(sink,record_overlay=false):
-	clip_warning=""
+func render_to(sink, record_overlay = false):
+	clip_warning = ""
+	branch_warning = ""
 	if record_overlay:
-		overlay_paths=[]
-		overlay_failed_fills={}
-		overlay_ready=false
+		overlay_paths = []
+		overlay_failed_fills = {}
+		overlay_ready = false
 	refresh_values()
-	var shapes=document.get("shapes",[])
-	if pen_preview and Engine.is_editor_hint():
-		shapes=shapes.duplicate()
-		var index=shapes.find_custom(func(s):return s.svg_id==pen_preview.svg_id)
-		if index<0:shapes.append(pen_preview)
-		else:shapes[index]=pen_preview
-	branch_warning=""
-	var merged=Branch.plan(self,shapes) if not live_branches().is_empty() else {}
-	for shape_index in shapes.size():
-		if merged.has(shape_index):
-			Branch.emit(self,merged[shape_index],sink,record_overlay)
-			continue
-		var shape:Shape=shapes[shape_index]
-		var material=shape
-		shape=material if material==pen_preview and material.get_meta(&"_line_width_draft",false) else styled_shape(material)
-		if not shape.ink_visible:continue
-		if shape.compound_owner!="" and shape.compound_owner!=shape.svg_id:continue
-		if preview_layer != "" and (shape.layers.is_empty() or shape.layers[0] != preview_layer):
-			continue
-		if not shape.png.is_empty():
-			if not textures.has(shape.svg_id):
-				var image := Image.new()
-				if image.load_png_from_buffer(shape.png) != OK:
-					continue
-				textures[shape.svg_id] = ImageTexture.create_from_image(image)
-			sink.draw_set_transform_matrix(shape.matrix)
-			sink.draw_texture(textures[shape.svg_id], Vector2.ZERO)
-			continue
-		var varied=not shape.line_style.is_empty() or (not shape.closed and not shape.width_profile.is_empty())
-		var plan=Patch.prepare(self,shape) if not patch_rule.is_empty() or not patch_preview.is_empty() else []
-		var widths=[] if varied or plan else null
-		var points:PackedVector2Array=rendered_contour(material,widths,sink.screen_transform(shape.matrix)) if sink.has_method("screen_transform") else contour(material,widths)
-		if points.size()<2:continue
-		if not shape.line_style.get("corners",{}).is_empty():
-			points=VariableStroke.fillet(shape,points,widths)
-		sink.draw_set_transform_matrix(shape.matrix)
-		if shape.compound_owner!="" or not shape.compound_curves.is_empty():
-			draw_compound(sink,shape,points,subpaths(shape),shape_index,record_overlay)
-		elif shape.fill.a > 0 and points.size() >= 3:
-			var polygon := points.duplicate()
-			if polygon[0] == polygon[-1]:
-				polygon.resize(polygon.size() - 1)
-			if polygon.size() >= 3 and not Geometry2D.triangulate_polygon(polygon).is_empty():
-				var cut=clip_patches(polygon,plan)
-				var clipped=cut.clipped
-				if not cut.error.is_empty():clip_warning=L10n.pair("Отверстие или некорректное отсечение. Пропущена только эта маска.","Hole or invalid clip. Only this mask was skipped.")
-				if clipped:
-					for piece in cut.pieces:
-						if shape.fill_gradient or relief.is_empty() or not surface_field().shade(self,shape,piece,sink):emit_fill(sink,shape,piece,paint_bounds(polygon) if shape.fill_gradient else Rect2())
-						if record_overlay:overlay_paths.append([shape.matrix,piece,true,0.0,shape_index])
-				if not clipped:
-					if shape.fill_gradient or relief.is_empty() or not surface_field().shade(self,shape,polygon,sink):emit_fill(sink,shape,polygon,paint_bounds(polygon) if shape.fill_gradient else Rect2())
-					if record_overlay:overlay_paths.append([shape.matrix,polygon.duplicate(),true,0.0,shape_index])
-				# Opaque uninked fills only. Never restore a masked ink segment.
-				if not sink.has_method("screen_transform") and not clipped and has_warp() and warp.grid.get("smooth",false) and shape.fill.a==1.0 and (shape.stroke.a==0 or shape.width<=0):
-					polygon.append(polygon[0])
-					sink.draw_polyline(polygon,shape.fill,0.25,true)
-			elif shape.has_meta("svg_fill_rule"):
-				draw_compound(sink,shape,points,[],shape_index,record_overlay)
-			elif record_overlay:
-				overlay_failed_fills[shape_index]=polygon
-		# Ink remains independent of fill triangulation.
-		if shape.stroke.a > 0 and shape.width > 0:
-			if shape.closed and points[0] != points[-1]:
-				points.append(points[0])
-			if plan:
-				var result=cut_patches(shape,points,widths,plan)
-				if result.removed>0:
-					for run_index in result.runs.size():
-						emit_stroke(sink,shape,result.runs[run_index],result.run_marks[run_index],shape_index,record_overlay,result.styles[run_index])
-					continue
-			emit_stroke(sink,shape,points,widths,shape_index,record_overlay)
+	var shapes := _visible_shapes()
+	var merged = Branch.plan(self, shapes) if not live_branches().is_empty() else {}
+	for index in shapes.size():
+		if merged.has(index):
+			Branch.emit(self, merged[index], sink, record_overlay)
+		else:
+			_render_shape(sink, shapes[index], index, record_overlay)
 	sink.draw_set_transform_matrix(Transform2D.IDENTITY)
-	if record_overlay:overlay_ready=true
+	if record_overlay:
+		overlay_ready = true
+
+func _visible_shapes() -> Array:
+	var shapes: Array = document.get("shapes", [])
+	if not pen_preview or not Engine.is_editor_hint():
+		return shapes
+	shapes = shapes.duplicate()
+	var index := shapes.find_custom(func(s): return s.svg_id == pen_preview.svg_id)
+	if index < 0:
+		shapes.append(pen_preview)
+	else:
+		shapes[index] = pen_preview
+	return shapes
+
+func _render_shape(sink, material: Shape, index: int, record_overlay: bool):
+	# A transient width draft is already styled. Deform the source curve and
+	# use the same material marks for the visible stroke and the hit overlay.
+	var draft := material == pen_preview and bool(material.get_meta(&"_line_width_draft", false))
+	var shape: Shape = material if draft else styled_shape(material)
+	if not shape.ink_visible or (shape.compound_owner != "" and shape.compound_owner != shape.svg_id):
+		return
+	if preview_layer != "" and (shape.layers.is_empty() or shape.layers[0] != preview_layer):
+		return
+	if not shape.png.is_empty():
+		_draw_image(sink, shape)
+		return
+
+	var varied := not shape.line_style.is_empty() or (not shape.closed and not shape.width_profile.is_empty())
+	var plan: Array = Patch.prepare(self, shape) if not patch_rule.is_empty() or not patch_preview.is_empty() else []
+	var marks = [] if varied or plan else null
+	var points: PackedVector2Array
+	if sink.has_method("screen_transform"):
+		points = rendered_contour(material, marks, sink.screen_transform(shape.matrix))
+	else:
+		points = contour(material, marks)
+	if points.size() < 2:
+		return
+	if not shape.line_style.get("corners", {}).is_empty():
+		points = VariableStroke.fillet(shape, points, marks)
+	sink.draw_set_transform_matrix(shape.matrix)
+	if shape.compound_owner != "" or not shape.compound_curves.is_empty():
+		draw_compound(sink, shape, points, subpaths(shape), index, record_overlay)
+	elif shape.fill.a > 0 and points.size() >= 3:
+		_draw_fill(sink, shape, points, plan, index, record_overlay)
+	# Rejected fills still have fully editable outlines.
+	if shape.stroke.a > 0 and shape.width > 0:
+		_draw_outline(sink, shape, points, marks, plan, index, record_overlay)
+
+func _draw_image(sink, shape: Shape):
+	if not textures.has(shape.svg_id):
+		var image := Image.new()
+		if image.load_png_from_buffer(shape.png) != OK:
+			return
+		textures[shape.svg_id] = ImageTexture.create_from_image(image)
+	sink.draw_set_transform_matrix(shape.matrix)
+	sink.draw_texture(textures[shape.svg_id], Vector2.ZERO)
+
+func _draw_fill(sink, shape: Shape, points: PackedVector2Array, plan: Array, index: int, record_overlay: bool):
+	var polygon := points.duplicate()
+	if polygon[0] == polygon[-1]:
+		polygon.resize(polygon.size() - 1)
+	var triangles := Geometry2D.triangulate_polygon(polygon) if polygon.size() >= 3 else PackedInt32Array()
+	if triangles.is_empty():
+		if shape.has_meta("svg_fill_rule"):
+			draw_compound(sink, shape, points, [], index, record_overlay)
+		elif record_overlay:
+			overlay_failed_fills[index] = polygon
+		return
+
+	var cut = clip_patches(polygon, plan)
+	if not cut.error.is_empty():
+		clip_warning = L10n.pair("Отверстие или некорректное отсечение. Пропущена только эта маска.", "Hole or invalid clip. Only this mask was skipped.")
+	var bounds := paint_bounds(polygon) if shape.fill_gradient else Rect2()
+	# Without a cut, the only piece is the original polygon. A successful
+	# mask changes topology, so each piece needs its own triangulation.
+	for piece in cut.pieces:
+		var shaded = not shape.fill_gradient and not relief.is_empty() and surface_field().shade(self, shape, piece, sink)
+		if not shaded:
+			if not cut.clipped and sink is ScreenRenderer:
+				sink.paint_indexed_fill(polygon, triangles, shape.fill, shape.fill_gradient, bounds)
+			else:
+				emit_fill(sink, shape, piece, bounds)
+		if record_overlay:
+			overlay_paths.append([shape.matrix, piece, true, 0.0, index])
+
+	# Legacy non-screen sinks retain the thin edge on opaque, uninked fills.
+	if sink.has_method("screen_transform") or cut.clipped or not has_warp() or not warp.grid.get("smooth", false):
+		return
+	if shape.fill.a == 1.0 and (shape.stroke.a == 0 or shape.width <= 0):
+		sink.draw_polyline(polygon + PackedVector2Array([polygon[0]]), shape.fill, 0.25, true)
+
+func _draw_outline(sink, shape: Shape, points: PackedVector2Array, marks, plan: Array, index: int, record_overlay: bool):
+	if shape.closed and points[0] != points[-1]:
+		points.append(points[0])
+	if plan:
+		var result = cut_patches(shape, points, marks, plan)
+		if result.removed > 0:
+			for run in result.runs.size():
+				emit_stroke(sink, shape, result.runs[run], result.run_marks[run], index, record_overlay, result.styles[run])
+			return
+	emit_stroke(sink, shape, points, marks, index, record_overlay)

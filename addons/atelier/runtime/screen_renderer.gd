@@ -178,18 +178,30 @@ func paint_mesh(ink:Dictionary,color:Color,paint:Resource,bounds:Rect2):
 	var field=paint.coordinates(ink.points,bounds)
 	RenderingServer.canvas_item_add_triangle_array(item.get_canvas_item(),ink.indices,ink.points,colors,field.uv,PackedInt32Array(),PackedFloat32Array(),field.texture.get_rid())
 
-func paint_polygon(points:PackedVector2Array,color:Color,paint:Resource,bounds:Rect2):
-	var ink={"points":points,"indices":Geometry2D.triangulate_polygon(points)}
-	if ink.indices.is_empty():return
-	paint_mesh(ink,color,paint,bounds)
-	if aa and can_screen() and color.a>0 and paint.stops:
-		var xf=to_screen*active
-		if absf(xf.determinant())<0.00000001:return
-		var ring=fringe_mesh(xf*points,color*tint)
-		if ring.is_empty():return
-		var local=xf.affine_inverse()*ring.points
-		var field=paint.coordinates(local,bounds)
-		RenderingServer.canvas_item_add_triangle_array(item.get_canvas_item(),ring.indices,local,ring.colors,field.uv,PackedInt32Array(),PackedFloat32Array(),field.texture.get_rid())
+func paint_polygon(points: PackedVector2Array, color: Color, paint: Resource, bounds: Rect2):
+	var indices := Geometry2D.triangulate_polygon(points)
+	if not indices.is_empty():
+		paint_indexed_fill(points, indices, color, paint, bounds)
+
+# Reuse the triangles that Art already validated. Positions, gradient UVs,
+# tint and one-pixel exterior coverage still follow the live transform.
+func paint_indexed_fill(points: PackedVector2Array, indices: PackedInt32Array, color: Color, paint: Resource, bounds: Rect2):
+	paint_mesh({"points": points, "indices": indices}, color, paint, bounds)
+	if not aa or not can_screen():
+		return
+	var xf := to_screen * active
+	if not paint:
+		if color.a * tint.a > 0.0:
+			emit_fringe(xf * points, color * tint)
+		return
+	if color.a <= 0.0 or not paint.stops or absf(xf.determinant()) < 0.00000001:
+		return
+	var ring := fringe_mesh(xf * points, color * tint)
+	if ring.is_empty():
+		return
+	var local: PackedVector2Array = xf.affine_inverse() * ring.points
+	var field = paint.coordinates(local, bounds)
+	RenderingServer.canvas_item_add_triangle_array(item.get_canvas_item(),ring.indices,local,ring.colors,field.uv,PackedInt32Array(),PackedFloat32Array(),field.texture.get_rid())
 
 func paint_line(path:PackedVector2Array,color:Color,width:float,paint:Resource,bounds:Rect2):
 	var sides=affine_stroke_sides(path,width)
