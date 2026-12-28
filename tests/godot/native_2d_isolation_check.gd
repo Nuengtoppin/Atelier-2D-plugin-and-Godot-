@@ -27,6 +27,47 @@ static func native_clean(h):
 	h._forward_canvas_draw_over_viewport(null)
 	h._forward_canvas_force_draw_over_viewport(null)
 
+# Godot can handle pan/zoom before forwarding a canvas event to plugins.
+# Exercise its own viewport with no selection on the first entry to Edit.
+static func enter_from_native(host):
+	var tree: SceneTree = host.get_tree()
+	var screen = host.edit_screen
+	var viewport := EditorInterface.get_editor_viewport_2d()
+	var panel := viewport.get_parent() as Control
+	assert(panel and panel.is_visible_in_tree())
+	var center := panel.get_global_rect().get_center()
+	var selected := EditorInterface.get_selection().get_selected_nodes()
+	var before := viewport.global_canvas_transform
+	var events = preload("window_gesture_check.gd")
+	var accumulated := Input.use_accumulated_input
+	Input.use_accumulated_input = false
+	events.motion(center - Vector2.ONE, center, 0)
+	await UI.frames(tree, 4)
+	for down in [true, false]:
+		events.button(center, down, MOUSE_BUTTON_WHEEL_UP)
+	await UI.frames(tree, 12)
+	var zoomed := viewport.global_canvas_transform
+	var offset := Vector2(63, -32)
+	events.button(center, true, MOUSE_BUTTON_MIDDLE, MOUSE_BUTTON_MASK_MIDDLE)
+	await UI.frames(tree, 2)
+	events.motion(center, center + offset, MOUSE_BUTTON_MASK_MIDDLE)
+	events.button(center + offset, false, MOUSE_BUTTON_MIDDLE)
+	Input.use_accumulated_input = accumulated
+	await UI.frames(tree, 12)
+	var moved := viewport.global_canvas_transform
+	assert(zoomed.x.length() > before.x.length())
+	assert((moved.origin - zoomed.origin).distance_to(offset) < 1.0)
+	var world := moved.affine_inverse() * (Vector2(viewport.size) * 0.5)
+	assert(screen.view_state.entry(EditorInterface.get_edited_scene_root()).native_intent)
+	EditorInterface.set_main_screen_editor("Edit")
+	await UI.frames(tree, 30)
+	var canvas = screen.canvas
+	assert(screen.active and is_equal_approx(canvas.zoom, moved.x.length()))
+	assert((canvas.camera().affine_inverse() * canvas.drawable_rect().get_center()).distance_to(world) * canvas.zoom <= 1.0)
+	assert(viewport.global_canvas_transform.is_equal_approx(moved))
+	assert(EditorInterface.get_selection().get_selected_nodes() == selected)
+	print("PASS native wheel and middle drag reach Godot and transfer the actual view into Edit with ", selected.size(), " selected")
+
 static func check(h):
 	var tree=h.get_tree()
 	var scene=await preload("edit22_library_check.gd").wait_scene(tree,SOURCE)
@@ -43,8 +84,7 @@ static func check(h):
 	assert(EditorInterface.get_selection().get_selected_nodes().is_empty())
 	native_clean(h)
 	print("PASS native 2D no legacy UI, canvas input, overlay or forced selection")
-	EditorInterface.set_main_screen_editor("Edit")
-	await UI.frames(tree,30)
+	await enter_from_native(h)
 	assert(h.edit_screen.active and h.edit_screen.canvas.is_processing())
 	h.focus(art)
 	h.edit_screen.choose("nodes")
@@ -77,28 +117,9 @@ static func check(h):
 	assert(absf(c.zoom-edit_zoom)<0.0001)
 	assert(restored_center.distance_to(edit_center)*c.zoom<=1.0)
 	print("PASS 2D > Edit > 2D > Edit releases tool and restores same native selection/document/history and view")
-	# Inject an observed native frame into the same bounded view state object;
-	# never mutate Godot's internal viewport or camera/offset settings.
 	EditorInterface.set_main_screen_editor("2D")
-	await UI.frames(tree,20)
-	var viewport=EditorInterface.get_editor_viewport_2d()
-	var actual_native=viewport.global_canvas_transform
-	var desired_zoom=1.25
-	var desired_center=Vector2(210,-87)
-	var sample_size=Vector2(800,600)
-	var sample_transform=Transform2D(Vector2(desired_zoom,0),Vector2(0,desired_zoom),sample_size*0.5-desired_center*desired_zoom)
-	# The production callback observes a native camera gesture without consuming it.
-	var wheel=InputEventMouseButton.new()
-	wheel.button_index=MOUSE_BUTTON_WHEEL_UP
-	wheel.pressed=true
-	wheel.position=Vector2(180,120)
-	assert(not h._forward_canvas_gui_input(wheel))
-	assert(w.view_state.entry(scene).native_intent)
-	w.view_state.remember_native(scene,sample_transform,sample_size)
-	EditorInterface.set_main_screen_editor("Edit")
-	await UI.frames(tree,25)
-	assert(absf(c.zoom-desired_zoom)<0.0001)
-	assert((c.camera().affine_inverse()*c.drawable_rect().get_center()).distance_to(desired_center)*c.zoom<=1.0)
-	assert(viewport.global_canvas_transform.is_equal_approx(actual_native))
-	assert(history.get_version()==version)
-	print("PASS observed native camera center/scale transfer into Edit; no native viewport transform mutation")
+	await UI.frames(tree, 20)
+	await enter_from_native(h)
+	assert(history.get_version() == version)
+	assert(art.document.shapes[0].curve.get_point_position(0) == before)
+	tree.quit()

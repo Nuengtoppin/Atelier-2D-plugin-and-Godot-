@@ -238,7 +238,7 @@ Editor 'Edit18Polish' '--edit18-polish-check' 7 1100 0 'res://examples/Sleeve/Sl
 Editor 'Edit19Layout' '--edit19-layout-check' 9 1400 0 'res://examples/Sleeve/SleeveStudio07.tscn' $false
 Editor 'Edit19Activation' '--edit19-activation-check' 5 1400 0 'res://examples/Sleeve/SleeveStudio07.tscn' $false
 Editor 'Edit20Palette' '--edit20-palette-check' 7 1800 0 'res://examples/Sleeve/SleeveStudio07.tscn' $false
-Editor 'Native2DIsolation' '--native-2d-isolation-check' 3 1500 0 'res://examples/Sleeve/SleeveStudio07.tscn' $false
+Editor 'Native2DIsolation' '--native-2d-isolation-check' 4 1500 0 'res://examples/Sleeve/SleeveStudio07.tscn' $false
 Editor 'Edit21Inspector' '--edit21-inspector-check' 5 1800 0 'res://examples/Sleeve/SleeveStudio07.tscn' $false
 Editor 'LayerStack' '--layer-stack-check' 19 2000 0 'res://Workshop.tscn' $false
 Editor 'DrawOrderGroup' '--layer-draw-order-demo-check' 5 2000 0 'res://Workshop.tscn' $false
