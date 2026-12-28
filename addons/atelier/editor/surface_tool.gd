@@ -161,7 +161,7 @@ func setup(plugin):
 	host.workspace.add_page(self,L10n.t("Объём"))
 	visibility_changed.connect(func():
 		if is_visible_in_tree():
-			host.workspace.stop()
+			host.workspace.stop(self)
 			sync()
 		else:
 			ink.button_pressed=false

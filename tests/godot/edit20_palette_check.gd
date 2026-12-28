@@ -102,14 +102,51 @@ static func click_button(tree, b: Button, clip: Control = null):
 	var e=InputEventMouseButton.new()
 	e.position=visible.get_center()
 	e.button_index=MOUSE_BUTTON_LEFT
-	e.button_mask=MOUSE_BUTTON_MASK_LEFT
-	e.pressed=true
-	tree.root.push_input(e,true)
-	await tree.process_frame
-	e.pressed=false
-	e.button_mask=0
-	tree.root.push_input(e,true)
+	# The editor owns the embedded More subwindow. Send the pointer through
+	# its normal hover and hit tests, including any scroll offset.
+	var window := b.get_window()
+	if window != tree.root:
+		e.position += Vector2(window.position)
+		e.global_position = e.position
+		var motion := InputEventMouseMotion.new()
+		motion.position = e.position
+		motion.global_position = e.position
+		motion.relative = Vector2(4, 6)
+		motion.screen_relative = motion.relative
+		motion.velocity = motion.relative * 60
+		motion.screen_velocity = motion.velocity
+		Input.parse_input_event(motion)
+		await frames(tree, 3)
+		assert(window.gui_get_hovered_control() == b and b.is_hovered(), b.text)
+	for pressed in [true, false]:
+		e.pressed = pressed
+		e.button_mask = MOUSE_BUTTON_MASK_LEFT if pressed else 0
+		if window == tree.root:
+			tree.root.push_input(e, true)
+		else:
+			Input.parse_input_event(e)
+		if pressed:
+			await tree.process_frame
 	await frames(tree,10)
+
+static func more_action(tree, w, page: Control, caption: String):
+	var bar = w.toolbar_view
+	# The previous tool can have a different exit row and More button width.
+	await frames(tree, 8)
+	var controls = bar.page_details[page]
+	var previous = w.canvas.get_global_rect()
+	await click_button(tree, bar.more)
+	assert(bar.popup.visible and controls.is_visible_in_tree() and not w.host.workspace.bottom_view.is_visible_in_tree())
+	for b in controls.find_children("*", "Button", true, false):
+		if b.text == caption and b.is_visible_in_tree():
+			await click_button(tree, b, controls)
+			if bar.popup.visible:
+				await menu_key(tree, KEY_ESCAPE)
+			await frames(tree, 8)
+			assert(page.is_visible_in_tree() and not bar.popup.visible and w.canvas.get_global_rect() == previous)
+			return
+	assert(false, "Missing visible action " + caption)
+
 
 static func check(h):
 	var tree=h.get_tree()

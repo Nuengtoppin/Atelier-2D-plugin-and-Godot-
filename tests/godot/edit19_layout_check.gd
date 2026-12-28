@@ -7,6 +7,13 @@ const ReliefGeometry=preload("res://addons/atelier/runtime/relief_geometry.gd")
 static func frames(tree,n=12):
 	for i in n:await tree.process_frame
 
+static func status_layout(label: Label) -> Array:
+	return [
+		label.size_flags_horizontal, label.mouse_filter, label.visible, label.autowrap_mode,
+		label.clip_text, label.custom_minimum_size, label.max_lines_visible, label.text_overrun_behavior,
+	]
+
+
 static func assert_fitted(w,window):
 	var c=w.canvas
 	assert(w.get_combined_minimum_size()==Vector2.ZERO)
@@ -86,8 +93,8 @@ static func check(h):
 	var shared := {}
 	var fx = h.influences
 	var labels := {}
-	for label in [h.joins.status, fx.hint]:
-		labels[label] = [label.size_flags_horizontal, label.mouse_filter, label.visible]
+	for label in [h.joins.status, fx.hint, h.surface.status, h.weights.hint, h.warp_tool.hint, h.patch_tool.hint]:
+		labels[label] = status_layout(label)
 	for item in [h.pen.primitive_destination, h.snap.magnet, h.snap.radius, h.snap.options,
 			h.pen.style_title, h.pen.apply_style, h.pen.fill_hex, h.pen.stroke_hex,
 			h.group_keys.finish_button, h.weights.points.button, h.patch_tool.brush,
@@ -95,6 +102,9 @@ static func check(h):
 			h.warp_tool.clear_cubic, h.warp_tool.handles.radius, h.warp_tool.handles.strength, h.warp_tool.handles.falloff,
 			fx.hint, fx.shapes, fx.edit, fx.guide, fx.mode, fx.row, fx.earlier, fx.later, fx.enabled,
 			fx.soft.active, fx.soft.grab, fx.soft.materials, fx.heat.button, fx.heat.target,
+			h.weights.panel, h.weights.channel, h.weights.exact.panel, h.weights.draft_button,
+			h.warp_tool.panel, h.joins, h.joins.save_button, h.patch_tool.panel, fx.panel,
+			fx.travel, fx.travel_label, fx.apply_button, h.surface, h.surface.view, h.surface.pitch, h.surface.ink,
 			h.keys.track, h.keys.source, h.keys.auto, h.clips.strip.exit_button, h.clips.frame_box]:
 		shared[item] = [item.get_parent(), item.get_index(), item.custom_minimum_size]
 	EditorInterface.set_main_screen_editor("Edit")
@@ -235,7 +245,7 @@ static func check(h):
 	assert(not w.active and not w.visible and h.pen.style_row.get_parent()!=w.style_slot and h.brush_quick.bar.get_parent()!=w.brush_slot)
 	assert(undo.get_version()==v)
 	for label in labels:
-		assert([label.size_flags_horizontal, label.mouse_filter, label.visible] == labels[label])
+		assert(status_layout(label) == labels[label])
 	assert(h.workspace.desk.part[0].get_parent().visible)
 	assert(h.warp_tool.cubic.visible and h.warp_tool.handles.level.visible and h.warp_tool.pick_button.visible)
 	for item in shared:

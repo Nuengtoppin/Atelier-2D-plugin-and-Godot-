@@ -67,7 +67,7 @@ func setup(plugin):
 	create=button(L10n.t("Создать Warp"),attach)
 	for n in [3,5,9]:
 		var density_button=button("%d × %d"%[n,n],density.bind(n))
-		density_button.tooltip_text=L10n.pair("Пересчитать решётку. Чтобы сохранить узлы, меняйте уровень ниже.","Resample grid. To preserve nodes, use the edit level below.")
+		density_button.tooltip_text=L10n.pair("Пересчитать решётку. Для сохранения узлов меняйте только уровень правки.","Resample grid. To keep nodes, change only the edit level.")
 		controls.append(density_button)
 	smooth.text=L10n.t("Плавно")
 	smooth.tooltip_text=L10n.t("Плавный изгиб между узлами. Снимите флажок для линейной решётки 0.17.")
@@ -84,7 +84,7 @@ func setup(plugin):
 	plugin.workspace.add_page(panel,"Warp")
 	panel.visibility_changed.connect(func():
 		if panel.is_visible_in_tree():
-			host.workspace.stop()
+			host.workspace.stop(panel)
 			active=true
 			sync()
 		else:stop())

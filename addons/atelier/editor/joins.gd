@@ -20,6 +20,7 @@ var pick=Button.new()
 var advanced=CheckBox.new()
 var edge_pick=Button.new()
 var cancel_button=Button.new()
+var save_button := Button.new()
 var stage=0
 var hover={}
 var preview=false
@@ -408,11 +409,13 @@ func setup(plugin):
 		cursor=0
 		host.redraw_atelier())
 	c.add_child(pick)
-	for pair in [[L10n.t("Сохранить стык"),save],[L10n.t("Удалить стык"),remove]]:
-		var btn=Button.new()
-		btn.text=pair[0]
-		btn.pressed.connect(pair[1])
-		c.add_child(btn)
+	save_button.text = L10n.t("Сохранить стык")
+	save_button.pressed.connect(save)
+	c.add_child(save_button)
+	var detach := Button.new()
+	detach.text = L10n.t("Удалить стык")
+	detach.pressed.connect(remove)
+	c.add_child(detach)
 	status.clip_text=true
 	add_child(status)
 	rules.item_selected.connect(func(idx):
@@ -429,7 +432,7 @@ func setup(plugin):
 	host.workspace.add_page(self,L10n.t("Стыки"))
 	visibility_changed.connect(func():
 		if is_visible_in_tree():
-			host.workspace.stop()
+			host.workspace.stop(self)
 			sync()
 		else:
 			clear_edges()

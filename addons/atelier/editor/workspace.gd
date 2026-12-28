@@ -240,6 +240,9 @@ func add_page(panel,title):
 
 func show_page(panel):
 	if not enabled.button_pressed:enabled.button_pressed=true
+	if host.edit_screen.active and host.edit_screen.toolbar_view.show_page(panel):
+		refresh()
+		return
 	var was_drawing=pages.is_visible_in_tree() and pages.get_current_tab_control()==host.pen.panel
 	pages.current_tab=panel.get_index()
 	if panel!=host.clips:
@@ -341,7 +344,9 @@ func key_description():
 	if not is_instance_valid(k.art):return L10n.t("Исходный рисунок недоступен.")
 	return L10n.t("Ключ приостановлен · %s / %s · %s · %s%s\nПоложение не является отдельным несохраняемым предпросмотром.") % [k.art.name,k.shape,k.art.parameters.get(k.token,{}).get("title",k.token),str(k.coordinate),"%" if k.token==Art.Param.MANUAL else "°"]
 
-func stop():
+func stop(keep: Control = null):
+	if host.edit_screen.active:
+		host.edit_screen.toolbar_view.close_pages(keep)
 	desk.pairs.cancel()
 	desk.stop_xy()
 	if host.group_keys.active:host.group_keys.stop(L10n.t("Групповая правка прервана; незаписанный черновик отменён."))

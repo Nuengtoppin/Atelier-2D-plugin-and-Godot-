@@ -915,7 +915,8 @@ func set_active(on):
 		host.joins.pick.button_pressed=false
 		if host.group_keys.active:host.group_keys.stop(L10n.t("Переход к 2D · незаписанные правки отменены."))
 		host.workspace.release_key()
-		if mode in ["warp","weights"]+FX_MODES+KEY_MODES+MOTION_MODES:host.hide_bottom_panel()
+		if host.workspace.pages.is_visible_in_tree() and mode in ["warp", "weights"] + FX_MODES + KEY_MODES + MOTION_MODES:
+			host.hide_bottom_panel()
 		host.pen.enabled.button_pressed=false
 		host.workspace.layers.cancel_primitive()
 		toolbar_view.leave()

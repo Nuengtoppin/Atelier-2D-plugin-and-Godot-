@@ -433,7 +433,7 @@ func stack(f):
 			list.append([name,r.priority,r.strength,r.enabled,id==f.token])
 			tokens.append(id)
 	info.text=L10n.t("Влияния  ·  узел ")+str(f.index+1) if f.ready() else L10n.t("Выберите рисунок")
-	note.text=L10n.t("Выбор строки → правка внизу")
+	note.text=L10n.t("Выберите строку для правки")
 	var sig="fx"+str([tokens,list])
 	if signature==sig:return
 	signature=sig

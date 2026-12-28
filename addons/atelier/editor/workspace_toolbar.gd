@@ -34,12 +34,27 @@ class HintPlacement extends Placement:
 	var filter: int
 	var hint: String
 	var was_visible: bool
+	var wrapping: TextServer.AutowrapMode
+	var clipping: bool
+	var min_height: float
+	var line_limit: int
+	var overrun: TextServer.OverrunBehavior
 
 	func _init(label: Label, destination: Container, before: Control):
 		flags = label.size_flags_horizontal
 		filter = label.mouse_filter
 		hint = label.tooltip_text
 		was_visible = label.visible
+		wrapping = label.autowrap_mode
+		clipping = label.clip_text
+		min_height = label.custom_minimum_size.y
+		line_limit = label.max_lines_visible
+		overrun = label.text_overrun_behavior
+		label.max_lines_visible = 1
+		label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		label.autowrap_mode = TextServer.AUTOWRAP_OFF
+		label.clip_text = true
+		label.custom_minimum_size.y = 0
 		super(label, destination)
 		destination.move_child(label, before.get_index())
 		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -52,10 +67,51 @@ class HintPlacement extends Placement:
 			item.mouse_filter = filter
 			item.tooltip_text = hint
 			item.visible = was_visible
+			item.autowrap_mode = wrapping
+			item.clip_text = clipping
+			item.custom_minimum_size.y = min_height
+			item.max_lines_visible = line_limit
+			item.text_overrun_behavior = overrun
 		super()
 
 
+# Only the advanced rows scroll. The active tool, status and exits remain
+# outside this popup, including while it is closed.
+class ToolDetails extends ScrollContainer:
+	var body := VBoxContainer.new()
+	var status: Label
+	var ui_scale: float
+
+	func _init(message: Label, scale_factor: float):
+		ui_scale = scale_factor
+		status = message
+		follow_focus = true
+		body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		add_child(body)
+		body.minimum_size_changed.connect(_fit_rows)
+		hide()
+
+	func _fit_rows():
+		# Flow rows know their final height only after the popup has a width.
+		var requested := body.get_combined_minimum_size().y + 16 * ui_scale
+		var height := clampf(requested, 84 * ui_scale, 232 * ui_scale)
+		if not is_equal_approx(height, custom_minimum_size.y):
+			custom_minimum_size.y = height
+			if is_visible_in_tree():
+				get_window().reset_size.call_deferred()
+
+	func prepare(width: float):
+		var requested := body.get_combined_minimum_size().x + 16 * ui_scale
+		custom_minimum_size.x = minf(width - 48 * ui_scale, clampf(requested, 560 * ui_scale, 1050 * ui_scale))
+		_fit_rows()
+		scroll_horizontal = 0
+		scroll_vertical = 0
+
+
 var screen
+var page_details: Dictionary[Control, ToolDetails] = {}
+var exact_line: HBoxContainer
+var number_widths: Dictionary[SpinBox, float] = {}
 var influence_rows: Array[HBoxContainer] = []
 var influence_navigation: bool
 var mesh_handles := HBoxContainer.new()
@@ -130,6 +186,7 @@ func setup(owner):
 	more.text = L.pair("Ещё", "More")
 	more.tooltip_text = L.pair("Дополнительные настройки и панели", "More settings and panels")
 	more.pressed.connect(open_more)
+	screen.host.weights.draft_button.toggled.connect(_start_outline)
 	screen.exit_scroll = screen.scroll_wrap(exits, row)
 	screen.exit_scroll.size_flags_horizontal = Control.SIZE_SHRINK_END
 	screen.exit_scroll.hide()
@@ -163,10 +220,22 @@ func _open_pencil_options():
 		layers.pencil_options.open(layers.box)
 
 
+func _start_outline(on: bool):
+	# A rejected draft stays in More with the reason in the status bar.
+	if on and popup.visible and screen.host.weights.draft_button.button_pressed:
+		popup.hide()
+		screen.canvas.grab_focus.call_deferred()
+
+
 func open_more():
+	for view: ToolDetails in page_details.values():
+		if view.visible:
+			view.prepare(screen.get_window().size.x)
 	popup.reset_size()
 	var corner := more.get_screen_position() + Vector2(more.size.x, more.size.y + 2 * scale)
 	corner.x -= popup.size.x
+	if popup.is_embedded():
+		corner.x = maxf(corner.x, 8 * scale)
 	popup.popup(Rect2i(Vector2i(corner), popup.size))
 
 
@@ -214,11 +283,13 @@ func enter():
 	source_minimum = host.keys.source.custom_minimum_size
 	_mount_operations(host)
 	_mount_influences(host)
+	_mount_pages(host)
 	_mount_motion(host)
 
 
 func leave():
 	popup.hide()
+	close_pages()
 	_restore_fields()
 	for control in fill_controls + stroke_controls:
 		control.show()
@@ -238,10 +309,19 @@ func leave():
 	screen.end_motion_button.tooltip_text = exit_hint
 	screen.end_motion_button.visible = exit_visible
 	screen.host.motors.phase.custom_minimum_size = phase_minimum
+	for spin: SpinBox in number_widths:
+		if is_instance_valid(spin):
+			spin.custom_minimum_size.x = number_widths[spin]
+	number_widths.clear()
 	# Indices were recorded at removal time, so undo placements in reverse.
 	while not borrowed.is_empty():
 		var entry: Placement = borrowed.pop_back()
 		entry.restore()
+	for view: ToolDetails in page_details.values():
+		view.free()
+	page_details.clear()
+	exact_line.free()
+	screen.host.influences.apply_button.show()
 	screen.host.warp_tool.arrange_controls()
 	screen.host.weights.pose_button.visible = pose_shortcut_visible
 	screen.host.brush_quick.title.visible = brush_title_visible
@@ -285,13 +365,90 @@ func _mount_operations(host):
 	_borrow_falloff(handles, mesh_handles)
 	for control in [joins.edge_pick, joins.pick, joins.sources, joins.guides, joins.flip, joins.branch_pick]:
 		borrow(control, sections.joins)
-	borrowed.append(HintPlacement.new(joins.status, footer, screen.view_label))
+	borrow(joins.save_button, sections.joins)
 	reset_label = joins.cancel_button.text
 	joins.cancel_button.text = L.pair("Сбросить выбор (Esc)", "Reset picks (Esc)")
 	for control in [patch.brush, patch.modes, patch.pick_source, patch.pick_mask, patch.remove_button]:
 		borrow(control, sections.patch)
-	for control in [host.surface.brush, host.surface.pick_decal]:
+	var surface = host.surface
+	for control in [surface.brush, surface.pick_decal, surface.ink, surface.closed_ink,
+			surface.fill_ink, surface.ink_color, surface.view, surface.pitch]:
 		borrow(control, sections.surface)
+
+
+func _mount_pages(host):
+	var weights = host.weights
+	borrow(weights.channel, sections.weights)
+	# Keep numeric weights on one line in the scrolling toolbar.
+	var exact = weights.exact.panel
+	exact_line = HBoxContainer.new()
+	exact.add_child(exact_line)
+	for control in exact.get_children():
+		if control != exact_line:
+			borrow(control, exact_line)
+	borrow(exact, sections.weights)
+	_mount_page(weights.panel, sections.weights, weights.hint)
+	_mount_page(host.warp_tool.panel, sections.warp, host.warp_tool.hint)
+	_mount_page(host.joins, sections.joins, host.joins.status)
+	_mount_page(host.patch_tool.panel, sections.patch, host.patch_tool.hint)
+	_mount_page(host.influences.panel, sections.fx, host.influences.hint)
+	_mount_page(host.surface, sections.surface, host.surface.status)
+
+
+# The actual panel still owns tool visibility and its existing lifecycle.
+# In Edit it contains its primary controls. Opening More reveals only details.
+func _mount_page(page: Control, section: HBoxContainer, hint: Label):
+	_fit_numbers(page)
+	_fit_numbers(section)
+	var view := ToolDetails.new(hint, scale)
+	details.add_child(view)
+	details.move_child(view, 0)
+	page_details[page] = view
+	borrowed.append(HintPlacement.new(hint, footer, screen.view_label))
+	for control in page.get_children():
+		borrow(control, view.body)
+	var index := section.get_index()
+	borrow(section, page)
+	borrow(page, fields)
+	fields.move_child(page, index)
+	page.hide()
+
+
+# SpinBox right-aligns the value and can scroll away its prefix. Measure
+# each bounded range once at entry so scrubbing cannot move adjacent fields.
+func _fit_numbers(root: Control):
+	for spin: SpinBox in root.find_children("*", "SpinBox", true, false):
+		if spin.prefix.is_empty() and spin.suffix.is_empty():
+			continue
+		var line := spin.get_line_edit()
+		var font := line.get_theme_font("font")
+		var size := line.get_theme_font_size("font_size")
+		var padding := line.get_theme_stylebox("normal").get_minimum_size().x
+		var arrows := spin.get_minimum_size().x - line.get_minimum_size().x
+		var width := 0.0
+		for endpoint in [spin.min_value, spin.max_value]:
+			var value := String.num(endpoint).pad_decimals(step_decimals(spin.step))
+			var text := ("%s %s %s" % [spin.prefix, value, spin.suffix]).strip_edges()
+			width = maxf(width, font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x)
+		number_widths[spin] = spin.custom_minimum_size.x
+		spin.custom_minimum_size.x = maxf(number_widths[spin], ceilf(width + padding + arrows + 4 * scale))
+
+
+func close_pages(keep: Control = null):
+	for page: Control in page_details:
+		if page != keep and page.visible:
+			popup.hide()
+			page.hide()
+
+
+func show_page(panel: Control) -> bool:
+	close_pages(panel)
+	if not page_details.has(panel):
+		return false
+	if screen.host.workspace.pages.is_visible_in_tree():
+		screen.host.hide_bottom_panel()
+	panel.show()
+	return true
 
 
 func _mount_influences(host):
@@ -301,11 +458,10 @@ func _mount_influences(host):
 	navigation.hide()
 	for field in [fx.shapes, fx.edit]:
 		borrow(field, sections.fx)
-	# Same order as Design.partition. Controls left in the original page
-	# still own detailed numeric settings and advanced editing.
+	# Same order as Design.partition. Other settings stay in More.
 	for controls in [
 		[fx.row, fx.earlier, fx.later, fx.enabled],
-		[fx.guide, fx.mode],
+		[fx.guide, fx.mode, fx.travel_label, fx.travel],
 		[fx.heat.target, fx.heat.button],
 		[fx.soft.active, fx.soft.grab, fx.soft.materials],
 	]:
@@ -313,8 +469,8 @@ func _mount_influences(host):
 		sections.fx.add_child(group)
 		influence_rows.append(group)
 		for field in controls:
-			borrow(field, group)
-	borrowed.append(HintPlacement.new(fx.hint, footer, screen.view_label))
+			borrow(field, group, 148 if field == fx.travel else 0)
+	borrow(fx.apply_button, sections.fx)
 
 
 func _mount_motion(host):
@@ -343,6 +499,8 @@ func sync():
 		sections[id].visible = mode == id
 	for index in influence_rows.size():
 		influence_rows[index].visible = host.workspace.desk.fx_mode == index
+	if not borrowed.is_empty():
+		host.influences.apply_button.visible = host.workspace.desk.fx_mode == 0 or host.influences.pair_bar.visible
 	sections.clips.visible = host.clips.is_visible_in_tree()
 	sections.keys.visible = mode == "keys" and host.keys.panel.is_visible_in_tree() and not host.workspace.key_held()
 	select.visible = mode in ["pick", "frame", "marquee", "lasso"] and screen.color_tools.active != "bucket"
@@ -381,13 +539,13 @@ func sync():
 		if screen.notice.visible:
 			label.hide()
 		label.tooltip_text = label.text
-	if not borrowed.is_empty():
-		for label in [host.joins.status, host.influences.hint]:
-			var context := "joins" if label == host.joins.status else "fx"
-			label.visible = mode == context and not screen.locked
-			if label.visible:
-				label.tooltip_text = label.text
-				screen.notice.hide()
+	for page: Control in page_details:
+		var view := page_details[page]
+		view.visible = page.visible
+		view.status.visible = page.is_visible_in_tree() and not screen.locked
+		if view.status.visible:
+			view.status.tooltip_text = view.status.text
+			screen.notice.hide()
 	mesh_handles.visible = host.weights.cage_pose.button.button_pressed
 	host.brush_quick.title.visible = mode != "weights" and brush_title_visible
 	_sync_target(host, mode)
@@ -430,6 +588,8 @@ func _sync_target(host, mode: String):
 			target.text = L.pair("Выбор", "Selected")
 		else:
 			target.text = "" if pen.style_path.visible else L.pair("Выбор пути", "Choose path")
+	elif mode == "weights" and host.weights.draft_button.button_pressed:
+		target.text = L.pair("Граница", "Outline")
 	elif mode == "weights" and host.weights.cage_pose.button.button_pressed:
 		target.text = L.pair("Поза", "Pose")
 	elif mode == "weights" and (host.weights.paint.button_pressed or host.weights.exact.mode.button_pressed):
@@ -505,7 +665,14 @@ func fit():
 	screen.strip.kind.fit_to_longest_item = false
 	screen.strip.kind.custom_minimum_size.x = (98 if compact else 134) * scale
 	screen.view_label.visible = not tiny
-	more.text = "…" if tiny else L.pair("Ещё", "More")
+	more.text = L.pair("Ещё", "More")
+	if screen.mode == "weights":
+		more.text = L.pair("Сетка…", "Mesh…")
+	elif screen.mode == "warp":
+		more.text = L.pair("Решётка…", "Cage…")
+	more.accessibility_name = more.text
+	if tiny:
+		more.text = "…"
 	palette.size_flags_stretch_ratio = 3.4 if compact else 2.2
 	screen.timeline_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	screen.timeline_button.text = L.pair("Время", "Time") if tiny else L.pair("Таймлайн", "Timeline")

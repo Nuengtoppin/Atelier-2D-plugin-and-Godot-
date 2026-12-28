@@ -44,13 +44,15 @@ static func outline_box(h, art) -> Rect2:
 static func manual_outline(h, rect, start: Vector2, history: UndoRedo):
 	var tree = h.get_tree()
 	var w = h.edit_screen
+	var bar = w.toolbar_view
 	var weights = h.weights
 	var version := history.get_version()
 	var before := history.get_current_action()
 	var source = Events.snapshot(rect)
 	for command in ["escape", "undo", "done"]:
-		await UI.click_button(tree, weights.draft_button, h.workspace.bottom_view)
-		assert(weights.draft_button.button_pressed)
+		await UI.click_button(tree, bar.more)
+		await UI.click_button(tree, weights.draft_button, bar.page_details[weights.panel])
+		assert(not bar.popup.visible and w.canvas.has_focus() and weights.draft_button.button_pressed)
 		click(start)
 		click(start + Vector2(170, 0))
 		await UI.frames(tree, 5)
@@ -187,7 +189,7 @@ static func check(h):
 	var weights = h.weights
 	assert(weights.target == rect and weights.panel.is_visible_in_tree())
 	await manual_outline(h, rect, start, history)
-	await action(tree, weights.panel, L10n.pair("4 угла", "4 corners"))
+	await UI.more_action(tree, w, weights.panel, L10n.pair("4 угла", "4 corners"))
 	assert(rect.field and rect.field.rest.size() == 4 and rect.field.maps.size() == 2, weights.hint.text)
 	var skin = rect.skin_data.duplicate(true)
 	await UI.click_button(tree, weights.points.button)

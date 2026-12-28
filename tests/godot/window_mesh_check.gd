@@ -5,6 +5,45 @@ const UI = preload("edit20_palette_check.gd")
 const L = preload("res://addons/atelier/editor/localization.gd")
 
 
+static func check_details(h, art):
+	var tree = h.get_tree()
+	var w = h.edit_screen
+	var bar = w.toolbar_view
+	var box = w.canvas.get_global_rect()
+	var camera = w.canvas.camera()
+	var lattice = art.warp
+	assert(lattice)
+	h.focus(art)
+	await UI.frames(tree)
+	var pages = {
+		"warp": h.warp_tool.panel, "joins": h.joins, "patch": h.patch_tool.panel,
+		"soft": h.influences.panel, "surface": h.surface,
+	}
+	for id in pages:
+		var page: Control = pages[id]
+		await UI.click_button(tree, w.commands[id], w.palette_scroll)
+		assert(w.category == "draw" and w.commands[id].button_pressed and page.is_visible_in_tree(), id)
+		assert(not h.workspace.bottom_view.is_visible_in_tree() and w.canvas.get_global_rect() == box)
+		for other in bar.page_details:
+			assert(other.is_visible_in_tree() == (other == page))
+		await UI.click_button(tree, bar.more)
+		var body = bar.page_details[page]
+		assert(body.is_visible_in_tree() and body.status.is_visible_in_tree())
+		assert(Rect2i(Vector2i.ZERO, tree.root.size).encloses(Rect2i(bar.popup.position, bar.popup.size)))
+		for spin: SpinBox in body.find_children("*", "SpinBox", true, false):
+			if spin.is_visible_in_tree():
+				var line := spin.get_line_edit()
+				assert(is_zero_approx(line.get_scroll_offset()), line.text)
+		await UI.menu_key(tree, KEY_ESCAPE)
+		await UI.frames(tree, 5)
+		assert(not bar.popup.visible and page.is_visible_in_tree() and w.commands[id].button_pressed)
+		await UI.click_button(tree, w.done_button, w.exit_scroll)
+		assert(w.mode == "pick" and not page.is_visible_in_tree() and not w.motion_visible())
+		assert(w.canvas.get_global_rect() == box and w.canvas.camera().is_equal_approx(camera))
+		assert(art.warp == lattice and h.chosen == art)
+	print("PASS Deformation panels keep a single owner and fixed canvas while More opens and closes")
+
+
 static func check(h):
 	var tree = h.get_tree()
 	for i in 300:
@@ -22,7 +61,8 @@ static func check(h):
 	var a = h.weights
 	var handles = a.cage_pose.handles
 	var native := {}
-	for item in [a.exact.mode, handles.level, handles.radius, handles.strength, handles.falloff]:
+	for item in [a.exact.mode, handles.level, handles.radius, handles.strength, handles.falloff,
+			h.surface.amount, h.surface.sx, h.surface.view, h.joins.priority, h.patch_tool.length_box]:
 		native[item] = [item.get_parent(), item.get_index(), item.custom_minimum_size]
 	EditorInterface.set_main_screen_editor("Edit")
 	await UI.frames(tree, 22)
@@ -31,6 +71,8 @@ static func check(h):
 	h.focus(stem)
 	await UI.frames(tree)
 	await UI.click_button(tree, w.category_buttons.draw, w.category_scroll)
+	var box = w.canvas.get_global_rect()
+	var before = w.canvas.camera()
 	await UI.click_button(tree, w.commands.weights, w.palette_scroll)
 	assert(a.target == stem and stem.field and a.channel.item_count >= 2)
 	var modes = [a.paint, a.points.button, a.cage_pose.button, a.exact.mode]
@@ -42,7 +84,8 @@ static func check(h):
 		assert(not a.radius.is_visible_in_tree() and not a.power.is_visible_in_tree())
 		assert(handles.level.is_visible_in_tree() == (tool == a.cage_pose.button))
 		assert(a.exact.panel.is_visible_in_tree() == (tool == a.exact.mode))
-		assert(not h.workspace.bottom_view.get_h_scroll_bar().visible)
+		assert(not h.workspace.bottom_view.is_visible_in_tree())
+		assert(w.canvas.get_global_rect() == box and w.canvas.camera().is_equal_approx(before))
 		var expected := L.t("Веса")
 		if tool == a.cage_pose.button:
 			expected = L.pair("Поза", "Pose")
@@ -54,7 +97,9 @@ static func check(h):
 		elif tool == a.paint:
 			assert(h.brush_quick.radius_source == a.radius and h.brush_quick.power_source == a.power)
 			# A fresh manual mesh is unavailable on an already weighted layer.
-			await UI.click_button(tree, a.draft_button, h.workspace.bottom_view)
+			var initial_hint = a.hint.text
+			await UI.more_action(tree, w, a.panel, a.draft_button.text)
+			assert(a.hint.text != initial_hint, a.hint.text)
 			assert(not a.draft_button.button_pressed and a.paint.button_pressed and a.hint.text != "")
 		assert(bar.target.text == expected, str([tool.text, bar.target.text]))
 		assert(stem.skin_data == baseline and history.get_version() == version)
@@ -62,6 +107,7 @@ static func check(h):
 	await UI.click_button(tree, w.done_button, w.exit_scroll)
 	await UI.frames(tree)
 	assert(w.mode == "pick" and not a.editing() and stem.skin_data == baseline)
+	await check_details(h, root.get_node("daisy/Daisy/Crown/Ray0"))
 	EditorInterface.set_main_screen_editor("2D")
 	await UI.frames(tree, 15)
 	for item in native:
