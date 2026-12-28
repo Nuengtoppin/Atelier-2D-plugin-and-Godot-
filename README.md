@@ -7,6 +7,9 @@ Atelier adds an artist workspace called **Edit** without replacing Godot's nativ
 
 ## Current workspace
 
+![Willow in the Edit workspace during interface acceptance](docs/screenshots/workspace-willow.png)
+
+
 - **Draw:** editable Bézier paths, independent strokes and fills, gradients, width and transparency, raster references, grouped artwork and reusable assets.
 - **Rig:** native `Skeleton2D` / `Bone2D`, binding, pose preview, mesh weights and corrective keys.
 - **Deform:** shared Warp, mesh and surface controls, seams, local/whole-path temperature, AutoPatch and elastic contours.
@@ -16,7 +19,7 @@ The left toolbar is available in all four view presets. Its arrows open related 
 
 Choose the artwork scope deliberately (group, layer or curve). Existing whole-layer effects such as Mesh and Warp require a layer or group. A simple area formed by separate open strokes can be filled independently; that new fill is not a live constraint that follows later boundary edits.
 
-[Commands and gestures](docs/workspace-commands.md) · [Layers and scope](docs/artwork-layers.md) · [Workspace practice](docs/workspace-checks.md)
+[Commands and gestures](docs/workspace-commands.md) · [Layers and scope](docs/artwork-layers.md) · [Workspace practice](docs/workspace-checks.md) · [Four-stroke region-fill proof](docs/screenshots/region-fill.png)
 
 ## Start here
 

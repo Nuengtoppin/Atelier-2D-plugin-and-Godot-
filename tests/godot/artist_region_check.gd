@@ -139,4 +139,3 @@ static func check(h):
 	await shot(tree,"04-saved")
 	print("PASS Save As and uncached reload preserve all five vector paths, position, paint and stable IDs")
 	tree.quit()
-
