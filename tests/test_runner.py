@@ -22,6 +22,8 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual(seen, set(self.names) - {"WarmImport"})
 
     def test_reopen_and_multiple_producers(self):
+        self.assertEqual(run_checks.select_suites(self.jobs, "^WindowArtistRuntime$"),
+                         {"WarmImport", "WindowArtist", "WindowArtistReopen", "WindowArtistRuntime"})
         self.assertEqual(run_checks.select_suites(self.jobs, "^Edit23Runtime$"),
                          {"WarmImport", "Edit23Linked", "Edit23Reopen", "Edit23Runtime"})
         self.assertEqual(run_checks.select_suites(self.jobs, "^SeamSurfaceRuntime$"),

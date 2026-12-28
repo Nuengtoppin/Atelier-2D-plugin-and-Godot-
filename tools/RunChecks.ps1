@@ -212,6 +212,9 @@ Editor 'RevisionWorkspace' '--revision-qa-workspace-check' 3 1200 0 'res://Works
 Editor 'ButlerCanvas' '--butler-canvas-check' 6 1200
 Editor 'CanvasNavigation' '--canvas-navigation-check' 5 1200 0 'res://Workshop.tscn' $false
 Editor 'WindowGestures' '--window-gesture-check' 10 1900 0 'res://Workshop.tscn' $false
+Editor 'WindowArtist' '--atelier-window-artist-check' 9 1700 0 'res://Workshop.tscn' $false
+Editor 'WindowArtistReopen' '--atelier-window-artist-check' 1 800 0 'res://tests/proof/WindowArtist.tscn' $false
+Runtime 'WindowArtistRuntime' 'window_artist_runtime.gd' 2 900
 Editor 'DrawingHierarchy' '--drawing-hierarchy-check' 6 1200 0 'res://Workshop.tscn' $false
 Check 'DrawingPrefs' @('--editor','res://Workshop.tscn','--quit-after','650','--','--drawing-hierarchy-check','--reopen') 1
 Editor 'CommonTools' '--common-tools-check' 9 1600 0 'res://Workshop.tscn' $false

@@ -121,6 +121,8 @@ PREREQUISITES = {
     "TimelineFinishRuntime": ("TimelineFinish",),
     "TimelineGroupClipboardRuntime": ("TimelineGroupClipboard",),
     "RevisionMixedImportRuntime": ("RevisionImportReport",),
+    "WindowArtistReopen": ("WindowArtist",),
+    "WindowArtistRuntime": ("WindowArtistReopen",),
     "PencilRuntime": ("Pencil",),
     "DeformUXRuntime": ("DeformUX",),
     "SeamSurfaceRuntime": ("Edit13Links", "Edit14Surface"),

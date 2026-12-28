@@ -14,6 +14,7 @@ var data={}
 var picked=-1
 var request=[]
 var names=OptionButton.new()
+var assign_button: Button
 var low=SpinBox.new()
 var high=SpinBox.new()
 var seconds=SpinBox.new()
@@ -49,39 +50,53 @@ func spin(r,p,text,min_v,max_v,step):
 	p.custom_minimum_size.x=117
 	r.add_child(p)
 
-func setup(plugin):
-	host=plugin
-	graph.setup(self)
-	var a=row()
-	button(a,L10n.t("▶  Пуск всех"),command.bind("play",-1),L10n.t("Запускает назначенные моторчики. Если назначений ещё нет, проверяет все входы."))
-	button(a,L10n.t("Пауза всех"),command.bind("pause",-1))
-	button(a,L10n.t("Сброс всех"),command.bind("reset",-1))
-	all_auto.text=L10n.t("При запуске сцены")
-	all_auto.tooltip_text=L10n.t("Запустить сохранённые моторчики вместо автоматического клипа.")
-	a.add_child(all_auto)
-	all_auto.toggled.connect(func(on):
-		if not busy and is_instance_valid(owner_motor) and not host.workspace.layers.protected(root,true):host.change(owner_motor,"auto_motors",owner_motor.auto_motors,on,L10n.t("Автопуск моторчиков")))
-	button(a,L10n.t("Ключи формы"),func():go_to(false))
-	button(a,L10n.t("Клип"),func():go_to(true))
-	button(a,L10n.t("Кривая…"),graph.open_editor)
-	button(a,L10n.t("Поле XY"),open_xy)
-	button(a,L10n.t("На холсте"),func():
-		host.clips.pad.enabled=not host.clips.pad.enabled
-		host.redraw_atelier())
-	var b=row()
-	names.custom_minimum_size.x=196
-	names.fit_to_longest_item=false
-	b.add_child(names)
+# Keep the selected target, assignment and playback visible even with the
+# native bottom split at its minimum height. Details can scroll underneath.
+func _build_controls():
+	var controls = row()
+	names.custom_minimum_size.x = 196
+	names.fit_to_longest_item = false
+	controls.add_child(names)
 	names.item_selected.connect(select)
-	spin(b,low,L10n.t("от"),-180,180,0.1)
-	spin(b,high,L10n.t("до"),-180,180,0.1)
-	spin(b,seconds,L10n.t("Сек"),0.05,360,0.05)
-	for text in Bank.CURVES.values():curve.add_item(text)
-	for text in Bank.MODES.values():mode.add_item(text)
-	b.add_child(curve)
-	b.add_child(mode)
-	button(b,L10n.t("Назначить"),save)
-	button(b,L10n.t("Снять"),erase)
+	assign_button = button(controls, L10n.t("Назначить"), save)
+	button(controls, L10n.t("Снять"), erase)
+	all_auto.text = L10n.t("При запуске сцены")
+	all_auto.tooltip_text = L10n.t("Запустить сохранённые моторчики вместо автоматического клипа.")
+	controls.add_child(all_auto)
+	all_auto.toggled.connect(_set_autoplay)
+	button(controls, L10n.t("▶  Пуск всех"), command.bind("play", -1), L10n.t("Запускает назначенные моторчики. Если назначений ещё нет, проверяет все входы."))
+	button(controls, L10n.t("Пауза всех"), command.bind("pause", -1))
+	button(controls, L10n.t("Сброс всех"), command.bind("reset", -1))
+
+func _set_autoplay(on: bool):
+	if busy or not is_instance_valid(owner_motor) or host.workspace.layers.protected(root, true):
+		return
+	host.change(owner_motor, "auto_motors", owner_motor.auto_motors, on, L10n.t("Автопуск моторчиков"))
+
+func _build_settings():
+	var options = row()
+	spin(options, low, L10n.t("от"), -180, 180, 0.1)
+	spin(options, high, L10n.t("до"), -180, 180, 0.1)
+	spin(options, seconds, L10n.t("Сек"), 0.05, 360, 0.05)
+	for text in Bank.CURVES.values():
+		curve.add_item(text)
+	for text in Bank.MODES.values():
+		mode.add_item(text)
+	options.add_child(curve)
+	options.add_child(mode)
+	button(options, L10n.t("Кривая…"), graph.open_editor)
+	button(options, L10n.t("Ключи формы"), func(): go_to(false))
+	button(options, L10n.t("Клип"), func(): go_to(true))
+	button(options, L10n.t("Поле XY"), open_xy)
+	button(options, L10n.t("На холсте"), func():
+		host.clips.pad.enabled = not host.clips.pad.enabled
+		host.redraw_atelier())
+
+func setup(plugin):
+	host = plugin
+	graph.setup(self)
+	_build_controls()
+	_build_settings()
 	add_child(scroll)
 	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical=SIZE_EXPAND_FILL

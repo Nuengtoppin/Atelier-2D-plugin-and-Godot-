@@ -1588,6 +1588,8 @@ func _status_text(state: ToolAvailability) -> String:
 	if state.linked:
 		return L10n.t("Связанный экземпляр · откройте оригинал или сделайте независимым (ПКМ / Библиотека)")
 	if locked:
+		if host.motors.is_visible_in_tree():
+			return L10n.pair("Выйдите из просмотра моторчиков, чтобы изменить рисунок.", "Exit motor preview to edit the artwork.")
 		if motion_visible():
 			return L10n.pair("Стоп оставляет клип открытым. Выйти — к рисунку.", "Stop keeps the clip open. Exit to edit artwork.")
 		if host.group_keys.active:
