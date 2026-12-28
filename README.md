@@ -23,7 +23,7 @@ Import the extracted `project.godot`. Open [Willow](examples/Willow/Studio.tscn)
 
 [Illustrated step-by-step guide / Наглядная инструкция](docs/willow-workflows.md) · [Correct current pose](docs/pose-correction.md) · [Windows acceptance](docs/windows-acceptance.md).
 
-The tested candidate passed **182 suites / 935 checks per language (EN and RU), no errors or skips**, plus 10 Python bridge checks in each. Graphical checks were run separately. These are automated results, not a guarantee of discoverability or stable 60 FPS. The older Beta 2 release ZIPs are unchanged; use the current source download for Willow.
+For the earlier published source and its results see [Windows acceptance](docs/windows-acceptance.md). For current source checks start with [CONTRIBUTING](CONTRIBUTING.md). The older Beta 2 release ZIPs are unchanged.
 
 ## Try Sprout in Godot 4.7.2
 
@@ -106,7 +106,7 @@ Use **Save Scene As…** before editing a sample. The Tie stripe can fall back t
 В [Willow](docs/live-ink.md) можно менять ширину и прозрачность линии, настраивать маски и швы, двигать ветви параметром Wind. [Весь контур](docs/temperature-b2.md) задаёт общую температуру с сохранением локальной раскраски. В [Wave](docs/q09-wave.md) два экземпляра одного рисунка позволяют сравнить анимацию с исходной позой.
 
 
-**Обновление Willow:** прямые ручки ширины/альфы, заострения и радиусы, шов к произвольной точке, свободная физическая нить с отдельным сопротивлением растяжению, Bézier Warp (12 ручек), ручная сетка и «Поправка текущей позы». [Наглядная инструкция с реальными кадрами редактора](docs/willow-workflows.md#кратко-по-русски). Полная проверка: по 935 успешных тестов EN/RU, без пропусков и ошибок. Это не заменяет ручную проверку удобства.
+**Обновление Willow:** прямые ручки ширины/альфы, заострения и радиусы, шов к произвольной точке, свободная физическая нить с отдельным сопротивлением растяжению, Bézier Warp (12 ручек), ручная сетка и «Поправка текущей позы». [Наглядная инструкция с реальными кадрами редактора](docs/willow-workflows.md#кратко-по-русски). [Как проверить текущий исходный код](CONTRIBUTING.md#коротко-по-русски) · [Прежние проверки на Windows](docs/windows-acceptance.md).
 
 ### Пример Sprout
 
@@ -128,4 +128,8 @@ Use **Save Scene As…** before editing a sample. The Tie stripe can fall back t
 
 ## Working on Atelier
 
-[Project layout and checks](docs/structure.md) · [Edit preview](docs/edit-preview.md) · [Develop branch](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/tree/develop) · [Preview 07 archive](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/tree/1b83fcb483afb5ff7d70c56e309f04d1245de007)
+[Contributing and local checks](CONTRIBUTING.md) · [Architecture and state ownership](docs/architecture.md) · [Good first issues and help wanted](docs/contributor-tasks.md) · [Layout](docs/structure.md)
+
+Use Godot 4.7.2 and Python 3.10+ for development. Start with `python -B tools/check_layout.py`. For a window-input regression try `WindowGestures`. For a scene that is drawn, rigged, saved, reopened and run twice, try `WindowArtistRuntime`. [The contributor guide](CONTRIBUTING.md#run-godot-checks) shows the exact commands.
+
+[Development branch](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/tree/development/edit) · [Edit preview](docs/edit-preview.md) · [Preview 07 archive](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/tree/1b83fcb483afb5ff7d70c56e309f04d1245de007)
