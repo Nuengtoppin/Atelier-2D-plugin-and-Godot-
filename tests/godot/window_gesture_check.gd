@@ -1,0 +1,137 @@
+@tool
+extends RefCounted
+
+const Buttons = preload("edit20_palette_check.gd")
+
+# All gesture events enter through Input and the editor Window, including both
+# wheel transitions and the native Scene shortcuts. Never call a tool handler.
+static func button(at: Vector2, down: bool, index := MOUSE_BUTTON_LEFT, mask := 0, shift := false, ctrl := false):
+	var event := InputEventMouseButton.new()
+	event.position = at
+	event.global_position = at
+	event.button_index = index
+	event.button_mask = mask
+	if down and index == MOUSE_BUTTON_LEFT:
+		event.button_mask |= MOUSE_BUTTON_MASK_LEFT
+	event.shift_pressed = shift
+	event.ctrl_pressed = ctrl
+	event.pressed = down
+	Input.parse_input_event(event)
+
+static func motion(start: Vector2, at: Vector2, mask := MOUSE_BUTTON_MASK_LEFT):
+	var event := InputEventMouseMotion.new()
+	event.position = at
+	event.global_position = at
+	event.relative = at - start
+	event.screen_relative = event.relative
+	event.button_mask = mask
+	Input.parse_input_event(event)
+
+static func key(code: Key, ctrl := false, shift := false):
+	for down in [true, false]:
+		var event := InputEventKey.new()
+		event.keycode = code
+		event.ctrl_pressed = ctrl
+		event.shift_pressed = shift
+		event.pressed = down
+		Input.parse_input_event(event)
+
+static func wheel(canvas, at: Vector2, index: MouseButton):
+	var zoom = canvas.zoom
+	var local = at - canvas.global_position
+	var anchor = canvas.camera().affine_inverse() * local
+	for down in [true, false]:
+		button(at, down, index, MOUSE_BUTTON_MASK_LEFT)
+	assert(canvas.zoom > zoom if index == MOUSE_BUTTON_WHEEL_UP else canvas.zoom < zoom)
+	assert((canvas.camera() * anchor).distance_to(local) < 0.01)
+	assert(canvas.held and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT))
+
+static func snapshot(art) -> Array:
+	var result := []
+	for shape in art.document.shapes:
+		var curve: Curve2D = shape.curve
+		var points := PackedVector2Array()
+		for i in curve.point_count:
+			points.append(curve.get_point_position(i))
+			points.append(curve.get_point_in(i))
+			points.append(curve.get_point_out(i))
+		result.append([shape.svg_id, shape.point_ids.duplicate(), points])
+	return result
+
+static func anchor(host, index: int) -> Vector2:
+	var curve = host.chosen.document.shapes[0].curve
+	return host.edit_screen.canvas.global_position + host.nodes.matrix() * curve.get_point_position(index)
+
+static func drag_with_zoom(host) -> Vector2:
+	var canvas = host.edit_screen.canvas
+	var start := anchor(host, 1)
+	button(start, true)
+	assert(host.nodes.drag != null and canvas.held)
+	var at := start + Vector2(32, 24)
+	motion(start, at)
+	wheel(canvas, at, MOUSE_BUTTON_WHEEL_UP)
+	var next := at + Vector2(19, -13)
+	motion(at, next)
+	wheel(canvas, next, MOUSE_BUTTON_WHEEL_DOWN)
+	assert(host.nodes.drag != null and anchor(host, 1).distance_to(next) < 0.1)
+	return next
+
+static func check(host):
+	var tree = host.get_tree()
+	for i in 300:
+		await tree.process_frame
+		if EditorInterface.get_edited_scene_root():
+			break
+	tree.root.size = Vector2i(1920, 1080)
+	Input.use_accumulated_input = false
+	await Buttons.frames(tree, 48)
+	EditorInterface.set_main_screen_editor("Edit")
+	await Buttons.frames(tree, 24)
+	var root = EditorInterface.get_edited_scene_root()
+	var manager = host.get_undo_redo()
+	var history: UndoRedo = manager.get_history_undo_redo(manager.get_object_history_id(root))
+	var screen = host.edit_screen
+	var canvas = screen.canvas
+	await Buttons.click_button(tree, screen.modes.pen, screen.palette_scroll)
+	var art = host.chosen
+	var origin = canvas.global_position + Vector2(280, 220)
+	for offset in [Vector2.ZERO, Vector2(140, 50), Vector2(280, 0), Vector2(250, 170)]:
+		var at = origin + offset
+		button(at, true)
+		motion(at, at + Vector2(30, 18))
+		button(at + Vector2(30, 18), false)
+	key(KEY_ENTER)
+	await Buttons.click_button(tree, screen.modes.nodes, screen.palette_scroll)
+	assert(screen.mode == "nodes" and host.chosen == art)
+	var curve: Curve2D = art.document.shapes[0].curve
+	assert(curve.point_count == 4 and not curve.get_point_in(1).is_zero_approx() and not curve.get_point_out(1).is_zero_approx())
+	var original := snapshot(art)
+	var action := history.get_current_action()
+	var at := drag_with_zoom(host)
+	var finish := at + Vector2(13, 11)
+	button(finish, false)
+	await Buttons.frames(tree, 3)
+	assert(not canvas.held and host.nodes.drag == null and anchor(host, 1).distance_to(finish) < 0.1)
+	var edited := snapshot(art)
+	assert(history.get_current_action() == action + 1 and edited != original)
+	key(KEY_Z, true)
+	await Buttons.frames(tree, 4)
+	assert(history.get_current_action() == action and snapshot(art) == original)
+	print("PASS Window node drag, both wheel directions, release, one native Undo restores every point and handle")
+	key(KEY_Z, true, true)
+	await Buttons.frames(tree, 4)
+	assert(history.get_current_action() == action + 1 and snapshot(art) == edited)
+	key(KEY_Z, true)
+	await Buttons.frames(tree, 4)
+	assert(history.get_current_action() == action and snapshot(art) == original)
+	print("PASS native Redo replays exact geometry and Undo restores the original")
+	var version := history.get_version()
+	at = drag_with_zoom(host)
+	assert(snapshot(art) != original)
+	key(KEY_ESCAPE)
+	button(at, false)
+	await Buttons.frames(tree, 4)
+	assert(history.get_current_action() == action and history.get_version() == version and history.has_redo())
+	assert(not canvas.held and host.nodes.drag == null and snapshot(art) == original)
+	print("PASS Window Escape restores every point and handle, preserves the redo branch and adds no undo step")
+	tree.quit()

@@ -41,6 +41,7 @@ const CHECKS={
 	"--revision-qa-workspace-check":"res://tests/godot/revision_qa_workspace_check.gd",
 	"--deform-ux-check":"res://tests/godot/deform_ux_check.gd",
 	"--rig-workflow-check":"res://tests/godot/rig_workflow_check.gd",
+	"--window-gesture-check":"res://tests/godot/window_gesture_check.gd",
 	"--canvas-navigation-check":"res://tests/godot/canvas_navigation_check.gd",
 	"--drawing-hierarchy-check":"res://tests/godot/drawing_hierarchy_check.gd",
 	"--curve-ux-check":"res://tests/godot/curve_ux_check.gd",

@@ -210,6 +210,7 @@ Runtime 'RevisionMixedImportRuntime' 'revision_c_import_runtime_check.gd' 1 300
 Editor 'RevisionWorkspace' '--revision-qa-workspace-check' 3 1200 0 'res://Workshop.tscn' $false
 Editor 'ButlerCanvas' '--butler-canvas-check' 6 1200
 Editor 'CanvasNavigation' '--canvas-navigation-check' 5 1200 0 'res://Workshop.tscn' $false
+Editor 'WindowGestures' '--window-gesture-check' 3 1200 0 'res://Workshop.tscn' $false
 Editor 'DrawingHierarchy' '--drawing-hierarchy-check' 6 1200 0 'res://Workshop.tscn' $false
 Check 'DrawingPrefs' @('--editor','res://Workshop.tscn','--quit-after','650','--','--drawing-hierarchy-check','--reopen') 1
 Editor 'CommonTools' '--common-tools-check' 9 1600 0 'res://Workshop.tscn' $false

@@ -82,7 +82,7 @@ def profile(work, out, env, godot, position, editor=False, window_input=False):
     for line in lines:
         if line.startswith(("BENCH ", "SCENE ", "PASS ", "MESH ", "DEVICE ")):
             print(line, flush=True)
-    expected = 6 if editor else 5
+    expected = 7 if editor else 5
     if (result.returncode or sum(line.startswith("BENCH ") for line in lines) != expected
             or not any(line.startswith("PASS ") for line in lines)
             or any(re.match(r"^\s*(SCRIPT ERROR|ERROR|WARNING|FAIL|Assertion failed)\b", s) for s in lines)):

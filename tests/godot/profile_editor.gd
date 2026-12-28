@@ -75,49 +75,68 @@ static func check(host):
 			canvas.queue_redraw()
 			await UI.frames(tree, 8)
 			var point = canvas.global_position + host.nodes.matrix() * shape.curve.get_point_position(1)
-			button(canvas, point, true)
-			assert(host.nodes.drag != null)
-			var rows := []
-			var last = point
-			for i in 120:
-				var pos = point + Vector2(sin(i * 0.13) * 35, cos(i * 0.13) * 20)
-				var event = InputEventMouseMotion.new()
-				event.position = pos
-				event.global_position = pos
-				event.relative = pos - last
-				event.button_mask = MOUSE_BUTTON_MASK_LEFT
-				last = pos
-				Meter.reset()
-				var start := Time.get_ticks_usec()
-				send(canvas, event)
-				if i % 10 == 3 or i % 10 == 8:
-					var wheel = InputEventMouseButton.new()
-					wheel.position = pos
-					wheel.global_position = pos
-					wheel.button_index = MOUSE_BUTTON_WHEEL_UP if i % 10 == 3 else MOUSE_BUTTON_WHEEL_DOWN
-					wheel.button_mask = MOUSE_BUTTON_MASK_LEFT
-					wheel.pressed = true
-					send(canvas, wheel)
-					wheel = wheel.duplicate()
-					wheel.pressed = false
-					send(canvas, wheel)
-				Meter.input = Time.get_ticks_usec() - start
-				await RenderingServer.frame_post_draw
-				if i >= 20:
-					rows.append(Meter.sample(view, Time.get_ticks_usec() - start))
-				assert(host.nodes.drag != null, str([i, count, zoom, canvas.held, canvas.has_focus(), screen.mode]))
-				if i % 10 == 3:
-					assert(is_equal_approx(canvas.zoom, minf(8.0, zoom * 1.15)))
-			var cancel = InputEventKey.new()
-			cancel.keycode = KEY_ESCAPE
-			cancel.pressed = true
-			send(canvas, cancel)
-			cancel = cancel.duplicate()
-			cancel.pressed = false
-			send(canvas, cancel)
-			button(canvas, last, false)
+			var test = "Edit/%d/%.2f" % [count, zoom]
+			await drag_series(canvas, view, test, point, zoom, func(): return host.nodes.drag != null)
 			assert(host.nodes.drag == null and art.document.shapes[0] == shape)
-			Meter.report("Edit/%d/%.2f" % [count, zoom], rows)
 			await UI.frames(tree, 6)
+
+	screen.choose("joint")
+	await UI.frames(tree, 8)
+	var rig = host.rig
+	var bone = rig.bones()[-1]
+	var original = rig.end(bone)
+	canvas.zoom = 1.0
+	canvas.offset += Vector2(350, 260) - rig.canvas() * original
+	canvas.queue_redraw()
+	await UI.frames(tree, 8)
+	var start = canvas.global_position + rig.canvas() * original
+	await drag_series(canvas, view, "Edit/Willow/joint", start, 1.0, func(): return rig.moving == bone)
+	assert(rig.moving == null and rig.end(bone).is_equal_approx(original))
 	print("PASS editor profile")
 	tree.quit()
+
+static func drag_series(canvas, view: RID, test: String, point: Vector2, zoom: float, active: Callable):
+	button(canvas, point, true)
+	assert(active.call())
+	var rows := []
+	var last = point
+	for i in 120:
+		var pos = point + Vector2(sin(i * 0.13) * 35, cos(i * 0.13) * 20)
+		var event = InputEventMouseMotion.new()
+		event.position = pos
+		event.global_position = pos
+		event.relative = pos - last
+		event.button_mask = MOUSE_BUTTON_MASK_LEFT
+		last = pos
+		Meter.reset()
+		var start := Time.get_ticks_usec()
+		send(canvas, event)
+		if i % 10 == 3 or i % 10 == 8:
+			var wheel = InputEventMouseButton.new()
+			wheel.position = pos
+			wheel.global_position = pos
+			wheel.button_index = MOUSE_BUTTON_WHEEL_UP if i % 10 == 3 else MOUSE_BUTTON_WHEEL_DOWN
+			wheel.button_mask = MOUSE_BUTTON_MASK_LEFT
+			wheel.pressed = true
+			send(canvas, wheel)
+			wheel = wheel.duplicate()
+			wheel.pressed = false
+			send(canvas, wheel)
+		Meter.input = Time.get_ticks_usec() - start
+		await RenderingServer.frame_post_draw
+		if i >= 20:
+			rows.append(Meter.sample(view, Time.get_ticks_usec() - start))
+		assert(active.call(), str([i, test, zoom, canvas.held, canvas.has_focus(), canvas.screen.mode]))
+		if i % 10 == 8:
+			assert(is_equal_approx(canvas.zoom, minf(8.0, zoom * 1.15) / 1.15))
+		elif i % 10 == 3:
+			assert(is_equal_approx(canvas.zoom, minf(8.0, zoom * 1.15)))
+	var cancel = InputEventKey.new()
+	cancel.keycode = KEY_ESCAPE
+	cancel.pressed = true
+	send(canvas, cancel)
+	cancel = cancel.duplicate()
+	cancel.pressed = false
+	send(canvas, cancel)
+	button(canvas, last, false)
+	Meter.report(test, rows)
