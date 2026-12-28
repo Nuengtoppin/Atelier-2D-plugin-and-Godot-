@@ -180,6 +180,9 @@ static func inspect_paths(h, art, history: UndoRedo):
 	assert(panel and panel.style_apply.disabled and not panel.style_box.visible)
 	assert(h.picking.selected_paths().map(func(row): return row.id) == [original[0][0], original[2][0]])
 	check_summary(w, panel.note.text)
+	var alpha = h.workspace.layers.opacity
+	assert(alpha.empty.is_visible_in_tree() and not alpha.number.is_visible_in_tree())
+	assert(not alpha.slider.is_visible_in_tree() and not alpha.empty.tooltip_text.is_empty())
 	assert(w.commands.keys.disabled and not w.unavailable("keys").is_empty())
 	h.workspace.run("keys")
 	assert(w.mode == "pick" and h.picking.selected_paths().size() == 2 and not h.keys.panel.is_visible_in_tree())
@@ -352,6 +355,9 @@ static func use_presets(h, art, history: UndoRedo):
 	click(point(h, second, 0, 0).lerp(point(h, second, 0, 2), 0.5))
 	await UI.frames(tree, 6)
 	assert(h.chosen == second and h.picking.roots == [second])
+	var alpha = h.workspace.layers.opacity
+	assert(not alpha.empty.is_visible_in_tree() and alpha.number.is_visible_in_tree())
+	assert(is_equal_approx(alpha.number.value, second.modulate.a * 100.0))
 	await tool(h, "chain")
 	var show_bones = w.bones_visible
 	for enabled in [not show_bones, show_bones]:
