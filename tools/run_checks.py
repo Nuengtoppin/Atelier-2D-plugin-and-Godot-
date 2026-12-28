@@ -22,6 +22,27 @@ def jobs(work):
                 if workshop!='$false':args.append('--workshop')
                 yield name,args+[target],int(minimum),int(skips),True
 
+def prepare_project(out: Path):
+    """Build the throwaway Godot project shared by checks and profilers."""
+    out = out.resolve()
+    if out == base or base in out.parents:
+        raise ValueError("Use a new directory outside the original project")
+    out.mkdir(parents=True, exist_ok=False)
+    work = out / "project"
+    shutil.copytree(base, work, ignore=shutil.ignore_patterns(
+        ".git", ".godot", "__pycache__", "dist", "docs", "*.log"))
+    (work / "tests/.gdignore").unlink(missing_ok=True)
+    subprocess.run([sys.executable, "-B", "tests/animate/mole_fixture.py"], cwd=work, check=True)
+    env = dict(os.environ, XDG_CONFIG_HOME=str(out / "config"), XDG_CACHE_HOME=str(out / "cache"),
+               XDG_DATA_HOME=str(out / "data"))
+    if os.name == "nt":
+        for name in ("APPDATA", "LOCALAPPDATA"):
+            folder = out / name
+            folder.mkdir()
+            env[name] = str(folder)
+    return work, env
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out',type=Path,required=True,help="new directory outside the project")
@@ -33,24 +54,17 @@ def main():
     parser.add_argument('--play-willow',action='store_true',help='include LiveInk, reopen and send F5 in a graphical test copy')
     parser.add_argument('--position',default='0,0',help='graphical window x,y, e.g. --position=-4000,0')
     opt=parser.parse_args()
+    if opt.gpu and not re.fullmatch(r'-?\d+,-?\d+',opt.position):parser.error('Expected --position=x,y')
     if opt.play_willow and not opt.gpu:parser.error('--play-willow requires --gpu')
     if opt.gpu and opt.filter=='.':parser.error('Pass a targeted --filter for the graphical run')
     out=opt.out.resolve()
-    if out==base or base in out.parents:parser.error('Use a new directory outside the original project')
-    out.mkdir(parents=True,exist_ok=False)
-    work=out/'project'
-    shutil.copytree(base,work,ignore=shutil.ignore_patterns('.git','.godot','__pycache__','dist','docs'))
-    (work/'tests/.gdignore').unlink(missing_ok=True)
-    subprocess.run([sys.executable,'-B','tests/animate/mole_fixture.py'],cwd=work,check=True)
-    env=dict(os.environ,XDG_CONFIG_HOME=str(out/'config'), XDG_CACHE_HOME=str(out/'cache'),XDG_DATA_HOME=str(out/'data'))
-    if os.name=='nt':
-        for name in ('APPDATA','LOCALAPPDATA'):
-            folder=out/name
-            folder.mkdir()
-            env[name]=str(folder)
+    work, env = prepare_project(out)
+    return run_suites(opt, work, out, env)
+
+
+def run_suites(opt, work, out, env):
     if opt.play_willow:
         # Keep the repository main scene and the user's Godot settings intact.
-        if not re.fullmatch(r'-?\d+,-?\d+',opt.position):parser.error('Expected --position=x,y')
         config=work/'project.godot'
         data=re.sub(r'(?m)^run/main_scene=.*$', 'run/main_scene="res://examples/Willow/Studio.tscn"',config.read_text(encoding="utf-8"))
         data+=f'\n[editor]\nrun/main_run_args="--position {opt.position} --windowed --single-window --audio-driver Dummy --quit-after 2400"\n'
@@ -97,6 +111,8 @@ def main():
         driver=['--headless']
         if opt.gpu and name!='WarmImport':
             driver=['--rendering-method','gl_compatibility','--single-window','--windowed','--position',opt.position,'--audio-driver','Dummy']
+            if '--editor' in args and '--' in args:
+                args.append(f'--atelier-test-position={opt.position}')
             if name=='Q02Runtime':minimum=2
             if name=='LiveReopen' and opt.play_willow:
                 args[args.index('--quit-after')+1]='3500'

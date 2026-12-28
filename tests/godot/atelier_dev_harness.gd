@@ -4,6 +4,7 @@ extends RefCounted
 ## recipient project. Normal EditorPlugin never imports this as a dependency.
 const Art=preload("res://addons/atelier/runtime/art.gd")
 const CHECKS={
+	"--atelier-profile-check":"res://tests/godot/profile_editor.gd",
 	"--native-2d-isolation-check":"res://tests/godot/native_2d_isolation_check.gd",
 	"--pose-correction-check":"res://tests/godot/pose_correction_check.gd",
 	"--butler-input-bench-check":"res://tests/godot/butler_input_bench.gd",
@@ -163,8 +164,22 @@ func bootstrap(plugin):
 	if "--atelier-ball" in OS.get_cmdline_user_args():open_ball.call_deferred()
 	if "--ball-test" in OS.get_cmdline_user_args():ball_check.call_deferred()
 
+# The Windows editor can restore its own placement after parsing --position.
+# Reapply the explicitly requested test position once the initial layout settles.
+func place_test_window(arg: String):
+	var xy := arg.get_slice("=", 1).split(",")
+	if xy.size() != 2 or not xy[0].is_valid_int() or not xy[1].is_valid_int():
+		return
+	var tree = host.get_tree()
+	for i in 4:
+		await tree.process_frame
+	tree.root.position = Vector2i(int(xy[0]), int(xy[1]))
+
 func ready():
 	var args=OS.get_cmdline_user_args()
+	for arg in args:
+		if arg.begins_with("--atelier-test-position=") and DisplayServer.get_name() != "headless":
+			place_test_window(arg)
 	for flag in CHECKS:
 		var path=CHECKS[flag]
 		if flag in args and FileAccess.file_exists(path):

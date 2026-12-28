@@ -1,0 +1,123 @@
+@tool
+extends RefCounted
+
+const Meter = preload("profile_meter.gd")
+const Contour = preload("res://addons/atelier/editor/contour.gd")
+const UI = preload("xy_pin_check.gd")
+
+# A phase comparison needs deterministic event coordinates. Opt in to the
+# window route to exercise Godot's focus, capture and shortcut dispatch too.
+static func send(canvas: Control, event: InputEvent):
+	if "--window-input" in OS.get_cmdline_user_args():
+		Input.parse_input_event(event)
+	else:
+		if event is InputEventMouse:
+			event = event.xformed_by(Transform2D(0.0, -canvas.global_position))
+		canvas._gui_input(event)
+
+static func button(canvas: Control, at: Vector2, pressed: bool):
+	var event = InputEventMouseButton.new()
+	event.position = at
+	event.global_position = at
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.button_mask = MOUSE_BUTTON_MASK_LEFT if pressed else 0
+	event.pressed = pressed
+	send(canvas, event)
+
+static func check(host):
+	var tree = host.get_tree()
+	for i in 300:
+		await tree.process_frame
+		if EditorInterface.get_edited_scene_root():
+			break
+	tree.root.size = Vector2i(1920, 1080)
+	OS.low_processor_usage_mode = false
+	Input.use_accumulated_input = false
+	await UI.frames(tree, 60)
+	EditorInterface.set_main_screen_editor("Edit")
+	await UI.frames(tree, 30)
+	var screen = host.edit_screen
+	var canvas = screen.canvas
+	var figure = EditorInterface.get_edited_scene_root().get_node("Figure")
+	host.focus(figure)
+	assert(host.rig.root == figure)
+	screen.choose("pen")
+	await UI.frames(tree, 8)
+	var art = host.chosen
+	assert(art and host.pen.target == art and art.figure == figure)
+	if "--window-input" not in OS.get_cmdline_user_args():
+		# Do not mix stray hardware events into a deterministic direct-Control run.
+		canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	canvas.grab_focus()
+	var view: RID = tree.root.get_viewport_rid()
+	RenderingServer.viewport_set_measure_render_time(view, true)
+	print("DEVICE ", RenderingServer.get_video_adapter_name(), " ", tree.root.size, " ", RenderingServer.get_current_rendering_method())
+	print("SCENE Edit Willow + one open stroke, canvas=", canvas.size, " window=", tree.root.position, " window_input=", "--window-input" in OS.get_cmdline_user_args())
+	for count in [6, 96]:
+		var shape = Contour.fresh(art.document)
+		shape.stroke = Color("512f46")
+		shape.fill = Color.TRANSPARENT
+		shape.width = 4.0
+		shape.closed = false
+		for i in count:
+			shape.curve.add_point(Vector2(i * 92, sin(i * 0.3) * 30), Vector2(-28, 14), Vector2(28, -14))
+		shape.ensure_ids()
+		var doc = art.document.duplicate()
+		doc.shapes = [shape]
+		art.document = doc
+		screen.choose("nodes")
+		host.nodes.sync_document()
+		screen.refresh()
+		await UI.frames(tree, 12)
+		for zoom in [1.0, 3.98, 6.96]:
+			canvas.zoom = zoom
+			canvas.offset = Vector2(250, 220) - (art.global_transform * shape.matrix * shape.curve.get_point_position(1)) * zoom
+			canvas.queue_redraw()
+			await UI.frames(tree, 8)
+			var point = canvas.global_position + host.nodes.matrix() * shape.curve.get_point_position(1)
+			button(canvas, point, true)
+			assert(host.nodes.drag != null)
+			var rows := []
+			var last = point
+			for i in 120:
+				var pos = point + Vector2(sin(i * 0.13) * 35, cos(i * 0.13) * 20)
+				var event = InputEventMouseMotion.new()
+				event.position = pos
+				event.global_position = pos
+				event.relative = pos - last
+				event.button_mask = MOUSE_BUTTON_MASK_LEFT
+				last = pos
+				Meter.reset()
+				var start := Time.get_ticks_usec()
+				send(canvas, event)
+				if i % 10 == 3 or i % 10 == 8:
+					var wheel = InputEventMouseButton.new()
+					wheel.position = pos
+					wheel.global_position = pos
+					wheel.button_index = MOUSE_BUTTON_WHEEL_UP if i % 10 == 3 else MOUSE_BUTTON_WHEEL_DOWN
+					wheel.button_mask = MOUSE_BUTTON_MASK_LEFT
+					wheel.pressed = true
+					send(canvas, wheel)
+					wheel = wheel.duplicate()
+					wheel.pressed = false
+					send(canvas, wheel)
+				Meter.input = Time.get_ticks_usec() - start
+				await RenderingServer.frame_post_draw
+				if i >= 20:
+					rows.append(Meter.sample(view, Time.get_ticks_usec() - start))
+				assert(host.nodes.drag != null, str([i, count, zoom, canvas.held, canvas.has_focus(), screen.mode]))
+				if i % 10 == 3:
+					assert(is_equal_approx(canvas.zoom, minf(8.0, zoom * 1.15)))
+			var cancel = InputEventKey.new()
+			cancel.keycode = KEY_ESCAPE
+			cancel.pressed = true
+			send(canvas, cancel)
+			cancel = cancel.duplicate()
+			cancel.pressed = false
+			send(canvas, cancel)
+			button(canvas, last, false)
+			assert(host.nodes.drag == null and art.document.shapes[0] == shape)
+			Meter.report("Edit/%d/%.2f" % [count, zoom], rows)
+			await UI.frames(tree, 6)
+	print("PASS editor profile")
+	tree.quit()
