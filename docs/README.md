@@ -10,6 +10,8 @@
 
 ## From drawing to game
 
+In this checkout the [tool groups](tools.md) stay on the left in every view. Use a group arrow to pick its tool. The [workspace walkthrough](workspace-checks.md) covers the menu, drag, key and playback checks. Earlier preview images show the previous layout.
+
 [От холста до игровой сцены](canvas-artist.md) · Draw, Rig, Deform, Surface Ink, Motion and camera framing. [Отчёт проверки](canvas-qa.md)
 
 Run `./tools/ArtistDemo.ps1 -Godot <path-to-Godot>` from the checkout for a practice project. Use [Look](../examples/Look/README.md) for independent head and gaze controls in one clip. Press F5 to see the linked Actor in motion.
@@ -32,16 +34,16 @@ In **Edit → File** choose **[Open File…](open-artwork.md)** to start a new t
 ## Start with a blank drawing
 
 1. Open a copy of `Workshop.tscn` in the test project. In your own project, create and save a scene with a **Node2D** root. Enable Atelier in **Project Settings → Plugins**.
-2. Open **Edit → Rig**. Hover over the left toolbar and click **Create Figure with skeleton**. A Figure groups drawings and a native skeleton.
-3. Choose **Draw → Pen**. Place three anchors and drag as you place one to make a curve. Click the first anchor to close the path and enable fill if needed. To keep a stroke open, press **Enter**. Select an open path in the Pen list to continue it.
-4. Press **Alt+N**. Squares are anchors and circles are Bézier handles. Drag a segment to bend it or double-click to insert a point. Right-click a point to see its available operations.
-5. Check the drawing name below the canvas. Choose **Fill** or **Stroke** beside the swatches, then click a color. For a custom color click the color well next to the matching HEX field. Drag to preview, close the picker and press **Ctrl+Z** once to undo the whole color change. Save the scene and reopen it.
+2. In **Edit**, open the **Bones** group on the left and choose **Create Figure with skeleton**. A Figure groups layers and a native skeleton.
+3. Choose **Drawing → Pen**. Place three anchors and drag as you place one to make a curve. Click the first anchor to close the path and enable fill if needed. To keep a stroke open, press **Enter**. Select an open path in the Pen list to continue it.
+4. Focus the canvas and press **N**. Squares are anchors and circles are Bézier handles. Drag a segment to bend it or double-click to insert a point. Right-click a point to see its available operations.
+5. Check the selected path above the canvas. Choose **Fill** or **Stroke** beside the swatches, then click a color. For a custom color click the matching well above the canvas, or use the HEX field in **More**. Drag to preview, close the picker and press **Ctrl+Z** once to undo the whole color change. Save the scene and reopen it.
 
 ## Draw and restyle
 
-With **Rectangle** or **Ellipse** selected, drag twice. The name below the canvas follows the second drawing. Change its fill and width directly. The first drawing keeps its colors. **New path** sets up the next drawing. To reuse the selected solid colors and width, click **Use for new paths** at the end of the style row.
+Choose **Shapes → Rectangle** or **Ellipse** and set the destination to **New layer**. Drag twice, then select the second shape to change its fill and width. The first keeps its colors. To start another path in the same layer, open the Drawing group and choose Line, Outline or Shape. Use **More → Use for new paths** to copy the selected solid colors and width into the brush defaults.
 
-Select a drawing in the bottom layer list. With multiple drawings selected, choose one before editing. For several paths in a drawing, use **Choose path** or click the path with the **Curve** target. Open strokes get a fill only after closing.
+Select a layer in **Layers**. With multiple layers selected the Inspector shows shared and differing properties. Choose one editable layer to change a shape. If it has several paths, click the path with the **Curve** target. For a separate fill between open strokes, see [area fill](artwork-layers.md).
 
 For a gradient, choose the fill or stroke channel and change **Solid** to **Linear** or **Radial**. Choose a stop to adjust its color or percentage. Use **+** or **−** to add or remove a stop. Enable **Canvas handles** to drag the start and end or the center and radius. Hold **Alt** while dragging a centered radial focus. A plain swatch replaces the selected gradient with a solid color.
 
@@ -55,9 +57,9 @@ Use **Layers** to select a drawing by name or reveal a hidden parent. Use the Go
 
 Choose **Atelier Layers → + Add → [Add File…](add-file.md)** for SVG, PNG/JPEG or Animate artwork. Use **Reference…** for a drawing guide that stays out of the game. The **Library** also places scenes, saved drawings and SVGs. Keep SVG IDs stable across revisions and review **Update SVG…** before applying changes.
 
-Select **Rig → Bone chain**, place the joints and press **Enter**. Use **Joints · rest** for the resting chain and **FK · pose** to preview a bend. Preview is temporary. **Apply FK** writes a change to the scene and **Reset pose** discards the preview. For a first weighted bend use the prepared [Tie test](beta-tests.md#tie--rig-and-deformation).
+Select **Bones → Bone chain**, place the joints and press **Enter**. Use **Joints · rest** for the resting chain and **FK · pose** to preview a bend. Preview is temporary. **Apply FK** writes a change to the scene and **Reset pose** discards the preview. For a first weighted bend use the prepared [Tie test](beta-tests.md#tie--rig-and-deformation).
 
-For a rigid binding, select one drawing, several drawings, a folder or a Figure. Choose **Rig → Bind**, check the target count and click the bone. Undo restores the selection’s previous bindings in one step. Apply or reset an FK preview before changing the selection. **Delete bone** in the rest tool checks references before removing a leaf bone.
+For a rigid binding, select one drawing, several drawings, a folder or a Figure. Choose **Bones → Bind**, check the target count and click the bone. Undo restores the selection’s previous bindings in one step. Apply or reset an FK preview before changing the selection. **Delete bone** in the rest tool checks references before removing a leaf bone.
 
 For a sliding link, right-click the linked anchor in **Nodes** and choose **Link · properties…**. The **Seam** tab opens for that anchor. Adjust **Travel** there. If a parameter controls travel, use its slider in Parameters.
 
@@ -96,8 +98,8 @@ Choose a nonzero key value for a pose correction. Zero is protected. A small cha
 
 ## From timeline to game
 
-1. Select the Figure or one of its drawings and open **Motion → Time clips**. Use **Track** to choose a target and **Key** to inspect values. The frame display starts at 1.
-2. Click the ruler to preview a pose. Drawing tracks hold the current variant until the next key. **Back to base** leaves the preview and restores the underlying drawing.
+1. Select the Figure or one of its drawings and click **Timeline** at the bottom of Edit. Use **Track** to choose a target and **Key** to inspect values. The frame display starts at 1.
+2. Click the ruler to preview a pose. Drawing tracks hold the current variant until the next key. **Exit preview** or **Exit** leaves the preview and restores the underlying drawing.
 3. **Game… → + New action** lets you name a control, choose a frame range and assign free tracks. Click **Save action**. Each track belongs to one action at a time.
 4. In the test project, run **F5**. The preconfigured actor uses `set_parameter("tilt", value)` and `play_action("blink")`. The sample code is in `examples/Mole/playground.gd`. The game uses the original Studio scene. Saving a practice copy leaves that reference unchanged.
 

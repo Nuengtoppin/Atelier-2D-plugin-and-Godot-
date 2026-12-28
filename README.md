@@ -29,13 +29,13 @@ For the earlier published source and its results see [Windows acceptance](docs/w
 
 ## Try Sprout in Godot 4.7.2
 
-Extract the preview, import `project.godot`, open [examples/Sprout/Studio.tscn](examples/Sprout/Studio.tscn) and press **F6**. Watch both eyes blink as the head tilts and the leaf changes shape. In **Edit → Motion**, compare frames **1, 31 and 62**. [How to edit the drawing and run it with F5](examples/Sprout/README.md).
+Extract the preview, import `project.godot`, open [examples/Sprout/Studio.tscn](examples/Sprout/Studio.tscn) and press **F6**. Watch both eyes blink as the head tilts and the leaf changes shape. In **Edit → Motion**, compare frames **1, 31 and 62**. In the development checkout, click **Timeline** below the canvas to do this. [How to edit the drawing and run it with F5](examples/Sprout/README.md).
 
 | Frame 1 · rest | Frame 31 · blink, turn and Warp |
 | --- | --- |
 | ![Sprout at rest](docs/screenshots/sprout-rest.jpg) | ![Sprout in motion](docs/screenshots/sprout-turn.jpg) |
 
-The tool strip stays available across Edit modes. Opening Motion now keeps the artwork in place. The transport header now wraps and the clock labels stay in place during time zoom. Very narrow docks may still require scrolling. The [preview notes](docs/edit-preview.md) describe the checks, workarounds and limits of Bézier Warp, Surface Ink and animation export.
+In the preview ZIP the tool strip stays available across Edit modes. Opening Motion keeps the artwork in place. The transport header now wraps and the clock labels stay in place during time zoom. Very narrow docks may still require scrolling. The [preview notes](docs/edit-preview.md) describe the checks, workarounds and limits of Bézier Warp, Surface Ink and animation export.
 
 ## Earlier Beta 2 downloads
 
@@ -87,7 +87,7 @@ Complex SVG raster conversion uses a local Inkscape installation. Ready-made sce
 | --- | --- |
 | [![Tie with a two-bone rig in Edit](docs/screenshots/beta-tie.png)](docs/screenshots/beta-tie.png) | [![Mole on frame 13 with seven timeline tracks](docs/screenshots/beta-mole.png)](docs/screenshots/beta-mole.png) |
 | `examples/Tie/Tie.tscn` | `examples/Mole/Studio.tscn` |
-| In **Rig**, preview a 15° bend on `Bone_2`. Reset the pose, then move the center of the Warp grid. Watch how the stripe follows the fabric. | Select `Знак`, open **Motion → Time clips** and compare frames **13** and **19**. Press **F5** to try two independently controlled instances. |
+| Use **FK · pose** to preview a 15° bend on `Bone_2`. Reset the pose, then move the center of the Warp grid. Watch how the stripe follows the fabric. | Select `Знак`, open **Timeline** (**Motion → Time clips** in the ZIP) and compare frames **13** and **19**. Press **F5** to try two independently controlled instances. |
 
 For a closer look at editing in a pose, [adjust the sleeve at 20°](docs/beta-tests.md#sleeve--correct-one-pose) and compare the neighboring poses.
 
@@ -116,7 +116,7 @@ Use **Save Scene As…** before editing a sample. The Tie stripe can fall back t
 
 Распакуйте архив, импортируйте `project.godot`, откройте [пример с цветком](examples/Sprout/README.md#цветок-от-рисунка-до-запуска) в `examples/Sprout/Studio.tscn` и нажмите **F6**. На кадре **31** цветок наклоняет голову и моргает, а лист становится овальным. К кадру **62** возвращается исходная поза. В учебной копии Sprout этот же пример запускается по **F5**.
 
-После исправления рисунок остаётся на месте при открытии Motion. Кнопки клипа переносятся по ширине панели. В очень узком окне дополнительные настройки могут требовать прокрутки. Обходные пути и ограничения перечислены в [описании сборки](docs/edit-preview.md).
+В опубликованной сборке рисунок остаётся на месте при открытии Motion. В рабочей версии для просмотра нажмите «Таймлайн» под холстом. Кнопки клипа переносятся по ширине панели. В очень узком окне дополнительные настройки могут требовать прокрутки. Обходные пути и ограничения перечислены в [описании сборки](docs/edit-preview.md).
 
 ### Предыдущая бета
 

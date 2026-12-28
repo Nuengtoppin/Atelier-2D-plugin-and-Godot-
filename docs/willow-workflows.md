@@ -9,35 +9,35 @@ This guide is for the current source preview, not the older Beta 2 release ZIP. 
 3. Click **Edit** beside Godot's **2D** and **3D** tabs. If missing, enable **Atelier 2D** in Project Settings → Plugins.
 4. Save Scene As for your experiments. **F6** runs the open scene. **F5** runs the project's main scene (Mole), so use F6 for Willow.
 
-The common drawing tools stay on the left. Draw, Rig, Deform and Motion open contextual tools. Layers and Library are on the left; Parameters and Influences are on the right. Pan using **MMB** or **Space + drag**; zoom with the wheel; **F** fits the drawing. Ordinary Godot 2D remains its own workspace.
+The left tool groups stay available across Draw, Rig, Deform and Motion. Open a group with its arrow. Layers and Library are on the left. Parameters and Influences are on the right. Pan using **MMB** or **Space + drag**, zoom with the wheel and fit the drawing with **F**. Ordinary Godot 2D remains its own workspace. The screenshots in this guide show an earlier layout. See [the current controls](tools.md).
 
 ![Draw workspace: a selected contour, its layer and the fill/stroke palette](screenshots/willow-draw.png)
 
 ## 2. Draw and style a line
 
-1. In a blank Workshop, create a Figure using **Edit → Rig → Create Figure with skeleton** (hover the toolbar for the label). Then in **Edit → Draw**, choose **Pen**, click two or more points, and drag while placing a point for Bézier handles.
+1. In a blank Workshop, create a Figure using **Edit → Bones → Create Figure with skeleton** (hover the toolbar for the label). Then choose **Drawing → Pen**, click two or more points, and drag while placing a point for Bézier handles.
 2. **Enter**, **Done**, or double-click the final node to finish an open path. **Backspace** removes the last new node. Click the first node to close instead.
 3. Choose **Nodes (N)**, select the path and drag anchors or handles. Double-click a segment to insert a node.
-4. Select **Width / opacity** on the left tool strip. Hover the line and drag its width handles or alpha handle. Right-click a cap or corner for its shape and taper/rounding settings; **W** opens the detailed line style panel. Alt allows independent width changes.
+4. Select **Nodes and shape → Width and opacity** on the left tool strip. Hover the line and drag its width handles or alpha handle. Right-click a cap or corner for its shape and taper/rounding settings. **W** opens the detailed line style panel. Alt allows independent width changes.
 
 ![Acute line join during a held node edit at 696% zoom](screenshots/willow-acute.png)
 
 ## 3. Sew two lines without adding a node to the support
 
-1. Draw two open paths in one Ink drawing. In **Pen** or **Nodes**, right-click an available endpoint on the branch, choose **Stitch to curve…**, then click the support curve.
-2. Open **Deform → Stitches** to adjust the fork, including matched or following widths and clean contact. The branch follows the support's deformation.
+1. Draw two open paths in one layer. In **Pen** or **Nodes**, right-click an available endpoint on the branch, choose **Stitch to curve…**, then click the support curve.
+2. Open **Connections → Stitches** to adjust the fork, including matched or following widths and clean contact. The branch follows the support's deformation.
 3. For an endpoint attached to a separate closed contour, use the node menu's sliding link, then **Link · properties… → Seam → Travel**. Move Travel and check the solved line, not merely its original node.
 
 ![T/Y fork made of three editable strokes](screenshots/willow-fork.png)
 
 ![Sliding seam: the red line follows the ellipse, with measured gap zero at this position](screenshots/willow-seam.png)
 
-The join currently transfers motion from the support to the branch in one direction. For a fill or stroke mask, select two overlapping drawings and open **Deform → AutoPatch**, check the source/mask pair, swap roles if needed, and preview the cut. Fully enclosed fill holes are not supported by this operation.
+The join currently transfers motion from the support to the branch in one direction. For a fill or stroke mask, select two overlapping drawings and open **Connections → AutoPatch**, check the source/mask pair, swap roles if needed, and preview the cut. Fully enclosed fill holes are not supported by this operation.
 
 ## 4. Make a physical line
 
 1. On a Figure, draw an open line with **Pen → Enter** and select that path.
-2. Open **Deform → Influences → Soft path**. Under **Material**, choose **Rope**. The preset enables Soft path and Drag, so make sure **Drag** is on rather than clicking it again blindly.
+2. Open **Deform → Soft path**. Under **Material**, choose **Rope**. The preset enables Soft path and Drag, so check that **Drag** is on.
 3. Enable **Free rope** for a line that doesn't return to its original drawn shape. Adjust **Stretch resistance %**, damping and gravity. Keep Free rope off for the older elastic mode.
 4. Pull the line and release. To set local flexibility or pin points, use **Brush**, **Pin** or **Whole path**. The same setup can be reopened through the Effects icon beside a path's eye in Layers. Compare the prepared red thread in Willow with F6.
 
@@ -48,25 +48,25 @@ This is contour physics, not a general cloth solver or a rigid-body collision sy
 ## 5. Warp, Mesh and parameter corrections
 
 - **Bézier Warp:** select a drawing or several drawings, open **Deform → Warp**, create a smooth unpinned Warp if needed and choose **Bézier**. The four square anchors carry their adjacent handles; the eight round tangent handles bend the edges independently. **Done** accepts the edit, **Esc** cancels the gesture, Ctrl+Z reverses a committed edit. [Details](bezier-warp.md).
-- **Mesh:** choose **Deform → Mesh / Weights**. Start with **4 corners** (two triangles) or **Manual** for the outline; Ctrl+LMB flips a valid internal diagonal. Bind vertices to bones and adjust weights. The mesh remains distinct from the coarse Warp.
+- **Mesh:** choose **Deform → Mesh and weights**. Start with **4 corners** (two triangles) or **Manual** for the outline; Ctrl+LMB flips a valid internal diagonal. Bind vertices to bones and adjust weights. The mesh remains distinct from the coarse Warp.
 - **Correct current pose:** try the neutral [Look scene walkthrough](pose-correction.md). With two keyed drivers away from neutral, select the contour → **Parameters → Correct current pose**, adjust a node or handle, and set Reach. The original keys remain intact.
 
 ![Bézier Warp with a pulled tangent and two drawings following the same field](screenshots/willow-bezier.png)
 
 ## 6. Animate and test
 
-In Willow, select **Figure → Willow → Trunk**, open **Parameters → Shared actions → Wind** and scrub the value. Then open **Motion → Time clips**, select Willow and play or scrub its timeline. Press F6 to try scene playback and interaction. For a second example, [Wave](q09-wave.md) has two independent instances.
+In Willow, select **Figure → Willow → Trunk**, open **Parameters → Shared actions → Wind** and scrub the value. Then open **Timeline**, select Willow and play or scrub its timeline. Press F6 to try scene playback and interaction. For a second example, [Wave](q09-wave.md) has two independent instances.
 
 ![Willow in Motion, with the Wind parameter track and frame controls](screenshots/willow-motion.png)
 
 ## Кратко по-русски
 
-- **Edit → Draw → Pen**: нарисуйте открытый путь, Enter завершает. **Nodes (N)** — узлы и ручки; двойной щелчок по сегменту добавляет узел.
-- **Толщина / прозрачность** слева: ручки ширины и альфы, ПКМ по углу/концу — форма стыка, радиус и сужение.
+- В группе **Рисование** выберите **Перо** и нарисуйте открытый путь. Завершите его клавишей Enter. Для правки узлов и ручек нажмите **N** на холсте. Двойной щелчок по сегменту добавляет узел.
+- В группе **Узлы и форма** выберите **Ширина и непрозрачность**. Щёлкните правой кнопкой мыши по углу или концу штриха, чтобы настроить форму стыка, радиус и сужение.
 - **ПКМ по свободному концу → Пришить к линии…**: щёлкните по опоре. Для скользящей связи — **Свойства связи → Шов → Ход**.
-- **Деформация → Влияния → Soft path**, материал Rope; убедитесь, что Drag включён. Для нити без памяти формы включите Free rope и настройте сопротивление растяжению.
+- Откройте **Деформация → Мягкий контур**, выберите материал Rope и проверьте, что Drag включён. Для нити без памяти формы включите Free rope и настройте сопротивление растяжению.
 - **Warp → Bézier** изгибает общую рамку, **Mesh / Weights** редактирует треугольники и веса костей. **Параметры → Поправка текущей позы** запоминает правку сочетания ключей.
-- **Motion → Time clips**: выберите клип Willow, воспроизведите или двигайте указатель времени. F6 запускает открытый пример. F5 запускает Mole.
+- Нажмите **Таймлайн**, выберите клип Willow и запустите просмотр или двигайте указатель времени. F6 запускает открытый пример. F5 запускает Mole.
 - [Полное руководство Willow](willow.md), [проверки Windows](windows-acceptance.md), [ограничения](limitations.md).
 
 Feature coverage: the latest code candidate passed 182 automated suites (935 checks) in each of EN and RU, plus 10 Python bridge checks in each. Graphical checks were run separately. This does not certify ease of use or stable 60 FPS for complex scenes. SVG and modern ZIP FLA/XFL import remain partial; SWF and PSD are not supported. Surface is 2.5D relief rather than full 3D. If a gesture is confusing, please report the first click you expected to work, what happened, and the scene/tool you were using.
