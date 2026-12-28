@@ -24,6 +24,9 @@ class Family extends HBoxContainer:
 	var title: String
 	var view: String
 	var arrow: MenuButton
+	# The last explicit choice reappears when the active tool leaves this
+	# family. Neither reference controls the actual canvas mode.
+	var preferred: Command
 	var face: Command
 	var items: Array[Command] = []
 
@@ -52,6 +55,7 @@ func setup(owner):
 		var item := commands.get(id) as Command
 		if not item or item.family != group.id:
 			item = group.items[0]
+		group.preferred = item
 		_show(group, item)
 		if group.items.size() > 1:
 			_build_menu(group)
@@ -94,6 +98,7 @@ func _add(group: Family, id: String, glyph: String, label: String, role := Role.
 	command.focus_mode = Control.FOCUS_ALL
 	_style(command)
 	command.pressed.connect(screen.invoke.bind(id, true))
+	command.draw.connect(_mark_locked.bind(command))
 	command.hide()
 	group.items.append(command)
 	commands[id] = command
@@ -257,9 +262,11 @@ func remember(id: String):
 	if not item:
 		return
 	var group := groups[item.family]
-	if group.face == item:
+	if group.preferred == item:
 		return
-	_show(group, item)
+	group.preferred = item
+	if group.face != item:
+		_show(group, item)
 	EditorInterface.get_editor_settings().set_project_metadata(PREFERENCE, group.id, id)
 
 
@@ -278,6 +285,10 @@ func sync(state):
 			hint += " · " + screen.host.workspace.layers.erase_target().svg_id
 		item.tooltip_text = hint + ("\n" + reason if reason != "" else "")
 	var tool := commands.get(current) as Command
+	for group: Family in groups.values():
+		var shown := tool if tool and tool.family == group.id else group.preferred
+		if shown and group.face != shown:
+			_show(group, shown)
 	if tool:
 		screen.mode_caption.tooltip_text = tool.accessibility_name
 		screen.mode_caption.text = tool.accessibility_name.get_slice(" · ", 0).get_slice(" (", 0)
@@ -299,7 +310,7 @@ func show_view(id: String, reveal: bool):
 
 
 func reveal(id: String):
-	var item := commands.get(id) as Command
+	var item := commands.get(actions.active_id(), commands.get(id)) as Command
 	if screen.active and item and item.is_visible_in_tree():
 		screen.palette_scroll.ensure_control_visible(item)
 
@@ -311,6 +322,13 @@ func fit():
 	var cell := clampf(floorf(height / groups.size()), 26 * scale, 36 * scale)
 	for item: Command in commands.values():
 		item.custom_minimum_size = Vector2(36 * scale, cell)
+
+
+func _mark_locked(item: Command):
+	# A protected key disables re-entry. Keep the current tool identifiable
+	# even when Godot draws its disabled style instead of its pressed style.
+	if item.disabled and item.button_pressed and item.id != "bones":
+		item.draw_rect(Rect2(0, 0, 3 * scale, item.size.y), Color("68dfc7"))
 
 
 func _style(button: Button):

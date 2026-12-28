@@ -38,7 +38,10 @@ static func check(h):
 	await UI.frames(tree,12)
 	assert(w.category == "motion" and w.mode == "pick" and not w.motion_visible())
 	assert(h.chosen == art and fig.get_node("AtelierMotion").clips == prior)
+	var family = w.tool_palette.groups.motion
+	var preferred = family.preferred
 	await click(tree, w.timeline_button)
+	assert(family.face == w.commands.clips and w.commands.clips.is_visible_in_tree())
 	assert(w.timeline_button.button_pressed and c.is_visible_in_tree() and w.mode == "clips")
 	for control in c.strip.transport:
 		assert(w.toolbar_view.sections.clips.is_ancestor_of(control) and control.is_visible_in_tree())
@@ -52,6 +55,7 @@ static func check(h):
 		assert(w.timeline_button.button_pressed and w.modes.nodes.disabled)
 	await click(tree, w.timeline_button)
 	assert(w.category == "motion" and not w.timeline_button.button_pressed)
+	assert(family.preferred == preferred and family.face == preferred)
 	assert(not w.motion_visible() and w.mode == "pick" and h.chosen == art and c.motor.clips == prior)
 	await click(tree, w.category_buttons.draw)
 	assert(not d.topic.get_parent().visible and not w.toolbar_view.sections.clips.visible)

@@ -40,7 +40,19 @@ static func open_command(tree, b: Button, clip: Control):
 	var index: int = group.items.find(b)
 	assert(menu.visible and index >= 0 and menu.get_item_metadata(index) == b.get_meta("atelier_command"))
 	await select_item(tree, menu, index)
-	assert(group.face == b and b.is_visible_in_tree() and not group.arrow.disabled)
+	assert(not group.arrow.disabled)
+	check_face(b)
+
+
+static func check_face(b: Button):
+	var group = b.get_parent()
+	assert(group.preferred == b, b.accessibility_name)
+	var active = group.items.filter(func(item): return item.toggle_mode and item.id != "bones" and item.button_pressed)
+	assert(active.size() <= 1 and group.face.is_visible_in_tree())
+	if active:
+		assert(group.face == active[0])
+	else:
+		assert(group.face == b)
 
 
 static func check_groups(w):

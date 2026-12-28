@@ -15,7 +15,8 @@ static func tool(h, id: String):
 	var preset: String = w.category
 	var command = w.commands[id]
 	await UI.click_button(h.get_tree(), command, w.palette_scroll)
-	assert(w.category == preset and command.get_parent().face == command, id)
+	assert(w.category == preset, id)
+	UI.check_face(command)
 
 
 static func option(h, control: OptionButton, index: int, clip: Control = null):
@@ -237,6 +238,7 @@ static func edit_nodes(h, art, history: UndoRedo):
 	await UI.frames(tree, 5)
 	var before_tip = Events.snapshot(art)
 	await tool(h, "taper")
+	assert(w.commands.nodes.is_visible_in_tree() and w.commands.nodes.button_pressed)
 	var tip = art.document.shapes[0]
 	assert(tip.width_profile[tip.point_ids[0]] == 0 and history.get_current_action() == action + 4)
 	assert(Events.snapshot(art) == before_tip)
@@ -311,6 +313,11 @@ static func use_presets(h, art, history: UndoRedo):
 	await UI.frames(tree, 6)
 	assert(h.chosen == second and h.picking.roots == [second])
 	await tool(h, "chain")
+	var show_bones = w.bones_visible
+	for enabled in [not show_bones, show_bones]:
+		await tool(h, "bones")
+		assert(w.bones_visible == enabled and w.mode == "chain")
+		assert(w.commands.chain.is_visible_in_tree() and w.commands.chain.button_pressed)
 	var pivot := base + Vector2(-30, 60)
 	drag(pivot, pivot + Vector2(130, 12))
 	Events.key(KEY_ENTER)

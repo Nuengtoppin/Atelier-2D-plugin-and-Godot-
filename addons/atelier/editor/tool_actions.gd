@@ -85,7 +85,7 @@ func toggle_magnet():
 
 func toggle_bones():
 	screen.bones_visible = screen.bones_button.button_pressed
-	screen.canvas.queue_redraw()
+	screen.refresh()
 	screen.canvas.grab_focus()
 
 
