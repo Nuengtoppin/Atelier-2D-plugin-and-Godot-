@@ -117,7 +117,8 @@ func setup_branches():
 func refresh_branches():
 	branch_list.clear()
 	branch_list.add_item(L10n.pair("+ Новая развилка","+ New fork"))
-	branch_bar.visible=is_instance_valid(art) and (art.branch_rules or art.document.get("shapes",[]).filter(Art.Branch.eligible).size()>1)
+	branch_pick.disabled = not has_fork_pair(art)
+	branch_bar.visible = is_instance_valid(art) and (art.branch_rules or not branch_pick.disabled)
 	if not branch_bar.visible:return
 	for r in art.branch_rules:
 		branch_list.add_item(r.limb+" → "+r.stem)
@@ -209,12 +210,30 @@ func remove_branch():
 	host.change(art,"branch_rules",art.branch_rules,next,L10n.pair("Снять развилку","Detach fork"))
 	sync()
 
+func _fork_path(subject: Art, shape) -> bool:
+	return (Art.Branch.eligible(shape)
+		and (subject.preview_layer.is_empty() or subject.preview_layer in shape.layers)
+		and subject.styled_shape(shape).ink_visible)
+
+
+func has_fork_pair(subject) -> bool:
+	if not subject is Art:
+		return false
+	var count := 0
+	for shape in subject.document.get("shapes", []):
+		if _fork_path(subject, shape):
+			count += 1
+			if count == 2:
+				return true
+	return false
+
+
 func candidates_for_branch():
 	var options=[]
 	if not writable():return options
 	for s in art.document.get("shapes",[]):
-		if not Art.Branch.eligible(s) or s.svg_id==branch_from.get("id","") or not art.styled_shape(s).ink_visible:continue
-		if art.preview_layer!="" and not art.preview_layer in s.layers:continue
+		if s.svg_id == branch_from.get("id", "") or not _fork_path(art, s):
+			continue
 		var data=Art.Branch.pose(art,s)
 		var xf=host.canvas_for(art)*s.matrix
 		for i in s.point_ids.size():
@@ -397,8 +416,8 @@ func setup(plugin):
 	rules.item_selected.connect(func(idx):
 		if host.edit_screen.active and idx==0:guides.select(-1)
 		choose(idx))
-	sources.item_selected.connect(func(_i):clear_edges();limits())
-	guides.item_selected.connect(func(_i):clear_edges();limits())
+	sources.item_selected.connect(_side_changed)
+	guides.item_selected.connect(_side_changed)
 	host.workspace.add_page(self,L10n.t("Стыки"))
 	visibility_changed.connect(func():
 		if is_visible_in_tree():
@@ -432,6 +451,61 @@ func scene_version():
 	var id=manager.get_object_history_id(EditorInterface.get_edited_scene_root())
 	return manager.get_history_undo_redo(id).get_version() if id>=0 else -1
 
+# The four-point and edge pickers use the same sides. A fork has its own
+# open-path contract and never needs a second layer.
+func _side_path(shape) -> bool:
+	return shape.curve and shape.curve.point_count >= 2 and shape.point_ids.size() == shape.curve.point_count
+
+
+func _member(node, subject: Art) -> bool:
+	if not node is Art or node.figure != subject.figure:
+		return false
+	if not host.edit_screen.active:
+		return true
+	return node.owner == EditorInterface.get_edited_scene_root() and not host.workspace.layers.protected(node)
+
+
+func has_stitch_sides(subject) -> bool:
+	if not subject is Art or not is_instance_valid(subject.figure):
+		return false
+	if art == subject and is_visible_in_tree():
+		return sources.item_count > 0 and guides.item_count > 0
+	if not subject.document.get("shapes", []).any(func(s): return s.closed and _side_path(s)):
+		return false
+	for node in subject.figure.find_children("*", "Node2D", true, false):
+		if node != subject and _member(node, subject) and node.document.get("shapes", []).any(_side_path):
+			return true
+	return false
+
+
+func selected_source(subject):
+	var paths: Array = host.picking.selected_paths()
+	if paths.size() == 1 and paths[0].art == subject:
+		var shape = paths[0].shape
+		if shape.closed and _side_path(shape):
+			return shape
+	return null
+
+
+func _initial_rule() -> int:
+	if not host.edit_screen.active:
+		return 0
+	guides.select(-1)
+	if not host.picking.path_intent():
+		return 0 if art.seam_rules.is_empty() else 1
+	# A stale, open or multiple-path selection must not retarget a saved
+	# seam or silently choose the first closed contour on the layer.
+	sources.select(-1)
+	var selected = selected_source(art)
+	if not selected:
+		return 0
+	for index in sources.item_count:
+		if sources.get_item_metadata(index)[1] == selected:
+			sources.select(index)
+			return art.seam_rules.find_custom(func(rule): return rule.source == selected.svg_id) + 1
+	return 0
+
+
 func sync():
 	if not is_visible_in_tree():return
 	# EditorSelection can deliver a deferred second notification after focus().
@@ -449,10 +523,11 @@ func sync():
 		status.text=L10n.t("Выберите замкнутый рисунок в дереве.")
 		return
 	for node in art.figure.find_children("*","Node2D",true,false):
-		if not node is Art or node.figure!=art.figure:continue
-		if host.edit_screen.active and host.workspace.layers.protected(node):continue
+		if not _member(node, art):
+			continue
 		for s in node.document.get("shapes",[]):
-			if not s.curve or s.curve.point_count<2 or (node==art and not s.closed):continue
+			if not _side_path(s) or (node == art and not s.closed):
+				continue
 			var p=sources if node==art else guides
 			p.add_item((L10n.t("Форма · ") if node==art else L10n.t("Путь · "))+str(node.name)+" / "+s.svg_id)
 			p.set_item_metadata(p.item_count-1,[node,s])
@@ -460,13 +535,17 @@ func sync():
 	edge_pick.disabled=sources.item_count==0 or guides.item_count==0
 	rules.add_item(L10n.t("+ Новый стык"))
 	for r in art.seam_rules:rules.add_item(str(rules.item_count)+" · "+r.source+" → "+r.shape)
+	var initial := _initial_rule()
+	rules.select(initial)
+	choose(initial)
+
+func _side_changed(_index: int):
+	clear_edges()
+	pick.button_pressed = false
+	limits()
 	if host.edit_screen.active:
-		guides.select(-1)
-		if not art.seam_rules.is_empty():
-			rules.select(1)
-			choose(1)
-			return
-	choose(0)
+		host.edit_screen.refresh()
+
 
 func limits():
 	pick.disabled=not valid()

@@ -664,7 +664,7 @@ func show_timeline():
 		return
 	if host.clips.is_visible_in_tree():
 		leave_motion()
-	elif not locked and not gesture_active() and not host.rig.has_preview() and not motion_protected("clips"):
+	elif not locked and not gesture_active() and not _stitch_preview() and not host.rig.has_preview() and not motion_protected("clips"):
 		host.clips.open_timeline()
 	refresh()
 
@@ -1162,9 +1162,13 @@ func choose(id):
 # Only temporary gestures belong to Atelier. Committed operations must be
 # dispatched by Godot's editor shortcut, not the underlying UndoRedo object:
 # the latter bypasses the EditorUndoRedoManager's saved-version state.
+func _stitch_preview() -> bool:
+	return mode == "joins" and (host.joins.preview or not host.joins.branch_draft.is_empty())
+
+
 func transient_history():
 	var g=host.group_keys
-	return motion_visible() or (g.active and (g.pending() or not g.drag.is_empty() or g.scrubbing)) or (host.keys.editing() and (host.keys.moving>=0 or host.keys.scrub)) or host.rig.has_preview() or gesture_active()
+	return _stitch_preview() or motion_visible() or (g.active and (g.pending() or not g.drag.is_empty() or g.scrubbing)) or (host.keys.editing() and (host.keys.moving>=0 or host.keys.scrub)) or host.rig.has_preview() or gesture_active()
 
 func history(redo)->bool:
 	if not active or not is_instance_valid(current_scene) or current_scene!=EditorInterface.get_edited_scene_root():return true
@@ -1190,6 +1194,11 @@ func history(redo)->bool:
 		host.keys.cancel()
 		host.keys.cancel_scrub()
 		refresh()
+		return true
+	if _stitch_preview():
+		if not redo:
+			host.joins.cancel_preview()
+			refresh()
 		return true
 	if host.rig.has_preview() or gesture_active():
 		cancel_gestures(true)
@@ -1237,7 +1246,7 @@ func _availability(rig) -> ToolAvailability:
 	var layers = host.workspace.layers
 	var chosen = host.chosen
 	state.preview = rig.has_preview()
-	state.gesture = gesture_active()
+	state.gesture = gesture_active() or _stitch_preview()
 	state.linked = SceneLink.selected(EditorInterface.get_edited_scene_root())
 	state.rigged = (is_instance_valid(rig.root) and rig.root.is_inside_tree()
 		and rig.root.is_visible_in_tree() and is_instance_valid(rig.skeleton()))

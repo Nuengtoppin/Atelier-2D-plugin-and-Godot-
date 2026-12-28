@@ -107,16 +107,18 @@ func open_gradient():
 	_reveal_picker(screen.strip.kind, screen.toolbar_view.palette)
 
 
-func _reveal_picker(picker: OptionButton, scroll: ScrollContainer):
+func _reveal_picker(picker: OptionButton, scroll: ScrollContainer) -> bool:
 	# A menu click can change the context row. Let its new controls lay out
 	# before scrolling and anchoring a popup, and recheck after the frame.
 	await screen.get_tree().process_frame
 	if not picker.is_visible_in_tree() or picker.disabled:
-		return
+		return false
 	scroll.ensure_control_visible(picker)
 	await screen.get_tree().process_frame
-	if picker.is_visible_in_tree() and not picker.disabled:
-		picker.show_popup()
+	if not picker.is_visible_in_tree() or picker.disabled:
+		return false
+	picker.show_popup()
+	return picker.get_popup().visible
 
 
 func open_influence(part: int):
@@ -129,19 +131,32 @@ func open_influence(part: int):
 func open_stitch(picker: Button):
 	if screen.mode != "joins":
 		screen.choose("joins")
-	if screen.mode != "joins":
+	var joins = host.joins
+	if screen.mode != "joins" or not joins.writable():
+		screen.refresh()
 		return
-	# The four-point picker requires two explicit sides. Never choose a
-	# guide silently or start a different solver when the pair is missing.
+	if picker == joins.pick and picker.disabled and joins.sources.selected >= 0 and joins.guides.selected < 0:
+		# Only this explicit command continues into picking. Dismissing the
+		# popup, changing layer or leaving the tool must not arm a later click.
+		var source = joins.pair(0)[1]
+		if not await _reveal_picker(joins.guides, screen.toolbar_view.scroll):
+			screen.refresh()
+			return
+		await joins.guides.get_popup().popup_hide
+		if not is_instance_valid(screen) or not screen.is_inside_tree():
+			return
+		await screen.get_tree().process_frame
+		if (not screen.active or screen.mode != "joins" or not joins.writable()
+				or not joins.valid() or joins.pair(0)[1] != source or screen.gesture_active()):
+			screen.refresh()
+			return
 	if picker.disabled:
-		screen.report_unavailable(L.pair("Выберите форму и направляющую", "Choose the shape and the guide"))
-		if picker == host.joins.pick and host.joins.guides.item_count:
-			_reveal_picker(host.joins.guides, screen.toolbar_view.scroll)
+		screen.refresh()
+		screen.report_unavailable(L.pair("Укажите обе стороны стыка", "Choose both sides of the stitch"))
 		return
 	picker.button_pressed = true
 	screen.refresh()
 	screen.canvas.grab_focus()
-
 
 func sync(state):
 	var commands: Dictionary = screen.commands
@@ -164,8 +179,12 @@ func sync(state):
 	commands.branch.disabled = commands.chain.disabled or host.rig.bones().is_empty()
 	for id in ["soft", "heat", "slide"]:
 		commands[id].disabled = commands.fx.disabled
-	for id in ["stitch_points", "stitch_edges", "stitch_fork"]:
-		commands[id].disabled = commands.joins.disabled or (screen.mode == "joins" and host.joins.preview)
+	var joins = host.joins
+	var pending: bool = screen.mode == "joins" and (joins.preview or not joins.branch_draft.is_empty())
+	var blocked: bool = commands.joins.disabled or pending
+	commands.stitch_fork.disabled = blocked or not joins.has_fork_pair(art)
+	commands.stitch_edges.disabled = blocked or not joins.has_stitch_sides(art)
+	commands.stitch_points.disabled = commands.stitch_edges.disabled or (host.picking.path_intent() and not joins.selected_source(art))
 	var selected := EditorInterface.get_selection().get_selected_nodes()
 	var ancestors: Array = host.picking.ancestry(selected[0]) if selected.size() == 1 else []
 	commands.parent.disabled = busy or ancestors.is_empty() or not host.picking.allowed(ancestors[0])
@@ -189,8 +208,15 @@ func disabled_hint(id: String) -> String:
 		"parent", "outer":
 			return L.pair("Выберите слой внутри группы", "Choose a layer inside a group")
 		"stitch_edges", "stitch_points", "stitch_fork":
-			if host.joins.preview:
+			if screen.commands.joins.disabled:
+				return ""
+			if host.joins.preview or not host.joins.branch_draft.is_empty():
 				return L.pair("Запишите или отмените стык", "Save or cancel the stitch")
+			if id == "stitch_fork":
+				return L.pair("Нужны два открытых пути на одном слое", "Use two open paths on one layer")
+			if id == "stitch_points" and not screen.commands.stitch_edges.disabled:
+				return L.pair("Выберите один замкнутый контур", "Select one closed path")
+			return L.pair("Нужны замкнутая форма и путь на другом слое", "Use a closed shape and a path on another layer")
 	return ""
 
 
