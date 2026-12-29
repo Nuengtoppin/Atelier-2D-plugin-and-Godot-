@@ -1328,6 +1328,19 @@ func pin_menu(row,root):
 		if not is_instance_valid(root) or shared_current_figure()!=root:return
 		if i==0:toggle_pin_visibility()
 		elif i==1:set_pins(root,[]))
+	var opacity=PopupMenu.new()
+	popup.add_child(opacity)
+	popup.add_submenu_node_item(L10n.pair("Непрозрачность рамки","Frame opacity"),opacity)
+	for percent in range(0,101,10):
+		opacity.add_radio_check_item(str(percent)+"%",percent)
+	opacity.about_to_popup.connect(func():
+		for i in opacity.item_count:
+			opacity.set_item_checked(i,opacity.get_item_id(i)==xy_layout(root).get("opacity",100)))
+	opacity.id_pressed.connect(func(percent):
+		if not is_instance_valid(root) or shared_current_figure()!=root:return
+		xy_layout(root).opacity=percent
+		save_xy(root)
+		refresh_pins())
 	return menu
 
 func setup_pins():

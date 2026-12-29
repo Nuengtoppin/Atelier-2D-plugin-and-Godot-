@@ -47,6 +47,7 @@ static func check(h):
 	layout.positions.clear()
 	popup.id_pressed.emit(4)
 	await UI.frames(tree)
+	var original_slider=d.pin_box.get_rect()
 	for id in [HEAD,GAZE]:
 		pairs.widgets[id].pin.pressed.emit()
 		await UI.frames(tree)
@@ -55,20 +56,25 @@ static func check(h):
 	var slider=d.pin_box
 	var title=d.pin_widgets[axis][2]
 	var start=slider.get_rect()
-	assert(start.end.y<a.position.y and a.get_rect().end.y<b.position.y)
-	assert(start.end.x==a.get_rect().end.x and start.end.x==b.get_rect().end.x)
+	assert(start==original_slider and start.end.y<a.position.y and a.position.y==b.position.y)
+	assert(start.position.x<=a.position.x and a.get_rect().end.x<b.position.x and start.end.x==b.get_rect().end.x)
 	assert(canvas.size.x-start.end.x<=20*d.scale and b.get_rect().end.y<=canvas.size.y)
-	print("PASS dock real pin commands stack 1D and both XY cards inside the canvas")
+	var opacity=slider.get_child(0).get_child(0).get_child(0).get_popup().get_child(0)
+	opacity.id_pressed.emit(0)
+	assert(slider.get_theme_stylebox("panel").bg_color.a==0 and a.panel.bg_color.a==0 and a.modulate.a==1)
+	opacity.id_pressed.emit(100)
+	assert(slider.get_theme_stylebox("panel").bg_color.a>0.95 and a.panel.bg_color.a>0.95)
+	print("PASS dock two XY fields share one row without moving 1D, frame opacity leaves controls visible")
 	var grip=b.global_position+Vector2(40,10)*b.sc
 	UI.drag(tree,grip,Vector2(grip.x,canvas.global_position.y+5))
 	await UI.frames(tree)
 	assert(b.position.y<slider.position.y and slider.position.y<a.position.y)
 	var from=title.get_global_rect().get_center()
-	UI.drag(tree,from,from+Vector2(-240,30))
+	UI.drag(tree,from,from+Vector2(-340,30))
 	await UI.frames(tree)
 	assert(layout.loose.has("1d:head_x") and slider.get_rect().end.x<b.position.x)
 	from=title.get_global_rect().get_center()
-	UI.drag(tree,from,from+Vector2(b.get_rect().end.x-slider.get_rect().end.x,b.get_rect().end.y-slider.position.y))
+	UI.drag(tree,from,from+Vector2(a.get_rect().end.x-slider.get_rect().end.x,b.get_rect().end.y-slider.position.y))
 	await UI.frames(tree)
 	assert(not layout.loose.has("1d:head_x") and b.position.y<slider.position.y and slider.position.y<a.position.y)
 	assert(axis.value==0 and d.pairs.value(pairs.items[GAZE].axes).is_equal_approx(Vector2(0.4,0)))
@@ -163,6 +169,18 @@ static func check(h):
 	for card in [last_left,bottom]:
 		assert(card.visible and card.get_rect().end.y<=canvas.size.y-11*d.scale)
 	assert(last_left.get_rect().end.x<bottom.position.x)
+	var wheel=InputEventMouseButton.new()
+	wheel.button_index=MOUSE_BUTTON_WHEEL_UP
+	wheel.pressed=true
+	wheel.factor=1
+	wheel.position=d.pin_widgets[additions[-1]][2].get_global_rect().get_center()
+	var before_scroll=scroll.value
+	var before_zoom=canvas.zoom
+	tree.root.push_input(wheel,true)
+	await tree.create_timer(0.2).timeout
+	assert(scroll.value<before_scroll and canvas.zoom==before_zoom and left.value==left.max_value-left.page,str([scroll.value,before_scroll,canvas.zoom,before_zoom]))
+	scroll.value=scroll.max_value
+	await UI.frames(tree)
 	left.value=0
 	print("PASS dock independent left and right overflow, last cards clear timeline")
 	assert(bottom.get_rect().end.y<=canvas.size.y and bottom.position.y>0)
