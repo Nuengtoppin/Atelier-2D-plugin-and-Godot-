@@ -199,7 +199,11 @@ static func check(h):
 	c.offset=Vector2(94,52)
 	w.update_view_label()
 	print("PASS Q02 real bitmap imported on a separate layer and Pen activated in the same Figure")
+	# Three deliberately cubic rings preserve both tangents. Use the actual
+	# Pen modifier, then restore straight continuation for the angular paths.
+	await preload("curve_ux_check.gd").continuation(tree,w,true)
 	for radius in [184,153,213]:assert(await circle(h,art,radius))
+	await preload("curve_ux_check.gd").continuation(tree,w,false)
 	var gem=[]
 	for v in [Vector2(0,-46),Vector2(9,-10),Vector2(34,0),Vector2(9,10),Vector2(0,45),Vector2(-9,10),Vector2(-34,0),Vector2(-9,-10)]:
 		gem.append(Vector2(480,95)+v)
