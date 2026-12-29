@@ -817,7 +817,8 @@ func paint(overlay,include_area_trace=true):
 					if path.size()==4 and path[0]==previous:continue
 					outline(overlay,path,Color(Giz.SELECTED,0.5) if drawing.overlay_failed_fills.has(path[3]) else Giz.SELECTED)
 					previous=path[0]+PackedVector2Array([path[0][0]]) if path[1] else null
-		var handles=not area_mode() and frame_allowed()
+		var pointer_available=not host.edit_screen.active or (host.edit_screen.color_tools.active=="" and not host.edit_screen.color_tools.sampling and not host.edit_screen.hand_tool.button_pressed)
+		var handles=not area_mode() and frame_allowed() and pointer_available
 		if handles or combined:active_frame().paint(overlay,subject(),handles,selection_color())
 	paint_overlap(overlay,watched)
 	watch_drawings(watched)
@@ -961,7 +962,9 @@ func handle(e):
 			pending_frame={}
 			# Click-through on visible leaf; a stationary frame handle outside
 			# artwork simply retains the selection.
-			if valid(clicked):apply_click([clicked],click_press)
+			if valid(clicked):
+				if path_kind() and not click_press.alt_pressed and not picked_path.is_empty():apply_path_click([picked_path],click_press)
+				else:apply_click([clicked],click_press)
 			return true
 		if e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT and e.pressed:
 			# Recover if release was lost outside the canvas.
@@ -1017,7 +1020,10 @@ func handle(e):
 				if clicked is Art:select_shape(picked_detail)
 			elif scope:leave()
 			return true
-		if mode=="pick" and target_kind in [0,4] and frame_allowed() and not e.ctrl_pressed:
+		# The pick-depth preset is independent of the actual selection. A layer
+		# selected in the tree can show a frame even while depth is Curve/Fill/Stroke.
+		# Once a path is selected, frame_allowed() rejects layer transforms.
+		if mode=="pick" and frame_allowed() and not e.ctrl_pressed:
 			var f=active_frame()
 			var data=f.layout(subject())
 			var kind=f.hit(data,start)

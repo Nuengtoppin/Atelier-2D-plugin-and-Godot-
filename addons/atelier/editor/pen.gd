@@ -709,6 +709,8 @@ func style_changed(is_fill,c):
 	else:
 		stroke_switch.set_pressed_no_signal(c.a>0 and width.value>0)
 		if c.a>0:prior_stroke_alpha=c.a
+	# Bucket's color is only a brush, even if a stale Pen preview remains.
+	if host.edit_screen.color_tools.active=="bucket":return
 	if preview:
 		show_preview()
 	elif style_target() or (creation_kind!="" and _shape()):_style()
@@ -764,6 +766,7 @@ func style_toggle(is_fill,on):
 	if not is_fill and on and width.value<=0:
 		width.set_value_no_signal(EditorInterface.get_editor_settings().get_project_metadata("atelier_pen","last_width",4.0) if creating() else 4.0)
 		if creating():remember(2,width.value)
+	if host.edit_screen.color_tools.active=="bucket":return
 	if style_target()!=null:_style()
 	elif creation_kind!="" and _shape():_style()
 
@@ -774,7 +777,7 @@ func apply_fields(s,next):
 	if is_equal_approx(width.value,clampf(snappedf(s.width,width.step),width.min_value,width.max_value)):next.width=s.width
 
 func _style() -> void:
-	if preview or not host.workspace.layers.guard("fill"):return
+	if host.edit_screen.color_tools.active=="bucket" or preview or not host.workspace.layers.guard("fill"):return
 	var s=style_target()
 	if not s and creation_kind!="":s=_shape()
 	if s:

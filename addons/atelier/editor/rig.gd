@@ -420,7 +420,7 @@ func draw_tools(overlay,passive=false):
 		var a:Vector2=xf*(root.global_transform.affine_inverse()*b.global_transform).origin
 		var z:Vector2=xf*end(b)
 		var selected:bool=b==moving or b==chain or b==active_bone
-		var color=Color.WHITE if b==moving else Giz.ACTIVE if selected else Giz.HOT
+		var color=Giz.DRAG if b==moving else Giz.ACTIVE if selected else Giz.HOT
 		var axis=(z-a).normalized()
 		var wing=axis.orthogonal()*a.distance_to(z)*0.12
 		var center=a.lerp(z,0.22)
@@ -432,7 +432,7 @@ func draw_tools(overlay,passive=false):
 		if mode.selected==JOINT and not b.get_children().any(func(n):return n is Bone2D):
 			Giz.ring(overlay,z,Giz.ACTIVE)
 	if anchor!=null:
-		overlay.draw_dashed_line(xf*anchor,xf*cursor,Color.WHITE,2,6)
+		overlay.draw_dashed_line(xf*anchor,xf*cursor,Giz.DRAG,2,6)
 	return true
 
 func pick(p,ends):

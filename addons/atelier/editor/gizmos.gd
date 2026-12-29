@@ -11,6 +11,8 @@ const IDLE=Color("adbed1")
 const HOT=Color("80d8ff")
 const SELECTED=Color("459bff")
 const ACTIVE=Color("ffb84d")
+# Darker orange is identifiable against both white paper and dark UI.
+const DRAG=Color("c25b16")
 const LINK=Color("b78aff")
 const OK=Color("50d6a0")
 const BAD=Color("ff626e")
@@ -173,7 +175,7 @@ static func draw_controls(o,items,active,others,hot,dragging):
 		var other=h[1]==0 and h[0] in others
 		var color=IDLE if h[1]==0 else HOT
 		if other:color=SELECTED
-		if current:color=Color.WHITE if dragging else ACTIVE
+		if current:color=DRAG if dragging else ACTIVE
 		if hot==key and not dragging:ring(o,h[2],HOT,7.5)
 		knob(o,h[2],color,h[1]==0,not current and not other,current)
 

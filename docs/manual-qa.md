@@ -26,3 +26,13 @@
 - **Не проверено вручную:** швы, Surface, параметры XY/1D и ключи. Магнит, базовые кривые и Warp проверены положительно.
 
 For contributors: use the [feedback form](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/issues/new?template=feedback.yml). Reproduce on a copy, state version and gesture, and distinguish an observed problem from a proposed change.
+## Next Alpha patch — local QA follow-up (29 December 2026)
+
+Baseline e1b9d57 on Godot 4.7.2 / Windows 11. This section tracks a local candidate, not an already published release.
+
+- **MAN-19/26, reproduced and fixed:** At Curve/Fill/Stroke depth, selecting an ordinary layer in the tree displayed a frame while its pointer handler refused the drag (6/6 baseline attempts). The frame now follows actual selection scope, and stale Bucket/Eyedropper release ownership cannot swallow the next drag release. Stationary clicks still select the exact path. Regression includes transform and Undo.
+- **MAN-20:** Active Bucket changes its brush for the next explicit fill; selected objects are recolored only through selection/style editing. The baseline preserved independent boundary strokes and rejected unsupported open contours. The candidate adds explicit safeguards and tests for preserving the prior fill, stroke resources, width and history. The originally reported loss of outline was not reproduced.
+- **Usability:** Open Path precedes Pen/Pencil, primitive choices show distinct icons, drag/bone feedback uses contrasting orange, Warp/Surface commit and exit labels clarify existing per-gesture Undo. Same-figure folder drop and Undo preserve transforms and children. No new cross-Figure move behavior.
+- **Verification:** 53 passing assertions across six targeted editor checks for the behavioral candidate; 79 passing assertions from the independent baseline QA (including seams, Surface, XY/1D and keys). These are not new manual acceptance passes.
+- **Performance baseline:** 40 events per phase in a complex neutral test scene: natural frame time p50 24.24 / 28.65 / 25.29 ms (before / during / after Warp), p95 43.00 / 50.10 / 45.04 ms. Visible artwork render p50 18.50 / 18.92 / 18.86 ms; mouse processing p50 1.21 / 2.20 / 1.17 ms. Simple Workshop frame p50 about 6.7–8.3 ms. Further profiling and before/after validation pending; no claim that long-session lag is resolved.
+- **Still under design:** whole-session Warp rollback / fresh-cage semantics, local width and alpha points, robust self-intersection fill, and future library intake. These are not marked as fixed.

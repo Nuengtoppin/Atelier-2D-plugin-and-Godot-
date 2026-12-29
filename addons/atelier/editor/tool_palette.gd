@@ -127,9 +127,9 @@ func _selection():
 
 func _drawing():
 	var group := _group("pen", L.pair("Рисование", "Drawing"), "draw")
+	_add(group, "line", "line", L.pair("Линия · открытый путь", "Line · open path"), Role.DRAW)
 	_add(group, "pen", "feather", L.pair("Перо · точки и ручки", "Pen · anchors and handles"))
 	_add(group, "pencil", "pencil", L.pair("Карандаш и кисть · штрих или заливка", "Pencil and brush · stroke or fill"), Role.DRAW)
-	_add(group, "line", "line", L.pair("Линия · открытый путь", "Line · open path"), Role.DRAW)
 	# Keep the legacy outline command callable, but expose one closed-path
 	# tool. Its paint comes from the same switches as a primitive.
 	var outline := _add(group, "outline", "vector-bezier-circle", L.pair("Контур без заливки", "Unfilled path"), Role.DRAW)
@@ -147,7 +147,7 @@ func _drawing():
 	group = _group("shapes", L.pair("Фигура", "Shape"), "draw")
 	for id in ["rectangle", "ellipse"]:
 		var subtype := L.t("Прямоугольник") if id == "rectangle" else L.t("Эллипс")
-		var shape := _add(group, id, "shape", subtype, Role.DRAW)
+		var shape := _add(group, id, "rectangle" if id == "rectangle" else "point", subtype, Role.DRAW)
 		shape.hint = group.title + " · " + subtype + L.pair(" · вид на верхней панели", " · choose type above")
 	group = _group("color", L.pair("Цвет и оформление", "Color and paint"), "draw")
 	screen.bucket = _add(group, "bucket", "bucket-droplet", L.pair("Заливка · под курсором", "Bucket · under pointer"),
@@ -258,10 +258,7 @@ func populate(group: Family):
 		if reason != "":
 			caption += "  ·  " + reason
 		if item.toggle_mode:
-			if group.id == "shapes":
-				menu.add_radio_check_item(caption, i)
-			else:
-				menu.add_icon_radio_check_item(item.icon, caption, i)
+			menu.add_icon_radio_check_item(item.icon, caption, i)
 			menu.set_item_checked(i, item.button_pressed)
 		else:
 			menu.add_icon_item(item.icon, caption, i)

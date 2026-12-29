@@ -75,9 +75,13 @@ func sync(w,preview,base_locked):
 	w.notice.tooltip_text=w.notice.text
 
 func input(w,event):
-	if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT and not event.pressed and consume_release:
-		consume_release=false
-		return true
+	if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT:
+		# A lost release (for example changing tools outside the canvas) must
+		# never consume the release of the next, unrelated selection drag.
+		if event.pressed:consume_release=false
+		elif consume_release:
+			consume_release=false
+			return true
 	if not sampling and active=="":return false
 	if (event is InputEventKey and event.pressed and event.keycode==KEY_ESCAPE) or (event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_RIGHT):
 		clear(w)

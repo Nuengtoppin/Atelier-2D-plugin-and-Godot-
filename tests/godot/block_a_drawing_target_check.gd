@@ -119,6 +119,19 @@ static func check(h):
 	assert(fill.svg_id not in before.shapes.map(func(s):return s.svg_id))
 	for i in 4:assert(region.document.shapes[i+1]==before.shapes[i])
 	assert(history.get_version()==version+1)
+	# MAN-20: changing the Bucket's brush after a committed region must neither
+	# recolor that fill nor erase or mutate any source stroke. Only the next
+	# explicit Bucket click may repaint.
+	var painted_doc=region.document
+	w.refresh()
+	assert(w.color_tools.active=="bucket")
+	p.fill.color=Color.ORANGE_RED
+	p.fill.color_changed.emit(p.fill.color)
+	w.refresh()
+	assert(is_same(region.document,painted_doc) and region.document.shapes[0].fill==Color.CORNFLOWER_BLUE)
+	for i in 4:assert(region.document.shapes[i+1]==before.shapes[i] and before.shapes[i].stroke==Color.BLACK and before.shapes[i].width==2)
+	assert(history.get_version()==version+1)
+	print("PASS MAN-20 changing Bucket brush leaves prior region and open boundary strokes untouched")
 	history.undo()
 	await frames(tree)
 	assert(is_same(region.document,before) and history.get_version()==version)

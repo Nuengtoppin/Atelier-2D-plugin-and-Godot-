@@ -106,6 +106,7 @@ func sync_deform_exits(w):
 	for button in [done,w.done_button,cancel,w.cancel_button]:
 		deform_exits.append([button,button.text,button.tooltip_text])
 		if button==done or button==w.done_button:
+			button.text=L.pair("Сохранить правки","Keep edits")
 			button.tooltip_text=L.pair("Завершите жест и выйдите. Назначение и каждый завершённый жест отменяются отдельно через Ctrl+Z.","Finish the gesture and leave. Ctrl+Z undoes each completed gesture and the assignment separately.")
 		else:
 			button.text=L.pair("Выйти","Exit")

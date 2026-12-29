@@ -293,6 +293,7 @@ static func check(h):
 	var targets=w.toolbar_view.target.tooltip_text.split("\n")
 	assert(targets.size()==2 and str(root.get_path_to(a)) in targets and str(root.get_path_to(b)) in targets)
 	assert(w.cancel_button.text==wt.L10n.pair("Выйти","Exit") and "Ctrl+Z" in w.cancel_button.tooltip_text)
+	assert(w.done_button.text==wt.L10n.pair("Сохранить правки","Keep edits") and "Ctrl+Z" in w.done_button.tooltip_text)
 	assert(wt.cubic.button_pressed and wt.divisions==2)
 	# An exit after assignment alone must leave exactly one Undo action.
 	await UI.click_button(tree,w.cancel_button,w.exit_scroll)

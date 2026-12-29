@@ -277,6 +277,23 @@ static func check(h):
 	assert(move.get_parent()==figure and l.order==snapshot and move.global_transform.is_equal_approx(old) and reference.slide_guide==move)
 	assert(NativeHistory.native(h.edit_screen) and move.get_parent()==dest)
 	print("PASS nested layer to Figure via Tree and parent command, order, transform, reference, Undo")
+	# MAN-06: entire ordinary folders are layer branches too. Within one
+	# Figure a central row drop must preserve all children and world transforms.
+	h.picking.select_nodes([folder])
+	l.refresh()
+	l.list.scroll_to_item(l.items[dest])
+	for i in 5:await tree.process_frame
+	var folder_drop={"atelier_layers":[folder],"scene":root}
+	var folder_point=l.list.get_item_area_rect(l.items[dest],0).get_center()
+	var folder_world=folder.global_transform
+	var child_world=arts[0].global_transform
+	assert(l.can_drop_layer(folder_point,folder_drop) and l.drop_plan(folder_point,folder_drop).destination==dest,l.status.text)
+	l.drop_layer(folder_point,folder_drop)
+	l.refresh()
+	assert(folder.get_parent()==dest and arts[0].get_parent()==folder and arts[2].get_parent()==folder)
+	assert(folder.global_transform.is_equal_approx(folder_world) and arts[0].global_transform.is_equal_approx(child_world) and l.order==snapshot)
+	assert(NativeHistory.native(h.edit_screen) and folder.get_parent()==figure and l.order==snapshot)
+	print("PASS MAN-06 ordinary group nests inside same-Figure folder using a center row drop, preserves world and Undo")
 	h.picking.select_nodes([folder])
 	await key_group(tree,l.list,true)
 	l.refresh()

@@ -220,4 +220,37 @@ static func check(h):
 	assert(members.size()==2 and members.has(a) and members.has(peer))
 	assert(history.get_version()==version and a.document==original_doc and a.get_parent()==part)
 	print("PASS Block A selection: Warp/Mesh/bone guard rejects narrow scope without Undo; explicit parent scope deduplicates members")
+	# MAN-19/26: depth remains Curve when the ordinary layer row is selected.
+	# Visible frame handles still respond, but a stationary click selects a
+	# contour rather than widening its target to the entire layer.
+	picking.target_kind=1
+	picking.select_nodes([a])
+	await UI.frames(tree,8)
+	assert(picking.frame_allowed() and not picking.path_intent())
+	var base=a.transform
+	var layout=h.frame.layout(a)
+	var handle=canvas.get_global_rect().position+layout.pts[h.frame.MOVE_HANDLE]
+	assert(canvas.drawable_rect().has_point(handle-canvas.get_global_rect().position))
+	# The Bucket's last press could have lost its release outside the canvas.
+	screen.color_tools.consume_release=true
+	UI.mouse(tree,handle,true)
+	await tree.process_frame
+	assert(not screen.color_tools.consume_release and not picking.pending_frame.is_empty())
+	var move=InputEventMouseMotion.new()
+	move.position=handle+Vector2(22,12)
+	move.global_position=move.position
+	move.relative=Vector2(22,12)
+	move.button_mask=MOUSE_BUTTON_MASK_LEFT
+	tree.root.push_input(move,true)
+	await tree.process_frame
+	assert(picking.dragging_frame and a.transform!=base)
+	UI.mouse(tree,move.position,false)
+	await UI.frames(tree,6)
+	assert(not picking.dragging_frame and history.get_version()==version+1 and a.document==original_doc)
+	history.undo()
+	await UI.frames(tree,6)
+	assert(a.transform.is_equal_approx(base) and history.get_version()==version)
+	await click(tree,canvas_point(h,a,Vector2(125,135)))
+	assert(ids(picking)==["Left"] and not picking.frame_allowed())
+	print("PASS MAN-19/26: layer frame responds at Curve depth, stale Bucket release cannot stop drag, stationary click selects exact contour")
 	tree.quit()

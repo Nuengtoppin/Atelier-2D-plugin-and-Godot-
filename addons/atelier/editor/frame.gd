@@ -158,25 +158,25 @@ func paint(overlay,n,active,tint=null):
 		var focus=hover if drag.is_empty() else drag.kind
 		overlay.draw_line(pts[1],pts[MOVE_HANDLE],tint,1.25,true)
 		Giz.knob(overlay,pts[MOVE_HANDLE],tint,true,false,focus==MOVE)
-		for i in 8:Giz.knob(overlay,pts[i],Color.WHITE if focus==i else tint,true,false,focus==i)
-		overlay.draw_arc(pts[ROTATE],6*Giz.scale_ui(),0,TAU,32,Color.WHITE if focus==ROTATE else tint,1.25,true)
+		for i in 8:Giz.knob(overlay,pts[i],Giz.DRAG if focus==i else tint,true,false,focus==i)
+		overlay.draw_arc(pts[ROTATE],6*Giz.scale_ui(),0,TAU,32,Giz.DRAG if focus==ROTATE else tint,1.25,true)
 		var pivot_pos=pts[PIVOT]
 		paint_rotation(overlay,pivot_pos,tint)
-		overlay.draw_arc(pivot_pos,7,0,TAU,32,Color.WHITE if focus==PIVOT else tint,1.25,true)
+		overlay.draw_arc(pivot_pos,7,0,TAU,32,Giz.DRAG if focus==PIVOT else tint,1.25,true)
 		for axis in [Vector2.RIGHT,Vector2.DOWN]:
 			overlay.draw_line(pivot_pos-axis*4,pivot_pos+axis*4,tint,1.25,true)
 		return
 	Giz.path(overlay,edge,LINE,1.3)
 	if not active:return
 	var hot:int=hover if drag.is_empty() else drag.kind
-	var accent=Giz.HOT if drag.is_empty() else Color.WHITE
+	var accent=Giz.HOT if drag.is_empty() else Giz.DRAG
 	Giz.path(overlay,PackedVector2Array([pts[1],pts[MOVE_HANDLE]]),LINE)
 	Giz.knob(overlay,pts[MOVE_HANDLE],LINE,true,false,hot==MOVE)
 	for i in 8:Giz.knob(overlay,pts[i],accent if hot==i else LINE,true,false,hot==i)
 	Giz.ring(overlay,pts[8],accent if hot==ROTATE else LINE,6)
 	var origin:=pts[PIVOT]
 	paint_rotation(overlay,origin,ORANGE)
-	overlay.draw_arc(origin,7,0,TAU,32,Color.WHITE if hot==PIVOT else ORANGE,1.25,true)
+	overlay.draw_arc(origin,7,0,TAU,32,Giz.DRAG if hot==PIVOT else ORANGE,1.25,true)
 	for d in [Vector2.RIGHT,Vector2.DOWN]:
 		overlay.draw_line(origin-d*4,origin+d*4,ORANGE,1.5,true)
 
