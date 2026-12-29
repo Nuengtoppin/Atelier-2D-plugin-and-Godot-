@@ -3,6 +3,7 @@ extends RefCounted
 ## Pure projection of width, opacity and taper controls. Geometry comes from
 ## Art's posed contour. Neither material nor editor state is modified here.
 
+const MIN_GRIP_PX := 12.0
 const Profile = preload("../runtime/ink_profile.gd")
 const Shape = preload("../runtime/shape.gd")
 
@@ -47,8 +48,8 @@ static func _handle(shape: Shape, guide: Dictionary, t: float, left: float, righ
 	var direction := axis.normalized()
 	return {
 		"center": center, "axis": axis, "alpha": alpha,
-		"l": center + direction * maxf(12 * scale, axis.length() * left),
-		"r": center - direction * maxf(12 * scale, axis.length() * right),
+		"l": center + direction * maxf(MIN_GRIP_PX * scale, axis.length() * left),
+		"r": center - direction * maxf(MIN_GRIP_PX * scale, axis.length() * right),
 		"a": center + (direction.orthogonal() + direction) * 20 * scale,
 	}
 

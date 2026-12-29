@@ -1158,7 +1158,7 @@ func begin(event):
 	selected=handle.id
 	var pin=s.line_style.profile[pin_index(s.line_style.profile)]
 	drag = LineDrag.new(host.nodes.art, target, s, part, event.position, handle, geo)
-	drag.start_pin(pin, fresh, event)
+	drag.start_pin(pin, fresh, event, Handles.MIN_GRIP_PX * scale if canvas_mode else 0.0)
 	direct_hover={}
 	if fresh or switch_pin:refresh_width(s,s.line_style)
 	if fresh:preview()
@@ -1181,6 +1181,9 @@ func preview():
 		host.redraw_atelier()
 		return
 	for key in ["left","right","alpha"]:show_value(key,100*drag.pin[key])
+	if canvas_mode:
+		var caption = L.pair("Слева %d%% · Справа %d%% · α %d%%", "Left %d%% · Right %d%% · α %d%%")
+		width_hint.text = caption % [roundi(100 * drag.pin.left), roundi(100 * drag.pin.right), roundi(100 * drag.pin.alpha)]
 	if drag.part=="center":
 		var pos=100*P.arc(drag.lengths,P.position(drag.edited,drag.pin))/drag.lengths[-1]
 		show_value("position",pos)

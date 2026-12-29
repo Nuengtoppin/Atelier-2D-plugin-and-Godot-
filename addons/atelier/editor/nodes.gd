@@ -450,14 +450,18 @@ func _forward_canvas_draw_over_viewport(control: Control):
 		if focus:legend.append([Giz.LINK,focus[0],false])
 		Giz.legend(control,legend)
 
-func point_menu(shape,transform,p):
-	if not host.workspace.layers.guard("nodes"):return true
+func _anchor_at(shape, transform: Transform2D, p: Vector2) -> Array:
 	var closest=[]
 	var best=10.0*Giz.scale_ui()
 	for h in Gesture.handles(shape,transform):
 		if h[1]==Part.ANCHOR and p.distance_to(h[2])<best:
 			best=p.distance_to(h[2])
 			closest=h
+	return closest
+
+func point_menu(shape,transform,p):
+	if not host.workspace.layers.guard("nodes"):return true
+	var closest := _anchor_at(shape, transform, p)
 	context_data={"art":art,"shape":shape,"position":p}
 	node_menu.clear()
 	if not closest.is_empty():
@@ -864,7 +868,13 @@ func _forward_canvas_gui_input(event: InputEvent) -> bool:
 		return false
 	var shape = art.document.shapes[active]
 	var hit := []
-	if event.double_click:return insert_node(shape,transform,event.position)
+	if event.double_click:
+		# Use the same anchor hit area as the context menu. A second press a
+		# few pixels off an existing node must not split an adjacent segment.
+		var anchor := _anchor_at(shape, transform, event.position)
+		if anchor.is_empty():return insert_node(shape,transform,event.position)
+		select_detail(true, anchor[0], event)
+		return true
 	hit=Giz.nearest(Gesture.handles(shape,transform),event.position)
 	if hit.is_empty():
 		var edge=Giz.edge_at(shape,transform,event.position)
@@ -903,9 +913,10 @@ func _forward_canvas_gui_input(event: InputEvent) -> bool:
 	# Alt-drag from a straight interior anchor creates a symmetric pair.
 	# Shift during the held handle gesture makes that pair independent.
 	var paired=pulling_from_anchor and (shape.closed or id>0 and id<shape.curve.point_count-1) and shape.curve.get_point_in(Topology.Contour.incoming_index(shape,id)).is_zero_approx() and shape.curve.get_point_out(id).is_zero_approx()
-	if paired:mode=2
 	tangents.select(mode)
+	if paired:mode=2
 	drag.begin(art.document,active,transform,hit,event.position,1 if mode==3 else mode)
+	drag.from_anchor = pulling_from_anchor
 	if paired:Topology.Contour.set_mode(drag.preview.shapes[active],id,2)
 	if mode==3 and hit[1]!=Part.ANCHOR:
 		Topology.Contour.set_mode(drag.preview.shapes[active],id,1)
@@ -920,6 +931,11 @@ func _show_geometry(value: Dictionary):
 		art.document = value
 
 func preview(pos: Vector2,detach_handle=false):
+	if drag.from_anchor and pos.distance_to(drag.grab) < Gesture.HANDLE_DRAG_PX:
+		drag.changed = false
+		_show_geometry(drag.original)
+		update_overlays()
+		return
 	if drag.part==Part.SEGMENT:
 		drag.bend(pos,active)
 		_show_geometry(drag.preview if drag.changed else drag.original)
@@ -978,8 +994,12 @@ func commit_drag():
 	var action = drag
 	drag = null
 	art.document = action.original
-	if not action.changed:picked.clear()
+	if not action.changed:
+		picked.clear()
+		if action.from_anchor:
+			selection = [action.point % Topology.Contour.count(action.original.shapes[active]), Part.ANCHOR]
 	if action.changed:
+		if action.from_anchor:tangents.select(action.mode)
 		var error=Topology.new().commit(host,art,action.preview.shapes[active],L10n.t("Правка узла") if action.part==Part.ANCHOR else L10n.t("Правка ручки"))
 		if error!="":info.text=error
 	update_overlays()

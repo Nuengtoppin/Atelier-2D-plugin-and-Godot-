@@ -7,7 +7,7 @@ The [palette](../addons/atelier/editor/tool_palette.gd) owns one `Command` per I
 | Group | Command IDs | What to expect |
 | --- | --- | --- |
 | select | `pick`, `frame`, `marquee`, `lasso`, `parent`, `outer` | Click a target, draw a box or a lasso at the current depth, or step up the hierarchy. Transform requires whole-layer scope. |
-| pen | `pen`, `pencil`, `line`, `outline`, `form` | Line draws consecutive independent straight segments by drag-release or two clicks. Pen, Outline and Shape create multi-anchor Bézier paths on the current editable layer. The corresponding Layers menu entries explicitly create a new layer. |
+| pen | `pen`, `pencil`, `line`, `outline`, `form` | Drag and release with Line to draw a separate straight segment. Successive clicks extend one polyline until you finish it with Enter. Pen, Outline and Shape create multi-anchor Bézier paths on the current editable layer. The corresponding Layers menu entries explicitly create a new layer. |
 | nodes | `nodes`, `width`, `taper` | Tangent type affects handles. Taper zeroes width at an open stroke’s selected anchor. |
 | shapes | `rectangle`, `ellipse` | The destination field determines whether the drag adds a layer or appends a compatible path. |
 | color | `bucket`, `dropper`, `fill`, `stroke`, `gradient` | Bucket works at the pointer. The fill toggle acts on the selected shape. Stroke selects a paint channel. The gradient command opens its existing type picker. |
@@ -33,6 +33,8 @@ The [palette](../addons/atelier/editor/tool_palette.gd) owns one `Command` per I
 ### Choosing a target
 
 - Choose a layer in the tree to work on that layer. Choose Path, Fill or Stroke in the selection control to address a contour. Shift toggles one item or adds an area. Ctrl subtracts. Alt picks a parent. Right click to resolve an overlap. Double click a path for Nodes and use Alt+Up to step out.
+- In Pen, click for a corner or drag at least 7 screen pixels to pull a handle. Double-click the growing end to finish an open path. Click its starting anchor to close it. Right-click while drawing to undo the most recent point added in this session.
+- In Nodes, pull the middle of a straight segment at least 7 screen pixels to bend it. Double-click a segment to insert a node. A double-click within an existing node’s hit area selects it. Right-click a node and choose Delete node to remove it.
 - In Nodes drag a box from empty space or hold Ctrl to draw a lasso. Shift adds, Alt subtracts. A point has a tangent type and a separate width. A corner preserves the stroke width. Taper preserves the tangents.
 - Choose an editable path to change its style. Check the target above the canvas before painting. New paths use brush defaults. A shape key writes to its own sample. With multiple selected paths, the native Inspector reports common and differing fields.
 - A selected contour cannot implicitly promote its layer to Warp, Mesh or Bind. Select the layer in the tree to perform those operations. Use the existing Warp card to see which drawings share its cage.

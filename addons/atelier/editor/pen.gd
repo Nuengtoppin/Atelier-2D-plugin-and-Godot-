@@ -80,7 +80,7 @@ func new_stroke_style(closed:=false)->Dictionary:
 	return style
 
 
-const HANDLE_DRAG_PX:=7.0
+const HANDLE_DRAG_PX := Giz.Gesture.HANDLE_DRAG_PX
 var end_menu=PopupMenu.new()
 
 func setup(plugin):
@@ -408,14 +408,14 @@ func begin_creation(which):
 	_message()
 
 func _finish() -> void:
-	appended_ids.clear()
-	at_start=false
 	_cancel()
 	if creation_kind in ["outline","form"]:
 		var s=_shape()
 		if s and Contour.count(s)>=3 and not s.closed:_close()
 		else:hint.text=L10n.t("Для замкнутого контура нужны три точки. Продолжите рисовать.")
 		return
+	appended_ids.clear()
+	at_start=false
 	extending = false
 	if creation_kind=="line":
 		creation_kind=""
@@ -968,6 +968,8 @@ func _press(event: InputEventMouseButton) -> void:
 	if creation_kind=="" and (not s or s.closed or not extending) and not event.alt_pressed and not event.shift_pressed:
 		var choice=continue_near(start)
 		if choice:
+			# The first release on a corner may already have finished the path.
+			if finished_path and event.double_click:return
 			resume(choice[0],choice[1])
 			return
 	var hit := _hit(s,start) if s else []
@@ -1067,6 +1069,16 @@ func _move(cursor: Vector2, paired: bool) -> void:
 		host.redraw_atelier()
 		update_overlays()
 		return
+	if kind == "pair" and cursor.distance_to(start) < HANDLE_DRAG_PX:
+		# Shift-pulling an existing anchor must not replace its handles on a tap.
+		var original := _shape()
+		if original and draft.curve.get_point_out(index) != original.curve.get_point_out(index):
+			draft = Contour.copy_shape(original)
+			target.pen_preview = draft
+			target.queue_redraw()
+			host.redraw_atelier()
+			update_overlays()
+		return
 	var local := m.affine_inverse() * cursor
 	if kind in ["append","prepend"] and cursor.distance_to(start) < (3.0 if creation_kind=="line" else HANDLE_DRAG_PX):
 		local = draft.curve.get_point_position(index)
@@ -1151,6 +1163,8 @@ func _forward_canvas_gui_input(event: InputEvent) -> bool:
 				if dismiss_on_click and event.position.distance_to(start)<HANDLE_DRAG_PX:
 					_cancel()
 					host.picking.deselect()
+				elif kind == "pair" and event.position.distance_to(start) < HANDLE_DRAG_PX:
+					_cancel()
 				elif (event.position == start and kind not in ["append","prepend"]) or (_growing_end() and event.position.distance_to(start)<3.0):
 					_corner_on_click()
 				else:

@@ -23,6 +23,7 @@ var id: String
 var changed := false
 var fresh := false
 var single_side := false
+var width_axis: Vector2
 
 func _init(owner: Art, source: Shape, draft: Shape, kind: String, at: Vector2, grip: Dictionary, geometry: Dictionary):
 	art = owner
@@ -33,7 +34,11 @@ func _init(owner: Art, source: Shape, draft: Shape, kind: String, at: Vector2, g
 	handle = grip
 	guide = geometry
 
-func start_pin(marker: Dictionary, inserted: bool, event: InputEventMouseButton):
+func start_pin(marker: Dictionary, inserted: bool, event: InputEventMouseButton, min_reach := 0.0):
+	# A thin stroke still has a visible grip. Use that reach for 100% travel.
+	width_axis = handle.axis
+	if width_axis.length() < min_reach:
+		width_axis = width_axis.normalized() * min_reach
 	# Keep the gesture stable if a modifier is released before the mouse.
 	single_side = event.alt_pressed
 	if event.shift_pressed:
@@ -117,13 +122,12 @@ func _move_pin(event: InputEventMouse, delta: Vector2, scale: float, collides: C
 			return false
 		Profile.place(edited, pin, hit.t)
 	else:
-		var axis: Vector2 = handle.axis
-		var amount := delta.dot(axis) / maxf(0.0001, axis.length_squared())
+		var amount := delta.dot(width_axis) / maxf(0.0001, width_axis.length_squared())
 		var left := part == "l" or (part == "size" and amount >= 0.0)
-		var factor: float = initial.left + amount if left else initial.right - amount
-		var width := clampf(factor, 0.0, 64.0)
-		pin.left = width if left or not single_side else initial.left
-		pin.right = width if not left or not single_side else initial.right
+		# Apply the same delta to both sides, preserving a previous Alt edit.
+		var change := amount if left else -amount
+		pin.left = clampf(initial.left + change, 0.0, 64.0) if left or not single_side else initial.left
+		pin.right = clampf(initial.right + change, 0.0, 64.0) if not left or not single_side else initial.right
 	# A clamped move can leave the old value intact. Keep an actual insertion.
 	changed = fresh or pin != initial
 	return true

@@ -1,6 +1,9 @@
 @tool
 extends RefCounted
 
+# A new handle needs a deliberate pull in screen space, independent of zoom.
+const HANDLE_DRAG_PX := 7.0
+
 enum Part { ANCHOR, IN, OUT, SEGMENT }
 enum Tangents { FREE, ALIGNED, MIRROR }
 
@@ -15,6 +18,8 @@ var inverse: Transform2D
 var offset: Vector2
 var seam: bool
 var changed := false
+var from_anchor := false
+var grab: Vector2
 
 static func joined(shape) -> bool:
 	var c: Curve2D = shape.curve
@@ -37,6 +42,7 @@ static func handles(shape, transform: Transform2D) -> Array:
 	return result
 
 func begin(document: Dictionary, index: int, transform: Transform2D, hit: Array, mouse: Vector2, tangent_mode: int):
+	grab = mouse
 	original = document
 	var shape = document.shapes[index]
 	source = shape.curve
@@ -92,18 +98,19 @@ func move(mouse: Vector2):
 
 # Drag a point on the cubic, distributing the displacement between its
 # controls by least squares. Endpoints, material samples and IDs stay fixed.
-var grab:Vector2
 var parameter:float
 
 func begin_segment(document,index,xf,edge,mouse,t:float):
 	begin(document,index,xf,[edge,Part.SEGMENT,mouse],mouse,0)
-	grab=mouse
 	parameter=clampf(t,0.05,0.95)
 
 func bend(mouse,index):
 	var s=preview.shapes[index]
 	var next=(point+1)%curve.point_count
-	changed=grab.distance_to(mouse)>2.0
+	# Keep the finer drag threshold for an already curved segment.
+	var straight := source.get_point_out(point).is_zero_approx() and source.get_point_in(next).is_zero_approx()
+	var distance := grab.distance_to(mouse)
+	changed = distance >= HANDLE_DRAG_PX if straight else distance > 2.0
 	var delta=inverse.basis_xform(mouse-grab) if changed else Vector2.ZERO
 	var t=parameter
 	var a=3*t*(1-t)*(1-t)

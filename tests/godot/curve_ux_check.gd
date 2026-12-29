@@ -1,6 +1,7 @@
 @tool
 extends RefCounted
 const UI=preload("xy_pin_check.gd")
+const Events = preload("window_gesture_check.gd")
 const History=preload("native_history_check_helper.gd")
 const C=preload("res://addons/atelier/editor/contour.gd")
 const R=preload("res://addons/atelier/runtime/screen_renderer.gd")
@@ -173,7 +174,155 @@ static func check(h):
 	await unified(h,tree,w,c,root)
 	await pen_gestures(h,tree,w,c,history)
 	await steady_pen(h,tree,w,c)
+	await endpoint_and_node_input(h, tree, w, c, history)
 	tree.quit()
+
+static func right_click(pos: Vector2):
+	Events.button(pos, true, MOUSE_BUTTON_RIGHT)
+	Events.button(pos, false, MOUSE_BUTTON_RIGHT)
+
+static func alt_press(pos: Vector2):
+	var event := InputEventMouseButton.new()
+	event.position = pos
+	event.global_position = pos
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.button_mask = MOUSE_BUTTON_MASK_LEFT
+	event.pressed = true
+	event.alt_pressed = true
+	Input.parse_input_event(event)
+
+# Send both presses of a real double-click. The first release can already
+# finish an existing corner, or select a node before the second press.
+static func endpoint_and_node_input(h, tree, w, c, history):
+	var accumulated := Input.use_accumulated_input
+	Input.use_accumulated_input = false
+	var actions = preload("workspace_actions_check.gd")
+	var buttons = preload("edit20_palette_check.gd")
+	await buttons.click_button(tree, h.workspace.layers.edit_new)
+	var art = h.chosen
+	await actions.tool(h, "pen")
+	if h.snap.magnet.button_pressed: await actions.tool(h, "magnet")
+	c.zoom = 1.0
+	var a: Vector2 = c.global_position + c.drawable_rect().position + Vector2(160, 160)
+	var b := a + Vector2(220, 0)
+	var end := b + Vector2(230, 0)
+	for pos in [a, b, end]: actions.click(pos)
+	await UI.frames(tree, 4)
+	var ids = art.document.shapes[0].point_ids.duplicate()
+	var stamp = history.get_version()
+	Events.button(b, true, MOUSE_BUTTON_LEFT, 0, true)
+	Events.motion(b, b + Vector2.DOWN * 2)
+	Events.button(b + Vector2.DOWN * 2, false, MOUSE_BUTTON_LEFT, 0, true)
+	assert(history.get_version() == stamp and art.document.shapes[0].curve.get_point_in(1) == Vector2.ZERO)
+	actions.click(end + Vector2(0, 40)) # a fourth point in the active stroke
+	var away := end + Vector2(30, 60)
+	right_click(away)
+	assert(art.document.shapes[0].point_ids == ids)
+	stamp = history.get_version()
+	actions.click(end)
+	actions.double_click(end + Vector2.ONE)
+	await UI.frames(tree, 4)
+	assert(h.pen.finished_path and h.pen.active == "" and not art.document.shapes[0].closed)
+	right_click(away)
+	assert(history.get_version() == stamp and art.document.shapes[0].point_ids == ids)
+	actions.click(a)
+	assert(h.pen.at_start and h.pen.extending)
+	actions.click(a - Vector2(65, 20))
+	right_click(away)
+	right_click(away)
+	assert(art.document.shapes[0].point_ids == ids)
+	print("PASS Pen double-click stays finished, RMB steps back only new anchors in either direction")
+
+	await actions.tool(h, "nodes")
+	var original = art.document
+	stamp = history.get_version()
+	var mid := b.lerp(end, 0.5)
+	alt_press(b)
+	Events.motion(b, b + Vector2.DOWN * 2)
+	Events.button(b + Vector2.DOWN * 2, false)
+	actions.drag(mid, mid + Vector2.DOWN * 6)
+	assert(is_same(art.document, original) and history.get_version() == stamp)
+	actions.drag(mid, mid + Vector2.DOWN * 7)
+	assert(art.document.shapes[0].point_ids == ids and art.document.shapes[0].curve.get_point_out(1) != Vector2.ZERO)
+	assert(History.native(w) and is_same(art.document, original))
+	alt_press(b)
+	Events.button(b + Vector2.UP * 20, false)
+	var pulled = art.document.shapes[0].curve
+	assert(pulled.get_point_out(1) != Vector2.ZERO and pulled.get_point_out(1).is_equal_approx(-pulled.get_point_in(1)))
+	assert(History.native(w) and is_same(art.document, original))
+	print("PASS Pen Shift, Nodes Alt and straight segment ignore micro-drags, deliberate pulls still bend")
+
+	actions.click(mid)
+	actions.double_click(mid)
+	await UI.frames(tree, 4)
+	var divided = art.document
+	assert(divided.shapes[0].curve.point_count == 4)
+	stamp = history.get_version()
+	var near := mid + Vector2.RIGHT * 3
+	actions.click(near)
+	actions.double_click(near)
+	await UI.frames(tree, 4)
+	assert(is_same(art.document, divided) and history.get_version() == stamp and h.nodes.selection[0] == 2)
+	right_click(mid)
+	await UI.frames(tree, 4)
+	var menu = h.nodes.node_menu
+	await buttons.select_item(tree, menu, menu.get_item_index(2))
+	assert(art.document.shapes[0].point_ids == ids and History.native(w) and is_same(art.document, divided))
+	assert(History.native(w) and is_same(art.document, original))
+	print("PASS double-click splits once, nearby repeat keeps the anchor, RMB removal and undo restore IDs")
+
+	await local_profile(h, tree, w, c, art, a.lerp(b, 0.5))
+	await actions.tool(h, "form")
+	actions.click(a)
+	actions.click(b)
+	Events.key(KEY_ENTER)
+	await UI.frames(tree, 4)
+	assert(art.document.shapes[-1].curve.point_count == 2 and not art.document.shapes[-1].closed)
+	right_click(away)
+	assert(art.document.shapes[-1].curve.point_count == 1 and art.document.shapes[0].point_ids == ids)
+	Input.use_accumulated_input = accumulated
+	print("PASS rejected early close leaves unfinished shape editable with RMB")
+
+static func local_profile(h, tree, w, c, art, at: Vector2):
+	var buttons = preload("edit20_palette_check.gd")
+	var line = h.line_style
+	await buttons.click_button(tree, line.width_button, w.context_rows[w.node_tools])
+	var source = line.source()
+	assert(line.canvas_mode and source.width * c.zoom < 24)
+	var step: Vector2 = Vector2.UP * 6 * line.scale
+	Events.button(at, true)
+	Events.motion(at, at + step)
+	await UI.frames(tree, 2)
+	assert(line.drag and art.document.shapes[0] == source and "150%" in line.width_hint.text)
+	Events.button(at + step, false)
+	await UI.frames(tree, 4)
+	var pin = line.source().line_style.profile[0]
+	assert(is_equal_approx(pin.left, 1.5) and is_equal_approx(pin.right, 1.5))
+	var grip = line.geometry(line.source()).handles[0]
+	var left: Vector2 = c.global_position + grip.l
+	alt_press(left)
+	Events.button(left + step, false)
+	await UI.frames(tree, 4)
+	var asymmetric = line.source()
+	pin = asymmetric.line_style.profile[0]
+	assert(is_equal_approx(pin.left, 2.0) and is_equal_approx(pin.right, 1.5))
+	var right: Vector2 = c.global_position + line.geometry(asymmetric).handles[0].r
+	UI.drag(tree, right, right + step * 0.5)
+	await UI.frames(tree, 4)
+	pin = line.source().line_style.profile[0]
+	assert(is_equal_approx(pin.left, 1.75) and is_equal_approx(pin.right, 1.25))
+	assert(History.native(w) and line.source() == asymmetric)
+	await UI.frames(tree, 4)
+	Events.button(at, true, MOUSE_BUTTON_LEFT, 0, true)
+	Events.button(at + Vector2.DOWN * 40 * line.scale, false)
+	await UI.frames(tree, 4)
+	var edited = art.document.shapes[0]
+	pin = edited.line_style.profile[0]
+	assert(is_equal_approx(pin.alpha, 0.6) and is_equal_approx(pin.left, 2.0) and is_equal_approx(pin.right, 1.5))
+	assert(edited.width == source.width and edited.stroke == source.stroke and edited.point_ids == source.point_ids)
+	assert(History.native(w) and History.native(w) and History.native(w) and line.source() == source)
+	await buttons.click_button(tree, line.width_button, w.context_rows[w.node_tools])
+	print("PASS direct thin stroke width scales to the grip, keeps side offsets and edits local alpha without splitting")
 
 static func modifier(tree,w,id):
 	var buttons=preload("edit20_palette_check.gd")
