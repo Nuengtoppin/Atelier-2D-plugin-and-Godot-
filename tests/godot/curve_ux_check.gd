@@ -107,6 +107,8 @@ static func check(h):
 		if mode==2:assert(incoming.is_equal_approx(-outgoing))
 		UI.click(tree,left)
 	print("PASS Pen to Nodes, manual vs auto on vertical path, smooth, symmetric, cusp, IDs")
+	# The preview fixture needs both channels even after a saved fill-only brush.
+	h.pen.brush = [Color("#f09353"), Color("#512f46"), 4.0]
 	w.draw_buttons.rectangle.pressed.emit()
 	var a=origin+Vector2(300,80)
 	var corner=a+Vector2.ONE*192
