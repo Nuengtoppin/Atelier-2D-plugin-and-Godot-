@@ -105,6 +105,7 @@ PREREQUISITES = {
     "ClipLibraryRuntime": ("ClipLibrary",),
     "AuthoringRuntime": ("AuthoringWorkspace",),
     "CanvasDockReopen": ("CanvasDock",),
+    "CanvasDockMixedReopen": ("CanvasDockMixed",),
     "XYMultiReopen": ("XYMulti",),
     "XYPinReopen": ("XYPin",),
     "ParameterRangesRuntime": ("ParameterRanges",),

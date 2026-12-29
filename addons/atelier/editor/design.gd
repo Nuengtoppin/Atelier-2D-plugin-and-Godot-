@@ -92,6 +92,8 @@ var advanced=CheckButton.new()
 var create_control:Button
 var correct_pose:Button
 var pin_toggle:Button
+var pin_opacity:OptionButton
+var pin_bar=HBoxContainer.new()
 var pin_box=PanelContainer.new()
 var pin_rows=VBoxContainer.new()
 var pin_widgets={}
@@ -219,8 +221,19 @@ func setup():
 	box.add_child(create_bar)
 	create_control=button(create_bar,L10n.pair("+ Параметр","+ Parameter"),L10n.pair("Выберите рисунки. Новый ползунок хранится в Figure, ключи формы — на рисунках.","Select artwork. The slider belongs to the Figure. Shape keys stay on each drawing."),new_shared)
 	create_control.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	pin_toggle=button(box,L10n.pair("Ползунки на холсте","Canvas sliders"),L10n.pair("Показать или скрыть все карточки 1D и XY","Show or hide all pinned 1D and XY cards"),toggle_pin_visibility)
+	box.add_child(pin_bar)
+	pin_toggle=button(pin_bar,L10n.pair("Ползунки на холсте","Canvas sliders"),L10n.pair("Показать или скрыть все карточки 1D и XY","Show or hide all pinned 1D and XY cards"),toggle_pin_visibility)
 	pin_toggle.hide()
+	pin_toggle.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	pin_toggle.clip_text=true
+	pin_opacity=OptionButton.new()
+	pin_opacity.focus_mode=Control.FOCUS_NONE
+	pin_opacity.tooltip_text=L10n.pair("Прозрачность рамки 1D и XY; элементы управления остаются видимыми.","1D and XY frame opacity; controls remain visible.")
+	for percent in range(0,101,10):pin_opacity.add_item(L10n.pair("Рамка ","Frame ")+str(percent)+"%",percent)
+	pin_opacity.select(10)
+	pin_opacity.item_selected.connect(func(index):set_pin_opacity(shared_current_figure(),pin_opacity.get_item_id(index)))
+	pin_bar.add_child(pin_opacity)
+	pin_bar.hide()
 	var jump=HBoxContainer.new()
 	box.add_child(jump)
 	button(jump,L10n.t("1D / ключи"),L10n.pair("1D · ключи формы выбранного рисунка по одной оси","1D · shape keys for the selected drawing along one axis"),activate.bind("keys"))
@@ -1336,12 +1349,16 @@ func pin_menu(row,root):
 	opacity.about_to_popup.connect(func():
 		for i in opacity.item_count:
 			opacity.set_item_checked(i,opacity.get_item_id(i)==xy_layout(root).get("opacity",100)))
-	opacity.id_pressed.connect(func(percent):
-		if not is_instance_valid(root) or shared_current_figure()!=root:return
-		xy_layout(root).opacity=percent
-		save_xy(root)
-		refresh_pins())
+	opacity.id_pressed.connect(func(percent):set_pin_opacity(root,percent))
 	return menu
+
+func set_pin_opacity(root,percent):
+	if not is_instance_valid(root) or shared_current_figure()!=root:return
+	xy_layout(root).opacity=clampi(percent,0,100)
+	save_xy(root)
+	refresh_pins()
+	# The full XY field is drawn by the canvas, not a child card.
+	host.edit_screen.canvas.queue_redraw()
 
 func setup_pins():
 	var canvas=host.edit_screen.canvas
@@ -1379,8 +1396,11 @@ func refresh_pins():
 	refresh_sliders(root)
 	refresh_xy(root)
 	var hidden=hidden_pins.has(pin_key(root))
-	pin_toggle.visible=host.edit_screen.active and (not pin_widgets.is_empty() or not xy_pins.is_empty())
-	pin_toggle.text=L10n.pair("Показать 1D и XY на холсте","Show canvas pins") if hidden else L10n.pair("Скрыть 1D и XY на холсте","Hide canvas pins")
+	var controls_visible=host.edit_screen.active and (not pin_widgets.is_empty() or not xy_pins.is_empty())
+	pin_toggle.visible=controls_visible
+	pin_bar.visible=controls_visible
+	pin_opacity.select(clampi(roundi(xy_layout(root).get("opacity",100)/10.0),0,10))
+	pin_toggle.text=L10n.pair("Показать 1D/XY","Show pins") if hidden else L10n.pair("Скрыть 1D/XY","Hide pins")
 	var active={}
 	for n in pin_widgets:
 		var card=pin_widgets[n][PinRow.CARD]

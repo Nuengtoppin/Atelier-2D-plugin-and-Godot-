@@ -128,6 +128,8 @@ static func check(h):
 	assert(d.pin_box.position==pinned_slider and not d.pin_box.get_rect().intersects(c.pad.panel),str([pinned_slider,d.pin_box.get_rect(),c.pad.panel]))
 	c.pad.set_point(Vector2(-36,58))
 	await frames(tree)
+	if "--capture" in OS.get_cmdline_user_args() and DisplayServer.get_name()!="headless":
+		tree.root.get_texture().get_image().save_png("res://tests/proof/Workspace-full-XY-field.png")
 	click(tree,canvas.global_position+c.pad.panel.position+Vector2(219,14)*c.pad.sc)
 	await frames(tree,16)
 	assert(pin.visible and not h.edit_screen.motion_visible() and motor.field_players.has(ID) and motor.field_points()[ID]==Vector2(-36,58))

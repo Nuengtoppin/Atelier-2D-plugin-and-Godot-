@@ -45,6 +45,8 @@ class RunnerTest(unittest.TestCase):
                     self.assertIn(name, run_checks.PREREQUISITES)
         self.assertEqual(run_checks.select_suites(self.jobs, "^DrawingPrefs$"),
                          {"WarmImport", "DrawingHierarchy", "DrawingPrefs"})
+        self.assertEqual(run_checks.select_suites(self.jobs, "^CanvasDockMixedReopen$"),
+                         {"WarmImport", "CanvasDockMixed", "CanvasDockMixedReopen"})
 
     def test_incomplete_or_wrong_invocation(self):
         with self.assertRaises(ValueError):

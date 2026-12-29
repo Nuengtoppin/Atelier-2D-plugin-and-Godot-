@@ -21,11 +21,18 @@ Follow [Daisy](../examples/Daisy/README.md) to compare a rigged flower with its 
 ## Arrange controls in Edit
 
 Use **Pin on canvas** from a parameter menu or the pin on an XY card.
-Drag a title vertically to reorder the right column. Drag left to float a
-card. Return its right edge to the column and release at the insertion line.
-Esc cancels a drag. Scroll the column when the timeline leaves little space.
-**Hide canvas pins** keeps the selection of pins, while **×** unpins one.
-Layout belongs to the local editor for each Figure in a saved scene.
+Drag its title up or down to reorder, toward either edge to dock, or toward
+the centre to float. Two adjacent compact XY cards share a 1D column; a
+vertical drag from either slot stays in that column. Esc cancels the drag.
+Scroll each column independently above the Timeline. In a very narrow
+canvas both columns temporarily share one scrollable lane; widening restores
+their original left/right membership.
+Use **Hide pins** to hide all pinned controls without unpinning them; **×**
+unpins one. The **Frame** percentage next to Hide pins also works when only
+XY cards are pinned. It changes the card background, border and shadow, not
+parameter values or the visibility of the handles.
+A clip XY card opens the larger field editor on double-click; it is not a
+second parameter. Layout belongs to the local editor per Figure in a saved scene.
 
 ## Open artwork
 
