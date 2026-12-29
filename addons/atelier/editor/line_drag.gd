@@ -22,6 +22,7 @@ var side: String
 var id: String
 var changed := false
 var fresh := false
+var single_side := false
 
 func _init(owner: Art, source: Shape, draft: Shape, kind: String, at: Vector2, grip: Dictionary, geometry: Dictionary):
 	art = owner
@@ -32,7 +33,11 @@ func _init(owner: Art, source: Shape, draft: Shape, kind: String, at: Vector2, g
 	handle = grip
 	guide = geometry
 
-func start_pin(marker: Dictionary, inserted: bool):
+func start_pin(marker: Dictionary, inserted: bool, event: InputEventMouseButton):
+	# Keep the gesture stable if a modifier is released before the mouse.
+	single_side = event.alt_pressed
+	if event.shift_pressed:
+		part = "a"
 	pin = marker
 	initial = marker.duplicate()
 	fresh = inserted
@@ -104,7 +109,7 @@ func _move_pin(event: InputEventMouse, delta: Vector2, scale: float, collides: C
 		if pin == initial:
 			return false
 		pin.assign(initial)
-	elif event.shift_pressed or part == "a":
+	elif part == "a":
 		pin.alpha = clampf(initial.alpha - delta.y / (100 * scale), 0.0, 1.0)
 	elif part == "center":
 		var hit := Handles.pick(guide, event.position)
@@ -116,10 +121,9 @@ func _move_pin(event: InputEventMouse, delta: Vector2, scale: float, collides: C
 		var amount := delta.dot(axis) / maxf(0.0001, axis.length_squared())
 		var left := part == "l" or (part == "size" and amount >= 0.0)
 		var factor: float = initial.left + amount if left else initial.right - amount
-		if left or not event.alt_pressed:
-			pin.left = clampf(factor, 0.0, 64.0)
-		if not left or not event.alt_pressed:
-			pin.right = clampf(factor, 0.0, 64.0)
+		var width := clampf(factor, 0.0, 64.0)
+		pin.left = width if left or not single_side else initial.left
+		pin.right = width if not left or not single_side else initial.right
 	# A clamped move can leave the old value intact. Keep an actual insertion.
 	changed = fresh or pin != initial
 	return true

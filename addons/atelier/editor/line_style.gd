@@ -49,6 +49,9 @@ var content:VBoxContainer
 var compound=preload("line_compound.gd").new()
 var canvas_mode=false
 var direct_hover={}
+var width_button:Button
+var profiles_button:Button
+var width_hint:Label
 var edge_menu:PopupMenu
 var edge_context={}
 var corner_focus=-1
@@ -120,6 +123,20 @@ func setup(plugin):
 	button.tooltip_text=L.pair("Свойства и ручки ширины выбранного контура (W)","Stroke properties and width handles (W)")
 	button.toggle_mode=true
 	screen.node_tools.move_child(button,1)
+	width_button=action(screen.node_tools,L.pair("Толщина","Width"),screen.tool_palette.actions.toggle_width)
+	width_button.toggle_mode=true
+	width_button.add_theme_color_override("font_pressed_color",Graph.Left)
+	width_button.tooltip_text=L.pair("Тяни от линии · Alt — одна сторона · Shift — непрозрачность · ПКМ — удалить точку · W — свойства","Drag from stroke · Alt for one side · Shift for opacity · RMB to delete a point · W for properties")
+	screen.node_tools.move_child(width_button,1)
+	profiles_button=action(screen.node_tools,L.pair("Профили","Profiles"),func():
+		open()
+		show_page(4))
+	profiles_button.tooltip_text=L.pair("Сохранить профиль, скопировать, связать или отвязать","Save a profile, copy, link or detach")
+	screen.node_tools.move_child(profiles_button,2)
+	width_hint=text(screen.node_tools,"")
+	screen.node_tools.move_child(width_hint,4)
+	profiles_button.hide()
+	width_hint.hide()
 	panel=ScrollContainer.new()
 	panel.name="AtelierLineStyle"
 	panel.hide()
@@ -347,6 +364,9 @@ func hide():
 	cancel()
 	canvas_mode=false
 	direct_hover={}
+	width_button.set_pressed_no_signal(false)
+	profiles_button.hide()
+	width_hint.hide()
 	button.set_pressed_no_signal(false)
 	panel.hide()
 	host.redraw_atelier()
@@ -366,7 +386,8 @@ func close():
 		host.edit_screen.canvas.resized.disconnect(reveal)
 	cancel()
 	if is_instance_valid(panel):panel.queue_free()
-	if is_instance_valid(button):button.queue_free()
+	for control in [button,width_button,profiles_button,width_hint]:
+		if is_instance_valid(control):control.queue_free()
 	if is_instance_valid(edge_menu):edge_menu.queue_free()
 	target=null
 	host=null
@@ -402,6 +423,10 @@ func refresh():
 	if canvas_mode and (button.disabled or host.edit_screen.mode!="nodes" or host.edit_screen.locked):
 		canvas_mode=false
 		direct_hover={}
+	width_button.disabled=button.disabled or host.edit_screen.locked
+	width_button.set_pressed_no_signal(canvas_mode)
+	profiles_button.visible=canvas_mode
+	width_hint.visible=canvas_mode
 	if not panel.visible and not canvas_mode:
 		cancel()
 		target=null
@@ -440,6 +465,9 @@ func marker_title(index,percent):
 func refresh_width(s,style):
 	var pins=P.pins(s)
 	var linked=style.has("preset")
+	if canvas_mode:
+		width_hint.text=L.pair("Связанный профиль · Отвязать в «Профилях»","Linked profile · Profiles → Make unique") if linked else L.pair("Тяни от линии · Alt — сторона · Shift — % · ПКМ — удалить","Drag from stroke · Alt side · Shift opacity · RMB delete")
+		width_hint.tooltip_text=width_button.tooltip_text
 	var chosen=pin_index(pins)
 	if chosen<0 and pins:
 		chosen=0
@@ -695,10 +723,10 @@ func gradient(s,key,which):
 			paint.radius=maxf(0.001,b.size.length()*0.5)
 	s.set(key,paint)
 
-func collides(s,t):
+func collides(s,t,moving=true):
 	for pin in s.line_style.get("profile",[]):
 		var d=absf(P.position(s,pin)-t)
-		if pin.id!=selected and (d<0.00001 or (s.closed and d>P.Heat.count(s)-0.00001)):return true
+		if (not moving or pin.id!=selected) and (d<0.00001 or (s.closed and d>P.Heat.count(s)-0.00001)):return true
 	return false
 
 func insert_marker(s,t):
@@ -916,14 +944,18 @@ func closest_part(handle: Dictionary, point: Vector2, radius: float) -> String:
 # The ghost is anchored in material space, not in stale screen coordinates.
 # A narrow stroke always has a visual grab target outside its actual edge.
 func ghost_at(s,geo,point):
-	if direct_hover.has("t") and direct_hover.get("shape")==source():
-		var old=geometry_handle(s,geo,direct_hover.t,P.sample(P.prepare(s),direct_hover.t))
-		var part=closest_part(old,point,8.5*scale)
-		if part in ["l","r","a"]:return old
 	var hit=pick(geo,point)
-	if not hit or hit.distance>16*scale:return {}
+	if not hit:return {}
 	for handle in geo.handles:
 		if closest_part(handle,point,8.5*scale)!="":return {}
+	# Keep the preview alive while travelling to a distant grip at high zoom.
+	# Crossing a centerline always starts a new sample.
+	if hit.distance>4*scale and direct_hover.has("t") and direct_hover.get("shape")==source():
+		var old=geometry_handle(s,geo,direct_hover.t,P.sample(P.prepare(s),direct_hover.t))
+		for key in ["l","r","a"]:
+			var near=Geometry2D.get_closest_point_to_segment(point,old.center,old[key])
+			if near.distance_to(point)<=8.5*scale:return old
+	if hit.distance>16*scale:return {}
 	return geometry_handle(s,geo,hit.t,P.sample(P.prepare(s),hit.t))
 
 func end_handles(s, guide: Dictionary) -> Array:
@@ -933,9 +965,19 @@ func corner_handle(s, guide: Dictionary) -> Dictionary:
 	return Handles.corner(s, guide, corner_focus, scale)
 
 func draw_alpha(canvas,h):
+	var dark=Color("142331")
+	canvas.draw_line(h.center,h.a,dark,2.6*scale,true)
 	canvas.draw_line(h.center,h.a,Graph.Alpha,1.1*scale,true)
+	canvas.draw_circle(h.a,5.5*scale,dark,true,-1,true)
 	canvas.draw_circle(h.a,4.0*scale,Graph.Alpha,true,-1,true)
-	canvas.draw_string(canvas.get_theme_default_font(),h.a+Vector2(7,-4)*scale,"%d%%" % roundi(h.alpha*100),HORIZONTAL_ALIGNMENT_LEFT,-1,roundi(11*scale),Graph.Alpha)
+	var label="%d%%" % roundi(h.alpha*100)
+	var font=canvas.get_theme_default_font()
+	var size=roundi(12*scale)
+	var offset=8*scale
+	if h.a.x<h.center.x:offset=-offset-font.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x
+	var pos=h.a+Vector2(offset,4*scale)
+	canvas.draw_string_outline(font,pos,label,HORIZONTAL_ALIGNMENT_LEFT,-1,size,roundi(4*scale),dark)
+	canvas.draw_string(font,pos,label,HORIZONTAL_ALIGNMENT_LEFT,-1,size,Graph.Alpha)
 
 func draw(canvas):
 	if not enabled():return
@@ -957,6 +999,7 @@ func draw(canvas):
 			canvas.draw_circle(mark.width_handle,4.0*scale,Graph.Right,true,-1,true)
 		if not drag and direct_hover.get("shape")==source() and direct_hover.has("t"):
 			var ghost=geometry_handle(s,geo,direct_hover.t,P.sample(P.prepare(s),direct_hover.t))
+			canvas.draw_line(ghost.l,ghost.r,Color("142331"),3*scale,true)
 			canvas.draw_line(ghost.l,ghost.r,Color(1,1,1,0.65),1.2*scale,true)
 			draw_alpha(canvas,ghost)
 			var node=context_node(s,geo,ghost.center)
@@ -964,7 +1007,8 @@ func draw(canvas):
 				var caption=L.pair("ПКМ · Кончик","RMB · Cap") if not s.closed and node in [0,s.curve.point_count-1] else L.pair("ПКМ · Угол","RMB · Corner")
 				canvas.draw_string(canvas.get_theme_default_font(),ghost.center+Vector2(6,18)*scale,caption,HORIZONTAL_ALIGNMENT_LEFT,-1,roundi(11*scale),Color.WHITE)
 			for pair in [[ghost.l,Graph.Left],[ghost.r,Graph.Right],[ghost.center,Color.WHITE]]:
-				canvas.draw_circle(pair[0],4.5*scale,Color(pair[1],0.65),false,1.4*scale,true)
+				canvas.draw_circle(pair[0],5*scale,Color("142331"),false,3*scale,true)
+				canvas.draw_circle(pair[0],4.5*scale,Color(pair[1],0.95),false,1.4*scale,true)
 	for handle in geo.handles:
 		var active=handle.id==selected
 		if canvas_mode and active:draw_alpha(canvas,handle)
@@ -1078,12 +1122,7 @@ func begin(event):
 			drag = LineDrag.new(host.nodes.art, target, s, "corner_radius", event.position, corner, geo)
 			drag.start_corner(s.point_ids[corner_focus])
 			return true
-		if event.button_index==MOUSE_BUTTON_RIGHT:
-			var node=context_node(s,geo,event.position)
-			if node>=0:
-				show_edge_menu(s,node)
-				return true
-		elif begin_end(event,s,geo):return true
+		if event.button_index==MOUSE_BUTTON_LEFT and begin_end(event,s,geo):return true
 	var handle=null
 	var part=""
 	var best=8.5*scale
@@ -1095,7 +1134,12 @@ func begin(event):
 				part=key
 				best=distance
 	if event.button_index==MOUSE_BUTTON_RIGHT:
-		if not handle:return false
+		if not handle:
+			if not canvas_mode:return false
+			var node=context_node(s,geo,event.position)
+			if node<0:return false
+			show_edge_menu(s,node)
+			return true
 		selected=handle.id
 		remove_marker()
 		return true
@@ -1103,16 +1147,19 @@ func begin(event):
 	if fresh:
 		var hit=pick(geo,event.position)
 		var ghost=ghost_at(s,geo,event.position) if canvas_mode else {}
-		var ghost_part=closest_part(ghost,event.position,8.5*scale) if ghost else ""
+		var ghost_part=closest_part(ghost,event.position,8.5*scale) if ghost and hit and hit.distance>4*scale else ""
 		if not hit or (hit.distance>12*scale and ghost_part==""):return false
-		insert_marker(s,ghost.t if ghost_part in ["l","r","a"] else hit.t)
+		var location=ghost.t if ghost_part in ["l","r","a"] else hit.t
+		if collides(s,location,false):return true
+		insert_marker(s,location)
 		handle=geometry(s).handles[-1]
 		part=ghost_part if ghost_part in ["l","r","a"] else "size"
 	var switch_pin=selected!=handle.id
 	selected=handle.id
 	var pin=s.line_style.profile[pin_index(s.line_style.profile)]
 	drag = LineDrag.new(host.nodes.art, target, s, part, event.position, handle, geo)
-	drag.start_pin(pin, fresh)
+	drag.start_pin(pin, fresh, event)
+	direct_hover={}
 	if fresh or switch_pin:refresh_width(s,s.line_style)
 	if fresh:preview()
 	return true
@@ -1187,6 +1234,11 @@ func input(e):
 			if changes.changed:save(changes.edited)
 			else:refresh()
 		return true
+	if canvas_mode and mode.disabled and target and target==source() and e is InputEventMouseButton and e.pressed and e.button_index in [MOUSE_BUTTON_LEFT,MOUSE_BUTTON_RIGHT]:
+		# Do not let a linked stroke drag become a selection gesture.
+		var guide=geometry(host.line_keys.display(host.nodes.art,target))
+		var hit=pick(guide,e.position) if guide else {}
+		if hit and hit.distance<=12*scale:return true
 	if not enabled() or host.nodes.drag:return false
 	if canvas_mode and e is InputEventMouseMotion:
 		var displayed=host.line_keys.display(host.nodes.art,source())

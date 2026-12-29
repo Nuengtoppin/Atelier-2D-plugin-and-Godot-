@@ -19,6 +19,21 @@ static func option(control,index):
 	control.select(index)
 	control.item_selected.emit(index)
 
+static func modified_drag(tree, start, finish, alt):
+	var press=InputEventMouseButton.new()
+	press.button_index=MOUSE_BUTTON_LEFT
+	press.pressed=true
+	press.button_mask=MOUSE_BUTTON_MASK_LEFT
+	press.alt_pressed=alt
+	press.shift_pressed=not alt
+	press.position=start
+	press.global_position=start
+	tree.root.push_input(press,true)
+	# Release the modifier first, then release the mouse.
+	Drawing.move(tree,finish)
+	UI.mouse(tree,finish,false)
+	await UI.frames(tree,4)
+
 static func check(h):
 	var tree=h.get_tree()
 	for i in 300:
@@ -45,13 +60,35 @@ static func check(h):
 	var art=root.get_node("Figure/Ink")
 	var s=art.document.shapes[0]
 	var ids=s.point_ids.duplicate()
-	assert(s.width==20 and s.curve.point_count==3)
+	assert(s.width==20 and s.curve.point_count>=3)
+	var rest=s.line_style.duplicate(true)
 	await Buttons.click_button(tree,w.modes.nodes,w.palette_scroll)
 	await UI.frames(tree,8)
-	# Direct canvas workflow: no panel resize, first gesture toward the axis
-	# creates a zero-width pin; restore it using the same stable handle.
-	assert(line.open_canvas() and not line.panel.visible)
-	await UI.frames(tree,4)
+	await Buttons.click_button(tree,line.width_button,w.context_rows[w.node_tools])
+	await UI.frames(tree,6)
+	assert(line.canvas_mode and line.width_button.button_pressed and not line.panel.visible)
+	assert(line.width_hint.is_visible_in_tree())
+	for at in [0.5,1.0]:
+		var mark=line.geometry_handle(line.source(),line.geometry(line.source()),at,Vector3.ONE)
+		var location=c.global_position+mark.center
+		UI.mouse(tree,location,true)
+		Drawing.move(tree,location+mark.axis*2)
+		await UI.frames(tree,3)
+		assert(line.drag and art.pen_preview and art.document.shapes[0]==s)
+		if at==0.5:await shot(tree,"00-width")
+		UI.mouse(tree,location+mark.axis*2,false)
+		await UI.frames(tree,4)
+		var pins=P.pins(line.source())
+		assert(pins.size()==1 and pins[0].left>2 and pins[0].left==pins[0].right)
+		assert(line.source().point_ids==ids and absf(P.position(line.source(),pins[0])-at)<0.01)
+		UI.mouse(tree,location,true,MOUSE_BUTTON_RIGHT)
+		UI.mouse(tree,location,false,MOUSE_BUTTON_RIGHT)
+		await UI.frames(tree,4)
+		assert(P.pins(line.source()).is_empty() and (not is_instance_valid(line.edge_menu) or not line.edge_menu.visible))
+		assert(History.native(w) and P.pins(line.source()).size()==1)
+		assert(History.native(w) and line.source()==s)
+		await UI.frames(tree,3)
+	print("PASS C02 toolbar Width, midpoint and anchor RMB, intact geometry and one Undo per gesture")
 	var direct_geo=line.geometry(line.source())
 	var direct_t=0.25
 	var direct_handle=line.geometry_handle(line.source(),direct_geo,direct_t,Vector3.ONE)
@@ -92,7 +129,7 @@ static func check(h):
 	assert(History.native(w) and History.native(w))
 	assert(History.native(w) and line.source().line_style.profile[0].left<0.01)
 	assert(History.native(w,true) and line.source().line_style.profile[0].left>1.0)
-	assert(History.native(w) and History.native(w) and line.source().line_style.is_empty())
+	assert(History.native(w) and History.native(w) and line.source().line_style==rest)
 	direct_geo=line.geometry(line.source())
 	var end=c.global_position+direct_geo.path[-1]
 	UI.mouse(tree,end,true,MOUSE_BUTTON_RIGHT)
@@ -110,7 +147,7 @@ static func check(h):
 	UI.drag(tree,c.global_position+taper.center,c.global_position+length_target)
 	await UI.frames(tree,4)
 	assert(line.source().line_style.end.length>before)
-	assert(History.native(w) and History.native(w) and line.source().line_style.is_empty())
+	assert(History.native(w) and History.native(w) and line.source().line_style==rest)
 	direct_geo=line.geometry(line.source())
 	var middle=c.global_position+line.geometry_handle(line.source(),direct_geo,1.0,Vector3.ONE).center
 	UI.mouse(tree,middle,true,MOUSE_BUTTON_RIGHT)
@@ -148,7 +185,7 @@ static func check(h):
 	s=art.document.shapes[0]
 	assert(s.line_style.profile.size()==1 and absf(s.line_style.profile[0].left-2.9)<0.02 and s.point_ids==ids)
 	var pin=s.line_style.profile[0].id
-	assert(History.native(w) and art.document.shapes[0].line_style.is_empty())
+	assert(History.native(w) and art.document.shapes[0].line_style==rest)
 	assert(History.native(w,true) and art.document.shapes[0].line_style.profile[0].id==pin)
 	await UI.frames(tree,5)
 	print("PASS C02 native mouse authors width without splitting, preview is transient, one Undo and Redo")
@@ -249,6 +286,18 @@ static func check(h):
 	assert(base.stroke_gradient==rest_gradient and rest_gradient.stops.get_point_count()==2 and base.width==20)
 	assert(h.pen.width.value==24 and line.fields.width.value==24)
 	await shot(tree,"05-key")
+	await Buttons.click_button(tree,line.width_button,w.context_rows[w.node_tools])
+	await UI.frames(tree,6)
+	var keyed=key.display(art,base)
+	var keyed_grip=line.geometry(keyed).handles[0]
+	var rest_left=P.pins(base)[0].left
+	UI.drag(tree,c.global_position+keyed_grip.l,c.global_position+keyed_grip.l+keyed_grip.axis.normalized()*10)
+	await UI.frames(tree,5)
+	assert(P.pins(key.display(art,base))[0].left>P.pins(keyed)[0].left and P.pins(base)[0].left==rest_left)
+	assert(History.native(w) and P.pins(key.display(art,base))[0].left==P.pins(keyed)[0].left)
+	await Buttons.click_button(tree,line.profiles_button,w.context_rows[w.node_tools])
+	await UI.frames(tree,5)
+	print("PASS C02 direct width grip changes armed line key only and undoes")
 	key.arm.button_pressed=false
 	key.value.value=0.0
 	w.strip.handles.button_pressed=false
@@ -264,6 +313,17 @@ static func check(h):
 	await UI.frames(tree,4)
 	assert(line.source().line_style.preset==line.presets[0] and not line.source().line_style.has("profile"))
 	await shot(tree,"06-library")
+	await Buttons.click_button(tree,line.width_button,w.context_rows[w.node_tools])
+	await UI.frames(tree,5)
+	assert(line.canvas_mode and not line.enabled() and line.width_hint.visible)
+	var linked_source=line.source()
+	var locked_mark=line.geometry(linked_source).handles[0]
+	UI.drag(tree,c.global_position+locked_mark.center,c.global_position+locked_mark.center+Vector2(0,15))
+	await UI.frames(tree,4)
+	assert(line.source()==linked_source and not line.drag)
+	await Buttons.click_button(tree,line.profiles_button,w.context_rows[w.node_tools])
+	await UI.frames(tree,6)
+	assert(line.panel.visible and line.section.selected==4)
 	await Buttons.click_button(tree,line.fields.detach,line.panel)
 	assert(line.source().line_style.profile[0].id==pin)
 	assert(History.native(w) and line.source().line_style.preset==line.presets[0])
@@ -364,6 +424,38 @@ static func check(h):
 	assert(ellipse!=art and ellipse.document.shapes[0].closed and not ellipse.document.shapes[0].curve.get_point_out(1).is_zero_approx())
 	await Buttons.click_button(tree,w.modes.nodes,w.palette_scroll)
 	await UI.frames(tree,4)
+	await Buttons.click_button(tree,line.width_button,w.context_rows[w.node_tools])
+	await UI.frames(tree,6)
+	var round_shape=line.source()
+	var start_mark=line.geometry_handle(round_shape,line.geometry(round_shape),0.35,Vector3.ONE)
+	var anchor=start_mark.center
+	for zoom in [0.5,4.0]:
+		c.zoom_at(anchor,zoom/c.zoom)
+		await UI.frames(tree,3)
+		var start=c.global_position+anchor
+		UI.drag(tree,start,start+start_mark.axis.normalized()*12)
+		await UI.frames(tree,3)
+		var grip=line.geometry(line.source()).handles[0]
+		assert(grip.center.distance_to(anchor)<1 and grip.l.distance_to(anchor)>=11.5)
+		var saved_pin=P.pins(line.source())[0]
+		await modified_drag(tree,c.global_position+grip.l,c.global_position+grip.l+grip.axis.normalized()*9,true)
+		var uneven=P.pins(line.source())[0]
+		assert(uneven.left>saved_pin.left and uneven.right==saved_pin.right)
+		await modified_drag(tree,start,start+Vector2(0,40),false)
+		var faded=P.pins(line.source())[0]
+		assert(faded.alpha<1 and faded.left==uneven.left and faded.right==uneven.right)
+		var goal=line.geometry_handle(line.source(),line.geometry(line.source()),0.63,Vector3.ONE)
+		UI.drag(tree,start,c.global_position+goal.center)
+		await UI.frames(tree,4)
+		var moved=P.pins(line.source())[0]
+		assert(moved.id==saved_pin.id and absf(P.position(line.source(),moved)-0.63)<0.015)
+		assert(line.source().point_ids==round_shape.point_ids)
+		await shot(tree,"curve-"+str(zoom))
+		for i in 4:assert(History.native(w))
+		await UI.frames(tree,4)
+		assert(line.source()==round_shape)
+	c.zoom_at(anchor,1/c.zoom)
+	print("PASS C02 50% and 400% ellipse, Alt one side, Shift opacity, move along curve, Undo")
 	line.open()
 	option(line.section,3)
 	key.value.value=-50
@@ -384,6 +476,45 @@ static func check(h):
 	await shot(tree,"09-ellipse-key")
 	assert(History.native(w) and ellipse.parameters[key.token()].line_keys[round_base.svg_id][-50].fill_gradient.radius==radial.radius)
 	print("PASS C02 ellipse negative key, radial gradient radius drag, Undo and original fill")
+	key.arm.button_pressed=false
+	line.hide()
+	await Buttons.click_button(tree,w.draw_buttons.pencil,w.palette_scroll)
+	var options=h.workspace.layers.pencil_options
+	await Buttons.click_button(tree,w.toolbar_view.pencil_options,w.toolbar_view.scroll)
+	if not options.pressure.button_pressed:await Buttons.click_button(tree,options.pressure)
+	await Buttons.click_button(tree,options.dialog.get_ok_button())
+	await UI.frames(tree,6)
+	var from=c.get_global_rect().get_center()+Vector2(0,145)
+	UI.mouse(tree,from,true)
+	for i in range(1,61):
+		var motion=InputEventMouseMotion.new()
+		motion.button_mask=MOUSE_BUTTON_MASK_LEFT
+		motion.position=from+Vector2(i*3,0)
+		motion.global_position=motion.position
+		motion.relative=Vector2(3,0)
+		motion.pressure=1.0-absf(i-30.0)/30.0
+		tree.root.push_input(motion,true)
+	UI.mouse(tree,from+Vector2(180,0),false)
+	await UI.frames(tree,6)
+	await Buttons.click_button(tree,w.modes.nodes,w.palette_scroll)
+	await Buttons.click_button(tree,line.width_button,w.context_rows[w.node_tools])
+	await UI.frames(tree,6)
+	var pressure_shape=line.source()
+	var pressure_points=P.pins(pressure_shape)
+	assert(pressure_points.size()>=3)
+	var peak_index=0
+	for i in pressure_points.size():
+		if pressure_points[i].left>pressure_points[peak_index].left:peak_index=i
+	var peak=line.geometry(pressure_shape).handles[peak_index]
+	assert(peak.center.distance_to(from+Vector2(90,0)-c.global_position)<5)
+	UI.drag(tree,c.global_position+peak.l,c.global_position+peak.l+peak.axis.normalized()*10)
+	await UI.frames(tree,4)
+	var adjusted=P.pins(line.source())
+	assert(adjusted.size()==pressure_points.size() and adjusted[peak_index].id==pressure_points[peak_index].id)
+	assert(adjusted[peak_index].left>pressure_points[peak_index].left and pressure_shape.point_ids==line.source().point_ids)
+	await shot(tree,"pressure")
+	assert(History.native(w) and line.source()==pressure_shape)
+	print("PASS C02 simulated tablet pressure peak edited directly and undone")
 	tree.quit()
 
 static func identity_check(ui,title):

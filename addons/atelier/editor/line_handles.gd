@@ -49,7 +49,7 @@ static func _handle(shape: Shape, guide: Dictionary, t: float, left: float, righ
 		"center": center, "axis": axis, "alpha": alpha,
 		"l": center + direction * maxf(12 * scale, axis.length() * left),
 		"r": center - direction * maxf(12 * scale, axis.length() * right),
-		"a": center + direction.orthogonal() * 20 * scale,
+		"a": center + (direction.orthogonal() + direction) * 20 * scale,
 	}
 
 static func nearest(handle: Dictionary, point: Vector2, radius: float) -> String:
