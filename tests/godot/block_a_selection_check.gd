@@ -64,6 +64,24 @@ static func same_ids(picking,expected:Array)->bool:
 	var selected=ids(picking)
 	return selected.size()==expected.size() and expected.all(func(id):return selected.has(id))
 
+static func hover_snapshot(h):
+	var result={}
+	var canvas=h.edit_screen.canvas
+	for art in canvas.visible_art():
+		if art.overlay_ready and art.get_instance_id() in canvas.rendered_ids:
+			result[art]=h.picking.hover_stamp(art)
+	return result
+
+static func hover_parity(h,a,snapshot):
+	var hits=0
+	for p in [Vector2(125,135),Vector2(80,100),Vector2(200,150),Vector2(250,135),Vector2(420,130)]:
+		var point=h.canvas_for(a)*p
+		for kind in [0,1,2,3]:
+			var fresh=h.picking.detail(point,kind)
+			assert(h.picking.hover_detail(point,kind,snapshot)==fresh,"hover parity at %s / %d"%[str(point),kind])
+			if not fresh.is_empty():hits+=1
+	assert(hits>0)
+
 static func check(h):
 	var tree=h.get_tree()
 	for i in 300:
@@ -253,4 +271,69 @@ static func check(h):
 	await click(tree,canvas_point(h,a,Vector2(125,135)))
 	assert(ids(picking)==["Left"] and not picking.frame_allowed())
 	print("PASS MAN-19/26: layer frame responds at Curve depth, stale Bucket release cannot stop drag, stationary click selects exact contour")
+	# MAN-16: reuse only the geometry rendered in this draw pass. Both
+	# hover and click resolve the same visible path identities and depth.
+	picking.select_nodes([a])
+	canvas.queue_redraw()
+	await UI.frames(tree,8)
+	var hover_pass=hover_snapshot(h)
+	assert(picking.hover_ready(a,hover_pass))
+	hover_parity(h,a,hover_pass)
+	# No stale overlay is accepted after losing readiness or rerendering.
+	a.overlay_ready=false
+	assert(not picking.hover_ready(a,hover_pass))
+	hover_parity(h,a,hover_pass)
+	canvas.queue_redraw()
+	await UI.frames(tree,8)
+	assert(not picking.hover_ready(a,hover_pass))
+	hover_pass=hover_snapshot(h)
+	assert(picking.hover_ready(a,hover_pass))
+	# A changed camera must fall back immediately, even before redraw.
+	var zoom=canvas.zoom
+	var offset=canvas.offset
+	canvas.zoom_at(canvas.drawable_rect().get_center(),1.1)
+	assert(not picking.hover_ready(a,hover_pass))
+	hover_parity(h,a,hover_pass)
+	canvas.zoom=zoom
+	canvas.offset=offset
+	canvas.queue_redraw()
+	await UI.frames(tree,8)
+	hover_pass=hover_snapshot(h)
+	a.position+=Vector2(35,0)
+	assert(not picking.hover_ready(a,hover_pass))
+	hover_parity(h,a,hover_pass)
+	a.transform=base
+	canvas.queue_redraw()
+	await UI.frames(tree,8)
+	# The same transform with a changed Warp pose must also invalidate.
+	var warp=preload("res://addons/atelier/runtime/warp.gd").new()
+	var grid=preload("res://addons/atelier/runtime/cage.gd").grid(Rect2(70,90,235,100))
+	grid.smooth=true
+	warp.grid=grid
+	a.warp_space=a
+	a.warp=warp
+	canvas.queue_redraw()
+	await UI.frames(tree,8)
+	hover_pass=hover_snapshot(h)
+	assert(picking.hover_ready(a,hover_pass))
+	var next=grid.duplicate(true)
+	next.delta[4]+=Vector2(7,4)
+	assert(warp.try_grid(next) and a.has_warp())
+	assert(not picking.hover_ready(a,hover_pass))
+	hover_parity(h,a,hover_pass)
+	canvas.queue_redraw()
+	await UI.frames(tree,8)
+	hover_pass=hover_snapshot(h)
+	assert(picking.hover_ready(a,hover_pass))
+	hover_parity(h,a,hover_pass)
+	print("PASS MAN-16 passive hover parity in Layer/Curve/Fill/Stroke, readiness, rerender, zoom, transform and live Warp pose")
+	# Open another actual editor scene. No token from the old draw can be
+	# consulted for a path in the new scene.
+	EditorInterface.open_scene_from_path("res://examples/Daisy/Playground.tscn")
+	await UI.frames(tree,40)
+	assert(EditorInterface.get_edited_scene_root()!=scene and picking.canvas_scene!=scene)
+	if is_instance_valid(a):assert(not picking.hover_ready(a,hover_pass))
+	var new_mouse=canvas.drawable_rect().get_center()
+	for kind in [0,1,2,3]:assert(picking.hover_detail(new_mouse,kind,hover_pass)==picking.detail(new_mouse,kind))
+	print("PASS MAN-16 changing editor scenes cannot reuse the old draw pass")
 	tree.quit()

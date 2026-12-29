@@ -34,5 +34,24 @@ Baseline e1b9d57 on Godot 4.7.2 / Windows 11. This section tracks a local candid
 - **MAN-20:** Active Bucket changes its brush for the next explicit fill; selected objects are recolored only through selection/style editing. The baseline preserved independent boundary strokes and rejected unsupported open contours. The candidate adds explicit safeguards and tests for preserving the prior fill, stroke resources, width and history. The originally reported loss of outline was not reproduced.
 - **Usability:** Open Path precedes Pen/Pencil, primitive choices show distinct icons, drag/bone feedback uses contrasting orange, Warp/Surface commit and exit labels clarify existing per-gesture Undo. Same-figure folder drop and Undo preserve transforms and children. No new cross-Figure move behavior.
 - **Verification:** 53 passing assertions across six targeted editor checks for the behavioral candidate; 79 passing assertions from the independent baseline QA (including seams, Surface, XY/1D and keys). These are not new manual acceptance passes.
-- **Performance baseline:** 40 events per phase in a complex neutral test scene: natural frame time p50 24.24 / 28.65 / 25.29 ms (before / during / after Warp), p95 43.00 / 50.10 / 45.04 ms. Visible artwork render p50 18.50 / 18.92 / 18.86 ms; mouse processing p50 1.21 / 2.20 / 1.17 ms. Simple Workshop frame p50 about 6.7–8.3 ms. Further profiling and before/after validation pending; no claim that long-session lag is resolved.
+- **Performance baseline:** 40 events per phase in a complex neutral test scene: natural frame time p50 24.24 / 28.65 / 25.29 ms (before / during / after Warp), p95 43.00 / 50.10 / 45.04 ms. Visible artwork render p50 18.50 / 18.92 / 18.86 ms; mouse processing p50 1.21 / 2.20 / 1.17 ms. Simple Workshop frame p50 about 6.7–8.3 ms. Independent before/after results follow; no claim that long-session lag is completely resolved.
 - **Still under design:** whole-session Warp rollback / fresh-cage semantics, local width and alpha points, robust self-intersection fill, and future library intake. These are not marked as fixed.
+
+### MAN-16 — measured hover fix and independent comparison
+
+The editor was recalculating all visible deformed paths for passive selection hover immediately after drawing them. In the complex test scene this duplicated work across 12 visible layers, 31 paths and 4,976 prepared vertices. The optimized candidate only reuses current-pass geometry whose scene, pose revision, camera/transform, document and overlay identity still match; actual clicks and drags use fresh geometry. No deformation safeguards were removed.
+
+Godot 4.7.2, Windows 11 / GTX 1070. Profiling used 15 warmed frames per instrumented hover position; natural frame timing used 40 mouse events per phase. Values below are milliseconds, not a promise of universal FPS.
+
+| Scenario | Alpha.2 (e1b9d57) p50 / p95 / max | Candidate p50 / p95 / max |
+| --- | --- | --- |
+| Complex scene, empty canvas hover: detail | 99.641 / 112.666 / 112.666 | 4.641 / 4.959 / 4.959 |
+| Complex scene, empty canvas hover: selection.paint | 107.330 / 120.336 / 120.336 | 11.991 / 12.592 / 12.592 |
+| Complex scene, natural before Warp | 24.244 / 42.995 / 49.838 | 24.898 / 44.502 / 45.683 |
+| Complex scene, natural during Warp | 28.649 / 50.096 / 58.090 | 27.927 / 48.721 / 51.358 |
+| Complex scene, natural after Done | 25.291 / 45.040 / 47.192 | 23.984 / 43.217 / 44.399 |
+| Workshop, natural before Warp | 6.736 / 8.032 / 9.393 | 6.923 / 8.173 / 8.622 |
+
+Passive hover detail is 95.3% faster at the tested empty position; selection.paint saves 95.339 ms (88.8%). Natural drag improvement is modest; before Warp one series was slightly slower (+0.654 ms median, +1.507 ms p95), and repeatability of these small differences is unestablished. Actual artwork rendering remains the main cost (~18 ms median in this complex scene), including deformation, stroke smoothing and relief shading. Long interactive sessions, physical tablet and broader renderer optimizations remain unverified.
+
+Functional regression: 8 PASS in expanded selection suite, 13 PASS from independent targeted checks, 6/6 ordinary layer drags at Curve/Fill/Stroke depth, 92/92 hover parity, 3/3 fresh clicks before redraw after Warp/zoom/transform; scene change, lost-ready and stale-overlay cases passed. Bucket preserves previous fill and source strokes. Keep these separate from the original release's manual acceptance pass.

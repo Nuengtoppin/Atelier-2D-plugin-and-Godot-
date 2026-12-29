@@ -525,6 +525,9 @@ func _draw():
 	rendered_ids=[]
 	var has_reference=screen.reference.paint(self)
 	var items = visible_art()
+	# Hover can use exactly what this pass painted, not the independent
+	# runtime overlay from an earlier frame. This dictionary dies with _draw.
+	var rendered_hover={}
 	for a in items:
 		var sink=Sink.new(self,camera()*a.global_transform,focus_tint_for(a),a.smoothing_enabled())
 		var preview=screen.mode=="joins" and a==host.joins.art and host.joins.preview_ready()
@@ -532,6 +535,8 @@ func _draw():
 		a.render_to(sink,true)
 		if preview:a.seam_preview={}
 		rendered_ids.append(a.get_instance_id())
+		if a.overlay_ready:
+			rendered_hover[a]=host.picking.hover_stamp(a)
 	# A held node preview can be painted before the next scene poll. Record
 	# exactly that view so the poll still catches later external changes.
 	if held and screen.mode == "nodes" and host.nodes.drag != null:
@@ -560,7 +565,7 @@ func _draw():
 			host.nodes._forward_canvas_draw_over_viewport(self)
 			host.line_style.draw(self)
 		else:
-			host.picking.paint(self,false)
+			host.picking.paint(self,false,rendered_hover)
 			if screen.bones_visible and screen.mode in ["pick","marquee","lasso","frame"]:host.rig.draw_tools(self,true)
 		host.snap.paint(self)
 		host.effect_context.draw(self)

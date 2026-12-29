@@ -540,11 +540,32 @@ func touches(path,p,poly):
 			if not fill and poly[j].distance_to(Geometry2D.get_closest_point_to_segment(poly[j],pts[i-1],pts[i]))<=path[2]:return true
 	return false
 
+# Only the Edit canvas may supply freshly rendered geometry for passive
+# hover. The token is local to one synchronous draw pass; never retain it
+# across input, a different camera/scene, or a later pose update.
+func hover_stamp(art)->Array:
+	if not art.overlay_ready:return []
+	return [canvas_scene,art.motion_version,art_canvas(art),art.overlay_paths,art.document,art.preview_layer,art.pen_preview]
+
+func hover_ready(art,rendered:Dictionary)->bool:
+	var stamp=rendered.get(art,[])
+	return not stamp.is_empty() and art.overlay_ready and stamp[0]==canvas_scene \
+		and stamp[1]==art.motion_version and stamp[2]==art_canvas(art) \
+		and is_same(stamp[3],art.overlay_paths) and is_same(stamp[4],art.document) \
+		and stamp[5]==art.preview_layer and stamp[6]==art.pen_preview
+
 func detail(p,kind=0):
+	# Clicks, drags and overlap selection always resolve current geometry.
+	return _detail(p,kind,{})
+
+func hover_detail(p,kind,rendered:Dictionary):
+	return _detail(p,kind,rendered)
+
+func _detail(p,kind,rendered:Dictionary):
 	for art in hit_artwork():
 		var linked=SceneLink.root(art,canvas_scene)
 		if not inside(linked if linked else art):continue
-		var paths=geometry(art)
+		var paths=visible_geometry(art) if hover_ready(art,rendered) else geometry(art)
 		paths.reverse()
 		for path in paths:
 			if path[3]<0 and kind in [1,2,3]:continue
@@ -766,7 +787,7 @@ func active_frame():
 func subject():
 	return multi.proxy if roots.size()>1 else roots[0]
 
-func paint(overlay,include_area_trace=true):
+func paint(overlay,include_area_trace=true,rendered_hover:Dictionary={}):
 	var watched=[]
 	if scope and valid(scope) and not host.edit_screen.active:
 		for n in artwork():
@@ -784,7 +805,7 @@ func paint(overlay,include_area_trace=true):
 	if host.edit_screen.active and mode=="pick" and (not combined or not paths.is_empty()) and not dragging_frame and not trace:
 		var mouse=overlay.get_local_mouse_position()
 		if Rect2(Vector2.ZERO,overlay.size).has_point(mouse):
-			var hover=detail(mouse,target_kind)
+			var hover=hover_detail(mouse,target_kind,rendered_hover)
 			var ref=path_ref(hover)
 			if hover and hover[0] is Art and (not roots.has(hover[0]) or (path_kind() and not ref.is_empty() and not has_selected_path(ref.art,ref.id))):
 				for run in visible_geometry(hover[0]):
