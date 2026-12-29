@@ -123,6 +123,10 @@ static func check(h):
 	assert(c.is_visible_in_tree() and c.pad.active() and c.selected==ID and not pin.visible)
 	assert(c.x.value==100 and c.y.value==100 and not motor.field_players.has(ID))
 	var header=canvas.global_position+c.pad.panel.position+Vector2(40,12)*c.pad.sc
+	drag(tree,header,canvas.global_position+Vector2(2,2))
+	await frames(tree,10)
+	assert(canvas.drawable_rect().encloses(c.pad.panel),str([canvas.drawable_rect(),c.pad.panel]))
+	header=canvas.global_position+c.pad.panel.position+Vector2(40,12)*c.pad.sc
 	drag(tree,header,canvas.global_position+Vector2(canvas.size.x-290,100))
 	await frames(tree,10)
 	assert(d.pin_box.position==pinned_slider and not d.pin_box.get_rect().intersects(c.pad.panel),str([pinned_slider,d.pin_box.get_rect(),c.pad.panel]))

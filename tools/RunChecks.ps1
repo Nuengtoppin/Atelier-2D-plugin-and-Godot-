@@ -143,7 +143,7 @@ Editor 'AuthoringWorkspace' '--authoring-workspace-check' 6 1100 0 'res://exampl
 Runtime 'AuthoringRuntime' 'authoring_runtime.gd' 1
 Editor 'CanvasDock' '--canvas-dock-check' 7 1100 0 'res://examples/Look/Studio.tscn' $false
 Check 'CanvasDockReopen' @('--editor','res://examples/Look/Studio.tscn','--quit-after','820','--','--canvas-dock-check','--reopen') 1
-Check 'CanvasDockMixed' @('--editor','res://examples/Look/Studio.tscn','--quit-after','2000','--','--canvas-dock-check','--mixed-cards') 4
+Check 'CanvasDockMixed' @('--editor','res://examples/Look/Studio.tscn','--quit-after','2000','--','--canvas-dock-check','--mixed-cards') 5
 Check 'CanvasDockMixedReopen' @('--editor','res://examples/Look/Studio.tscn','--quit-after','820','--','--canvas-dock-check','--mixed-cards-reopen') 1
 Editor 'XYMulti' '--xy-multi-check' 5 650 0 'res://examples/ParameterStudio.tscn' $false
 # Preserve project metadata for this second editor process.
@@ -216,7 +216,7 @@ Editor 'RevisionWorkspace' '--revision-qa-workspace-check' 3 1200 0 'res://Works
 Editor 'ButlerCanvas' '--butler-canvas-check' 6 1200
 Editor 'CanvasNavigation' '--canvas-navigation-check' 5 1200 0 'res://Workshop.tscn' $false
 Editor 'RulerMode' '--ruler-mode-check' 10 1000 0 'res://Workshop.tscn' $false
-Check 'RulerPins' @('--editor','res://examples/Look/Studio.tscn','--quit-after','1000','--','--ruler-mode-check','--ruler-pin-case') 2
+Check 'RulerPins' @('--editor','res://examples/Look/Studio.tscn','--quit-after','1000','--','--ruler-mode-check','--ruler-pin-case') 3
 Editor 'WindowGestures' '--window-gesture-check' 17 1900 0 'res://Workshop.tscn' $false
 Editor 'WindowManual' '--window-parameter-check' 3 900 0 'res://examples/Studies/Petals.tscn' $false
 Editor 'WindowBone' '--window-parameter-check' 3 900 0 'res://examples/Studies/Keys.tscn' $false

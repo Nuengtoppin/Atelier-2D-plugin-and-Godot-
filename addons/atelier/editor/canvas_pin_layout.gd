@@ -21,6 +21,8 @@ var wheels={}
 # Temporary one-column projection when both lanes cannot fit their controls.
 # The stored left/right memberships are kept for the next wider viewport.
 var combined=false
+# All coordinates remain canvas-local; the live drawable bounds exclude the ruler strips.
+var viewport:=Rect2()
 var marker=ColorRect.new()
 
 func setup(canvas):
@@ -81,13 +83,13 @@ func title_input(e,id,handle):
 		if not (e.button_mask&MOUSE_BUTTON_MASK_LEFT):
 			cancel()
 			return
-		var limit=card.get_parent().size-card.size-Vector2(0,roundf(12*sc))
-		card.position=(at-grip).round().clamp(Vector2.ZERO,limit.max(Vector2.ZERO))
+		var limit=viewport.end-card.size-Vector2(0,roundf(12*sc))
+		card.position=(at-grip).round().clamp(viewport.position,limit.max(viewport.position))
 		var side=snap_side(card)
 		marker.visible=side!=""
 		if marker.visible:
 			var before=next_card(card)
-			var y=12*sc
+			var y=viewport.position.y+12*sc
 			for other in layout.stack:
 				if uses_left(other)!=(side=="left"):continue
 				if not cards.has(other) or layout.loose.has(other) or cards[other]==card:continue
@@ -95,8 +97,8 @@ func title_input(e,id,handle):
 					y=cards[other].position.y
 					break
 				y=cards[other].get_rect().end.y+8*sc
-			marker.size=Vector2(card.size.x,3*sc)
-			marker.position=Vector2(left if side=="left" else right-card.size.x,clampf(y-5*sc,0,card.get_parent().size.y-marker.size.y))
+			marker.size=Vector2(card.size.x,3*sc).min(viewport.size)
+			marker.position=Vector2(left if side=="left" else right-card.size.x,y-5*sc).clamp(viewport.position,(viewport.end-marker.size).max(viewport.position))
 
 func uses_left(id):
 	return not combined and layout.left.has(id)
@@ -148,7 +150,9 @@ func wheel(event,card):
 	tween.tween_property(bar,"value",target,0.12).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	bar.get_viewport().set_input_as_handled()
 
-func arrange(canvas,data,active,factor,pad):
+func arrange(drawable:Rect2,data,active,factor,pad):
+	viewport=drawable
+	var canvas=drawable.size
 	if moving!="" and active.get(moving)!=cards.get(moving):cancel()
 	if not is_same(data,layout):
 		for item in wheels.values():item.tween.kill()
@@ -207,13 +211,13 @@ func arrange(canvas,data,active,factor,pad):
 		split=false
 	var left_width=floorf((canvas.x-gap)/2)
 	if split:left_width=clampf(left_width,minimum[1],canvas.x-gap-minimum[0])
-	var safe=canvas-Vector2(0,inset)
+	var safe=drawable.end-Vector2(0,inset)
 	for i in 2:
 		var bar=left_scroll if i else scroll
-		var area=Rect2(Vector2(0,inset),canvas-Vector2(0,2*inset))
+		var area=Rect2(drawable.position+Vector2(0,inset),(canvas-Vector2(0,2*inset)).max(Vector2.ZERO))
 		if split:
 			area.size.x=left_width if i else area.size.x-gap-left_width
-			if not i:area.position.x=canvas.x-area.size.x
+			if not i:area.position.x=drawable.end.x-area.size.x
 		var height=-gap
 		var width=0.0
 		var rail=maxf(inset,bar.get_combined_minimum_size().x+roundf(4*sc))
@@ -271,7 +275,9 @@ func arrange(canvas,data,active,factor,pad):
 						if not card.fit_card(Vector2(area.size.x-rail,area.size.y),sc):card.hide()
 					card.position=Vector2(x if row.ids.size()==2 else (left if i else right-card.size.x),y).round()
 					var rect=card.get_rect()
-					if rect.end.y>safe.y or rect.end.y<=area.position.y or rect.intersects(pad):card.hide()
+					# Direct canvas children have no lane clip mask. Never leave a partial
+					# control over the ruler or outside the drawable/hit-test bounds.
+					if not drawable.encloses(rect) or rect.end.y>safe.y or rect.end.y<=area.position.y or rect.intersects(pad):card.hide()
 					if card.visible:occupied.append(rect)
 				x+=card.size.x+gap
 			y+=row.height+gap
@@ -279,20 +285,25 @@ func arrange(canvas,data,active,factor,pad):
 		if not cards.has(id) or not data.loose.has(id):continue
 		var card=cards[id]
 		if moving!=id:
-			if not place_free(card,safe,sc,data.loose[id],occupied):card.hide()
+			if not place_free(card,safe,sc,data.loose[id],occupied,drawable.position):card.hide()
 		occupied.append(Rect2(data.loose[id]*sc,card.size) if moving==id else card.get_rect())
+	# If the viewport shrinks while a title is held, clamp the unsaved drag too.
+	if is_instance_valid(cards.get(moving)):
+		var card=cards[moving]
+		card.position=card.position.clamp(drawable.position,(safe-card.size).max(drawable.position))
 
 static func set_opacity(style:StyleBoxFlat,alpha:float,background:float=249.0/255.0):
 	style.bg_color.a=background*alpha
 	style.border_color.a=alpha
 	style.shadow_color.a=72.0/255.0*alpha
 
-static func place_free(card,canvas,scale_factor,saved,obstacles):
+static func place_free(card,canvas,scale_factor,saved,obstacles,minimum:=Vector2.ZERO):
 	var size=card.size
-	var limit=(canvas-size).max(Vector2.ZERO).floor()
+	var limit=(canvas-size).floor()
+	if limit.x<minimum.x or limit.y<minimum.y:return false
 	var inset=Vector2.ONE*roundf(12*scale_factor)
-	var preferred=saved*scale_factor if saved is Vector2 else inset
-	preferred=preferred.round().clamp(Vector2.ZERO,limit)
+	var preferred=saved*scale_factor if saved is Vector2 else minimum+inset
+	preferred=preferred.round().clamp(minimum,limit)
 	var gap=ceilf(8*scale_factor)
 	var blocked=[]
 	for rect in obstacles:blocked.append(rect.grow(gap))
@@ -301,8 +312,8 @@ static func place_free(card,canvas,scale_factor,saved,obstacles):
 		return true
 	# Try the edges of occupied cards in both directions. Keep authored
 	# positions on resize, and prefer the nearest available slot on screen.
-	var xs=[preferred.x,0.0,limit.x]
-	var ys=[preferred.y,0.0,limit.y]
+	var xs=[preferred.x,minimum.x,limit.x]
+	var ys=[preferred.y,minimum.y,limit.y]
 	for rect in blocked:
 		xs.append(ceilf(rect.end.x))
 		xs.append(floorf(rect.position.x-size.x))
@@ -310,9 +321,9 @@ static func place_free(card,canvas,scale_factor,saved,obstacles):
 		ys.append(floorf(rect.position.y-size.y))
 	var best=INF
 	for x in xs:
-		if x<0 or x>limit.x:continue
+		if x<minimum.x or x>limit.x:continue
 		for y in ys:
-			if y<0 or y>limit.y:continue
+			if y<minimum.y or y>limit.y:continue
 			var at=Vector2(x,y)
 			var score=at.distance_squared_to(preferred)
 			if score<best and vacant(size,at,blocked):

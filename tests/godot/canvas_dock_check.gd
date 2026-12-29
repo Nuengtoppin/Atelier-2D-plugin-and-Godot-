@@ -42,7 +42,7 @@ static func check(h):
 		assert(layout.loose.has("xy:"+HEAD))
 		assert(free.position.is_equal_approx((layout.loose["xy:"+HEAD]*d.scale).round()))
 		assert(d.xy_pins[GAZE].position.x<d.pin_box.position.x and popup.is_item_checked(4))
-		assert(layout.left.has("xy:"+GAZE) and d.xy_pins[GAZE].position.x<30*d.scale)
+		assert(layout.left.has("xy:"+GAZE) and d.xy_pins[GAZE].position.x<canvas.drawable_rect().position.x+30*d.scale)
 		assert(art.driven.is_empty() and axis.value==0)
 		print("PASS dock fresh session restores mixed order, loose XY position and pin check marks")
 		tree.quit()
@@ -233,13 +233,14 @@ static func check(h):
 	await UI.frames(tree)
 	UI.drag(tree,b.global_position+Vector2(40,10)*b.sc,canvas.global_position+Vector2(12,10))
 	await UI.frames(tree)
-	assert(layout.left.has("xy:"+GAZE) and b.position.x<30*d.scale)
+	assert(layout.left.has("xy:"+GAZE) and b.position.x<canvas.drawable_rect().position.x+30*d.scale)
 	print("PASS dock hide, restore, close and re-pin keep the other cards and synchronize Pin")
 	tree.quit()
 
 # Supplemental acceptance: mixed canvas cards, including the XY-only opacity entry point.
 # Run on a disposable Look scene; the generated parameter sources are not saved.
 static func mixed(h,fig,d,canvas,tree,layout):
+	canvas.guides.rulers=true
 	tree.root.size=Vector2i(1920,1080)
 	await UI.frames(tree,12)
 	for id in layout.pins.duplicate():d.unpin_field(id)
@@ -265,6 +266,7 @@ static func mixed(h,fig,d,canvas,tree,layout):
 	assert(p.modulate.a==1 and p.editable and q.modulate.a==1)
 	var saved=EditorInterface.get_editor_settings().get_project_metadata("atelier_pinned_xy",d.pin_key(fig),{})
 	assert(saved.opacity==30 and saved.pins==[HEAD,GAZE])
+	assert_ruler_safe(d,canvas)
 	print("PASS XY-only canvas pin opacity changes frame only and persists through the existing setting")
 	await mixed_shot(tree,"Workspace-XY-only-opacity")
 	var defs=fig.get_meta(d.pairs.META).duplicate(true)
@@ -334,7 +336,7 @@ static func mixed(h,fig,d,canvas,tree,layout):
 	from=b.global_position+Vector2(42,10)*b.sc
 	UI.drag(tree,from,canvas.global_position+Vector2(15,35))
 	await UI.frames(tree,8)
-	assert(layout.left.has(order[2]) and b.position.x<30*d.scale and b.point==Vector2.ZERO)
+	assert(layout.left.has(order[2]) and b.position.x<canvas.drawable_rect().position.x+30*d.scale and b.point==Vector2.ZERO)
 	print("PASS 12 XY and 12 1D cards: paired row, inner slot reorder, deliberate float/redock, both opacity entries")
 	layout.stack=order.duplicate()
 	layout.left=order.slice(0,12)
@@ -360,11 +362,24 @@ static func mixed(h,fig,d,canvas,tree,layout):
 	right.value=right.max_value
 	left.value=left.max_value
 	await UI.frames(tree)
+	assert_ruler_safe(d,canvas)
 	var bottom_right=d.pin_layout.cards[order[-1]]
 	var bottom_left=d.pin_layout.cards[order[11]]
 	for card in [bottom_left,bottom_right]:
 		assert(card.visible and card.get_rect().end.y<=canvas.size.y-11*d.scale,str([card.get_rect(),canvas.size]))
 	assert(bottom_left.get_rect().end.x<bottom_right.position.x)
+	# At a partial-row scroll offset no above-gutter control or hit area may survive.
+	var fraction_r=right.max_value-right.page
+	var fraction_l=left.max_value-left.page
+	right.value=fraction_r*0.39
+	left.value=fraction_l*0.23
+	await UI.frames(tree)
+	assert_ruler_safe(d,canvas)
+	right.value=right.max_value
+	left.value=left.max_value
+	await UI.frames(tree)
+	assert_ruler_safe(d,canvas)
+	print("PASS mixed pin and scrollbar rectangles remain within ruler-safe bounds at arbitrary scroll offsets")
 	# Exercise the wheel over the actual XY field, not just a 1D title.
 	var zoom=canvas.zoom
 	var r0=right.value
@@ -395,6 +410,7 @@ static func mixed(h,fig,d,canvas,tree,layout):
 		for previous in rects:assert(not r.intersects(previous),str([r,previous,canvas.size]))
 		rects.append(r)
 	assert(not rects.is_empty())
+	assert_ruler_safe(d,canvas)
 	await mixed_shot(tree,"Workspace-mixed-portrait")
 	right.value=0
 	await UI.frames(tree)
@@ -429,6 +445,13 @@ static func mixed(h,fig,d,canvas,tree,layout):
 	d.set_pin_opacity(fig,30)
 	assert(layout.pins==[HEAD,GAZE])
 	tree.quit()
+
+static func assert_ruler_safe(d,canvas):
+	var drawable=canvas.drawable_rect()
+	for card in d.pin_layout.cards.values():
+		if card.visible:assert(drawable.encloses(card.get_rect()),str([drawable,card.get_rect()]))
+	for bar in [d.pin_layout.scroll,d.pin_layout.left_scroll]:
+		if bar.visible:assert(drawable.encloses(bar.get_rect()),str([drawable,bar.get_rect()]))
 
 static func mixed_shot(tree,label):
 	if "--capture" not in OS.get_cmdline_user_args() or DisplayServer.get_name()=="headless":return

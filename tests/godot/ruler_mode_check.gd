@@ -222,6 +222,11 @@ static func check_pins(h, tree):
 	desk.dock.close()
 	await UI.frames(tree)
 	assert(pin.is_visible_in_tree() and slider.is_visible_in_tree())
+	canvas.guides.rulers = true
+	desk.refresh_pins()
+	await UI.frames(tree, 4)
+	print("RULER PIN BOUNDS ", canvas.drawable_rect(), " 1D ", slider.get_rect(), " XY ", pin.get_rect())
+	assert(canvas.drawable_rect().encloses(slider.get_rect()) and canvas.drawable_rect().encloses(pin.get_rect()), "A pin covers the ruler strips")
 	var ruler: Button = canvas.ruler_button
 	await Buttons.click_button(tree, ruler)
 	var pin_at: Vector2 = pin.global_position + pin.square.get_center()
@@ -253,4 +258,44 @@ static func check_pins(h, tree):
 	assert(not canvas.held and canvas.ruler_origin == Vector2.ZERO and pairs.value(pairs.items["@xy/head"].axes).is_equal_approx(saved_axes))
 	assert(history.get_version() == version and art.document == document)
 	print("PASS Ruler capture owns drag/release crossing real XY card; pin value and history remain unchanged")
+	key(tree, KEY_ESCAPE)
+	var layout=desk.xy_layout(fig)
+	var id="xy:@xy/head"
+	var grip:Vector2=pin.global_position+Vector2(42,10)*pin.sc
+	UI.drag(tree,grip,canvas.global_position+Vector2(4,4))
+	await UI.frames(tree,8)
+	assert(layout.left.has(id) and canvas.drawable_rect().encloses(pin.get_rect()))
+	var initial_gutter:float=canvas.drawable_rect().position.x
+	var settings=EditorInterface.get_editor_settings()
+	var width=settings.get_setting("editors/2d/ruler_width")
+	settings.set_setting("editors/2d/ruler_width",maxf(32.0,float(width)+12.0))
+	await UI.frames(tree,8)
+	desk.refresh_pins()
+	await UI.frames(tree,4)
+	assert(canvas.drawable_rect().position.x>initial_gutter and canvas.drawable_rect().encloses(pin.get_rect()) and canvas.drawable_rect().encloses(slider.get_rect()),str([initial_gutter,canvas.drawable_rect(),pin.get_rect(),slider.get_rect()]))
+	var at=pin.position
+	canvas.view_command(16)
+	await UI.frames(tree,4)
+	assert(pin.position==at and canvas.drawable_rect().encloses(pin.get_rect()) and layout.left.has(id))
+	canvas.view_command(16)
+	# Explicitly exercise older saved positions which predate the gutter.
+	# Runtime clamping must not silently rewrite actual authored floating positions.
+	layout.left.erase(id)
+	layout.loose[id]=Vector2.ZERO
+	desk.refresh_pins()
+	await UI.frames(tree,4)
+	assert(canvas.drawable_rect().encloses(pin.get_rect()) and layout.loose[id]==Vector2.ZERO)
+	canvas.view_command(1)
+	await UI.frames(tree,8)
+	desk.refresh_pins()
+	await UI.frames(tree,4)
+	assert(canvas.drawable_rect().position==Vector2.ZERO and pin.position==Vector2.ZERO and layout.loose[id]==Vector2.ZERO)
+	canvas.view_command(1)
+	await UI.frames(tree,8)
+	desk.refresh_pins()
+	await UI.frames(tree,4)
+	assert(canvas.drawable_rect().encloses(pin.get_rect()) and layout.loose[id]==Vector2.ZERO)
+	settings.set_setting("editors/2d/ruler_width",width)
+	await UI.frames(tree,8)
+	print("PASS Ruler-aware pin bounds at two ruler widths, left dock, mirror, floating coordinates and hidden rulers")
 	tree.quit()

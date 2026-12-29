@@ -37,19 +37,25 @@ func slider_view():
 	return ui.is_visible_in_tree() and is_instance_valid(ui.preview) and ui.picked>=0 and ui.entries[ui.picked].clip==""
 
 # Controls/links/motor_editor.gd preview, with the current phase as a handle.
+# Full XY/phase overlays share the compact cards' canvas-local drawable bounds.
+# Retain the native/legacy canvas fallback; never adjust authored coordinates.
+func drawable(o)->Rect2:
+	return o.drawable_rect() if o.has_method("drawable_rect") else Rect2(Vector2.ZERO,o.size)
+
 func slider(o):
+	var bounds=drawable(o)
 	var ui=clips.host.motors
 	var e=ui.entries[ui.picked]
 	var cfg=ui.data[e.uid].duplicate()
 	cfg.low=0.0
 	cfg.high=1.0
-	sc=minf(EditorInterface.get_editor_scale(),minf(o.size.x/280.0,o.size.y/150.0))
+	sc=minf(EditorInterface.get_editor_scale(),minf(bounds.size.x/280.0,bounds.size.y/150.0))
 	if sc<0.28:
 		clear_overlay()
 		return
 	panel.size=Vector2(268,143)*sc
-	if origin.x<0:origin=Vector2(o.size.x-panel.size.x-32*sc,25*sc)
-	panel.position=origin.clamp(Vector2.ZERO,(o.size-panel.size).max(Vector2.ZERO))
+	if origin.x<0:origin=Vector2(bounds.end.x-panel.size.x-32*sc,bounds.position.y+25*sc)
+	panel.position=origin.clamp(bounds.position,(bounds.end-panel.size).max(bounds.position))
 	square=Rect2(panel.position+Vector2(16,43)*sc,Vector2(236,58)*sc)
 	o.draw_rect(panel,Color("101a29f7"))
 	o.draw_rect(panel,Color("526781"),false,1)
@@ -129,22 +135,23 @@ func draw(o):
 		drag=""
 		tag=key
 	# Keep the minimum usable zoom if the 298 px panel still fits a short canvas.
-	sc=minf(EditorInterface.get_editor_scale(),minf(o.size.y/300.0,o.size.x/280.0))
+	var area=drawable(o)
+	sc=minf(EditorInterface.get_editor_scale(),minf(area.size.y/300.0,area.size.x/280.0))
 	if sc<0.28:
 		clear_overlay()
 		return
 	panel.size=Vector2(268,298)*sc
 	var desk=clips.host.workspace.desk
 	if origin.x<0:
-		origin=Vector2(o.size.x-panel.size.x-32*sc,25*sc)
+		origin=Vector2(area.end.x-panel.size.x-32*sc,area.position.y+25*sc)
 		if clips.host.edit_screen.active:
 			for card in desk.pin_layout.cards.values():
 				if not is_instance_valid(card) or not card.visible:continue
 				if card.get_rect().intersects(Rect2(origin,panel.size)):
 					var below=card.get_rect().end.y+8*sc
-					if below+panel.size.y<=o.size.y:origin.y=below
+					if below+panel.size.y<=area.end.y:origin.y=below
 	var previous=panel.position
-	panel.position=origin.clamp(Vector2.ZERO,(o.size-panel.size).max(Vector2.ZERO))
+	panel.position=origin.clamp(area.position,(area.end-panel.size).max(area.position))
 	if previous!=panel.position and clips.host.edit_screen.active:desk.refresh_pins.call_deferred()
 	square=Rect2(panel.position+Vector2(36,51)*sc,Vector2.ONE*196*sc)
 	var frame=panel_style(sc)

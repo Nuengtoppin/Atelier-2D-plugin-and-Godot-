@@ -1258,7 +1258,7 @@ func refresh_xy(root):
 			if marks.is_empty():
 				pin.hide()
 				continue
-		if not pin.fit_card(host.edit_screen.canvas.size,scale):
+		if not pin.fit_card(host.edit_screen.canvas.drawable_rect().size,scale):
 			pin.hide()
 			continue
 		if linked:
@@ -1409,7 +1409,7 @@ func refresh_pins():
 		if xy_pins[id].visible:active["xy:"+id]=xy_pins[id]
 	var pad=host.clips.pad
 	var blocked=pad.panel if pad.active() else Rect2()
-	pin_layout.arrange(host.edit_screen.canvas.size,xy_layout(root),active,scale,blocked)
+	pin_layout.arrange(host.edit_screen.canvas.drawable_rect(),xy_layout(root),active,scale,blocked)
 
 func refresh_sliders(root):
 	var list := []
@@ -1425,7 +1425,7 @@ func refresh_sliders(root):
 	if list.is_empty():
 		pin_box.hide()
 		return
-	var width := clampf(host.edit_screen.canvas.size.x - 40 * scale, 0, 284 * scale)
+	var width := clampf(host.edit_screen.canvas.drawable_rect().size.x - 40 * scale, 0, 284 * scale)
 	var show_pin: bool = not hidden_pins.has(pin_key(root))
 	for source in list:
 		var row: Array = pin_widgets[source]
