@@ -7,16 +7,16 @@ The [palette](../addons/atelier/editor/tool_palette.gd) owns one `Command` per I
 | Group | Command IDs | What to expect |
 | --- | --- | --- |
 | select | `pick`, `frame`, `marquee`, `lasso`, `parent`, `outer` | Click a target, draw a box or a lasso at the current depth, or step up the hierarchy. Transform requires whole-layer scope. |
-| pen | `pen`, `pencil`, `line`, `outline`, `form` | Line, Outline and Shape start Pen paths on the current editable layer. The corresponding Layers menu entries explicitly create a new layer. |
+| pen | `pen`, `pencil`, `line`, `outline`, `form` | Line draws consecutive independent straight segments by drag-release or two clicks. Pen, Outline and Shape create multi-anchor Bézier paths on the current editable layer. The corresponding Layers menu entries explicitly create a new layer. |
 | nodes | `nodes`, `width`, `taper` | Tangent type affects handles. Taper zeroes width at an open stroke’s selected anchor. |
 | shapes | `rectangle`, `ellipse` | The destination field determines whether the drag adds a layer or appends a compatible path. |
 | color | `bucket`, `dropper`, `fill`, `stroke`, `gradient` | Bucket works at the pointer. The fill toggle acts on the selected shape. Stroke selects a paint channel. The gradient command opens its existing type picker. |
 | erase | `erase_path` | Deletes one eligible path in full and keeps the layer. |
 | bones | `chain`, `branch`, `joint`, `bind`, `pose`, `bones`, `create_figure` | Chain, parent selection, rest joints, binding and FK share Rig. The eye controls bone visibility during selection. |
 | deform | `warp`, `weights`, `surface`, `fx`, `soft`, `heat` | Warp and Mesh work on layers. The first Warp entry can create a cage. The Effects card can reveal an existing shared cage. Soft opens settings without enabling simulation. |
-| connections | `joins`, `stitch_points`, `stitch_edges`, `stitch_fork`, `slide`, `patch`, `magnet`, `join` | Magnet attracts the pointer, Join changes topology, a stitch persists a relation, and AutoPatch changes visibility. Four-point picking asks for an explicit guide. T/Y needs two open paths on one layer. |
+| connections | `joins`, `stitch_points`, `stitch_edges`, `stitch_fork`, `slide`, `patch`, `magnet`, `join` | Magnet attracts the pointer, Join changes topology, a stitch persists a relation, and AutoPatch changes visibility. Select the source and guide directly on canvas with Shift; point, span, slide and elastic connections are separate from AutoPatch. T/Y needs two open paths on one layer. |
 | motion | `keys`, `group_keys`, `parameters`, `xy`, `motors`, `clips` | Choose the record target or start a preview explicitly. The Parameters action opens the dock. The footer Timeline button uses the same clips editor. |
-| navigation | `hand`, `zoom`, `fit` | Temporary pan and wheel zoom leave the drawing tool in place. Fit requires an idle canvas. |
+| navigation | `hand`, `zoom`, `fit` | Temporary pan and wheel zoom leave the drawing tool in place. Fit requires an idle canvas. Ruler and mirrored view affect only the canvas; object flips are transform commands. |
 
 **Presets.** Draw, Rig, Deform and Motion bring the corresponding families into view and highlight their arrows. Motion also highlights Timeline. A preset click never starts playback, assigns a deformation, switches tools or discards a pending edit. Use the group arrow from any preset. Use Done or Cancel for a draft, Exit for a clip and Apply or Reset for FK.
 
