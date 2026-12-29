@@ -44,7 +44,8 @@ static func bind_surface(h,cloth,thread):
 	var w=h.edit_screen
 	var s=cloth.document.shapes[0]
 	assert(f.leader==cloth and f.shape==s,str(f.status.text))
-	await Palette.more_action(h.get_tree(), w, f, L.t("Создать"))
+	await Palette.frames(h.get_tree(),8)
+	await Palette.click_button(h.get_tree(),f.create_button,w.toolbar_view.scroll)
 	assert(f.mesh.button_pressed and cloth.surface_field().prepare(cloth))
 	var tree = h.get_tree()
 	var bar = w.toolbar_view

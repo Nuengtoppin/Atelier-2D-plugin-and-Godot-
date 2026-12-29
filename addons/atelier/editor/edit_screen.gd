@@ -1385,6 +1385,7 @@ func _sync_commands(state: ToolAvailability):
 	resume_key_button.visible=host.workspace.key_held()
 	done_button.visible=MODE_CATEGORY.get(mode,"") in ["rig","deform"]
 	cancel_button.visible=done_button.visible
+	host.effect_context.effects.sync_deform_exits(self)
 	exit_scroll.visible = mode == "pen" or host.group_keys.active or done_button.visible or end_motion_button.visible or end_key_button.visible or resume_key_button.visible
 	actions_button.disabled=locked or preview or host.picking.roots.is_empty() or mode not in ["pick","marquee","lasso"]
 	create_figure.disabled=locked or preview

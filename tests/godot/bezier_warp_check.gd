@@ -18,15 +18,17 @@ static func check_all_bezier_controls(w,wt,warp,undo):
 	var initial=wt.cubic_points()
 	assert(initial.size()==12)
 	for index in 12:
-		var p=initial[index]
-		assert(c.drawable_rect().has_point(p),str([index,p,c.drawable_rect()]))
+		var owners=wt.cubic_owners()
+		var grips=wt.cubic_grips(initial,owners)
+		var p=grips[index]
+		assert(c.drawable_rect().has_point(p) and wt.cubic_hit(p,grips,owners)==index,str([index,p,initial[index],c.drawable_rect()]))
 		D.mouse(c,p,true)
 		assert(wt.index==index,str([index,wt.index]))
 		for delta in [Vector2(7,-4),Vector2(-5,6),Vector2(2,1)]:
 			I.motion(c,p+delta,MOUSE_BUTTON_MASK_LEFT)
 			assert(wt.index==index and not warp.limited)
 			var now=wt.cubic_points()
-			assert(now[index].distance_to(p+delta)<0.02,str([index,delta,now[index]-p]))
+			assert(now[index].distance_to(initial[index]+delta)<0.02,str([index,delta,now[index]-initial[index]]))
 			var affected=[index,(index+1)%12,(index+11)%12] if index%3==0 else [index]
 			for j in 12:
 				var want=initial[j]+(delta if j in affected else Vector2.ZERO)
@@ -56,6 +58,15 @@ static func check_all_bezier_controls(w,wt,warp,undo):
 	assert(wt.cubic_points()[1].distance_to(r)<0.02)
 	I.mouse(c,r,MOUSE_BUTTON_WHEEL_DOWN,true)
 	assert(is_equal_approx(c.zoom,zoom_before) and wt.index==1 and wt.cubic_points()[1].distance_to(r)<0.02)
+	var pan=Vector2(13,9)
+	I.mouse(c,r,MOUSE_BUTTON_MIDDLE,true)
+	I.motion(c,r+pan,MOUSE_BUTTON_MASK_LEFT|MOUSE_BUTTON_MASK_MIDDLE)
+	I.mouse(c,r+pan,MOUSE_BUTTON_MIDDLE,false)
+	assert(c.held and wt.index==1 and wt.cubic_points()[1].distance_to(r+pan)<0.02)
+	I.mouse(c,r+pan,MOUSE_BUTTON_MIDDLE,true)
+	I.motion(c,r,MOUSE_BUTTON_MASK_LEFT|MOUSE_BUTTON_MASK_MIDDLE)
+	I.mouse(c,r,MOUSE_BUTTON_MIDDLE,false)
+	assert(c.held and wt.cubic_points()[1].distance_to(r)<0.02)
 	var final=r+Vector2(2,3)
 	D.mouse(c,final,false)
 	assert(wt.index<0 and not c.held and wt.cubic_points()[1].distance_to(final)<0.02)
@@ -82,6 +93,147 @@ static func pick_mode(tree, w, wt, id: int):
 		assert(not wt.handles.radius.visible and not wt.handles.bar.visible)
 
 
+static func profile_single(tree,w,wt,art,undo):
+	var mouse=preload("xy_pin_check.gd")
+	var c=w.canvas
+	w.choose("pick")
+	await UI.frames(tree)
+	await UI.click_button(tree,w.commands.warp,w.palette_scroll)
+	assert(art.warp and wt.divisions==2 and wt.members==[art])
+	var start=wt.cubic_grips(wt.cubic_points(),wt.cubic_owners())[9]+c.global_position
+	var initial=art.warp.grid.duplicate(true)
+	var version=undo.get_version()
+	var dispatch=[]
+	var frames=[]
+	var last=0
+	mouse.mouse(tree,start,true)
+	assert(wt.index==9)
+	for i in 44:
+		var e=InputEventMouseMotion.new()
+		e.position=start+Vector2(0,0.2*(i+1))
+		e.global_position=e.position
+		e.relative=Vector2(0,0.2)
+		e.button_mask=MOUSE_BUTTON_MASK_LEFT
+		var began=Time.get_ticks_usec()
+		tree.root.push_input(e,true)
+		var took=Time.get_ticks_usec()-began
+		assert(wt.index==9 and wt.limited_dir==Vector2.ZERO)
+		await RenderingServer.frame_post_draw
+		var now=Time.get_ticks_usec()
+		if i>=4:
+			frames.append(now-last)
+			dispatch.append(took)
+		last=now
+	frames.sort()
+	dispatch.sort()
+	print("PROFILE single rectangle, Window input median/p95 us ",dispatch[19],"/",dispatch[37]," frame median/p95 us ",frames[19],"/",frames[37])
+	R.key(c,KEY_ESCAPE)
+	mouse.mouse(tree,start+Vector2(0,8.8),false)
+	assert(art.warp.grid==initial and undo.get_version()==version)
+	await UI.click_button(tree,w.done_button,w.exit_scroll)
+	assert(NativeHistory.native(w) and not art.warp)
+	await UI.frames(tree,5)
+
+static func profile_limit(tree,canvas,wt,n,k,points):
+	var logical=points[k]
+	var owners=wt.cubic_owners()
+	var grips=wt.cubic_grips(points,owners)
+	var start=grips[k]
+	assert(canvas.drawable_rect().has_point(start) and wt.cubic_hit(start,grips,owners)==k,str([n,k,start,logical,canvas.drawable_rect()]))
+	var inward=(points[0]-logical)*3.0
+	for clipped in [false,true]:
+		var inputs=[]
+		var frames=[]
+		var last=0
+		D.mouse(canvas,start,true)
+		for sample in 24:
+			var movement=inward+Vector2(0,sample-12) if clipped else Vector2(0,sample*0.4)
+			var tick=Time.get_ticks_usec()
+			I.motion(canvas,start+movement,1)
+			inputs.append(Time.get_ticks_usec()-tick)
+			assert(wt.index==k and not wt.warp.limited)
+			if DisplayServer.get_name()!="headless":
+				await RenderingServer.frame_post_draw
+				var now=Time.get_ticks_usec()
+				if sample>=4:frames.append(now-last)
+				last=now
+		if clipped:
+			assert(not wt.limited_dir.is_zero_approx())
+			# Independent full-field bisection at the last angle. A speedup
+			# must not buy time by stopping noticeably short of the limit.
+			var probe=wt.Warp.new()
+			probe.grid=wt.prior.duplicate(true)
+			var delta=inward+Vector2(0,11)
+			var local=wt.matrix().affine_inverse().basis_xform(delta)
+			var lo=0.0
+			var hi=1.0
+			for j in 14:
+				var candidate=wt.prior.duplicate(true)
+				var net=PackedVector2Array()
+				net.resize(points.size())
+				var mid=(lo+hi)*0.5
+				net[k]=local*mid
+				candidate[wt.Bezier.NET]=net
+				candidate[wt.Bezier.KEY]=wt.Bezier.offsets(wt.prior)
+				if probe.try_grid(candidate):lo=mid
+				else:hi=mid
+			var error=wt.cubic_points()[k].distance_to(logical+delta*lo)
+			print("PROFILE Bezier ",n," limit deviation px ",error)
+			assert(error<0.25)
+		I.motion(canvas,start+Vector2(5,-4),1)
+		assert(wt.cubic_points()[k].distance_to(logical+Vector2(5,-4))<0.02)
+		R.key(canvas,KEY_ESCAPE)
+		D.mouse(canvas,start,false)
+		inputs.sort()
+		frames.sort()
+		print("PROFILE Bezier ",n," clipped=",clipped," input median/p95 us ",inputs[11],"/",inputs[22]," frame median/p95 us ",[frames[9],frames[18]] if frames else [])
+	print("PASS Bezier ",n," constrained tangent tracks a new angle and reverses immediately")
+
+static func repick_tangent(tree,w,wt,warp,undo,n,points,k):
+	var mouse=preload("xy_pin_check.gd")
+	var canvas=w.canvas
+	var corner=points[0]
+	var offset=canvas.global_position
+	var version=undo.get_version()
+	var base=warp.grid.duplicate(true)
+	var start=wt.cubic_grips(points,wt.cubic_owners())[k]
+	mouse.drag(tree,offset+start,offset+start+corner-points[k])
+	await UI.frames(tree,4)
+	var closed=wt.cubic_points()
+	assert(closed[k].distance_to(corner)<0.01 and undo.get_version()==version+1)
+	var net=warp.grid.duplicate(true)
+	var owners=wt.cubic_owners()
+	var grips=wt.cubic_grips(closed,owners)
+	var grip=grips[k]
+	assert(grip.distance_to(corner)>14*wt.Giz.scale_ui())
+	var hover=InputEventMouseMotion.new()
+	hover.global_position=offset+grip
+	hover.position=hover.global_position
+	tree.root.push_input(hover,true)
+	await UI.frames(tree,3)
+	assert(wt.cubic_hover==k)
+	if DisplayServer.get_name()!="headless":
+		assert(tree.root.get_texture().get_image().save_png("res://tests/proof/BezierRepick%d.png"%n)==OK)
+	mouse.mouse(tree,offset+corner,true)
+	assert(wt.index==0)
+	mouse.mouse(tree,offset+corner,false)
+	mouse.mouse(tree,offset+grip,true)
+	assert(wt.index==k)
+	var step=Vector2(8,-3)
+	I.motion(canvas,grip+step,1)
+	assert(wt.cubic_points()[k].distance_to(corner+step)<0.02)
+	assert(wt.cubic_points()[0].distance_to(corner)<0.02)
+	R.key(canvas,KEY_ESCAPE)
+	mouse.mouse(tree,offset+grip+step,false)
+	assert(warp.grid==net and undo.get_version()==version+1 and wt.index<0)
+	mouse.drag(tree,offset+grip,offset+grip+step)
+	assert(wt.cubic_points()[k].distance_to(corner+step)<0.02)
+	assert(NativeHistory.native(w) and warp.grid==net)
+	assert(NativeHistory.native(w) and warp.grid==base)
+	var tied=PackedVector2Array([Vector2(2,0),Vector2(-2,0)])
+	assert(wt.cubic_hit(Vector2.ZERO,tied,PackedInt32Array([1,1]))==1)
+	print("PASS Bezier ",n," collapsed grip and anchor hover, independent repick, Escape and native Undo")
+
 static func check(h):
 	var tree=h.get_tree()
 	for i in 300:
@@ -100,6 +252,15 @@ static func check(h):
 	w.create_figure.pressed.emit()
 	var fig=h.rig.root
 	var xf=h.canvas_for(fig)
+	w.draw_buttons.rectangle.pressed.emit()
+	D.drag(canvas,xf*Vector2(650,270),xf*Vector2(713,350))
+	var neighbor=h.chosen
+	var unaffected=neighbor.contour(neighbor.document.shapes[0])
+	var neighbor_transform=neighbor.transform
+	if DisplayServer.get_name()!="headless":
+		await profile_single(tree,w,h.warp_tool,neighbor,undo)
+	w.choose("pick")
+	h.focus(fig)
 	w.draw_buttons.rectangle.pressed.emit()
 	D.drag(canvas,xf*Vector2(240,210),xf*Vector2(610,410))
 	var a=h.chosen
@@ -121,12 +282,29 @@ static func check(h):
 	var link=b.effects.duplicate(true)
 	w.choose("pick")
 	h.picking.select_nodes([a,b])
-	w.modes.warp.pressed.emit()
+	await UI.frames(tree)
+	var unassigned=undo.get_version()
+	await UI.click_button(tree,w.commands.warp,w.palette_scroll)
 	await UI.frames(tree)
 	var wt=h.warp_tool
 	var warp=a.warp
-	assert(warp and b.warp==warp)
+	assert(warp and b.warp==warp and not neighbor.warp and undo.get_version()==unassigned+1)
+	assert(wt.members.size()==2 and a in wt.members and b in wt.members)
+	var targets=w.toolbar_view.target.tooltip_text.split("\n")
+	assert(targets.size()==2 and str(root.get_path_to(a)) in targets and str(root.get_path_to(b)) in targets)
+	assert(w.cancel_button.text==wt.L10n.pair("Выйти","Exit") and "Ctrl+Z" in w.cancel_button.tooltip_text)
 	assert(wt.cubic.button_pressed and wt.divisions==2)
+	# An exit after assignment alone must leave exactly one Undo action.
+	await UI.click_button(tree,w.cancel_button,w.exit_scroll)
+	assert(w.mode=="pick" and a.warp==warp and undo.get_version()==unassigned+1)
+	assert(NativeHistory.native(w) and not a.warp and not b.warp and not neighbor.warp)
+	assert(NativeHistory.native(w,true) and a.warp==warp and b.warp==warp and not neighbor.warp)
+	h.picking.select_nodes([a,b])
+	await UI.frames(tree)
+	await UI.click_button(tree,w.commands.warp,w.palette_scroll)
+	await UI.frames(tree)
+	if not wt.cubic.button_pressed or wt.divisions!=2:await pick_mode(tree,w,wt,12)
+	print("PASS Warp assignment and Exit are independent of gesture history, members A and B exclude neighbor C")
 	var p=wt.points()[4]
 	D.drag(canvas,p,p+Vector2(2,1))
 	var base=warp.grid.duplicate(true)
@@ -157,6 +335,16 @@ static func check(h):
 	w.modes.warp.pressed.emit()
 	await UI.frames(tree)
 	assert(warp.grid==base and not wt.cubic.disabled)
+	if DisplayServer.get_name()!="headless":
+		print("PROFILE focused=",DisplayServer.window_is_focused()," idle=",OS.low_processor_usage_mode," sleep_us=",OS.low_processor_usage_mode_sleep_usec," vsync=",DisplayServer.window_get_vsync_mode()," fps_limit=",Engine.max_fps)
+		var flat=[]
+		for i in 20:
+			var started=Time.get_ticks_usec()
+			canvas.queue_redraw()
+			await RenderingServer.frame_post_draw
+			flat.append(Time.get_ticks_usec()-started)
+		flat.sort()
+		print("PROFILE no gesture redraw median/p95 us ",flat[9],"/",flat[18])
 	var before_modes = undo.get_version()
 	await pick_mode(tree, w, wt, wt.handles.BROAD)
 	assert(wt.handles.radius.value == 55)
@@ -165,23 +353,32 @@ static func check(h):
 		await pick_mode(tree,w,wt,10+n)
 		var points=wt.cubic_points()
 		assert(points.size()==wt.Bezier.net_size(n))
+		var k=(n+1)*(n+1)
+		await profile_limit(tree,canvas,wt,n,k,points)
+		await repick_tangent(tree,w,wt,warp,undo,n,points,k)
+		assert(warp.grid==base)
+		before_modes=undo.get_version()
 		var timings=[]
 		for i in points.size():
-			var start=points[i]
-			var end=start+Vector2(2,1)
+			var owners=wt.cubic_owners()
+			var grips=wt.cubic_grips(points,owners)
+			var start=grips[i]
+			var movement=Vector2(2,1)
+			var end=start+movement
+			assert(canvas.drawable_rect().has_point(start) and wt.cubic_hit(start,grips,owners)==i,str([n,i,start,points[i],canvas.drawable_rect()]))
 			D.mouse(canvas,start,true)
-			assert(wt.index==i,str([n,i,wt.index]))
+			assert(wt.index==i,str([n,i,wt.index,start,points[i],canvas.drawable_rect()]))
 			var tick=Time.get_ticks_usec()
 			I.motion(canvas,end,1)
 			timings.append(Time.get_ticks_usec()-tick)
-			assert(wt.cubic_points()[i].distance_to(end)<0.02 and not warp.limited)
+			assert(wt.cubic_points()[i].distance_to(points[i]+movement)<0.02 and not warp.limited)
 			R.key(canvas,KEY_ESCAPE)
 			D.mouse(canvas,end,false)
 			assert(warp.grid==base)
 		timings.sort()
 		print("PROFILE Bezier ",n," all handles input us median/p95 ",timings[timings.size()/2],"/",timings[int(timings.size()*0.95)])
 		assert(undo.get_version()==before_modes)
-		var interior=points[n+2] if n==3 else points[13]
+		var interior=wt.cubic_grips(points,wt.cubic_owners())[n+2 if n==3 else 13]
 		var old=a.contour(s)
 		D.drag(canvas,interior,interior+Vector2(5,-3))
 		assert(warp.grid.has(wt.Bezier.NET) and a.contour(s)!=old)
@@ -210,10 +407,15 @@ static func check(h):
 		# Commit without cancelling between controls. Each release must free
 		# capture and the next press must start from the newly posed handle.
 		for i in points.size():
-			var start=wt.cubic_points()[i]
-			var end=start+Vector2(1,-1)
+			var current=wt.cubic_points()
+			var owners=wt.cubic_owners()
+			var grips=wt.cubic_grips(current,owners)
+			var start=grips[i]
+			var movement=Vector2(1,-1)
+			var end=start+movement
+			assert(canvas.drawable_rect().has_point(start) and wt.cubic_hit(start,grips,owners)==i,str([n,i,start,current[i],canvas.drawable_rect()]))
 			D.drag(canvas,start,end)
-			assert(wt.index<0 and not canvas.held and wt.cubic_points()[i].distance_to(end)<0.02,str([n,i]))
+			assert(wt.index<0 and not canvas.held and wt.cubic_points()[i].distance_to(current[i]+movement)<0.02,str([n,i]))
 		for i in points.size()+1:undo.undo()
 		assert(warp.grid==base)
 		before_modes=undo.get_version()
@@ -271,7 +473,14 @@ static func check(h):
 		boundary_max=maxf(boundary_max,boundary_error)
 		assert(boundary_error<0.045)
 	print("PROFILE Bezier analytic boundary largest error ",boundary_max," cage delta ",grid.bezier_v1[1])
-	assert(ctx.finish_context(false))
+	var version=undo.get_version()
+	var active_path=a.contour(s)
+	ctx.effects.overlay.button_pressed=false
+	assert(not ctx.overlay_visible() and a.warp==warp and a.has_warp() and a.contour(s)==active_path)
+	ctx.effects.overlay.button_pressed=true
+	assert(ctx.overlay_visible() and undo.get_version()==version)
+	await UI.click_button(tree,w.done_button,w.exit_scroll)
+	assert(w.mode=="pick" and undo.get_version()==version and a.warp==warp)
 	undo.undo()
 	assert(warp.grid==base)
 	undo.redo()
@@ -327,5 +536,10 @@ static func check(h):
 	assert(inst.get_node(proof.a).warp!=warp)
 	assert(inst.get_node(proof.a).warp==inst.get_node(proof.b).warp)
 	assert(inst.get_node(proof.a).warp.grid.has("bezier_v1"))
+	var loaded_neighbor=inst.get_node(root.get_path_to(neighbor))
+	for fixed in [neighbor,loaded_neighbor]:
+		assert(not fixed.warp and fixed.transform==neighbor_transform)
+		assert(fixed.contour(fixed.document.shapes[0])==unaffected)
+	print("PASS Warp overlay leaves effect active, Done preserves one Undo, unselected neighbor unchanged on reopen")
 	inst.free()
 	print("PASS Bezier save, reload shared field, material IDs, link and existing Warp property key")

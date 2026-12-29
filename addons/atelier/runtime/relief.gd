@@ -136,18 +136,24 @@ func prepare(leader):
 	signature=key
 	return true
 
+func map(p:Vector2)->Vector2:
+	return field.map_extended(p)
+
+func offset_for(art)->Vector2:
+	return Vector2(art.parameter_value("offset_x",art.surface_x),art.parameter_value("offset_y",art.surface_y))*field.bounds.size*0.003
+
 func project(leader,art,s,path,marks):
 	if not prepare(leader) or path.size()<2:return path
 	if absf(leader.global_transform.determinant())<0.000001:return path
 	var xf=leader.global_transform.affine_inverse()*art.global_transform*s.matrix
 	if absf(xf.determinant())<0.000001:return path
-	var shift=Vector2(art.parameter_value("offset_x",art.surface_x),art.parameter_value("offset_y",art.surface_y))*field.bounds.size*0.003
+	var shift=offset_for(art)
 	# Ink authored on the surface already lives in leader-local material space.
 	# Existing planar decals retain their relative placement.
 	var flat=s.matrix*path if art.document.get("surface_local",false) else xf*path
 	for i in flat.size():flat[i]+=shift
 	var dense=split(flat,marks)
-	for i in dense.path.size():dense.path[i]=field.map(dense.path[i])
+	for i in dense.path.size():dense.path[i]=map(dense.path[i])
 	marks.assign(dense.marks)
 	return xf.affine_inverse()*dense.path
 

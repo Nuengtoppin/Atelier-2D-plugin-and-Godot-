@@ -35,6 +35,17 @@ func _mapping()->Array:
 			var xf:Transform2D=space.affine_inverse()*global_transform
 			if absf(xf.determinant())>0.000001:
 				result.append([warp,xf,xf.affine_inverse(),parameter_value("warp",100.0)*0.01])
+	# Use the same leader-local projection for the rendered UVs and picking.
+	# Offset belongs to the material input only, so keep the unshifted inverse.
+	if has_surface():
+		var leader=surface_target
+		var relief_map=leader.surface_field()
+		if absf(leader.global_transform.determinant())>0.000001 and relief_map.prepare(leader):
+			var xf:Transform2D=leader.global_transform.affine_inverse()*global_transform
+			if absf(xf.determinant())>0.000001:
+				var back:=xf.affine_inverse()
+				xf.origin+=relief_map.offset_for(self)
+				result.append([relief_map,xf,back,1.0])
 	return result
 
 func _point(uv:Vector2,mapping:Array)->Vector2:
