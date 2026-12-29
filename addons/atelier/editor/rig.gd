@@ -652,6 +652,11 @@ func bind_layer(b):
 	var changed = members.filter(func(n): return not b or n.driver != b)
 	if changed.is_empty():
 		refresh()
+		# A canvas click requests a rigid link, not a detach selection. If
+		# every drawing already uses a mesh, explain that conflict explicitly
+		# instead of leaving the unrelated bone-list prompt as click feedback.
+		if b and plan.total > 0 and plan.weighted == plan.total and plan.skipped == 0:
+			_refuse(L10n.t("Сначала снимите сетку в панели «Веса»"))
 		return
 	var driver = b if b else detach_driver
 	detach_driver = driver

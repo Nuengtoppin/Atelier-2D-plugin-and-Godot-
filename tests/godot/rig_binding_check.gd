@@ -388,6 +388,16 @@ static func weighted_bind(h, b, history, native):
 	assert(history.get_version() == version and b.driver == null)
 	assert(History.native(w) and b.skin_data == original)
 	await UI.frames(tree, 5)
+	version = history.get_version()
+	var choice_before = w.rig_bones.selected
+	assert(r.binding_plan().attach.is_empty() and w.rig_unlink.disabled)
+	# Clicking a bone still requests a rigid attachment, even in a mesh
+	# scope with several detachable channels. It must not arm a detach or
+	# change the exact normalized maps, and it must explain the refusal.
+	UI.click(tree, at(h, hit_a))
+	assert(w.rig_hint.text == L.t("Сначала снимите сетку в панели «Веса»"),w.rig_hint.text)
+	assert(w.rig_bones.selected == choice_before and w.rig_unlink.disabled)
+	assert(history.get_version() == version and not b.driver and b.skin_data == original)
 	await pick(h, w.rig_bones, r.numeric_bones.find(lower))
 	await Buttons.click_button(tree, w.rig_unlink, w.toolbar_view.scroll)
 	var expected = original.order.duplicate()
