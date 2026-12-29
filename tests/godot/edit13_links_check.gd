@@ -469,14 +469,24 @@ static func check(h):
 	w.choose("rectangle")
 	drag(c,Vector2(90,95),Vector2(180,195))
 	var left=h.chosen
+	# The primitive tool now keeps its active transform frame. Explicitly
+	# finish the first tool and select the parent before a fresh rectangle.
+	w.choose("pick")
 	h.focus(fig)
 	w.choose("rectangle")
 	drag(c,Vector2(200,95),Vector2(290,195))
 	var right=h.chosen
+	assert(left!=right and left.get_parent()==right.get_parent())
 	w.choose("pick")
 	h.focus(left)
 	w.choose("joins")
 	assert(j.art==left and not j.edge_pick.disabled)
+	# Independently verify the authored screen-space corners, not the join hit test.
+	for item in [[left,Vector2(90,95),Vector2(180,195)],[right,Vector2(200,95),Vector2(290,195)]]:
+		var shape=item[0].document.shapes[0]
+		var fixture_xf=h.canvas_for(item[0])*shape.matrix
+		assert((fixture_xf*shape.curve.get_point_position(0)).distance_to(item[1])<0.05)
+		assert((fixture_xf*shape.curve.get_point_position(2)).distance_to(item[2])<0.05)
 	var unstitched=left.contour(left.document.shapes[0])
 	await modifier(tree,c,j,j.POINT)
 	I.click(c,Vector2(180,104))
