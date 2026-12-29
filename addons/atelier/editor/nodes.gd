@@ -30,6 +30,7 @@ var picked=[]
 var edges=[]
 var hot=[]
 var hover_edge=-1
+var hover_path:Dictionary={}
 var focus_link=[]
 var hover_link=[]
 var mark_filter=1
@@ -51,6 +52,7 @@ func clear_hover():
 	pose.hover=[]
 	hot=[]
 	hover_edge=-1
+	hover_path={}
 
 func points_selected():
 	var pts=picked.duplicate()
@@ -428,6 +430,11 @@ func _forward_canvas_draw_over_viewport(control: Control):
 		pose.draw(self,control,shape)
 		return
 	var items := Gesture.handles(shape,transform)
+	if not drag and host.edit_screen.active and not hover_path.is_empty():
+		var ref=host.picking.resolve_path(hover_path)
+		if not ref.is_empty() and (ref.art!=art or ref.index!=active):
+			for run in host.picking.visible_geometry(ref.art):
+				if run[3]==ref.index:host.picking.outline(control,run,Giz.HOT)
 	if comparison and host.edit_screen.active:
 		for item in host.picking.visible_geometry(art):
 			if item[3]!=active:continue
@@ -823,10 +830,16 @@ func _forward_canvas_gui_input(event: InputEvent) -> bool:
 		var s=art.document.shapes[active]
 		var xf=matrix()
 		var closest=Giz.nearest(Gesture.handles(s,xf),event.position)
-		var prev=[hot,hover_edge]
+		var prev=[hot,hover_edge,hover_path]
 		hot=closest.slice(0,2)
 		hover_edge=-1 if closest else Giz.edge_at(s,xf,event.position)
-		if prev!=[hot,hover_edge]:update_overlays()
+		hover_path={}
+		if host.edit_screen.active and not closest and hover_edge<0:
+			var hit=host.picking.detail(event.position,host.picking.target_kind)
+			if hit and (hit[0]!=art or hit[1]!=active):hover_path=host.picking.path_ref(hit)
+		if prev!=[hot,hover_edge,hover_path]:
+			update_overlays()
+			if host.edit_screen.active:host.edit_screen.canvas.queue_redraw()
 		return false
 	if event is InputEventKey and event.pressed and event.keycode==KEY_ESCAPE:
 		if focus_link:focus_link=[]

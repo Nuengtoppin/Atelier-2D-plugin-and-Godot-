@@ -477,7 +477,7 @@ func placement_reason():
 	if host.edit_screen.active and host.edit_screen.gesture_active():return L10n.t("Завершите или отмените текущий жест.")
 	for n in EditorInterface.get_selection().get_selected_nodes():
 		if host.workspace.layers.protected(n):return L10n.t("Выбранный слой скрыт или защищён.")
-	var destination=host.destination()
+	var destination=host.workspace.layers.primitive_new_parent()
 	if not is_instance_valid(destination):destination=scene
 	if host.workspace.layers.protected(destination):return L10n.t("Папка скрыта или защищена.")
 	if absf(destination.global_transform.determinant())<0.000001:return L10n.t("Папка имеет нулевой масштаб.")
@@ -501,7 +501,7 @@ func payload_for(index):
 	if not (scene_insert_reason(resource) if scene_resource(resource) else placement_reason()).is_empty():return null
 	var link=source.selected in [2,ANIMATE]
 	if not valid_resource(resource,link,scene):return null
-	return {"atelier_library":self,"item":resource,"link":link,"scene":scene,"destination":host.destination(),"figure":host.rig.root}
+	return {"atelier_library":self,"item":resource,"link":link,"scene":scene,"destination":host.workspace.layers.primitive_new_parent(),"figure":host.rig.root}
 
 func accepts_drag(data):
 	if not data is Dictionary or data.get("atelier_library")!=self:return false
@@ -509,7 +509,7 @@ func accepts_drag(data):
 	if not scene is Node2D or data.get("scene")!=scene:return false
 	var resource=data.get("item")
 	if not (scene_insert_reason(resource) if scene_resource(resource) else placement_reason()).is_empty():return false
-	if data.get("destination")!=host.destination() or data.get("figure")!=host.rig.root:return false
+	if data.get("destination")!=host.workspace.layers.primitive_new_parent() or data.get("figure")!=host.rig.root:return false
 	if not data.get("link") is bool or not data.has("item"):return false
 	if data.item is String and not files.has(data.item) and not scene_resource(data.item):return false
 	return valid_resource(data.item,data.link,scene)
@@ -549,7 +549,7 @@ func update_state():
 		insert_linked.visible=insert.visible
 	if source.selected==0 and selected.size():
 		insert.text=L10n.pair("Вставить как кривые","Insert as curves") if resource.get_extension().to_lower()=="svg" else L10n.pair("Вставить изображение","Insert image")
-	var dest=scene if source.selected in [3,ANIMATE] else host.destination()
+	var dest=scene if source.selected in [3,ANIMATE] else host.workspace.layers.primitive_new_parent()
 	target_label.visible=insert.visible and not motion
 	target_label.text=L10n.pair("Куда · ","Into · ")+(str(dest.name) if is_instance_valid(dest) else L10n.pair("Новая Figure","New Figure"))
 	if motion:
@@ -677,6 +677,7 @@ func duplicate_template():
 	copy.name=source.name+"_Copy"
 	host.add_tree(parent,copy,L10n.t("Копировать независимый шаблон"))
 	host.focus(copy)
+	host.workspace.layers.reveal(copy)
 	host.workspace.run("pick")
 	info.text=L10n.t("Независимый шаблон создан. Переносите SVG или правьте ключи в копии.")
 	info.tooltip_text=info.text
@@ -716,7 +717,7 @@ func place(resource,link,world=null):
 	if scene_file:return insert_scene(resource,world,link)
 	if not resource is String and not is_instance_valid(host.rig.root):host.new_group()
 	if resource is String:
-		if not host.edit_screen.add_file.drop(PackedStringArray([resource]),host.destination(),world):
+		if not host.edit_screen.add_file.drop(PackedStringArray([resource]),host.workspace.layers.primitive_new_parent(),world):
 			info.text=host.label.text
 			info.tooltip_text=info.text
 			return false
@@ -737,10 +738,11 @@ func place(resource,link,world=null):
 			copy.document={"shapes":resource.document.get("shapes",[]).duplicate_deep(Resource.DEEP_DUPLICATE_ALL)}
 		copy.modulate=resource.modulate
 		copy.self_modulate=resource.self_modulate
-		copy.transform=host.destination().global_transform.affine_inverse()*resource.global_transform
+		copy.transform=host.workspace.layers.primitive_new_parent().global_transform.affine_inverse()*resource.global_transform
 		copy.position+=Vector2(16,16)
-		host.add_tree(host.destination(),copy,L10n.t("Создать экземпляр") if link else L10n.t("Копировать рисунок"),world)
+		host.add_tree(host.workspace.layers.primitive_new_parent(),copy,L10n.t("Создать экземпляр") if link else L10n.t("Копировать рисунок"),world)
 		host.focus(copy)
+	if is_instance_valid(host.chosen):host.workspace.layers.reveal(host.chosen)
 	# Keep the imported unit selected, but the next click must select the
 	# visible drawing; the dedicated Frame tool remains an explicit choice.
 	host.workspace.run("pick")
@@ -909,6 +911,7 @@ func insert_scene(path:String,world=null,linked=false)->bool:
 			return false
 		add_linked(scene,candidate,world)
 		host.focus(candidate)
+		host.workspace.layers.reveal(candidate)
 		host.workspace.run("pick")
 		if catalog.entries.has(path) and not catalog.entries[path].get("preview",""):
 			notice(str(candidate.name)+" · "+("Marker2D" if candidate is Marker2D else L10n.pair("нет видимой графики в первом кадре","no visible artwork on frame one")))
@@ -917,6 +920,7 @@ func insert_scene(path:String,world=null,linked=false)->bool:
 	candidate.free()
 	host.add_tree(scene,clone,L10n.t("Вставить независимую Figure"),world)
 	host.focus(clone)
+	host.workspace.layers.reveal(clone)
 	host.workspace.run("pick")
 	notice(L10n.t("Вставлена независимая Figure. Исходная сцена не меняется."))
 	return true
@@ -1001,6 +1005,7 @@ func make_unique()->bool:
 	h.add_undo_reference(linked)
 	h.commit_action()
 	host.focus(clone)
+	host.workspace.layers.reveal(clone)
 	host.workspace.run("pick")
 	notice(L10n.t("Figure теперь независимая. Исходная сцена не меняется."))
 	return true

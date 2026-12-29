@@ -97,24 +97,25 @@ static func draw_layer(h, history: UndoRedo):
 	var origin: Vector2 = c.global_position + Vector2(148, 106)
 	var figure = art.figure
 	var children: int = figure.get_child_count()
-	for id in ["line", "outline", "form"]:
+	for id in ["pen", "outline", "form"]:
 		var version: int = history.get_version()
 		await tool(h, id)
-		assert(w.mode == "pen" and h.pen.creation_kind == id and h.pen.target == art)
+		assert(w.mode == "pen" and h.pen.creation_kind == ("" if id=="pen" else id) and h.pen.target == art)
 		assert(figure.get_child_count() == children and history.get_version() == version)
 		var start := origin + Vector2(0, 154 * art.document.shapes.size())
 		for delta in [Vector2.ZERO, Vector2(164, 0), Vector2(284, 65), Vector2(62, 92)]:
 			click(start + delta)
 		await UI.frames(tree, 4)
 		await UI.click_button(tree, w.pen_finish, w.exit_scroll)
+		if id=="pen":await tool(h,"pick")
 		assert(w.mode == "pick" and h.chosen == art)
 		var s = art.document.shapes.back()
-		assert(Contour.count(s) == 4 and s.closed == (id != "line"))
+		assert(Contour.count(s) == 4 and s.closed == (id != "pen"))
 		assert((s.fill.a > 0) == (id == "form"))
 	assert(art.document.shapes.size() == 3 and figure.get_child_count() == children)
 	var original := paths(art)
 	assert(original[0][0] != original[1][0] and original[1][0] != original[2][0])
-	print("PASS one visible layer accepts Line, Outline and Shape without creating extra layers or adding Undo on entry")
+	print("PASS one visible layer accepts Pen, Outline and Shape without creating extra layers or adding Undo on entry")
 	return art
 
 

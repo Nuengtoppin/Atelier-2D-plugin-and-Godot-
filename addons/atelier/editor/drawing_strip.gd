@@ -229,7 +229,7 @@ func sync():
 	# Also accept existing callers that select the option programmatically.
 	if forced_channel<0 or channel.selected!=forced_channel:channel_intent=channel.selected
 	var bucket=screen.color_tools.active=="bucket"
-	var stroke_only=screen.mode=="pencil" or pen.creation_kind=="line" or (shape and not shape.closed)
+	var stroke_only=pen.stroke_only(shape)
 	forced_channel=0 if bucket else (1 if stroke_only else -1)
 	channel.disabled=screen.mode=="pencil" or bucket
 	channel.set_item_disabled(0,not bucket and stroke_only)

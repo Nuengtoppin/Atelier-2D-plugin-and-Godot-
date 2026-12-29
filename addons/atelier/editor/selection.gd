@@ -818,6 +818,23 @@ func start_pending_frame(e):
 	if not f.drag.is_empty():f.input(host,subject(),e)
 	dragging_frame=not f.drag.is_empty()
 
+func flip(horizontal:bool):
+	if not frame_allowed() or gesture_active() or host.edit_screen.gesture_active():return
+	var f=active_frame()
+	var n=subject()
+	var data=f.layout(n)
+	if data.is_empty():return
+	var center:Vector2=data.anchor if roots.size()>1 else n.global_transform*data.anchor
+	var reflection=Transform2D.FLIP_X if horizontal else Transform2D.FLIP_Y
+	reflection.origin=center-reflection*center
+	if roots.size()>1:
+		multi.numeric(host,reflection)
+	else:
+		var parent=f.parent_world(n)
+		if absf(parent.determinant())<0.000001:return
+		host.change(n,"transform",n.transform,parent.affine_inverse()*reflection*n.global_transform,L10n.pair("Отразить","Flip"))
+	host.redraw_atelier()
+
 func explicit_frame(e):
 	# Same Frame/MultiFrame math as Pick; deliberate transform never retargets.
 	if not frame_allowed():
@@ -829,6 +846,9 @@ func explicit_frame(e):
 		return true
 	var f=active_frame()
 	if not dragging_frame and f.bounds(subject())==null:return false
+	if not dragging_frame and e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_RIGHT:
+		host.workspace.layers.show_context()
+		return true
 	var handled=f.input(host,subject(),e)
 	dragging_frame=not f.drag.is_empty()
 	return handled
@@ -931,6 +951,8 @@ func handle(e):
 			var kind=f.hit(data,start)
 			# Shift may already be down when the rotation handle is grabbed.
 			if kind in range(9):return hold_frame()
+			if roots.size()>1 and not e.alt_pressed and not e.shift_pressed and multi.contains(data,start):
+				return hold_frame()
 			if not e.alt_pressed and not e.shift_pressed and (kind!=f.MOVE or (clicked and roots.any(func(n):return n==clicked or n.is_ancestor_of(clicked)))):
 				return hold_frame()
 		trace.append(start)

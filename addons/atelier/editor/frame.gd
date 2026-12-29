@@ -20,13 +20,13 @@ var viewport_adapter:Callable
 func bounds(n:Node2D,world=false):
 	return geometry_bounds(n,world,false)
 
-func geometry_bounds(n:Node2D,world,rest):
+func geometry_bounds(n:Node2D,world,rest,space=Transform2D.IDENTITY):
 	var result=null
 	var nodes=n.find_children("*","Node2D",true,false)
 	nodes.append(n)
 	if absf(n.global_transform.determinant())<0.000001:return null
 	var inv:=n.global_transform.affine_inverse()
-	if world:inv=Transform2D.IDENTITY
+	if world:inv=space
 	for art in nodes:
 		if not art is Art or not art.is_visible_in_tree():continue
 		if art.has_method("image_outline"):
@@ -72,8 +72,16 @@ func parent_world(n:Node2D)->Transform2D:
 func parent_canvas(n:Node2D)->Transform2D:
 	return view_for(n)*parent_world(n)
 
+func frame_axes():
+	return Transform2D.IDENTITY
+
+func frame_bounds(n, _axes):
+	return bounds(n)
+
 func layout(n:Node2D):
-	var box=drag.box if not drag.is_empty() and drag.node==n else bounds(n)
+	var held=not drag.is_empty() and drag.node==n
+	var axes:Transform2D=drag.axes if held else frame_axes()
+	var box=drag.box if held else frame_bounds(n,axes)
 	if box==null:return {}
 	var xf:=canvas(n)
 	var a:Vector2=box.position
@@ -81,11 +89,14 @@ func layout(n:Node2D):
 	var m:Vector2=box.get_center()
 	var local:=[a,Vector2(m.x,a.y),Vector2(z.x,a.y),Vector2(z.x,m.y),z,Vector2(m.x,z.y),Vector2(a.x,z.y),Vector2(a.x,m.y)]
 	var pts:=PackedVector2Array()
-	for p in local:pts.append(xf*p)
-	var outward:Vector2=(pts[1]-xf*m).normalized()
+	for i in local.size():
+		local[i]=axes*local[i]
+		pts.append(xf*local[i])
+	var outward:Vector2=(pts[1]-xf*(axes*m)).normalized()
 	pts.append(pts[1]+outward*32*Giz.scale_ui())
-	pts.append(xf*pivot(n,box))
-	return {"box":box,"pts":pts,"local":local,"xf":xf}
+	var anchor:Vector2=pivot(n,box) if axes==Transform2D.IDENTITY or n.has_meta(KEY) else axes*m
+	pts.append(xf*anchor)
+	return {"box":box,"pts":pts,"local":local,"xf":xf,"axes":axes,"anchor":anchor}
 
 func hit(data,p):
 	if data.is_empty():return MOVE
@@ -119,7 +130,10 @@ func paint(overlay,n,active,tint=null):
 		overlay.draw_polyline(edge,tint,1.25,true)
 		if not active:return
 		var focus=hover if drag.is_empty() else drag.kind
-		overlay.draw_line(pts[1],pts[8],tint,1.25,true)
+		if pts.size()>10:
+			overlay.draw_line(pts[1],pts[10],tint,1.25,true)
+			Giz.knob(overlay,pts[10],tint,true,false,focus==MOVE)
+		else:overlay.draw_line(pts[1],pts[8],tint,1.25,true)
 		for i in 8:Giz.knob(overlay,pts[i],Color.WHITE if focus==i else tint,true,false,focus==i)
 		overlay.draw_arc(pts[ROTATE],6*Giz.scale_ui(),0,TAU,32,Color.WHITE if focus==ROTATE else tint,1.25,true)
 		var pivot_pos=pts[PIVOT]
@@ -132,7 +146,10 @@ func paint(overlay,n,active,tint=null):
 	if not active:return
 	var hot:int=hover if drag.is_empty() else drag.kind
 	var accent=Giz.HOT if drag.is_empty() else Color.WHITE
-	Giz.path(overlay,PackedVector2Array([pts[1],pts[8]]),LINE)
+	if pts.size()>10:
+		Giz.path(overlay,PackedVector2Array([pts[1],pts[10]]),LINE)
+		Giz.knob(overlay,pts[10],LINE,true,false,hot==MOVE)
+	else:Giz.path(overlay,PackedVector2Array([pts[1],pts[8]]),LINE)
 	for i in 8:Giz.knob(overlay,pts[i],accent if hot==i else LINE,true,false,hot==i)
 	Giz.ring(overlay,pts[8],accent if hot==ROTATE else LINE,6)
 	var origin:=pts[PIVOT]
@@ -171,19 +188,20 @@ func begin(host,n:Node2D,e):
 	var xf:=canvas(n)
 	if absf(xf.determinant())<0.000001:return
 	var box:Rect2=data.get("box",Rect2())
-	var anchor:Vector2=pivot(n,box)
+	var anchor:Vector2=data.get("anchor",pivot(n,box))
+	var axes:Transform2D=data.get("axes",Transform2D.IDENTITY)
 	var parent_xf:Transform2D=parent_canvas(n)
 	if absf(parent_xf.determinant())<0.000001:return
 	var old=n.get_meta(KEY) if n.has_meta(KEY) else null
 	var start:Vector2=e.position
 	drag={"node":n,"kind":kind,"from":start,"mouse":start,"base":n.transform,"old":old,
-		"box":box,"anchor":anchor,"inv":xf.affine_inverse(),"parent_inv":parent_xf.affine_inverse()}
+		"box":box,"axes":axes,"anchor":anchor,"inv":xf.affine_inverse(),"parent_inv":parent_xf.affine_inverse()}
 	if kind==PIVOT and e.ctrl_pressed:
 		drag.anchor=drag.inv*start
 		set_anchor(n,drag.anchor)
 	if kind>=0 and kind<8:
 		var fixed:Vector2=anchor if e.alt_pressed else data.local[(kind+4)%8]
-		var distance:Vector2=data.local[kind]-fixed
+		var distance:Vector2=axes.inverse()*(data.local[kind]-fixed)
 		if kind==1 or kind==5:distance.x=0
 		if kind==3 or kind==7:distance.y=0
 		drag.fixed=fixed
@@ -216,12 +234,14 @@ func motion(host,e):
 			n.transform=rot*base
 		_:
 			var axis:Vector2=drag.distance
+			delta=drag.axes.inverse()*delta
 			var s:=Vector2.ONE
 			for j in 2:
 				if absf(axis[j])>0.0001:s[j]=maxf(0.01,1.0+delta[j]/axis[j])
 			if e.shift_pressed and axis.length_squared()>0.000001:
 				s=Vector2.ONE*maxf(0.01,1.0+delta.dot(axis)/axis.length_squared())
-			var scale_xf:=Transform2D(Vector2(s.x,0),Vector2(0,s.y),drag.fixed-drag.fixed*s)
+			var scale_xf:Transform2D=drag.axes*Transform2D(Vector2(s.x,0),Vector2(0,s.y),Vector2.ZERO)*drag.axes.inverse()
+			scale_xf.origin=drag.fixed-scale_xf*drag.fixed
 			if absf((base*scale_xf).determinant())>0.00001:n.transform=base*scale_xf
 	if drag.kind!=PIVOT:apply_motion(host)
 

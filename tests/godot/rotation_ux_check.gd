@@ -83,12 +83,30 @@ static func check(h):
 			var first=targets[0]
 			var before=first.global_transform
 			var child_before=art.global_transform
+			if targets.size()>1:
+				var top=c.global_position+data.pts[10]
+				send(tree,top,"press")
+				send(tree,top+Vector2(12,9),"release")
+				assert((first.global_position-before.origin).distance_to(Vector2(12,9)/zoom)<0.001)
+				assert(History.native(w) and first.global_transform.is_equal_approx(before))
+				var layers=h.workspace.layers
+				layers.show_context()
+				assert(layers.context.get_item_index(layers.FLIP_X)>=0)
+				layers.context.hide()
+				layers.context.id_pressed.emit(layers.FLIP_X)
+				var axis=c.camera().affine_inverse()*(pivot-c.global_position)
+				assert(absf(first.global_position.x+before.origin.x-2*axis.x)<0.001)
+				assert(first.global_transform.determinant()*before.determinant()<0)
+				assert(History.native(w) and first.global_transform.is_equal_approx(before))
 			# Deliberately deliver only one early motion before a much later release.
 			send(tree,grip,"press")
 			send(tree,pivot+(grip-pivot).rotated(0.25),"motion")
 			assert(absf(first.global_transform.get_rotation()-before.get_rotation()-0.25)<0.0001)
 			send(tree,pivot+(grip-pivot).rotated(PI/4),"release")
 			assert(absf(first.global_transform.get_rotation()-before.get_rotation()-PI/4)<0.0001)
+			if targets.size()>1:
+				var rotated=frame.layout(subject).pts
+				assert(absf((rotated[2]-rotated[0]).angle()-PI/4)<0.001)
 			var pivot_world=c.camera().affine_inverse()*(pivot-c.global_position)
 			var expected=pivot_world+(child_before.origin-pivot_world).rotated(PI/4)
 			assert(art.global_position.distance_to(expected)<0.001)

@@ -63,6 +63,13 @@ static func check(h):
 	# breadcrumb rows are visible but cannot select or edit out-of-scope.
 	l.list.set_selected(l.items[source],0)
 	l.list.item_activated.emit()
+	await frames(tree,5)
+	assert(l.rename_dialog.visible and l.rename_target==source and h.picking.scope==null)
+	l.rename_dialog.hide()
+	l.show_context([],Vector2.ZERO,false,true)
+	assert(not l.context.is_item_disabled(l.context.get_item_index(l.FOCUS_GROUP)))
+	l.context.hide()
+	l.context.id_pressed.emit(l.FOCUS_GROUP)
 	await frames(tree,8)
 	l.refresh()
 	assert(h.picking.scope==source and l.focus_back.visible)

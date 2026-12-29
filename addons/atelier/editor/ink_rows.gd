@@ -73,7 +73,7 @@ func update(layers,a):
 		if skin:assigned.append("Mesh · "+str(skin.name))
 		for pair in [["line_bones","Weights"],["line_physics","Soft %"],["line_warp","Warp %"],["line_maps",L.pair("Шов %","Seam %")]]:
 			if a.effects.get(pair[0],{}).has(id):assigned.append(pair[1])
-		var label=s.contour_name if s.contour_name!="" else id
+		var label=s.contour_name if s.contour_name!="" else L.pair("Контур %d","Path %d")%(i+1)
 		row.set_text(0,label+("  ·  "+"  ".join(assigned) if assigned else ""))
 		var kind=layers.layer_icons.shape_kind(s)
 		var icon=layers.layer_icons.icon(kind)

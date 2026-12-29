@@ -308,6 +308,7 @@ func _message() -> void:
 		var mode := L10n.pair("Enter — новый путь · щелчок по концу — продолжить · Alt — отдельный путь","Enter starts a new path · Click an endpoint to resume · Alt starts separately")
 		if s and extending and not s.closed:mode=L10n.pair("Продолжение от начала","Continuing from the start") if at_start else L10n.pair("Продолжение от конца","Continuing from the end")
 		if s and (s.closed or not extending):mode=L10n.pair("Клик вне узла — новый путь","Click away from a node to start a new path")
+		elif creation_kind=="line":mode=L10n.pair("Протяните прямую · Shift — шаг 45° · затем тяните сегмент для изгиба","Drag a line · Shift snaps to 45° · Then drag the segment to bend")
 		elif creation_kind=="outline":mode=L10n.t("Замкнутый контур: первая точка или Enter замкнуть, без заливки")
 		elif creation_kind=="form":mode=L10n.t("Форма: первая точка или Enter замкнуть и залить")
 		hint.text = mode + L10n.pair(". Двойной щелчок по последней точке — завершить. Backspace — последний новый узел. ПКМ по концу — шов. Esc — отменить жест.",". Double-click the last point to finish. Backspace removes the last new point. Right-click endpoint to stitch. Esc cancels the gesture.")
@@ -401,12 +402,17 @@ func _close() -> void:
 		creation_kind=""
 		host.workspace.run("pick")
 
+func stroke_only(s)->bool:
+	return host.workspace.layers.primitive_mode=="pencil" or creation_kind in ["line","outline"] or (s!=null and not s.closed)
+
 func _set_style(s: Shape) -> void:
-	s.fill = fill.color
-	if creation_kind!="":
-		s.fill.a=0
-	s.stroke = stroke.color
-	s.width = width.value
+	apply_creation_style(s,false,creation_kind!="")
+
+func apply_creation_style(s:Shape,defaults:bool,defer_fill:bool=false):
+	s.fill = brush[0] if defaults else fill.color
+	if defer_fill:s.fill.a=0
+	s.stroke = brush[1] if defaults else stroke.color
+	s.width = brush[2] if defaults else width.value
 	if s.fill.a==0:s.set_meta("_atelier_fill_alpha",prior_fill_alpha)
 	if s.stroke.a==0:s.set_meta("_atelier_stroke_alpha",prior_stroke_alpha)
 
@@ -631,7 +637,7 @@ func style_sync():
 	copy_defaults.disabled=protected or not s or s.fill_gradient!=null or s.stroke_gradient!=null
 	fill_switch.text=L10n.pair("Тон заливки","Fill tint") if s and s.fill_gradient else L10n.t("Заливка")
 	stroke_switch.text=L10n.pair("Тон обводки","Stroke tint") if s and s.stroke_gradient else L10n.t("Штрих")
-	fill_switch.disabled=protected or w.layers.primitive_mode=="pencil" or creation_kind=="line" or (s!=null and not s.closed)
+	fill_switch.disabled=protected or stroke_only(s)
 	fill.disabled=fill_switch.disabled
 	stroke_switch.disabled=protected or bucket
 	stroke.disabled=stroke_switch.disabled
@@ -926,6 +932,32 @@ func _move(cursor: Vector2, paired: bool) -> void:
 	if is_zero_approx(m.determinant()):
 		_cancel()
 		return
+	# Keep legacy click-built polylines straight too. Only Pen draws tangents.
+	if creation_kind=="line" and kind=="append" and index>0:
+		draft.curve.set_point_position(index,m.affine_inverse()*host.snap.point(cursor,target,draft.svg_id))
+		target.queue_redraw()
+		host.redraw_atelier()
+		update_overlays()
+		return
+	if creation_kind=="line" and kind=="append" and index==0:
+		var origin:Vector2=m*draft.curve.get_point_position(0)
+		var endpoint:Vector2=host.snap.point(cursor,target)
+		if paired:
+			host.snap.clear()
+			var offset:=cursor-origin
+			endpoint=origin+Vector2.from_angle(snappedf(offset.angle(),PI/4))*offset.length()
+		if cursor.distance_to(start)>=3.0 and endpoint.distance_to(origin)>=3.0:
+			if draft.curve.point_count==1:
+				draft.curve.add_point(m.affine_inverse()*endpoint)
+				draft.ensure_ids()
+			else:draft.curve.set_point_position(1,m.affine_inverse()*endpoint)
+		elif draft.curve.point_count>1:
+			draft.curve.remove_point(1)
+			draft.ensure_ids()
+		target.queue_redraw()
+		host.redraw_atelier()
+		update_overlays()
+		return
 	var local := m.affine_inverse() * cursor
 	if kind in ["append","prepend"] and cursor.distance_to(start) < 3.0:
 		local = draft.curve.get_point_position(index)
@@ -991,7 +1023,13 @@ func _forward_canvas_gui_input(event: InputEvent) -> bool:
 					_cancel()
 				else:
 					_move(event.position,event.shift_pressed)
-					if draft:
+					if draft and creation_kind=="line" and kind=="append" and index==0 and draft.curve.point_count==2:
+						var id=draft.svg_id
+						_commit(draft,L10n.t("Линия"))
+						if _shape() and _shape().svg_id==id:
+							_finish()
+							if host.edit_screen.active:host.edit_screen.choose("nodes")
+					elif draft:
 						_commit(draft,L10n.t("Добавить точку") if kind in ["append","prepend"] else L10n.t("Изменить кривую"))
 			return true
 	return false

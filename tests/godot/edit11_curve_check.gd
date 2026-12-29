@@ -29,17 +29,18 @@ static func check(h):
 	var fig=h.rig.root
 	h.change(fig,"transform",fig.transform,Transform2D(0.13,Vector2(1.15,0.93),0.0,Vector2(20,30)),"Fixture")
 	frame_fixture(c,fig)
-	w.draw_buttons.line.pressed.emit()
+	w.choose("new")
 	var line=h.chosen
-	assert(w.mode=="pen" and h.pen.creation_kind=="line" and h.pen.enabled.button_pressed)
+	assert(w.mode=="pen" and h.pen.creation_kind=="" and h.pen.enabled.button_pressed)
 	var coords=[Vector2(70,80),Vector2(180,100),Vector2(240,185)]
 	for p in coords:visible_click(c,h.canvas_for(line)*p)
 	w.pen_finish.pressed.emit()
+	w.choose("pick")
 	assert(line.document.shapes.size()==1)
 	var s=line.document.shapes[0]
 	assert(not s.closed and s.fill.a==0 and s.curve.point_count==3 and w.mode=="pick")
 	for i in 3:assert(s.curve.get_point_position(i).is_equal_approx(coords[i]))
-	print("PASS Edit11: explicit line via shared Pen input on transformed Figure, finish leaves fill transparent")
+	print("PASS Edit11: open polyline via Pen input on transformed Figure, finish leaves fill transparent")
 	# Existing Pen style controls are the real controls in this Main Screen.
 	# These three layers intentionally stay independent for cross-layer
 	# links below. The visible Pen presets add a path to the selected Art.

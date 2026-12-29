@@ -112,9 +112,5 @@ func point(p,skip_art=null,skip_id=""):
 func paint(overlay):
 	if not magnet.button_pressed or not marker.is_finite():return
 	var display=overlay.gesture_view()*marker if overlay.has_method("gesture_view") else marker
-	overlay.draw_circle(display,8,Color("193147"),false,3,true)
-	overlay.draw_circle(display,7,Color("ffb64f"),false,1.5,true)
-	overlay.draw_line(display-Vector2(12,0),display-Vector2(4,0),Color("ffb64f"),1.5,true)
-	overlay.draw_line(display+Vector2(4,0),display+Vector2(12,0),Color("ffb64f"),1.5,true)
-	overlay.draw_line(display-Vector2(0,12),display-Vector2(0,4),Color("ffb64f"),1.5,true)
-	overlay.draw_line(display+Vector2(0,4),display+Vector2(0,12),Color("ffb64f"),1.5,true)
+	overlay.draw_circle(display,4,Color("193147"),false,3,true)
+	overlay.draw_circle(display,4,Color("ffb64f"),false,1.5,true)
