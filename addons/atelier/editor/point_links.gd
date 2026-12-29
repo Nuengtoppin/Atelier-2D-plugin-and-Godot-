@@ -22,8 +22,12 @@ func setup(ui):
 	nodes=ui
 	host=ui.host
 
+# Use the same preview layer and per-path visibility as canvas selection.
+static func visible_path(node, s) -> bool:
+	return s.ink_visible and s.png.is_empty() and (node.preview_layer.is_empty() or (not s.layers.is_empty() and s.layers[0] == node.preview_layer))
+
 func current(node,s):
-	return is_instance_valid(node) and node is Art and node.is_inside_tree() and node.owner==EditorInterface.get_edited_scene_root() and is_instance_valid(node.figure) and node.figure==host.rig.root and is_instance_valid(s) and node.document.get("shapes",[]).has(s) and s.curve and s.point_ids.size()==s.curve.point_count and not host.workspace.layers.protected(node) and node.is_visible_in_tree()
+	return is_instance_valid(node) and node is Art and node.is_inside_tree() and node.owner==EditorInterface.get_edited_scene_root() and is_instance_valid(node.figure) and node.figure==host.rig.root and is_instance_valid(s) and node.document.get("shapes",[]).has(s) and visible_path(node,s) and s.curve and s.point_ids.size()==s.curve.point_count and not host.workspace.layers.protected(node) and node.is_visible_in_tree()
 
 func source_ok():
 	if pending.is_empty() or not host.workspace.enabled.button_pressed or not host.workspace.layers.pose_lock_reason().is_empty():return false
@@ -39,7 +43,7 @@ func valid_targets(mode,a,filter={}):
 	for n in a.figure.find_children("*","Node2D",true,false):
 		if not n is Art or n==a or not FX.safe(a,n):continue
 		for s in n.document.get("shapes",[]):
-			if not current(n,s) or s.curve.point_count<2 or not s.ink_visible or (n.preview_layer!="" and not n.preview_layer in s.layers):continue
+			if not current(n,s) or s.curve.point_count<2:continue
 			if not filter.is_empty() and (n!=filter.art or s!=filter.shape):continue
 			if mode==FX.MESH:
 				var mesh=FX.MeshAnchor.mesh_for(a,n)
@@ -156,6 +160,7 @@ func bind(target):
 	var a=pending.art
 	var s=pending.shape
 	var t=target.shape
+	if FX.named_shape(a,s.svg_id)!=s or FX.named_shape(target.node,t.svg_id)!=t:return false
 	var mode=pending.mode
 	if mode==FX.POINT and t.point_ids.count(target.get("id",""))!=1:return false
 	if mode==FX.ZONE:

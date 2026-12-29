@@ -77,6 +77,65 @@ static func bind(h,a,stem,mode,dest):
 	Links.drag(h.edit_screen.canvas,n.matrix()*a.document.shapes[0].curve.get_point_position(0),p)
 	assert(a.slide_guide==stem,str([a.name,n.info.text]))
 
+# Each requested path is second on its layer. Effects must keep the same
+# ordered pair as the canvas, including after the deferred dock refresh.
+static func effects_pair(h,a,b):
+	var tree=h.get_tree()
+	var w=h.edit_screen
+	var ctx=h.effect_context
+	var f=h.influences
+	var j=h.joins
+	var sa=a.document.shapes[0]
+	var sb=b.document.shapes[0]
+	for node in [a,b]:
+		var original=node.document.shapes[0]
+		var other=original.duplicate(true)
+		other.svg_id="other-path"
+		other.contour_name="Other"
+		other.matrix.origin+=Vector2(45,0)
+		other.point_ids.clear()
+		other.ensure_ids()
+		var hidden=other.duplicate(true)
+		hidden.svg_id="hidden-path"
+		hidden.ink_visible=false
+		var doc=node.document.duplicate()
+		doc.shapes=[other,original,hidden]
+		h.change(node,"document",node.document,doc,"Q05 · sibling paths")
+	assert(h.picking.select_path_targets([{"art":a,"id":sa.svg_id},{"art":b,"id":sb.svg_id}]))
+	ctx.show()
+	await frames(tree,8)
+	assert(ctx.art==a and ctx.shape==sa)
+	if not ctx.assignment_toggle.button_pressed:await Buttons.click_button(tree,ctx.assignment_toggle)
+	await Buttons.click_button(tree,ctx.actions.slide)
+	assert(f.editing() and f.art==a and f.shape==sa and f.guide.item_count==1 and f.guide.selected==0)
+	assert(f.guide.get_item_metadata(0)==[b,sb] and not a.effects.has("slide"))
+	await Buttons.click_button(tree,f.assign_button,w.toolbar_view.scroll)
+	assert(a.slide_guide==b and a.effects.slide.source==sa.svg_id and a.effects.slide.guide==sb.svg_id)
+	assert(f.guide.disabled and f.guide.get_item_metadata(f.guide.selected)==[b,sb])
+	await Buttons.click_button(tree,w.done_button,w.exit_scroll)
+	assert(h.picking.select_path_targets([{"art":a,"id":sa.svg_id},{"art":b,"id":"other-path"}]))
+	ctx.show()
+	await frames(tree,6)
+	assert(ctx.actions.slide.disabled and w.commands.slide.disabled)
+	assert(H.native(w) and not a.effects.has("slide"))
+	assert(h.picking.select_path_targets([{"art":a,"id":sa.svg_id},{"art":b,"id":sb.svg_id}]))
+	ctx.show()
+	await frames(tree,6)
+	await Buttons.click_button(tree,ctx.actions.joins)
+	assert(j.valid() and j.pair(0)==[a,sa] and j.pair(1)==[b,sb])
+	assert(j.guides.item_count==1 and h.picking.selected_paths().size()==2)
+	await Buttons.click_button(tree,w.cancel_button,w.exit_scroll)
+	h.focus(a)
+	w.choose("slide")
+	assert(f.guide.item_count>=2)
+	for i in f.guide.item_count:assert(f.guide.get_item_metadata(i)[1].ink_visible)
+	w.choose("pick")
+	h.focus(a.figure)
+	assert(H.native(w) and H.native(w))
+	await frames(tree,8)
+	assert(a.document.shapes==[sa] and b.document.shapes==[sb])
+	print("PASS Q05 Effects preserves both explicit paths, hides inaccessible guides and undoes only the assignment")
+
 static func needle_roundtrip(h,a,stem,mode,dest,expected):
 	var w=h.edit_screen
 	var c=w.canvas
@@ -111,6 +170,13 @@ static func needle_roundtrip(h,a,stem,mode,dest,expected):
 		pointer(c,source,false)
 		assert(j.links.pending.art==a and j.links.pending.shape==sa,j.status.text)
 		assert(j.links.candidates.all(func(v):return v.node==stem and v.shape==sb))
+		if attempt==0 and expected==FX.POINT and not sb.closed:
+			c.grab_focus()
+			preload("window_gesture_check.gd").key(KEY_Z,true)
+			await frames(tree,8)
+			assert(not w.transient_history() and not j.status.text.contains("2/2"))
+			assert(history.get_version()==version and a.effects==before)
+			continue
 		motion(c,target)
 		pointer(c,target,true)
 		pointer(c,target,false)
@@ -129,6 +195,9 @@ static func needle_roundtrip(h,a,stem,mode,dest,expected):
 			await Buttons.click_button(tree,w.done_button)
 			assert(w.mode=="pick" and a.slide_guide==stem and a.effects.slide.mode==expected,j.status.text)
 			if expected==1:assert(is_equal_approx(a.slide_position,chosen_fraction*100.0))
+			if expected==FX.POINT:
+				var incoming=j.Giz.assignments(stem,sb)
+				assert(incoming.any(func(r):return r[1] and r[1][0]==stem and r[2] and r[2][0]==a and not r[4]))
 			c.offset=prior_offset
 			h.redraw_atelier()
 			assert(unaffected.keys().all(func(x):return x.effects==unaffected[x]))
@@ -188,7 +257,7 @@ static func guide(h,a,stem,mode):
 	await frames(tree, 8)
 	assert(assigned == a.effects and f.apply_button.is_visible_in_tree() and not f.assign_button.is_visible_in_tree())
 	await Buttons.click_button(tree, bar.more)
-	assert(f.lo.is_visible_in_tree())
+	assert(f.lo.is_visible_in_tree() and f.strength.is_visible_in_tree() and f.priority.is_visible_in_tree())
 	f.lo.value = 3
 	await Buttons.menu_key(tree, KEY_ESCAPE)
 	await frames(tree, 5)
@@ -274,6 +343,7 @@ static func check(h):
 	w.choose("pick")
 	h.focus(fig)
 	await frames(tree)
+	await effects_pair(h,ribbon,stem)
 	shot(tree,"01-before")
 	await needle_roundtrip(h,fixed,travel,h.joins.NODE_POINT,Vector2(676,174),FX.POINT)
 	await needle_roundtrip(h,fixed,stem,h.joins.NODE_POINT,Vector2(460,195),FX.POINT)

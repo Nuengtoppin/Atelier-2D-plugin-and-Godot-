@@ -651,13 +651,13 @@ func change_part(i):
 	if i!=2:f.heat.stop(f)
 	if i!=3:f.soft.stop()
 	fx_mode=i
-	f.sync_action_buttons()
 	for j in part.size():
 		part[j].set_pressed_no_signal(i==j)
 		part[j].flat=i!=j
 		part[j].modulate=MINT if i==j else Color.WHITE
 	for c in tools.slide:c.visible=i==1
 	tools.rule.visible=i==0
+	f.sync_action_buttons()
 	tools.brush.visible=i==2
 	tools.soft.visible=i==3
 	if f.ready():f.inspect()

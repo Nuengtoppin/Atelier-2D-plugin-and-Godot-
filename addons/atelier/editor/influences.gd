@@ -4,11 +4,13 @@ const L10n = preload("localization.gd")
 
 const Art=preload("../runtime/art.gd")
 const FX=preload("../runtime/effects.gd")
+const PointLinks=preload("point_links.gd")
 var soft=preload("soft_tool.gd").new()
 var heat=preload('line_brush.gd').new()
 var host
 var member:Node
 var member_roots=[]
+var member_paths=[]
 var panel=VBoxContainer.new()
 var shapes=OptionButton.new()
 var guide=OptionButton.new()
@@ -166,14 +168,16 @@ func ready():
 func inspect_member(n):
 	member=n
 	member_roots=host.picking.roots.duplicate()
+	member_paths=host.picking.path_targets.duplicate()
 	return target_art()==n
 
 func target_art():
 	if is_instance_valid(member) and host.edit_screen.active and member.is_inside_tree() and member.figure==host.rig.root:
-		if host.picking.roots==member_roots and member_roots.any(func(n):return is_instance_valid(n) and (n==member or n.is_ancestor_of(member))):
+		if host.picking.roots==member_roots and host.picking.path_targets==member_paths and member_roots.any(func(n):return is_instance_valid(n) and (n==member or n.is_ancestor_of(member))):
 			return member
 	member=null
 	member_roots.clear()
+	member_paths.clear()
 	return host.chosen if host.chosen is Art and is_instance_valid(host.rig.root) else null
 
 func writable():
@@ -190,16 +194,23 @@ func sync(force=false):
 	if is_instance_valid(next) and host.nodes.art==next and host.nodes.active>=0 and host.nodes.active<next.document.shapes.size():
 		active=next.document.shapes[host.nodes.active].svg_id
 	var explicit: bool = host.edit_screen.active and host.picking.path_intent()
+	var guide_path = {}
 	if explicit:
 		var selected: Array = host.picking.selected_paths()
-		active = selected[0].id if selected.size() == 1 and selected[0].art == next else ""
-	var sig = str([next, active, explicit])
+		var exact: bool = selected.size() == host.picking.path_targets.size()
+		if exact and selected.size() == 2 and selected[0].art == next and selected[1].art != next:
+			guide_path = selected[1]
+		active = selected[0].id if exact and (selected.size() == 1 or not guide_path.is_empty()) and selected[0].art == next else ""
+	var sig = str([next, active, explicit, guide_path.get("art"), guide_path.get("id")])
 	if next:
 		for node in host.rig.root.find_children("*","Node2D",true,false):
 			if not node is Art or node.figure!=next.figure:continue
 			if host.edit_screen.active and host.workspace.layers.protected(node):continue
 			for s in node.document.get("shapes",[]):
 				if not s.curve or s.curve.point_count<2:continue
+				if host.edit_screen.active and node!=next:
+					if not PointLinks.visible_path(node,s):continue
+					if guide_path and (node!=guide_path.art or s!=guide_path.shape):continue
 				sig+=str([node,s,s.curve.point_count,s.contour_name])
 				items.append([node,s])
 	if not force and sig==signature:
@@ -217,7 +228,7 @@ func sync(force=false):
 		list.set_item_metadata(list.item_count-1,pair)
 		list.set_item_tooltip(list.item_count-1,str(host.rig.root.get_path_to(pair[0]))+" / "+pair[1].svg_id)
 		if list==shapes and (active if active!="" else art.effects.get("slide",{}).get("source"))==pair[1].svg_id:shapes.select(shapes.item_count-1)
-	if host.edit_screen.active:guide.select(-1)
+	if host.edit_screen.active:guide.select(0 if guide_path and guide.item_count==1 else -1)
 	if explicit and (active == "" or shapes.selected < 0 or shapes.get_item_metadata(shapes.selected)[1].svg_id != active):
 		shapes.select(-1)
 	select_shape()
@@ -307,6 +318,7 @@ func refresh():
 	edit.disabled=not ready()
 	assign_button.disabled = edit.disabled
 	guide.disabled = guide.item_count == 0
+	guide.tooltip_text = ""
 	if guide.selected < 0:
 		guide.text = L10n.pair("Нет пути", "No guide") if guide.disabled else L10n.pair("Выберите путь", "Choose guide")
 	if shapes.selected < 0:
@@ -329,6 +341,12 @@ func refresh():
 		if token==id:row.select(i)
 	if has_slide():
 		var r=art.effects.slide
+		if host.edit_screen.active:
+			# Apply edits the existing assignment and cannot replace its B.
+			guide.disabled=true
+			guide.select(-1)
+			guide.text=L10n.pair("B недоступна","B unavailable")
+			guide.tooltip_text=L10n.pair("Чтобы выбрать другую B, снимите шов в Воздействиях.","To change B, remove this seam in Effects first.")
 		for i in guide.item_count:
 			var pair=guide.get_item_metadata(i)
 			if pair[0]==art.slide_guide and pair[1].svg_id==r.guide:guide.select(i)
@@ -356,6 +374,8 @@ func sync_action_buttons():
 	var assigned: bool = part == 1 and has_slide()
 	assign_button.visible = not assigned
 	apply_button.visible = part == 0 or (assigned and token == FX.SEAM)
+	if part == 1:
+		priority.get_parent().visible = assigned and token == FX.SEAM
 
 
 func _rule_availability():
@@ -404,7 +424,7 @@ func _idle_hint() -> String:
 				return L10n.pair("Выберите влияние и нажмите «Применить».", "Choose an influence and click Apply.")
 			1:
 				if has_slide():
-					return L10n.pair("«Ещё» — пределы шва. «Применить» сохраняет настройки.", "More opens seam limits. Apply saves the settings.")
+					return L10n.pair("«Ещё» — сила, приоритет и пределы шва. «Применить» сохраняет настройки.", "More opens strength, priority and seam limits. Apply saves the settings.")
 				return L10n.pair("Выберите узел и направляющую. Нажмите «Назначить шов».", "Pick a node and guide, then click Assign seam.")
 			2:
 				if heat.level.whole.button_pressed:
@@ -491,7 +511,16 @@ func bind_slide():
 		hint.text=L10n.t("Для этого назначения: ПКМ по узлу → связь на холсте.")
 		return
 	var pair=guide.get_item_metadata(guide.selected)
-	if not is_instance_valid(pair[0]) or (host.edit_screen.active and (host.workspace.layers.protected(pair[0]) or not pair[0].document.get("shapes",[]).has(pair[1]))) or not FX.safe(art,pair[0]):
+	if host.edit_screen.active:
+		# A picker can outlive a visibility, selection or lock change.
+		var j=host.joins
+		var scoped=host.picking.path_intent()
+		if (not j.links.current(art,shape) or not j.links.current(pair[0],pair[1])
+				or FX.named_shape(art,shape.svg_id)!=shape or FX.named_shape(pair[0],pair[1].svg_id)!=pair[1]
+				or (scoped and (j.target_art()!=art or not j.role_path(art,shape,0) or not j.role_path(pair[0],pair[1],1)))):
+			hint.text=L10n.pair("Проверьте выбор, видимость и блокировку A и B.","Check the selection, visibility and locks for A and B.")
+			return
+	if not is_instance_valid(pair[0]) or not FX.safe(art,pair[0]):
 		hint.text=L10n.t("Связь отклонена: цикл или направляющая в другой Figure.")
 		return
 	if hi.value<=lo.value:

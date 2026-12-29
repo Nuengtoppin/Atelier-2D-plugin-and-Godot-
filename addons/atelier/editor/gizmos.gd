@@ -192,6 +192,33 @@ static func span(node,s,a,b,wrap):
 	if i<0 or j<i or j>Heat.count(s):return []
 	return [node,s,i,j]
 
+# A point-to-point seam has two stable anchors. A sliding guide has
+# no fixed target vertex, so keep its existing source-only marker.
+static func point_assignment(owner,from_a):
+	var r=owner.effects.slide
+	var target=owner.slide_guide
+	var source=Art.FX.named_shape(owner,r.get("source",""))
+	var guide=Art.FX.named_shape(target,r.get("guide","")) if Art.FX.safe(owner,target) else null
+	var i=int(r.get("index",-1))
+	var id=r.get("target_id","")
+	var a=[]
+	var b=[]
+	if (source and source.curve and source.curve.point_count==r.get("count",-1)
+			and source.point_ids.size()==source.curve.point_count and i>=0 and i<source.point_ids.size()
+			and r.get("anchor_id",source.point_ids[i])==source.point_ids[i]):
+		a=[owner,source,i,i]
+	if (guide and guide.curve and guide.point_ids.size()==guide.curve.point_count
+			and id!="" and guide.point_ids.count(id)==1):
+		var j=guide.point_ids.find(id)
+		b=[target,guide,j,j]
+	var peer=b if from_a else a
+	var label=L10n.t("Точечный шов")+" · "+("A → " if from_a else "B ← ")
+	if peer:
+		var name=peer[1].contour_name if peer[1].contour_name!="" else peer[1].svg_id
+		label+="%s / %s · %d"%[peer[0].name,name,peer[2]+1]
+	else:label+="?"
+	return [label,a if from_a else b,peer,r.get("enabled",true),not a or not b,-1,false]
+
 # Rules belong to A even when the inspector is looking at B.
 static func assignments(art,s):
 	var result=[]
@@ -199,7 +226,11 @@ static func assignments(art,s):
 	var owners=[art]
 	if is_instance_valid(art.figure):
 		for n in art.figure.find_children("*","Node2D",true,false):
-			if n is Art and n!=art and n.figure==art.figure and art in n.seam_guides:owners.append(n)
+			if not n is Art or n==art or n.figure!=art.figure:continue
+			if art in n.seam_guides:owners.append(n)
+			var incoming=n.effects.get("slide",{})
+			if n.slide_guide==art and incoming.get("mode")==Art.FX.POINT and incoming.get("guide")==s.svg_id:
+				result.append(point_assignment(n,false))
 	for owner in owners:
 		for i in owner.seam_rules.size():
 			var r=owner.seam_rules[i]
@@ -213,7 +244,9 @@ static func assignments(art,s):
 			var title=L10n.t("Стык · ")+("A → " if from_a else "B ← ")+(str(peer[0].name) if peer else "?")
 			result.append([title,local,peer,r.get("enabled",true),not a or not b,i,r.get("reverse",false)])
 	var slide=art.effects.get("slide",{})
-	if slide.get("source")==s.svg_id:
+	if slide.get("source")==s.svg_id and slide.get("mode")==Art.FX.POINT:
+		result.append(point_assignment(art,true))
+	elif slide.get("source")==s.svg_id:
 		var idx=int(slide.get("index",-1))
 		var valid=idx>=0 and idx<s.point_ids.size() and slide.get("anchor_id",s.point_ids[idx])==s.point_ids[idx]
 		result.append([L10n.t("Точечный шов"),[art,s,idx,idx] if valid else [],[],slide.get("enabled",true),not valid or not is_instance_valid(art.slide_guide),-1,false])
@@ -243,6 +276,7 @@ static func paint_links(o,host,rows,focus,filter):
 		for side in [row[1],row[2]]:
 			if not side or not is_instance_valid(side[0]) or not side[0].is_visible_in_tree():continue
 			var s=side[1]
+			if not s.ink_visible or (side[0].preview_layer!="" and (s.layers.is_empty() or s.layers[0]!=side[0].preview_layer)):continue
 			var xf=host.canvas_for(side[0])*s.matrix
 			var pair=[]
 			for i in [side[2],side[3]]:

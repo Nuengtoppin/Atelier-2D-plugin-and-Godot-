@@ -280,8 +280,16 @@ func refresh():
 	if not alive or not dock.is_visible_in_tree() or busy:return
 	busy=true
 	var next=selected_arts()
-	var sig=str(next)
-	if sig!=scope_key:
+	# Follow an explicit path or ordered A/B pair once. Inspection can
+	# then move freely between members without changing canvas selection.
+	var source={}
+	if host.edit_screen.active and host.picking.path_intent() and next.size() in [1,2]:
+		var ordered=host.picking.selected_paths()
+		if ordered.size()==next.size() and ordered.size()==host.picking.path_targets.size() and ordered[0].art in next:
+			source=ordered[0]
+	var sig=str([next,source.get("art"),source.get("id")])
+	var changed=sig!=scope_key
+	if changed:
 		scope_key=sig
 		scope=next
 		art_pick.clear()
@@ -290,8 +298,9 @@ func refresh():
 			art_pick.set_item_metadata(art_pick.item_count-1,a)
 			art_pick.set_item_tooltip(art_pick.item_count-1,str(EditorInterface.get_edited_scene_root().get_path_to(a)))
 		var chosen=host.chosen if host.chosen is Art and scope.has(host.chosen) else art
+		if source:chosen=source.art
 		art_pick.select(scope.find(chosen) if scope.has(chosen) else (0 if scope else -1))
-	choose_art(false)
+	choose_art(false,source.get("id","") if changed else "")
 	var paths=[]
 	for selected in EditorInterface.get_selection().get_selected_nodes():
 		if is_instance_valid(selected):paths.append(str(selected.name))
@@ -303,14 +312,14 @@ func refresh():
 	busy=false
 	refresh_rows()
 
-func choose_art(update=true):
+func choose_art(update=true,preferred_id=""):
 	var a=art_pick.get_item_metadata(art_pick.selected) if art_pick.selected>=0 else null
 	var next=[]
 	if is_instance_valid(a):
 		next=a.document.get("shapes",[]).filter(func(s):return s.curve and s.curve.point_count>=2)
 	var sig=str([a,next])
-	if shape_key!=sig:
-		var prev=shape.svg_id if is_instance_valid(shape) else ""
+	if shape_key!=sig or preferred_id!="":
+		var prev=preferred_id if preferred_id!="" else (shape.svg_id if is_instance_valid(shape) else "")
 		shape_key=sig
 		art=a
 		shape_pick.clear()
@@ -715,6 +724,7 @@ func refresh_rows():
 	var msg=reason()
 	for a in actions:
 		var tool_msg=msg if route_supported(a) else L10n.t("Пока в обычном 2D.")
+		if a in ["slide","joins"] and tool_msg=="":tool_msg=seam_scope_reason(a)
 		actions[a].disabled=tool_msg!="" or (a=="joins" and read_ready() and not shape.closed)
 		actions[a].tooltip_text=tool_msg if tool_msg!="" else (L10n.t("Стык участка принимает замкнутый исходный контур. Для свободной линии нужен точечный шов.") if a=="joins" and read_ready() and not shape.closed else "")
 	notice.text=msg
@@ -802,6 +812,21 @@ func refresh_rows():
 	preview.disabled=not read_ready()
 	update_preview_hint()
 
+# The two selected contours are ordered even if the native selection
+# contains the same layers in a different order. Never fall back to path 0.
+func seam_scope_reason(action) -> String:
+	if not host.edit_screen.active or not host.picking.path_intent():return ""
+	var j=host.joins
+	var b=j.explicit_path(1)
+	if j.target_art()!=art or not j.role_path(art,shape,0):
+		return L10n.pair("Выберите в Воздействиях первый контур A. Проверьте доступ к A и B.","Select the first path A in Effects. Check access to A and B.")
+	if b and b.art==art:
+		return L10n.pair("Для шва выберите B на другом слое.","Select B on another layer for this seam.")
+	var saved=art.effects.get("slide",{})
+	if action=="slide" and b and saved.get("source")==shape.svg_id and (art.slide_guide!=b.art or saved.get("guide")!=b.id):
+		return L10n.pair("У A другая направляющая. Выберите только A для правки шва.","A uses a different guide. Select A alone to edit the seam.")
+	return ""
+
 func explicit_guide():
 	var selected=EditorInterface.get_selection().get_selected_nodes()
 	if selected.size()!=2 or not selected[0] is Art or not selected[1] is Art:return null
@@ -834,6 +859,15 @@ func open_tool(action,extra={},epoch=-1):
 	if action=="fx" and extra.has("token"):
 		if extra.token==FX.SEAM and n.effects.get("slide",{}).get("source")!=id:return
 		if extra.token!=FX.SEAM and not FX.ids(n,shape).has(extra.token):return
+	var scoped_seam=action in ["slide","joins"] and host.edit_screen.active and host.picking.path_intent() and not extra.has("branch")
+	var guide_id=""
+	if scoped_seam:
+		var why=seam_scope_reason(action)
+		if why!="":
+			notice.text=why
+			notice.show()
+			return
+		guide_id=host.joins.explicit_path(1).get("id","")
 	var other=explicit_guide() if action in ["slide","joins","patch","surface"] else null
 	if is_instance_valid(other) and other.figure!=n.figure:
 		notice.text=L10n.t("Два рисунка должны принадлежать одной Figure. Папки внутри неё могут быть разными.")
@@ -863,7 +897,7 @@ func open_tool(action,extra={},epoch=-1):
 		return
 	if host.edit_screen.active and route in ["fx","slide","seam","linewarp","linebone","physics"]:
 		if not host.influences.inspect_member(n):return
-	elif host.chosen!=n:host.focus(n)
+	elif host.chosen!=n and not scoped_seam:host.focus(n)
 	if action=="nodes":
 		host.workspace.run("nodes")
 		var nodes=host.nodes
@@ -894,7 +928,7 @@ func open_tool(action,extra={},epoch=-1):
 		f.index=i
 		if route=="slide":
 			if f.has_slide():f.focus_travel()
-			elif is_instance_valid(other):match_pair(f.guide,other)
+			elif is_instance_valid(other):match_pair(f.guide,other,guide_id)
 		if route=="fx" and extra.has("token"):
 			for j in f.row.item_count:
 				if f.row.get_item_metadata(j)==extra.token:
@@ -920,7 +954,7 @@ func open_tool(action,extra={},epoch=-1):
 			j.choose(extra.join_index+1)
 		else:
 			if match_pair(j.sources,n,id)>=0:
-				if is_instance_valid(other):match_pair(j.guides,other)
+				if is_instance_valid(other):match_pair(j.guides,other,guide_id)
 				j.limits()
 				if j.valid():j.choose(0)
 	elif route=="patch" and host.patch_tool.panel.is_visible_in_tree():

@@ -391,8 +391,7 @@ func link_kind(id:int)->int:
 	return FX.POINT if id==NODE_POINT else 1 if id==NODE_PATH else FX.ZONE
 
 func link_source_ok(s,index:int=-1)->bool:
-	if not is_instance_valid(art) or not role_path(art,s,0) or not links.current(art,s) or not _side_path(s) or not s.ink_visible:return false
-	if not art.preview_layer.is_empty() and not art.preview_layer in s.layers:return false
+	if not is_instance_valid(art) or not role_path(art,s,0) or not links.current(art,s) or s.curve.point_count<2:return false
 	if art.effects.has("slide") or art.parameters.values().any(func(p):return p.get("channels",{}).has("slide")):return false
 	if index<0:return true
 	if s.point_ids.count(s.point_ids[index])!=1:return false
@@ -540,7 +539,11 @@ func update_link_view():
 	link_hover={}
 
 func save_link()->bool:
-	if not has_ready_link() or not links.source_ok() or gesture_version!=scene_version():return false
+	if not has_ready_link():return false
+	if not links.source_ok() or gesture_version!=scene_version():
+		cancel_preview()
+		status.text=L10n.pair("Выбор или доступ изменился. Выберите A и B заново.","Selection or access changed. Pick A and B again.")
+		return false
 	links.candidates=links.valid_targets(link_mode,art,explicit_path(1))
 	var current=resolve_link_target()
 	if not current:
@@ -607,7 +610,7 @@ func choose_modifier(id):
 		# Continue in the native link or material tool on the explicitly
 		# selected path. Neither action writes a second seam or starts physics.
 		var subject=art
-		var options=subject.document.shapes.filter(func(s):return _side_path(s))
+		var options=subject.document.shapes.filter(func(s):return _side_path(subject,s))
 		var selected=host.picking.selected_paths()
 		var shape=selected[0].shape if selected.size()==1 and selected[0].art==subject else null
 		if not shape and options.size()==1:shape=options[0]
@@ -727,8 +730,10 @@ func valid():
 	if not is_instance_valid(art) or not art.is_inside_tree() or art.owner!=EditorInterface.get_edited_scene_root() or sources.selected<0 or guides.selected<0:return false
 	var source=pair(0)
 	var guide=pair(1)
-	if not is_instance_valid(guide[0]):return false
-	return (not host.edit_screen.active or _member(guide[0],art)) and role_path(source[0],source[1],0) and role_path(guide[0],guide[1],1) and source[0]==art and source[1] in art.document.get("shapes",[]) and source[1].closed and source[1].curve and source[1].point_ids.size()==source[1].curve.point_count and is_instance_valid(guide[0]) and guide[0].is_inside_tree() and guide[0].figure==art.figure and guide[1] in guide[0].document.get("shapes",[]) and guide[1].curve and guide[1].point_ids.size()==guide[1].curve.point_count
+	if source[0]!=art or not is_instance_valid(guide[0]) or guide[0]==art or not guide[0].is_inside_tree():return false
+	if not _member(guide[0],art) or not role_path(art,source[1],0) or not role_path(guide[0],guide[1],1):return false
+	return (source[1] in art.document.get("shapes",[]) and source[1].closed and _side_path(art,source[1])
+		and guide[1] in guide[0].document.get("shapes",[]) and _side_path(guide[0],guide[1]))
 
 func writable():
 	return is_instance_valid(art) and art.is_inside_tree() and art.owner==EditorInterface.get_edited_scene_root() and is_visible_in_tree() and art==target_art() and not host.workspace.layers.protected(art) and host.workspace.layers.pose_lock_reason().is_empty()
@@ -743,8 +748,8 @@ func scene_version():
 
 # The four-point and edge pickers use the same sides. A fork has its own
 # open-path contract and never needs a second layer.
-func _side_path(shape) -> bool:
-	return shape.curve and shape.curve.point_count >= 2 and shape.point_ids.size() == shape.curve.point_count and shape.png.is_empty() and shape.ink_visible
+func _side_path(node,shape) -> bool:
+	return shape.curve and shape.curve.point_count >= 2 and shape.point_ids.size() == shape.curve.point_count and PointLinks.visible_path(node,shape)
 
 # Explicit contour selection is ordered. Do not silently use the last layer.
 # Span/point-to-span remains directional and requires a closed A. Node links
@@ -783,10 +788,10 @@ func _member(node, subject: Art) -> bool:
 func has_stitch_sides(subject) -> bool:
 	if not subject is Art or not is_instance_valid(subject.figure):
 		return false
-	if not subject.document.get("shapes", []).any(func(s): return s.closed and _side_path(s) and role_path(subject,s,0)):
+	if not subject.document.get("shapes", []).any(func(s): return s.closed and _side_path(subject,s) and role_path(subject,s,0)):
 		return false
 	for node in subject.figure.find_children("*", "Node2D", true, false):
-		if node != subject and _member(node, subject) and node.document.get("shapes", []).any(func(s):return _side_path(s) and role_path(node,s,1)):
+		if node != subject and _member(node, subject) and node.document.get("shapes", []).any(func(s):return _side_path(node,s) and role_path(node,s,1)):
 			return true
 	return false
 
@@ -795,7 +800,7 @@ func selected_source(subject):
 	var paths: Array = host.picking.selected_paths()
 	if paths.size() in [1,2] and paths[0].art == subject:
 		var shape = paths[0].shape
-		if shape.closed and _side_path(shape):
+		if shape.closed and _side_path(subject,shape):
 			return shape
 	return null
 
@@ -844,7 +849,7 @@ func sync():
 		if not _member(node, art):
 			continue
 		for s in node.document.get("shapes",[]):
-			if not _side_path(s) or (node == art and not s.closed) or not role_path(node,s,0 if node==art else 1):
+			if not _side_path(node,s) or (node == art and not s.closed) or not role_path(node,s,0 if node==art else 1):
 				continue
 			var p=sources if node==art else guides
 			p.add_item(role_caption(node,s,0 if node==art else 1))
@@ -943,6 +948,9 @@ func draft():
 	var s=pair(0)[1]
 	var t=pair(1)[1]
 	var guide=pair(1)[0]
+	if FX.named_shape(art,s.svg_id)!=s or FX.named_shape(guide,t.svg_id)!=t:
+		status.text=L10n.pair("ID контура повторяется. Проверьте A и B.","Duplicate path ID. Check A and B.")
+		return {}
 	if guide.has_meta(Art.JOIN_ID):
 		var tag=guide.get_meta(Art.JOIN_ID)
 		var duplicates=art.figure.find_children("*","Node2D",true,false).filter(func(n):return n is Art and n.figure==art.figure and n.get_meta(Art.JOIN_ID,null)==tag)
@@ -1206,6 +1214,8 @@ func input(e):
 	return true
 
 func clear_edges():
+	if gesture_version>=0:
+		status.text=L10n.pair("Выбор сброшен. Выберите режим шва.","Picks cleared. Choose a stitch mode.")
 	clear_link()
 	if preview and is_instance_valid(art) and art.seam_rules.is_empty():art.seam_warning=""
 	gesture_version=-1
@@ -1267,7 +1277,7 @@ func closest_edge(pos):
 	var hit={}
 	for i in options.item_count:
 		var item=options.get_item_metadata(i)
-		if not is_instance_valid(item[0]) or host.workspace.layers.protected(item[0]) or item[1] not in item[0].document.get("shapes",[]):continue
+		if not is_instance_valid(item[0]) or host.workspace.layers.protected(item[0]) or item[1] not in item[0].document.get("shapes",[]) or not _side_path(item[0],item[1]):continue
 		var marks=[]
 		var path=host.canvas_for(item[0])*item[1].matrix*item[0].free_contour(item[1],marks)
 		for k in range(1,mini(path.size(),marks.size())):
