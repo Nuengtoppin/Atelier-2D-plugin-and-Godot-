@@ -164,7 +164,45 @@ static func check(h):
 	print("PASS multiple selected nodes, closure and mode persistence through save/load")
 	await open_joins(h,tree,w,c)
 	await unified(h,tree,w,c,root)
+	await pen_gestures(h,tree,w,c,history)
 	tree.quit()
+
+static func pen_gestures(h,tree,w,c,history):
+	var input=preload("window_gesture_check.gd")
+	w.choose("new")
+	await UI.frames(tree,6)
+	var art=h.chosen
+	assert(w.mode=="pen" and h.pen.target==art)
+	art.transform=Transform2D(0.37,Vector2(1.6,0.7),0.0,Vector2(12,33))
+	c.zoom=4.0
+	var a=c.global_position+Vector2(145,150)
+	var b=a+Vector2(112,95)
+	UI.click(tree,a)
+	input.button(b,true,MOUSE_BUTTON_LEFT,0,true)
+	input.motion(b,b+Vector2(42,-36))
+	input.button(b+Vector2(42,-36),false,MOUSE_BUTTON_LEFT,0,true)
+	await UI.frames(tree,4)
+	var s=art.document.shapes[0]
+	var m=h.pen._matrix(s)
+	var edge=m.basis_xform(s.curve.get_point_position(1)-s.curve.get_point_position(0))
+	var tangent=m.basis_xform(s.curve.get_point_out(1))
+	assert(edge.x>95 and absf(edge.x-edge.y)<0.01 and tangent.x>25 and absf(tangent.x+tangent.y)<0.01,str([edge,tangent]))
+	var tip=c.global_position+m*s.curve.get_point_position(1)
+	UI.click(tree,tip)
+	await UI.frames(tree,4)
+	var changed=art.document.shapes[0]
+	assert(changed.point_ids==s.point_ids and changed.curve.get_point_out(1)==Vector2.ZERO)
+	assert(changed.curve.get_point_in(1)==s.curve.get_point_in(1) and s.curve.get_point_in(1)!=Vector2.ZERO)
+	assert(History.native(w) and art.document.shapes[0].curve.get_point_out(1)==s.curve.get_point_out(1))
+	assert(History.native(w,true))
+	var version=history.get_version()
+	assert(h.pen.active!="")
+	input.button(b+Vector2(120,0),true,MOUSE_BUTTON_LEFT,0,false,true)
+	input.button(b+Vector2(120,0),false,MOUSE_BUTTON_LEFT,0,false,true)
+	await UI.frames(tree,4)
+	assert(h.pen.active=="" and w.mode=="pen" and history.get_version()==version)
+	assert(not art.document.shapes[0].closed and art.document.shapes.size()==1)
+	print("PASS Pen Shift at affine 400%, corner keeps incoming tangent, Undo/Redo, Ctrl-click finish")
 
 static func open_joins(h,tree,w,c):
 	for zoom in [0.5,1.0,2.0]:

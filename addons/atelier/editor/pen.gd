@@ -305,8 +305,8 @@ func _message() -> void:
 		hint.text = L10n.t("Включите «Рисовать». Для прозрачной заливки поставьте A = 0, для отключения штриха — ширину 0.")
 	else:
 		var s := _shape()
-		var mode := L10n.pair("Enter — новый путь · щелчок по концу — продолжить · Alt — отдельный путь","Enter starts a new path · Click an endpoint to resume · Alt starts separately")
-		if s and extending and not s.closed:mode=L10n.pair("Продолжение от начала","Continuing from the start") if at_start else L10n.pair("Продолжение от конца","Continuing from the end")
+		var mode := L10n.pair("Enter или Ctrl+щелчок вне узлов — завершить · Shift — шаг 45° · Alt — отдельный путь","Enter or Ctrl-click away to finish · Shift snaps to 45° · Alt starts separately")
+		if s and extending and not s.closed:mode=L10n.pair("Щелчок по текущему концу — угол · Ctrl+щелчок вне узлов — завершить · Shift — шаг 45°","Click the current end for a corner · Ctrl-click away to finish · Shift snaps to 45°")
 		if s and (s.closed or not extending):mode=L10n.pair("Клик вне узла — новый путь","Click away from a node to start a new path")
 		elif creation_kind=="line":mode=L10n.pair("Протяните прямую · Shift — шаг 45° · изгиб в режиме «Узлы»","Drag a line · Shift snaps to 45° · Use Nodes to bend")
 		elif creation_kind=="outline":mode=L10n.t("Замкнутый контур: первая точка или Enter замкнуть, без заливки")
@@ -865,6 +865,30 @@ func step_back():
 	_refresh()
 	_sync_nodes_path()
 
+static func _angle45(origin: Vector2, cursor: Vector2) -> Vector2:
+	var offset := cursor-origin
+	return origin+Vector2.from_angle(snappedf(offset.angle(),PI/4))*offset.length()
+
+# Clicking the growing end breaks only the unused tangent. Dragging the
+# same anchor still moves it. A resumed path may grow backwards.
+func _corner_on_click():
+	var s := _shape()
+	var i := index
+	var corner: bool = kind=="anchor" and creation_kind=="" and extending and s and not s.closed and i==(0 if at_start else s.curve.point_count-1)
+	_cancel()
+	if not corner:return
+	var handle := s.curve.get_point_in(i) if at_start else s.curve.get_point_out(i)
+	if handle.is_zero_approx():return
+	var reason=preload("path_ops.gd").blocker(target,s)
+	if reason!="":
+		hint.text=reason
+		return
+	var next=Contour.copy_shape(s)
+	Contour.set_mode(next,i,0)
+	if at_start:next.curve.set_point_in(i,Vector2.ZERO)
+	else:next.curve.set_point_out(i,Vector2.ZERO)
+	_commit(next,L10n.pair("Острый угол","Corner point"))
+
 func _press(event: InputEventMouseButton) -> void:
 	var s := _shape()
 	start = event.position
@@ -883,6 +907,9 @@ func _press(event: InputEventMouseButton) -> void:
 			resume(choice[0],choice[1])
 			return
 	var hit := _hit(s,start) if s else []
+	if hit.is_empty() and s and extending and not s.closed and creation_kind=="" and event.is_command_or_control_pressed():
+		_finish()
+		return
 	if not hit.is_empty():
 		if hit[0] == (s.curve.point_count-1 if at_start else 0) and hit[1] == "anchor" and not event.shift_pressed and extending and not s.closed and Contour.count(s) >= 2:
 			_close()
@@ -910,6 +937,10 @@ func _press(event: InputEventMouseButton) -> void:
 				draft.fill.a=0
 		index = draft.curve.point_count
 		var placement=host.snap.point(start,target,s.svg_id if s else "",m)
+		if s and event.shift_pressed and index>0 and creation_kind in ["","line"]:
+			var origin=m*s.curve.get_point_position(0 if at_start else index-1)
+			placement=m.affine_inverse()*_angle45(origin,start)
+			host.snap.clear()
 		if s and at_start:
 			index=0
 			draft.curve.add_point(placement,Vector2.ZERO,Vector2.ZERO,0)
@@ -934,7 +965,11 @@ func _move(cursor: Vector2, paired: bool) -> void:
 		return
 	# Keep legacy click-built polylines straight too. Only Pen draws tangents.
 	if creation_kind=="line" and kind=="append" and index>0:
-		draft.curve.set_point_position(index,m.affine_inverse()*host.snap.point(cursor,target,draft.svg_id))
+		var pos=host.snap.point(cursor,target,draft.svg_id,m)
+		if paired:
+			pos=m.affine_inverse()*_angle45(m*draft.curve.get_point_position(index-1),cursor)
+			host.snap.clear()
+		draft.curve.set_point_position(index,pos)
 		target.queue_redraw()
 		host.redraw_atelier()
 		update_overlays()
@@ -945,8 +980,7 @@ func _move(cursor: Vector2, paired: bool) -> void:
 		var endpoint:Vector2=m*local_end
 		if paired:
 			host.snap.clear()
-			var offset:=cursor-origin
-			endpoint=origin+Vector2.from_angle(snappedf(offset.angle(),PI/4))*offset.length()
+			endpoint=_angle45(origin,cursor)
 			local_end=m.affine_inverse()*endpoint
 		if cursor.distance_to(start)>=3.0 and endpoint.distance_to(origin)>=3.0:
 			if draft.curve.point_count==1:
@@ -963,6 +997,8 @@ func _move(cursor: Vector2, paired: bool) -> void:
 	var local := m.affine_inverse() * cursor
 	if kind in ["append","prepend"] and cursor.distance_to(start) < 3.0:
 		local = draft.curve.get_point_position(index)
+	elif paired and creation_kind=="" and kind in ["append","prepend","in","out"]:
+		local=m.affine_inverse()*_angle45(m*draft.curve.get_point_position(index),cursor)
 	var mode=Contour.node_mode(draft,index)
 	var mirror=paired or kind in ["pair","append","prepend"] or mode==2
 	Contour.change(draft,index,"in" if kind=="prepend" else kind,local,mirror)
@@ -1004,6 +1040,10 @@ func _forward_canvas_gui_input(event: InputEvent) -> bool:
 	if event is InputEventMouseMotion:
 		var shape=_shape()
 		hover_position=host.snap.point(event.position,target,shape.svg_id if shape else "") if host.snap.magnet.button_pressed else event.position
+		if event.shift_pressed and shape and not shape.closed and extending and creation_kind in ["","line"]:
+			var source=_matrix(shape)*shape.curve.get_point_position(0 if at_start else shape.curve.point_count-1)
+			hover_position=_angle45(source,event.position)
+			host.snap.clear()
 		update_overlays()
 		if host.edit_screen.active:host.redraw_atelier()
 		return false
@@ -1022,7 +1062,7 @@ func _forward_canvas_gui_input(event: InputEvent) -> bool:
 				_press(event)
 			elif draft:
 				if event.position == start and kind not in ["append","prepend"]:
-					_cancel()
+					_corner_on_click()
 				else:
 					_move(event.position,event.shift_pressed)
 					if draft and creation_kind=="line" and kind=="append" and index==0 and draft.curve.point_count==2:
@@ -1071,6 +1111,9 @@ func _forward_canvas_draw_over_viewport(overlay: Control) -> void:
 			var a=m*c.get_point_position(from)
 			var b=m*(c.get_point_position(from)+(c.get_point_in(from) if at_start else c.get_point_out(from)))
 			var target_pos=hover_position
+			if creation_kind=="" and target_pos.distance_to(a)<8.0*Giz.scale_ui():
+				Giz.ring(overlay,a,Giz.ACTIVE,7)
+				return
 			var z=target_pos
 			if c.point_count>1 and target_pos.distance_to(close_pos)<10.0*Giz.scale_ui():
 				target_pos=close_pos
