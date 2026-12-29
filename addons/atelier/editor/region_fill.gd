@@ -246,3 +246,114 @@ static func _separate(left: Dictionary, right: Dictionary, epsilon: float) -> bo
 	if Geometry2D.segment_intersects_segment(a,b,c,d)!=null:return false
 	var distance := minf(minf(_point_distance(a,c,d),_point_distance(b,c,d)),minf(_point_distance(c,a,b),_point_distance(d,a,b)))
 	return distance>margin
+
+# Explicit Shift+Bucket. Build a temporary planar graph of straight open
+# strokes only. No authoring vertices, path IDs or bindings are split.
+static func straight_face(paths: Array, point: Vector2) -> Dictionary:
+	if not point.is_finite() or paths.size()>MAX_PATHS:return {"status":"limit"}
+	var nodes: Array[Vector2]=[]
+	var stars: Array=[]
+	var lines: Array=[]
+	var painted: Array=[]
+	var eps := DEFAULT_ENDPOINT_EPSILON
+	for index in paths.size():
+		var item=paths[index]
+		var c: Curve2D=item.curve
+		var xf: Transform2D=item.get("transform",Transform2D.IDENTITY)
+		if not xf.is_finite() or is_zero_approx(xf.determinant()) or c.point_count<2:return {"status":"invalid_input"}
+		if c.point_count>MAX_PATHS+1:return {"status":"limit"}
+		var poly:=PackedVector2Array()
+		for i in c.point_count:
+			if c.get_point_in(i)!=Vector2.ZERO or c.get_point_out(i)!=Vector2.ZERO:return {"status":"unsupported"}
+			var q:=xf*c.get_point_position(i)
+			if not q.is_finite():return {"status":"invalid_input"}
+			poly.append(q)
+		if item.get("closed",false):
+			if not item.get("fill_only",false):return {"status":"unsupported"}
+			if Geometry2D.is_point_in_polygon(point,poly):return {"status":"existing_closed"}
+			painted.append(poly)
+			continue
+		for i in range(1,poly.size()):
+			if lines.size()>=MAX_PATHS:return {"status":"limit"}
+			var a:=poly[i-1]
+			var b:=poly[i]
+			if a.distance_to(b)<=eps:return {"status":"ambiguous"}
+			if _point_distance(point,a,b)<=eps:return {"status":"boundary"}
+			var u:=_endpoint(nodes,stars,a,eps)
+			var v:=_endpoint(nodes,stars,b,eps)
+			if u<0 or v<0 or u==v:return {"status":"ambiguous"}
+			lines.append({"a":a,"b":b,"id":index,"cuts":[u,v]})
+	for i in lines.size():
+		var line=lines[i]
+		for j in i:
+			var other=lines[j]
+			var d: Vector2=line.b-line.a
+			var e: Vector2=other.b-other.a
+			if absf(d.normalized().cross(e.normalized()))<0.00001:
+				# Collinear overlap and near-parallel crossings have no
+				# reliable angular order. Permit a single shared endpoint.
+				if Geometry2D.segment_intersects_segment(line.a,line.b,other.a,other.b)!=null:return {"status":"ambiguous"}
+				for pair in [[line,other],[other,line]]:
+					for p in [pair[0].a,pair[0].b]:
+						if p!=pair[1].a and p!=pair[1].b and _point_distance(p,pair[1].a,pair[1].b)<=eps:return {"status":"ambiguous"}
+				continue
+			var hit=Geometry2D.segment_intersects_segment(line.a,line.b,other.a,other.b)
+			if hit==null:continue
+			# Snap an exact shared endpoint by identity before relying on
+			# floating point line intersection at high scene coordinates.
+			for end in [line.a,line.b]:
+				if end==other.a or end==other.b:hit=end
+			var k:=_endpoint(nodes,stars,hit,eps)
+			if k<0:return {"status":"ambiguous"}
+			if nodes.size()>512:return {"status":"limit"}
+			if not line.cuts.has(k):line.cuts.append(k)
+			if not other.cuts.has(k):other.cuts.append(k)
+	var owner: Dictionary={}
+	for line in lines:
+		var origin:Vector2=line.a
+		line.cuts.sort_custom(func(i,j):return origin.distance_squared_to(nodes[i])<origin.distance_squared_to(nodes[j]))
+		for i in range(1,line.cuts.size()):
+			var u:int=line.cuts[i-1]
+			var v:int=line.cuts[i]
+			if stars[u].has(v):return {"status":"ambiguous"}
+			stars[u].append(v)
+			stars[v].append(u)
+			owner[Vector2i(u,v)]=line.id
+			owner[Vector2i(v,u)]=line.id
+	for i in nodes.size():
+		var center:=nodes[i]
+		stars[i].sort_custom(func(a,b):return (nodes[a]-center).angle()<(nodes[b]-center).angle())
+	var seen: Dictionary={}
+	var selected: Array=[]
+	for start in owner:
+		if seen.has(start):continue
+		var edge:Vector2i=start
+		var polygon:=PackedVector2Array()
+		var ids:=PackedInt32Array()
+		var area:=0.0
+		var vertices: Dictionary={}
+		var simple:=true
+		while not seen.has(edge):
+			seen[edge]=true
+			if vertices.has(edge.x):simple=false
+			vertices[edge.x]=true
+			polygon.append(nodes[edge.x])
+			area+=(nodes[edge.x]-point).cross(nodes[edge.y]-point)
+			if not ids.has(owner[edge]):ids.append(owner[edge])
+			var outgoing: Array=stars[edge.y]
+			edge=Vector2i(edge.y,outgoing[outgoing.find(edge.x)-1])
+		if edge!=start:return {"status":"ambiguous"}
+		if area<=eps or polygon.size()<3 or not Geometry2D.is_point_in_polygon(point,polygon):continue
+		if not simple or Geometry2D.triangulate_polygon(polygon).is_empty():return {"status":"ambiguous"}
+		for i in nodes.size():
+			if not vertices.has(i) and Geometry2D.is_point_in_polygon(nodes[i],polygon):return {"status":"nested"}
+		for prior in painted:
+			var overlap=Geometry2D.intersect_polygons(polygon,prior)
+			if not overlap.is_empty():return {"status":"ambiguous"}
+		selected.append([polygon,ids])
+	if selected.is_empty():return {"status":"outside"}
+	if selected.size()!=1:return {"status":"ambiguous"}
+	var curve:=Curve2D.new()
+	for p in selected[0][0]:curve.add_point(p)
+	curve.add_point(selected[0][0][0])
+	return {"status":"ok","curve":curve,"path_indices":selected[0][1]}

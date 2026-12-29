@@ -70,6 +70,8 @@ func sync(w,preview,base_locked):
 		var label=L.pair("Пипетка → ","Eyedropper → ")+destination
 		w.notice.text=label+(" · "+feedback if feedback!="" else L.pair(" · Укажите цвет"," · Pick color"))
 	else:w.notice.text=feedback if feedback!="" else tool.accessibility_name
+	if active=="bucket" and not sampling and feedback=="":
+		w.notice.text+=L.pair(" · Shift — область между пересекающимися прямыми"," · Shift for a region between crossing straight lines")
 	w.notice.tooltip_text=w.notice.text
 
 func input(w,event):
@@ -86,7 +88,7 @@ func input(w,event):
 	if active=="zoom" and not sampling:
 		w.canvas.zoom_at(event.position,0.8 if event.shift_pressed else 1.25)
 		return true
-	feedback=paint_at(w,event.position)
+	feedback=fill_region(w,event.position,true) if active=="bucket" and not sampling and event.shift_pressed else paint_at(w,event.position)
 	if feedback!="":w.host.workspace.layers.status.text=feedback
 	w.refresh()
 	return true
@@ -173,7 +175,7 @@ func animated_subject(scene,art)->bool:
 				if node==art or (node and node.is_ancestor_of(art)):return true
 	return false
 
-func fill_region(w,point)->String:
+func fill_region(w,point,intersections=false)->String:
 	var h=w.host
 	var picked=EditorInterface.get_selection().get_selected_nodes()
 	var art=picked[0] if picked.size()==1 else null
@@ -191,13 +193,15 @@ func fill_region(w,point)->String:
 		var kind=h.workspace.layers.layer_icons.shape_kind(shape)
 		if not shape.closed and kind!="line":
 			return L.pair("Границы области должны быть видимыми открытыми штрихами.","Region boundaries must be visible open strokes.")
-		paths.append({"curve":shape.curve,"transform":shape.matrix,"closed":shape.closed})
+		paths.append({"curve":shape.curve,"transform":shape.matrix,"closed":shape.closed,"fill_only":shape.fill.a>0 and shape.width==0 and shape.stroke.a==0})
 	var xf=h.picking.art_canvas(art)
 	if not xf.is_finite() or is_zero_approx(xf.determinant()):
 		return L.pair("Нулевой или некорректный масштаб слоя.","Zero or invalid layer scale.")
-	var found=RegionFill.find_region(paths,xf.affine_inverse()*point)
+	var local_point=xf.affine_inverse()*point
+	var found=RegionFill.straight_face(paths,local_point) if intersections else RegionFill.find_region(paths,local_point)
 	match found.status:
 		"ok":pass
+		"unsupported":return L.pair("Shift-заливка работает с открытыми прямыми. Для кривых используйте обычную заливку.","Shift-fill needs straight open strokes. Use ordinary fill for curves.")
 		"outside":return L.pair("Внутри одного выбранного слоя не найдена замкнутая область.","No closed region inside the selected layer.")
 		"boundary":return L.pair("Щёлкните внутри области, не на границе.","Click inside the region, not on its boundary.")
 		"nested","ambiguous","existing_closed":return L.pair("Граница неоднозначна или содержит вложения. Заливка не создана.","Ambiguous or nested boundary. No region fill created.")
