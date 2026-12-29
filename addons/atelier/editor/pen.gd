@@ -312,7 +312,7 @@ func _message() -> void:
 		elif creation_kind=="outline":mode=L10n.t("Замкнутый контур: первая точка или Enter замкнуть, без заливки")
 		elif creation_kind=="form":mode=L10n.t("Форма: первая точка или Enter замкнуть и залить")
 		if creation_kind in ["outline","form"]:mode+=L10n.pair(" · Shift — шаг 45° · текущий конец — угол"," · Shift snaps to 45° · Click end for a corner")
-		hint.text = mode + L10n.pair(". Двойной щелчок по последней точке — завершить. Backspace — последний новый узел. ПКМ по концу — шов. Esc — отменить жест.",". Double-click the last point to finish. Backspace removes the last new point. Right-click endpoint to stitch. Esc cancels the gesture.")
+		hint.text = mode + L10n.pair(". Двойной щелчок по последней точке — завершить. ПКМ или Backspace — убрать новый узел. Shift+ПКМ по концу — шов. Esc — отменить жест.",". Double-click the last point to finish. Right-click or Backspace removes the last new point. Shift-right-click the end to stitch. Esc cancels the gesture.")
 	if host.workspace.draw_quick.alive:host.workspace.draw_quick.refresh()
 
 func _choose(i: int) -> void:
@@ -831,15 +831,18 @@ func stitch_endpoint():
 	host.edit_screen.choose("joins")
 	if host.joins.art==owner and host.joins.begin_branch_from(s,token):host.edit_screen.canvas.grab_focus()
 
+# Session membership survives native Undo/Redo. Never remove a resumed
+# endpoint or a point from a different path just because it is last.
+func _owns_end(s)->bool:
+	return extending and s!=null and not s.closed and s.curve.point_count>0 and s.point_ids.size()==s.curve.point_count and s.point_ids[0 if at_start else -1] in appended_ids
+
 func step_back():
 	if draft:
 		_cancel()
 		return
 	var s=_shape()
-	if not extending or not s or s.closed or appended_ids.is_empty():return
-	var token=appended_ids.back()
-	var i=s.point_ids.find(token)
-	if i<0 or i!=(0 if at_start else s.curve.point_count-1):return
+	if not _owns_end(s):return
+	var i=0 if at_start else s.curve.point_count-1
 	# The current point may have acquired a link or authored keys. Use
 	# existing guards, not a destructive generic node delete shortcut.
 	var ops=preload("path_ops.gd")
@@ -862,7 +865,6 @@ func step_back():
 			op.new_marks=[0,next.curve.point_count-1]
 		err=op.commit(host,target,next,title)
 	if err!="":hint.text=err;return
-	appended_ids.pop_back()
 	_refresh()
 	_sync_nodes_path()
 
@@ -1057,7 +1059,10 @@ func _forward_canvas_gui_input(event: InputEvent) -> bool:
 	if event is InputEventMouseButton:
 		if event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
 			var s=_shape()
-			if not draft and s and extending and not s.closed and s.curve.point_count>=2 and host.edit_screen.active:
+			if draft or (not event.shift_pressed and _owns_end(s)):
+				step_back()
+				return true
+			if s and extending and not s.closed and s.curve.point_count>=2 and host.edit_screen.active:
 				var i=0 if at_start else s.curve.point_count-1
 				if event.position.distance_to(_matrix(s)*s.curve.get_point_position(i))<=10.0*Giz.scale_ui():
 					end_menu.popup(Rect2i(Vector2i(host.get_tree().root.get_mouse_position()),Vector2i.ZERO))
