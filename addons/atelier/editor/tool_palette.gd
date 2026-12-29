@@ -52,7 +52,7 @@ func setup(owner):
 	var settings := EditorInterface.get_editor_settings()
 	for group: Family in groups.values():
 		var id: String = settings.get_project_metadata(PREFERENCE, group.id, "")
-		var item := commands.get(id) as Command
+		var item := _face_for(id)
 		if not item or item.family != group.id:
 			item = group.items[0]
 		group.preferred = item
@@ -130,17 +130,23 @@ func _drawing():
 	_add(group, "pen", "feather", L.pair("Перо · точки и ручки", "Pen · anchors and handles"))
 	_add(group, "pencil", "pencil", L.pair("Карандаш и кисть · штрих или заливка", "Pencil and brush · stroke or fill"), Role.DRAW)
 	_add(group, "line", "line", L.pair("Линия · открытый путь", "Line · open path"), Role.DRAW)
-	_add(group, "outline", "vector-bezier-circle", L.pair("Контур · без заливки", "Outline · no fill"), Role.DRAW)
-	_add(group, "form", "shape", L.pair("Форма · с заливкой", "Shape · filled path"), Role.DRAW)
+	# Keep the legacy outline command callable, but expose one closed-path
+	# tool. Its paint comes from the same switches as a primitive.
+	var outline := _add(group, "outline", "vector-bezier-circle", L.pair("Контур без заливки", "Unfilled path"), Role.DRAW)
+	group.items.erase(outline)
+	_add(group, "form", "vector-bezier-circle", L.pair("Замкнутый контур · заливка на верхней панели", "Closed path · set fill above"),
+		Role.DRAW, func(): screen.choose(screen.host.pen.closed_preset()))
 	group = _group("nodes", L.pair("Узлы и форма", "Nodes and shape"), "draw")
 	_add(group, "nodes", "vector-bezier", L.pair("Узлы · точки и ручки", "Nodes · anchors and handles"), Role.MODE, Callable(), "N")
 	screen.width_tool = _add(group, "width", "arrow-autofit-width", L.pair("Ширина и непрозрачность", "Width and opacity"),
 		Role.TOGGLE, actions.toggle_width)
 	_add(group, "taper", "vector-bezier-arc", L.pair("Остриё · ширина узла 0%", "Taper · 0% width at node"),
 		Role.ACTION, actions.node_action.bind("taper"))
-	group = _group("shapes", L.pair("Фигуры", "Shapes"), "draw")
-	_add(group, "rectangle", "rectangle", L.pair("Прямоугольник", "Rectangle"), Role.DRAW)
-	_add(group, "ellipse", "oval-vertical", L.pair("Эллипс", "Ellipse"), Role.DRAW)
+	group = _group("shapes", L.pair("Фигура", "Shape"), "draw")
+	for id in ["rectangle", "ellipse"]:
+		var subtype := L.t("Прямоугольник") if id == "rectangle" else L.t("Эллипс")
+		var shape := _add(group, id, "shape", subtype, Role.DRAW)
+		shape.hint = group.title + " · " + subtype + L.pair(" · вид на верхней панели", " · choose type above")
 	group = _group("color", L.pair("Цвет и оформление", "Color and paint"), "draw")
 	screen.bucket = _add(group, "bucket", "bucket-droplet", L.pair("Заливка · под курсором", "Bucket · under pointer"),
 		Role.TOGGLE, screen.color_tools.toggle.bind(screen, "bucket"))
@@ -215,12 +221,15 @@ func _navigation():
 
 
 func _build_menu(group: Family):
-	var arrow := MenuButton.new()
+	var shape := group.id == "shapes"
+	var arrow: MenuButton = screen.toolbar_view.shape_kind if shape else MenuButton.new()
 	group.arrow = arrow
-	group.add_child(arrow)
-	arrow.custom_minimum_size.x = 18 * scale
+	if not shape:
+		group.add_child(arrow)
+		arrow.custom_minimum_size.x = 18 * scale
+		_style(arrow)
 	arrow.icon = Icons.icon("chevron-down", 14, Color.WHITE, scale)
-	arrow.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	arrow.icon_alignment = HORIZONTAL_ALIGNMENT_RIGHT if shape else HORIZONTAL_ALIGNMENT_CENTER
 	arrow.tooltip_text = group.title
 	arrow.accessibility_name = group.title
 	# A tall menu near the bottom can be clamped over its own arrow.
@@ -228,7 +237,6 @@ func _build_menu(group: Family):
 	arrow.action_mode = BaseButton.ACTION_MODE_BUTTON_RELEASE
 	arrow.focus_mode = Control.FOCUS_ACCESSIBILITY
 	arrow.flat = false
-	_style(arrow)
 	var menu := arrow.get_popup()
 	menu.about_to_popup.connect(populate.bind(group))
 	menu.id_pressed.connect(func(index):
@@ -248,7 +256,10 @@ func populate(group: Family):
 		if reason != "":
 			caption += "  ·  " + reason
 		if item.toggle_mode:
-			menu.add_icon_radio_check_item(item.icon, caption, i)
+			if group.id == "shapes":
+				menu.add_radio_check_item(caption, i)
+			else:
+				menu.add_icon_radio_check_item(item.icon, caption, i)
 			menu.set_item_checked(i, item.button_pressed)
 		else:
 			menu.add_icon_item(item.icon, caption, i)
@@ -265,8 +276,12 @@ func _show(group: Family, item: Command):
 	item.show()
 
 
+func _face_for(id: String) -> Command:
+	return commands.get("form" if id == "outline" else id) as Command
+
+
 func remember(id: String):
-	var item := commands.get(id) as Command
+	var item := _face_for(id)
 	if not item:
 		return
 	var group := groups[item.family]
@@ -275,7 +290,7 @@ func remember(id: String):
 	group.preferred = item
 	if group.face != item:
 		_show(group, item)
-	EditorInterface.get_editor_settings().set_project_metadata(PREFERENCE, group.id, id)
+	EditorInterface.get_editor_settings().set_project_metadata(PREFERENCE, group.id, item.id)
 
 
 func _describe(item: Command, reason: String) -> String:
@@ -289,13 +304,12 @@ func _describe(item: Command, reason: String) -> String:
 
 func sync(state):
 	actions.sync(state)
-	var current: String = actions.active_id()
+	var tool := _face_for(actions.active_id())
 	for item: Command in commands.values():
 		if item.toggle_mode and item.id != "bones":
-			item.set_pressed_no_signal(item.id == current)
+			item.set_pressed_no_signal(item == tool)
 	# Only the group faces are visible. Hidden items get fresh reasons
 	# when their menu opens. Invocation always runs its own preflight.
-	var tool := commands.get(current) as Command
 	for group: Family in groups.values():
 		var shown := tool if tool and tool.family == group.id else group.preferred
 		if shown and group.face != shown:
@@ -304,13 +318,13 @@ func sync(state):
 			shown.tooltip_text = _describe(shown, screen.unavailable(shown.id, state))
 	if tool:
 		screen.mode_caption.tooltip_text = tool.accessibility_name
-		screen.mode_caption.text = tool.accessibility_name.get_slice(" · ", 0).get_slice(" (", 0)
+		screen.mode_caption.text = groups.shapes.title if tool.family == "shapes" else tool.accessibility_name.get_slice(" · ", 0).get_slice(" (", 0)
 
 
 func show_view(id: String, reveal: bool):
 	var first: Family
 	for group: Family in groups.values():
-		if not group.arrow:
+		if not group.arrow or group.id == "shapes":
 			continue
 		var focus := group.view == id
 		if focus and not first:

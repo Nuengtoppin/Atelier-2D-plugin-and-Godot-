@@ -173,7 +173,7 @@ func setup(plugin):
 	stroke_switch.toggled.connect(func(on):style_toggle(false,on))
 	width.min_value = 0
 	width.max_value = 256
-	width.step = 0.1
+	width.step = 0.01
 	width.value = brush[2]
 	width.value_changed.connect(func(value):
 		if style_busy or not width.editable:return
@@ -325,9 +325,8 @@ func _message() -> void:
 		if s and extending and not s.closed:mode=L10n.pair("Конец — угол, повтор — завершить · Ctrl+щелчок вне узлов — завершить · Shift — шаг 45°","Click end to corner, again to finish · Ctrl-click away to finish · Shift snaps to 45°")
 		if s and (s.closed or not extending):mode=L10n.pair("Клик вне узла — новый путь","Click away from a node to start a new path")
 		elif creation_kind=="line":mode=L10n.pair("Протяните прямую · Shift — шаг 45° · изгиб в режиме «Узлы»","Drag a line · Shift snaps to 45° · Use Nodes to bend")
-		elif creation_kind=="outline":mode=L10n.t("Замкнутый контур: первая точка или Enter замкнуть, без заливки")
-		elif creation_kind=="form":mode=L10n.t("Форма: первая точка или Enter замкнуть и залить")
-		if creation_kind in ["outline","form"]:mode+=L10n.pair(" · Shift — шаг 45° · текущий конец — угол"," · Shift snaps to 45° · Click end for a corner")
+		elif creation_kind in ["outline","form"]:
+			mode=L10n.pair("Первая точка или Enter — замкнуть · заливка на панели · Shift — шаг 45° · текущий конец — угол","First point or Enter to close · Set fill above · Shift snaps to 45° · Click end for a corner")
 		if creation_kind!="line":
 			var end_index=0 if at_start else -1
 			var tangent=Vector2.ZERO
@@ -381,6 +380,9 @@ func continue_near(cursor):
 func _new() -> void:
 	if is_instance_valid(target):
 		_choose(0)
+
+func closed_preset() -> String:
+	return "form" if brush[0].a>0 else "outline"
 
 func begin_creation(which):
 	at_start=false
@@ -436,7 +438,7 @@ func stroke_caption()->String:
 	return L10n.t("Штрих")
 
 func stroke_only(s)->bool:
-	return host.workspace.layers.primitive_mode=="pencil" or creation_kind in ["line","outline"] or (s!=null and not s.closed)
+	return host.workspace.layers.primitive_mode=="pencil" or creation_kind=="line" or (s!=null and not s.closed)
 
 func _set_style(s: Shape) -> void:
 	apply_creation_style(s,false,creation_kind!="")
@@ -541,6 +543,8 @@ func remember(channel, value):
 	var settings=EditorInterface.get_editor_settings()
 	if channel==2 and value==0 and brush[2]>0:
 		settings.set_project_metadata("atelier_pen","last_width",brush[2])
+	if channel==0 and value.a==0 and brush[0].a>0:
+		settings.set_project_metadata("atelier_pen","last_fill_alpha",brush[0].a)
 	if channel==1 and value.a==0 and brush[1].a>0:
 		settings.set_project_metadata("atelier_pen","last_stroke_alpha",brush[1].a)
 	brush[channel] = value
@@ -564,16 +568,16 @@ func use_brush(new_path=false):
 	# Start open paths with visible ink, without changing the shared fill-only
 	# brush or overriding a later explicit zero on this path.
 	temporary_ink=[]
+	var settings=EditorInterface.get_editor_settings()
 	if new_path and creation_kind in ["","line","outline"]:
-		var settings=EditorInterface.get_editor_settings()
 		if width.value<=0:
 			width.set_value_no_signal(settings.get_project_metadata("atelier_pen","last_width",4.0))
 		if stroke.color.a<=0:
 			stroke.color.a=settings.get_project_metadata("atelier_pen","last_stroke_alpha",1.0)
 		if creation_kind in ["line","outline"]:fill.color.a=0
 		elif brush[1].a==0 or brush[2]==0:temporary_ink=[stroke.color,width.value]
-	prior_fill_alpha = fill.color.a if fill.color.a > 0 else 1.0
-	prior_stroke_alpha = stroke.color.a if stroke.color.a > 0 else 1.0
+	prior_fill_alpha = brush[0].a if brush[0].a > 0 else settings.get_project_metadata("atelier_pen","last_fill_alpha",1.0)
+	prior_stroke_alpha = stroke.color.a if stroke.color.a > 0 else settings.get_project_metadata("atelier_pen","last_stroke_alpha",1.0)
 	fill_switch.set_pressed_no_signal(fill.color.a > 0)
 	stroke_switch.set_pressed_no_signal(stroke.color.a > 0 and width.value > 0)
 	fill_hex.sync_color()
@@ -743,8 +747,8 @@ func style_toggle(is_fill,on):
 	else: stroke_hex.sync_color()
 	if style_target()==null and creating():remember(0 if is_fill else 1,c)
 	if not is_fill and on and width.value<=0:
-		width.set_value_no_signal(4)
-		if creating():remember(2,4)
+		width.set_value_no_signal(EditorInterface.get_editor_settings().get_project_metadata("atelier_pen","last_width",4.0) if creating() else 4.0)
+		if creating():remember(2,width.value)
 	if style_target()!=null:_style()
 	elif creation_kind!="" and _shape():_style()
 

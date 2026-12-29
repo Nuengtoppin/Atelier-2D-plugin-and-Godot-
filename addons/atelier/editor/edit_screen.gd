@@ -1155,6 +1155,13 @@ func choose(id):
 	if is_instance_valid(host.chosen) and host.chosen.has_meta("atelier_image") and id in ["nodes","pen","keys","fill"]+FX_MODES:
 		host.workspace.layers.status.text=host.workspace.layers.image_warning()
 		return
+	if id in ["rectangle","ellipse"] and host.workspace.layers.primitive_mode in ["rectangle","ellipse"]:
+		# Choosing another primitive changes the nib, not the target layer.
+		if not gesture_active() and host.workspace.layers.guard(id):
+			host.workspace.layers.set_shape_variant(id)
+			refresh()
+			canvas.grab_focus()
+		return
 	if id=="erase_path":
 		if not gesture_active():host.workspace.layers.begin_eraser()
 		refresh()

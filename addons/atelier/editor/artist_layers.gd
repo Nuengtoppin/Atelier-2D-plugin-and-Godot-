@@ -1496,10 +1496,14 @@ func show_context(overlap=[],overlap_pos=Vector2.ZERO,overlap_alt=false,from_lay
 	var create=context_group(L10n.t("Создать / оформление"),"ArtistCreate")
 	command(L10n.t("Перо"),"pen",lock if not lock.is_empty() else ("" if usable else one_reason),create)
 	command(L10n.t("Новая линия · открытая"),"line",lock,create)
-	command(L10n.t("Новый контур · замкнутый без заливки"),"outline",lock,create)
-	command(L10n.t("Новая фигура · заливка"),"form",lock,create)
-	command(L10n.t("Прямоугольник"),"rectangle",lock,create)
-	command(L10n.t("Эллипс"),"ellipse",lock,create)
+	if edit_controls:
+		command(L10n.pair("Новый замкнутый контур","New closed path"),host.pen.closed_preset(),lock,create)
+		command(L10n.pair("Фигура · прямоугольник или эллипс","Shape · rectangle or ellipse"),host.edit_screen.tool_palette.groups.shapes.preferred.id,lock,create)
+	else:
+		command(L10n.t("Новый контур · замкнутый без заливки"),"outline",lock,create)
+		command(L10n.t("Новая фигура · заливка"),"form",lock,create)
+		command(L10n.t("Прямоугольник"),"rectangle",lock,create)
+		command(L10n.t("Эллипс"),"ellipse",lock,create)
 	command(L10n.t("Переключить заливку"),"fill",lock if not lock.is_empty() else ("" if is_instance_valid(closed_shape(art)) and usable else L10n.t("Выберите замкнутый контур.")),create)
 	if not from_layers and edit_controls and one:
 		create.add_separator()
@@ -1745,6 +1749,10 @@ func begin_primitive(id):
 		if not pencil_options:pencil_options=FreehandOptions.new()
 		status.text=L10n.pair("Рисуйте ЛКМ · Shift — по горизонтали или вертикали · ПКМ — настройки · Esc отменяет","Draw with LMB · Shift for horizontal or vertical · Right-click for options · Esc cancels")
 		return
+	set_shape_variant(id)
+
+func set_shape_variant(id: String):
+	primitive_mode=id
 	status.text=(L10n.t("Прямоугольник") if id=="rectangle" else L10n.t("Эллипс"))+L10n.pair(" · протяните рамку · Shift — равные стороны · Esc — отменить"," · Drag a box · Shift for equal sides · Esc to cancel")
 	host.update_overlays()
 
@@ -2199,7 +2207,7 @@ func create_primitive(mode: String, rect: Rect2):
 		status.text = L10n.t("Нулевой масштаб группы.")
 		return
 
-	var shape := Contour.primitive(rect, xf.affine_inverse(), mode == "ellipse")
+	var shape := Contour.primitive(rect, xf.affine_inverse(), mode == "ellipse", primitive_target.document if primitive_append else {})
 	# The first primitive uses the visible fields. Further drags use the
 	# brush defaults because the fields now belong to the selected drawing.
 	var pen = host.pen
@@ -2208,10 +2216,6 @@ func create_primitive(mode: String, rect: Rect2):
 	var art:Art
 	if primitive_append:
 		art=primitive_target
-		# Contour.primitive creates its curve independently with a default ID.
-		# Obtain a fresh ID from the selected layer so it cannot replace an
-		# existing pen-1 contour.
-		shape.svg_id=Contour.fresh(art.document).svg_id
 		var error=preload("topology.gd").new().commit(host,art,shape,L10n.pair("Добавить векторный контур","Append vector path"))
 		if error!="":
 			status.text=error

@@ -130,6 +130,7 @@ var erase_whole:=Button.new()
 var ink_kind:=OptionButton.new()
 var ink_fit:=OptionButton.new()
 var pencil_options := Button.new()
+var shape_kind := MenuButton.new()
 var modifiers := MenuButton.new()
 var fill_controls: Array[Control] = []
 var stroke_controls: Array[Control] = []
@@ -206,6 +207,8 @@ func setup(owner):
 		layers.erase_path()
 		layers.cancel_primitive()
 		screen.refresh())
+	fields.add_child(shape_kind)
+	shape_kind.hide()
 	fields.add_child(modifiers)
 	modifiers.hide()
 	modifiers.about_to_popup.connect(_modifier_menu)
@@ -266,6 +269,10 @@ func section(id: String) -> HBoxContainer:
 
 func _modifier_label():
 	var pen = screen.host.pen
+	shape_kind.visible = screen.mode in ["rectangle", "ellipse"] and screen.color_tools.active == ""
+	if shape_kind.visible:
+		shape_kind.text = L.t("Прямоугольник") if screen.mode == "rectangle" else L.t("Эллипс")
+		shape_kind.disabled = screen.locked or screen.host.workspace.layers.primitive_drag
 	modifiers.visible = screen.mode in ["pen", "pencil", "rectangle", "ellipse"] and screen.color_tools.active == ""
 	modifiers.disabled = screen.locked or pen.draft != null or screen.host.workspace.layers.primitive_drag
 	var draw_pen: bool = screen.mode == "pen" and pen.creation_kind != "line"
@@ -649,7 +656,7 @@ func sync():
 		modifiers.visible=not ink.draw_fill
 		modifiers.text=L.pair("Стыки ▾","Ends ▾")
 	var pen = host.pen
-	var stroke_only: bool = mode == "pencil" or (mode == "pen" and pen.creation_kind in ["line","outline"])
+	var stroke_only: bool = mode == "pencil" or (mode == "pen" and pen.creation_kind == "line")
 	var fill_only: bool = screen.color_tools.active == "bucket"
 	for control in fill_controls:
 		control.visible = not stroke_only

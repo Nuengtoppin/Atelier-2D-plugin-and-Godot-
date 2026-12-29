@@ -99,8 +99,16 @@ static func draw_layer(h, history: UndoRedo):
 	var children: int = figure.get_child_count()
 	for id in ["pen", "outline", "form"]:
 		var version: int = history.get_version()
-		await tool(h, id)
-		assert(w.mode == "pen" and h.pen.creation_kind == ("" if id=="pen" else id) and h.pen.target == art)
+		await tool(h, "pen" if id == "pen" else "form")
+		assert(w.mode == "pen" and h.pen.target == art)
+		if id == "pen":
+			assert(h.pen.creation_kind == "")
+		else:
+			assert(h.pen.creation_kind in ["outline","form"] and w.commands.form.button_pressed)
+			assert(h.pen.fill_switch.is_visible_in_tree() and not h.pen.fill_switch.disabled)
+			if h.pen.fill_switch.button_pressed != (id == "form"):
+				await UI.click_button(tree, h.pen.fill_switch, w.toolbar_view.scroll)
+			assert(h.pen.fill_switch.button_pressed == (id == "form"))
 		assert(figure.get_child_count() == children and history.get_version() == version)
 		var start := origin + Vector2(0, 154 * art.document.shapes.size())
 		for delta in [Vector2.ZERO, Vector2(164, 0), Vector2(284, 65), Vector2(62, 92)]:
@@ -115,7 +123,7 @@ static func draw_layer(h, history: UndoRedo):
 	assert(art.document.shapes.size() == 3 and figure.get_child_count() == children)
 	var original := paths(art)
 	assert(original[0][0] != original[1][0] and original[1][0] != original[2][0])
-	print("PASS one visible layer accepts Pen, Outline and Shape without creating extra layers or adding Undo on entry")
+	print("PASS one closed-path command draws Outline and Shape with the fill switch, one layer and no Undo on entry")
 	return art
 
 
@@ -347,6 +355,46 @@ static func edit_nodes(h, art, history: UndoRedo):
 	print("PASS magnet snaps across contours without a seam, one Undo restores all points and handles, Redo exact")
 
 
+static func shape_controls(h, art, history: UndoRedo):
+	var tree = h.get_tree()
+	var w = h.edit_screen
+	var scroll = w.toolbar_view.scroll
+	var pen = h.pen
+	var chooser = w.toolbar_view.shape_kind
+	var stamp = history.get_version()
+	var original = paths(art)
+	assert(w.mode == "rectangle" and chooser.is_visible_in_tree())
+	assert(w.tool_palette.groups.shapes.get_children().filter(func(item): return item.visible) == [w.commands.rectangle])
+	await option(h, pen.primitive_destination, 1, scroll)
+	pen.width.value = 1.25
+	var color: Color = pen.stroke.color
+	color.a = 0.83
+	pen.stroke.color = color
+	pen.stroke.color_changed.emit(color)
+	for toggle in [pen.fill_switch, pen.stroke_switch]:
+		if toggle.button_pressed: await UI.click_button(tree, toggle, scroll)
+	await tool(h, "ellipse")
+	assert(chooser.is_visible_in_tree() and chooser.text == L.t("Эллипс") and w.mode == "ellipse")
+	assert(not pen.stroke_switch.button_pressed and not pen.fill_switch.button_pressed)
+	assert(pen.primitive_destination.selected == 1 and h.workspace.layers.primitive_target == art)
+	for toggle in [pen.fill_switch, pen.stroke_switch]:
+		await UI.click_button(tree, toggle, scroll)
+	assert(pen.stroke.color.is_equal_approx(color) and pen.width.value == 1.25)
+	await tool(h, "rectangle")
+	assert(pen.primitive_destination.selected == 1 and h.workspace.layers.primitive_target == art)
+	assert(pen.stroke.color.is_equal_approx(color) and pen.width.value == 1.25 and pen.fill_switch.button_pressed)
+	await option(h, pen.primitive_destination, 0, scroll)
+	assert(h.chosen == art and paths(art) == original and history.get_version() == stamp)
+	await UI.frames(tree, 5)
+	for control in [chooser, pen.primitive_destination, pen.fill_switch, pen.fill, pen.stroke_switch, pen.stroke, pen.width]:
+		assert(control.is_visible_in_tree() and scroll.get_global_rect().encloses(control.get_global_rect()),str([control,control.get_global_rect(),scroll.get_global_rect()]))
+	if DisplayServer.get_name() != "headless":
+		var path := "user://draw_" + TranslationServer.get_tool_locale() + "_shape.png"
+		assert(tree.root.get_texture().get_image().save_png(path) == OK)
+		print("SHOT ", ProjectSettings.globalize_path(path))
+	print("PASS Shape toolbar preserves explicit layer, alpha 83%, stroke 1.25 px and both switches without touching existing artwork")
+
+
 static func use_presets(h, art, history: UndoRedo):
 	var tree = h.get_tree()
 	var w = h.edit_screen
@@ -355,11 +403,18 @@ static func use_presets(h, art, history: UndoRedo):
 	await option(h, w.targets, 0, w.toolbar_view.scroll)
 	assert(not h.picking.path_intent() and h.picking.roots == [art])
 	await tool(h, "rectangle")
+	await shape_controls(h, art, history)
 	var base: Vector2 = c.global_position + Vector2(600, 222)
 	drag(base, base + Vector2(148, 105))
 	await UI.frames(tree, 8)
 	var second = h.chosen
 	assert(second != art and second.figure == art.figure and not h.picking.path_intent())
+	assert(is_equal_approx(second.document.shapes[0].stroke.a,0.83) and second.document.shapes[0].width == 1.25)
+	# Match the first layer for the Inspector's common-width oracle.
+	var tokens = second.document.shapes[0].point_ids.duplicate()
+	h.pen.width.value = 4.0
+	await UI.frames(tree, 5)
+	assert(second.document.shapes[0].point_ids == tokens and second.document.shapes[0].width == 4.0)
 	await tool(h, "pick")
 	click(point(h, art, 2, 1))
 	await UI.frames(tree, 5)
