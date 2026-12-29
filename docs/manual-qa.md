@@ -1,4 +1,20 @@
-# Alpha.3 — focused regression and manual QA
+# Alpha.4 — focused regression and manual QA
+
+Godot 4.7.2 on Windows. The curve work recorded 239 PASS across 18 focused runs (178 headless EN and 61 OpenGL). The integrated Warp and curve code at `7708873` recorded 71 PASS headless EN (16 Warp editor, 4 runtime, 15 drawing targets and region fill, 15 EditInput, 21 CurveUX). These sets overlap. The largest measured runtime seam gap was 0.0000153 units against a 0.01 tolerance.
+
+**GPU coverage.** In a separate RU GPU run on the Alpha.3 base with the Warp patch, the new anchor test passed. Three assertions failed both with and without the patch. The first failed after a synthetic Layers button click while the native pointer was outside the button. The complete GPU Warp sequence remains unverified. See [Warp details](bezier-warp.md) and [curve measurements](#first-bend-with-select-after-alpha3).
+
+## Priorities before beta
+
+- Complete [artist acceptance](pipeline-acceptance.md) in EN and RU with a physical pen and mouse. Check layer dragging after tool changes, Bucket, Undo/Redo, saving, reopening and F5 playback on a fresh drawing.
+- Verify live seam repaint during Travel, Surface, XY/1D controls and keys. Check the native Layers buttons and separate popups. Revisit input delays in long sessions and the remaining dark pixel on extreme bends.
+- Compare imported holes, pivots and tweened motion with source artwork and check missing bitmap reports. SWF remains unsupported.
+
+## Future work / META
+
+C1 smoothing across Warp patches and broader support for self-intersecting fills are deferred. Library storage for external files and folders with repeated placement of independent copies is under review and has not been manually verified. Automated import and linked-symbol checks cover a different workflow.
+
+## Alpha.3 — focused regression and manual QA
 
 Godot 4.7.2 on Windows, integrated code at 8d79c5b. The final EN headless sample recorded 123 PASS across CurveUX (21), EditInput (13), CommonTools (13), drawing targets and Bucket (5), LayerStack (22), selection (14), Bezier Warp editor/runtime (15/4) and Q05 seam editor/reopen/runtime (11/2/3). No failures or skips in the final sample. The first CurveUX run with retained project settings failed the Pen preview stroke assertion at line 144. After a clean run passed, a controlled repeat isolated the saved brush stroke alpha. At width 9 and alpha 0, both the rectangle and preview correctly had no visible stroke, but the test expected a stroke overlay. Changing only alpha to 0.40784314 produced the expected width-9 overlay. CurveUX now sets a visible fill and stroke for this fixture and retains the original assertion. Both saved settings passed 21/21 on retest. No product change was needed. Four older suites with obsolete selection calls (Edit12Deform, LiveInk, Q07 and Q09) were outside this sample.
 

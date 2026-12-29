@@ -1,4 +1,26 @@
-# Atelier 2D 0.27.0-alpha.3
+# Atelier 2D 0.27.0-alpha.4
+
+Public development alpha for Godot 4.7.2. [Test results and remaining work](manual-qa.md)
+
+### First bend with Select
+
+Press **V** and pull a straight segment. Atelier builds a quadratic arc and stores it as a cubic Bézier. A diagonal pull no longer creates a hook at the end. The Nodes label now shows **N**. Pen gestures are unchanged.
+
+On a 336 px vertical line, the measured results were close to the saved Animate 2024 XFL reference. The diagonal case deliberately limits overshoot.
+
+| Gesture | Atelier | Animate 2024 |
+| --- | ---: | ---: |
+| Center pull of 28 px, tangent angle from vertical | 18.43° | 18.28° |
+| Center pull of 84 px, tangent angle from vertical | 45° | 44.75° |
+| Pull of 56 px from 42 px below the top, peak deflection | 35 px | 34.18 px |
+
+Simple translucent round strokes no longer darken where the stroke overlaps itself at a bend. An extreme pull of 150 px along and 40 px across left one darker edge pixel at 4 of 16 subpixel positions with antialiasing enabled. Dense folds remain a limitation.
+
+### Warp
+
+On a 3×3 base, a Bézier 2×2 anchor keeps moving its base node after the first tangent edit. The measured sample moved 15 units both before and after moving a tangent and returning it to rest. Reloading a saved nonzero anchor offset preserved the previous 12-unit result. See [Warp checks](bezier-warp.md). C1 smoothing across patch boundaries is deferred.
+
+## Atelier 2D 0.27.0-alpha.3
 
 Public development alpha for Godot 4.7.2. See the [focused regression and open checks](manual-qa.md).
 
