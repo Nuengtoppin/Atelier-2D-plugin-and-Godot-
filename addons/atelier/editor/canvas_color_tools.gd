@@ -228,7 +228,6 @@ func fill_region(w,point,intersections=false)->String:
 	shape.fill=color
 	shape.stroke=Color.TRANSPARENT
 	shape.width=0
-	shape.contour_name=L.pair("Заливка области","Region fill")
 	shape.ensure_ids()
 	# The normal topology preparation allocates the independent shape. Move
 	# JUST the new fill behind all source boundary strokes in the new array.

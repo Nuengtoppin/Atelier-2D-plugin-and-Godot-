@@ -34,7 +34,19 @@ static func check(h):
 	var manager = h.get_undo_redo()
 	var history: UndoRedo = manager.get_history_undo_redo(manager.get_object_history_id(root))
 	var layers=h.workspace.layers
+	await UI.click_button(tree,layers.edit_new)
+	var first=h.chosen
+	assert(first.figure.get_node("Skeleton2D") is Skeleton2D)
+	assert(layers.layer_caption(first)==UI.LocaleText.pair("Слой 1","Layer 1"))
+	assert(layers.items[first].get_parent()==layers.list.get_root())
+	await Actions.tool(h,"pick")
+	await UI.click_button(tree,w.undo_button,w.category_scroll)
+	await UI.frames(tree)
+	assert(root.get_child_count()==0)
+	print("PASS first layer on blank canvas creates the technical root and skeleton in one Undo")
 	await UI.click_button(tree,layers.edit_figure)
+	await UI.select_item(tree,layers.edit_figure.get_popup(),layers.edit_figure.get_popup().get_item_index(1))
+	await UI.frames(tree,5)
 	var template=h.chosen
 	assert(template.has_meta("atelier_group") and template.get_node("Skeleton2D") is Skeleton2D)
 	var desktop=ProjectSettings.globalize_path("user://Desktop")
@@ -389,6 +401,7 @@ static func check(h):
 	assert(not canvas.mirrored and history.get_version()==stamp and Events.snapshot(art)==complete)
 	print("PASS mirrored view and pointer zoom never edit drawing or history")
 	await curved_bucket(h,history)
+	await layer_names(h,art,history)
 	tree.quit()
 
 static func curved_bucket(h,history):
@@ -521,3 +534,101 @@ static func curved_bucket(h,history):
 	assert(not copy.compound_ink(paint,paint.curve.tessellate(),copy.subpaths(paint)).is_empty())
 	reopened.free()
 	print("PASS Shift ring compound hit, empty center, Undo, Redo and saved hole geometry")
+
+static func layer_names(h,art,history):
+	var tree=h.get_tree()
+	var root=EditorInterface.get_edited_scene_root()
+	var w=h.edit_screen
+	var l=h.workspace.layers
+	await Actions.tool(h,"pick")
+	h.picking.select_nodes([art])
+	await UI.frames(tree)
+	var figure=art.figure
+	assert(l.items[figure]==l.list.get_root() and l.items[art].get_parent()==l.list.get_root())
+	var before=Events.snapshot(art)
+	var original=art.document.shapes[0]
+	var id=original.svg_id
+	var name_before=original.contour_name
+	l.items[art].collapsed=false
+	var row=l.ink_rows.paths[art][id]
+	l.list.scroll_to_item(row)
+	await UI.frames(tree,5)
+	var pos=l.list.global_position+l.list.get_item_area_rect(row,0).get_center()
+	Actions.click(pos)
+	await UI.frames(tree,5)
+	assert(h.picking.path_primary().id==id)
+	var stamp=history.get_version()
+	Events.key(KEY_F2)
+	await UI.frames(tree)
+	assert(l.rename_dialog.visible and l.rename_path==id,l.status.text)
+	var label=UI.LocaleText.pair("Крыло","Wing")
+	l.rename_field.text=label
+	await UI.click_button(tree,l.rename_dialog.get_ok_button())
+	await UI.frames(tree)
+	assert(art.document.shapes[0].contour_name==label,l.rename_error.text)
+	assert(history.get_version()==stamp+1 and art.document.shapes[0].curve==original.curve)
+	assert(Events.snapshot(art)==before and l.ink_rows.paths[art][id].get_text(0).contains(label))
+	await UI.click_button(tree,w.undo_button,w.category_scroll)
+	assert(art.document.shapes[0].contour_name==name_before and Events.snapshot(art)==before)
+	await UI.click_button(tree,w.redo_button,w.category_scroll)
+	assert(art.document.shapes[0].contour_name==label and Events.snapshot(art)==before)
+	print("PASS F2 path rename, Undo and Redo preserve geometry and IDs")
+	assert(h.picking.path_primary().id==id and h.pen.contour_caption(h.picking.path_primary().shape)==label)
+	await shot(tree,"07-path")
+	Events.button(pos,true,MOUSE_BUTTON_RIGHT)
+	Events.button(pos,false,MOUSE_BUTTON_RIGHT)
+	await UI.frames(tree,5)
+	await UI.select_item(tree,l.context,l.context.get_item_index(l.RENAME))
+	assert(l.rename_dialog.visible and l.rename_field.text==label)
+	art.set_meta("_edit_lock_",true)
+	l.rename_field.text="blocked"
+	await UI.click_button(tree,l.rename_dialog.get_ok_button())
+	assert(l.rename_dialog.visible and not l.rename_error.text.is_empty() and history.get_version()==stamp+1)
+	l.rename_dialog.hide()
+	art.remove_meta("_edit_lock_")
+	art.hide()
+	assert(l._rename_path(art).is_empty())
+	art.show()
+	assert(not l._rename_path(art).is_empty())
+	var style=art.document.shapes[0].line_style
+	assert(not style.has("preset"))
+	style.preset=Resource.new()
+	assert(l._rename_path(art).is_empty())
+	style.erase("preset")
+	assert(not l._rename_path(art).is_empty())
+	var old_source=art.document.get("source","")
+	art.document.source="res://linked.svg"
+	assert(l._rename_path(art).is_empty())
+	art.document.source=old_source
+	assert(not l._rename_path(art).is_empty())
+	assert(art.document.shapes[0].contour_name==label)
+	print("PASS path context rename rechecks lock on confirmation and refuses hidden or imported paths")
+	h.picking.select_nodes([art])
+	await UI.frames(tree)
+	await UI.click_button(tree,l.edit_folder,l.edit_row.get_parent())
+	var group=h.chosen
+	assert(l.layer_caption(group)==UI.LocaleText.pair("Группа 1","Group 1"))
+	await UI.click_button(tree,l.edit_new,l.edit_row.get_parent())
+	var layer=h.chosen
+	assert(layer.get_parent()==group and l.layer_caption(layer)==UI.LocaleText.pair("Слой 5","Layer 5"),l.layer_caption(layer))
+	l.items[art].collapsed=true
+	await Actions.tool(h,"pick")
+	await UI.click_button(tree,l.edit_figure)
+	await UI.select_item(tree,l.edit_figure.get_popup(),l.edit_figure.get_popup().get_item_index(1))
+	var other=h.chosen
+	assert(other!=figure and other.get_node("Skeleton2D") is Skeleton2D)
+	assert(l.items[figure]!=l.list.get_root() and l.items[other].get_parent()==l.list.get_root())
+	await UI.click_button(tree,l.edit_figure)
+	await UI.select_item(tree,l.edit_figure.get_popup(),l.edit_figure.get_popup().get_item_index(10+l.figure_choices.find(figure)))
+	assert(h.chosen==figure and h.destination()==figure)
+	l.list.scroll_to_item(l.items[other])
+	await shot(tree,"08-roots")
+	var file="res://tests/proof/LayerNames.tscn"
+	EditorInterface.save_scene_as(file,false)
+	await UI.frames(tree,14)
+	var loaded=ResourceLoader.load(file,"PackedScene",ResourceLoader.CACHE_MODE_IGNORE).instantiate()
+	var copy=loaded.get_node(root.get_path_to(art))
+	assert(copy.document.shapes[0].contour_name==label and Events.snapshot(copy)==before)
+	assert(l.layer_caption(loaded.get_node(root.get_path_to(layer)))==l.layer_caption(layer))
+	loaded.free()
+	print("PASS projected root, localized group and child, multiple skeletons, destination and saved path name")

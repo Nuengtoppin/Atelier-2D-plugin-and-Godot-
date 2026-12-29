@@ -348,6 +348,7 @@ func plan(l,selection:Array,dest,make_group=false,ungroup=false,preserve_visual=
 		created=Layer.new()
 		created.name=name
 		created.set_meta("artwork",true)
+		layers.number_new(created,dest)
 		future_parents[created]=dest
 		children(dest).insert(group_index,created)
 	if DrawOrderGroup.active(dest):return fail("Сначала отключите режим одного слоя в папке назначения.","Turn off single-layer draw order in the destination first.")

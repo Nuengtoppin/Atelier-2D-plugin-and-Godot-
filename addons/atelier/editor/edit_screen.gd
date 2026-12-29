@@ -1662,6 +1662,9 @@ func _route_motion(event: InputEvent, key_down: bool) -> bool:
 
 func _tool_shortcut(event: InputEventKey) -> bool:
 	if canvas.has_focus() and not gesture_active():
+		if event.keycode == KEY_F2 and not event.get_modifiers_mask() and mode in ["pick", "frame", "nodes"]:
+			host.workspace.layers.begin_rename.call_deferred()
+			return true
 		if mode in ["pick", "marquee", "lasso"] and host.workspace.layers.group_shortcut(event):
 			refresh()
 			return true

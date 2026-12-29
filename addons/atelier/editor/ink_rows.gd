@@ -45,6 +45,16 @@ func selected_targets(layers)->Array:
 	if not primary.is_empty():found.append(primary)
 	return found
 
+func caption(s,i):
+	return s.contour_name if s.contour_name!="" else L.pair("Контур %d","Path %d")%(i+1)
+
+func matches(a,query):
+	var shapes=a.document.get("shapes",[])
+	for i in shapes.size():
+		var s=shapes[i]
+		if (caption(s,i)+" "+s.svg_id).to_lower().contains(query):return true
+	return false
+
 func update(layers,a):
 	if not paths.has(a):return
 	var h=layers.host
@@ -73,12 +83,12 @@ func update(layers,a):
 		if skin:assigned.append("Mesh · "+str(skin.name))
 		for pair in [["line_bones","Weights"],["line_physics","Soft %"],["line_warp","Warp %"],["line_maps",L.pair("Шов %","Seam %")]]:
 			if a.effects.get(pair[0],{}).has(id):assigned.append(pair[1])
-		var label=s.contour_name if s.contour_name!="" else L.pair("Контур %d","Path %d")%(i+1)
+		var label=caption(s,i)
 		row.set_text(0,label+("  ·  "+"  ".join(assigned) if assigned else ""))
 		var kind=layers.layer_icons.shape_kind(s)
 		var icon=layers.layer_icons.icon(kind)
 		if icon and row.get_icon(0)!=icon:row.set_icon(0,icon)
-		row.set_tooltip_text(0,label+"  ["+id+"]\n"+layers.layer_icons.description(kind)+"\n"+("\n".join(assigned) if assigned else L.pair("Без назначений","No assignments")))
+		row.set_tooltip_text(0,label+"  ["+id+"]\n"+layers.layer_icons.description(kind)+"\n"+L.pair("F2 — имя · двойной щелчок — узлы","F2 to rename · double-click for Nodes")+"\n"+("\n".join(assigned) if assigned else L.pair("Без назначений","No assignments")))
 		var chosen=h.picking.has_selected_path(a,id)
 		if chosen and not row.is_selected(0):row.select(0)
 		elif not chosen and row.is_selected(0):row.deselect(0)

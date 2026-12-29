@@ -36,7 +36,10 @@ var help_button:MenuButton
 var legacy_rows=[]
 var style_bar:HBoxContainer
 var edit_row:HBoxContainer
-var edit_figure:Button
+var edit_figure:=MenuButton.new()
+var projected_root
+var show_roots:=false
+var figure_choices:=[]
 var edit_new:Button
 var edit_folder:Button
 var edit_more:MenuButton
@@ -106,6 +109,7 @@ var rename_field=LineEdit.new()
 var rename_error=Label.new()
 var rename_target
 var rename_before
+var rename_path=""
 
 func setup_files():
 	var row=toolbar_row()
@@ -192,7 +196,10 @@ func setup_layer_commands():
 	rename_dialog.confirmed.connect(confirm_name)
 	rename_field.text_submitted.connect(func(_text):confirm_name())
 	rename_dialog.visibility_changed.connect(func():
-		if not rename_dialog.visible:rename_target=null)
+		if not rename_dialog.visible:
+			rename_target=null
+			rename_before=null
+			rename_path="")
 	box.add_child(rename_dialog)
 
 func layer_key(e):
@@ -219,7 +226,7 @@ func layer_key(e):
 		return
 	if e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_F2 and not e.get_modifiers_mask():
 		list.accept_event()
-		activate_name()
+		begin_rename.call_deferred()
 
 func clipboard_key(e)->bool:
 	if not edit_controls or not e.pressed or e.echo or not e.is_command_or_control_pressed() or e.alt_pressed or e.shift_pressed:return false
@@ -254,6 +261,7 @@ func refresh_order_group_menu():
 	var index=menu.get_item_index(DRAW_ORDER_GROUP)
 	var current=EditorInterface.get_selection().get_selected_nodes()
 	var folder=current[0] if current.size()==1 else null
+	_rename_command(menu,folder)
 	menu.set_item_disabled(index,not (folder is Layer and not folder is Art))
 	menu.set_item_checked(index,is_instance_valid(folder) and folder.has_meta(DrawOrderGroup.KEY))
 	menu.set_item_disabled(menu.get_item_index(FOCUS_GROUP),not can_isolate(folder))
@@ -376,15 +384,42 @@ func layer_problem(n):
 		return L10n.pair("Выберите один видимый незаблокированный слой этой сцены.","Select one visible, unlocked local layer.")
 	return ""
 
+func _rename_path(n)->Dictionary:
+	if not edit_controls or not is_instance_valid(n) or not n is Art or n.owner!=scene or protected(n) or n.scene_file_path!="":return {}
+	if host.picking.path_targets.size()!=1 or n.symbol or n.svg_source or n.document.get("source","")!="":return {}
+	var ref=host.picking.path_primary()
+	if ref.is_empty() or ref.art!=n or n.document.get("bindings",{}).has(ref.id):return {}
+	if ref.shape.line_style.get("preset") or not ref.shape.is_built_in():return {}
+	if pose_lock_reason()!="" or host.rig.has_preview() or host.edit_screen.gesture_active():return {}
+	return ref
+
+func _rename_command(menu,n):
+	var index=menu.get_item_index(RENAME)
+	var path=edit_controls and host.picking.path_intent()
+	menu.set_item_text(index,L10n.pair("Переименовать контур…  F2","Rename path…  F2") if path else L10n.pair("Переименовать…  F2","Rename…  F2"))
+	menu.set_item_disabled(index,_rename_path(n).is_empty() if path else layer_problem(n)!="")
+
 func begin_rename():
 	if not alive or rename_dialog.visible:return
 	var n=layer_target()
-	status.text=layer_problem(n)
-	if status.text!="":return
+	rename_path=""
+	if edit_controls and host.picking.path_intent():
+		var ref=_rename_path(n)
+		if ref.is_empty():
+			status.text=L10n.pair("Выберите один видимый локальный контур без блокировки, импорта или связанного профиля.","Select one visible, unlocked local path without an import or linked profile.")
+			return
+		rename_path=ref.id
+		rename_before=ref.shape
+		rename_field.text=ink_rows.caption(ref.shape,ref.index)
+		rename_dialog.title=L10n.pair("Переименовать контур","Rename path")
+	else:
+		status.text=layer_problem(n)
+		if status.text!="":return
+		rename_before=n.name
+		rename_field.text=layer_caption(n)
+		rename_dialog.title=L10n.pair("Переименовать слой","Rename layer") if n is Art else L10n.pair("Переименовать группу","Rename group")
 	rename_target=n
-	rename_before=n.name
 	rename_error.text=""
-	rename_field.text=layer_caption(n)
 	rename_dialog.popup_centered()
 	focus_name.call_deferred()
 
@@ -396,6 +431,9 @@ func focus_name():
 func confirm_name():
 	if not alive or not rename_dialog.visible:return
 	var n=layer_target()
+	if rename_path!="":
+		_confirm_path_name(n)
+		return
 	if not is_instance_valid(rename_target) or n!=rename_target or n.name!=rename_before:
 		rename_error.text=L10n.pair("Выбор изменился. Отмените и откройте заново.","Selection changed. Cancel and reopen.")
 		return
@@ -410,6 +448,33 @@ func confirm_name():
 		return
 	rename_dialog.hide()
 	plan.commit(host.get_undo_redo(),scene)
+	host.sync()
+	schedule()
+	list.grab_focus.call_deferred()
+
+func _confirm_path_name(n):
+	var ref=_rename_path(n)
+	if ref.is_empty() or n!=rename_target or ref.id!=rename_path or ref.shape!=rename_before:
+		rename_error.text=L10n.pair("Контур или доступ изменился. Откройте диалог заново.","Path or access changed. Reopen the dialog.")
+		return
+	var label=rename_field.text.strip_edges()
+	if label.is_empty() or label.contains("\n") or label.contains("\r") or label.contains("\t"):
+		rename_error.text=L10n.pair("Введите имя в одну строку.","Enter a single-line name.")
+		return
+	if label!=ink_rows.caption(ref.shape,ref.index):
+		# Copy only the material wrapper. Geometry, keys and all references
+		# remain shared with the previous revision. Never edit a linked asset.
+		var next=n.document.duplicate()
+		next.shapes=n.document.shapes.duplicate()
+		var changed=ref.shape.duplicate(false)
+		changed.contour_name=label
+		next.shapes[ref.index]=changed
+		var history=host.get_undo_redo()
+		history.create_action(rename_dialog.title,UndoRedo.MERGE_DISABLE,n)
+		history.add_do_property(n,"document",next)
+		history.add_undo_property(n,"document",n.document)
+		history.commit_action()
+	rename_dialog.hide()
 	host.sync()
 	schedule()
 	list.grab_focus.call_deferred()
@@ -612,15 +677,47 @@ func _setup_drawing_controls():
 			popup.set_item_metadata(popup.item_count-1,a[1])
 		popup.index_pressed.connect(help_action.bind(popup))
 
+func _scene_menu():
+	var menu=edit_figure.get_popup()
+	menu.clear()
+	figure_choices.clear()
+	for row in rows:
+		var n=row[0]
+		if is_instance_valid(n) and n.has_meta("atelier_group") and not SceneLink.root(n,scene):
+			menu.add_item(L10n.pair("Выбрать корень · ","Select root · ")+str(n.name),10+figure_choices.size())
+			menu.set_item_disabled(menu.item_count-1,focused_scope()!=null and not host.picking.inside(n))
+			figure_choices.append(n)
+	menu.add_check_item(L10n.pair("Показывать корень фигуры","Show figure root"),2)
+	menu.set_item_checked(menu.item_count-1,show_roots)
+	menu.add_separator()
+	menu.add_item(L10n.pair("Добавить фигуру со скелетом","Add figure with skeleton"),1)
+	menu.set_item_disabled(menu.item_count-1,focused_scope()!=null)
+
+func _scene_choice(id):
+	if scene!=EditorInterface.get_edited_scene_root() or not focus_guard():return
+	if id==1:
+		if not focused_scope():host.new_group()
+	elif id==2:
+		show_roots=not show_roots
+		schedule()
+	elif id>=10 and id-10<figure_choices.size():
+		var n=figure_choices[id-10]
+		if is_instance_valid(n) and n.is_inside_tree() and items.has(n) and (not focused_scope() or host.picking.inside(n)):
+			host.picking.select_nodes([n])
+			reveal(n)
+
 func _setup_layer_controls():
 	# Edit owns artist tools beside its canvas; the layer dock is for layer
 	# creation/order/search and the same existing eye/lock/context operations.
 	edit_row=toolbar_row()
-	edit_new=button(edit_row,L10n.t("Новый рисунок"),L10n.t("Создать рисунок в выбранной группе; открывает Перо."),func():host.edit_screen.choose("new"))
-	layer_icon(edit_new,"Add")
-	edit_folder=button(edit_row,L10n.t("Новая папка"),L10n.t("Создать художественную группу в выбранной Figure или папке."),func():host.edit_screen.choose("folder"))
+	edit_new=button(edit_row,L10n.pair("+ Слой","+ Layer"),L10n.pair("Добавить слой и открыть Перо","Add a layer and open Pen"),func():host.edit_screen.choose("new"))
+	edit_folder=button(edit_row,L10n.pair("Группа","Group"),L10n.pair("Создать группу для слоёв","Create a layer group"),func():host.edit_screen.choose("folder"))
 	layer_icon(edit_folder,"Folder")
-	edit_figure=button(edit_row,"+ Figure",L10n.pair("Создать отдельную Figure с пустым скелетом","Create a separate Figure with an empty skeleton"),host.new_group)
+	edit_row.add_child(edit_figure)
+	edit_figure.text=L10n.pair("Сцена ▾","Scene ▾")
+	edit_figure.tooltip_text=L10n.pair("Выбрать корень, показать структуру или добавить отдельную фигуру","Select a root, show the hierarchy or add a separate figure")
+	edit_figure.about_to_popup.connect(_scene_menu)
+	edit_figure.get_popup().id_pressed.connect(_scene_choice)
 	edit_more=MenuButton.new()
 	edit_more.text="…"
 	edit_more.accessibility_name=L10n.t("Дополнительные операции слоя")
@@ -746,7 +843,7 @@ func apply_filter():
 			var parent=row[1]
 			if not filter_collapsed.has(n):filter_collapsed[n]=items[n].collapsed
 			if scope and not host.picking.inside(n):continue
-			var child_match=not query.is_empty() and n is Art and n.document.get("shapes",[]).any(func(s):return (s.contour_name+" "+s.svg_id).to_lower().contains(query))
+			var child_match=not query.is_empty() and n is Art and ink_rows.matches(n,query)
 			if child_match:expanded[n]=true
 			matched[n]=query.is_empty() or child_match or items[n].get_text(0).to_lower().contains(query) or str(n.name).to_lower().contains(query) or matched.get(parent,false) or (not is_folder(n) and relations.matches(n,query))
 			shown[n]=matched[n] or n in selection or n==scope
@@ -884,6 +981,8 @@ func refresh():
 	scene=next
 	if not same:
 		filter_collapsed.clear()
+		show_roots=false
+		figure_choices.clear()
 		filter_scope=null
 		layer_filter.text=""
 	var rank := _collect_layers()
@@ -913,15 +1012,31 @@ func _collect_layers() -> Dictionary:
 		if parent:rank[parent]=mini(rank.get(n,99999),rank.get(parent,99999))
 	return rank
 
+func _projectable_root():
+	if not edit_controls or show_roots or focused_scope() or host.edit_screen.category!="draw":return null
+	var root=null
+	for row in rows:
+		var n=row[0]
+		if row[1]==null:
+			if root!=null or not n.has_meta("atelier_group"):return null
+			root=n
+		elif n.has_meta("atelier_group"):return null
+	if not root or protected(root) or root in EditorInterface.get_selection().get_selected_nodes():return null
+	return root
+
 func _rebuild_if_needed(rank: Dictionary, same: bool):
 	var identity=rows.map(func(row):
 		var n=row[0]
-		return [n,row[1],str(n.name),rank.get(n,99999),n.is_visible_in_tree(),n.visible,effective_locked(n),n.get_meta("_edit_lock_",false),depth(n,{}),n.has_meta(DrawOrderGroup.KEY),n.document.get("shapes",[]).map(func(s):return s.svg_id) if n is Art else []])
-	if not same or identity!=signature:
+		return [n,row[1],layer_caption(n),rank.get(n,99999),n.is_visible_in_tree(),n.visible,effective_locked(n),n.get_meta("_edit_lock_",false),depth(n,{}),n.has_meta(DrawOrderGroup.KEY),n.document.get("shapes",[]).map(func(s):return s.svg_id) if n is Art else []])
+	# Bind the one ordinary technical Figure to Tree's invisible root.
+	# rows/order, ownership and all transactions still use the actual nodes.
+	var root=_projectable_root()
+	if not same or root!=projected_root or identity!=signature:
+		projected_root=root
 		var old={}
 		if same:
 			for n in items:
-				if is_instance_valid(n):old[n]=filter_collapsed.get(n,items[n].collapsed)
+				if is_instance_valid(n) and (not n is Art or ink_rows.paths.has(n)):old[n]=filter_collapsed.get(n,items[n].collapsed)
 		signature=identity
 		rebuild(rank,old)
 
@@ -1016,10 +1131,30 @@ func rebuild(rank,old):
 		children[row[1]].append(row[0])
 	build_group(null,root,children,rank,old)
 
+# Only newly authored objects receive a localized display slot. Pair it
+# with the original node name so explicit renames win, including on Undo.
+const DISPLAY_SLOT=&"_atelier_layer_slot"
+
+func number_new(n,parent):
+	if not is_instance_valid(parent):return
+	var used={}
+	# Scene-wide labels keep library cards distinct after moving between folders.
+	var root=EditorInterface.get_edited_scene_root()
+	if not root or not root.is_ancestor_of(parent) and parent!=root:return
+	for child in root.find_children("*","Node2D",true,false):
+		if child!=n and child is Layer and child.owner==root:used[layer_caption(child)]=true
+	var pattern=L10n.pair("Слой %d","Layer %d") if n is Art else L10n.pair("Группа %d","Group %d")
+	var i=1
+	while used.has(pattern%i):i+=1
+	n.set_meta(DISPLAY_SLOT,[str(n.name),i])
+
 # Leave Godot NodePaths (including saved animation tracks) untouched.
 func layer_caption(n):
 	var label=str(n.name)
-	if not n is Art or not label.begins_with("Ink") or is_image(n):return label
+	var slot=n.get_meta(DISPLAY_SLOT,[])
+	if slot is Array and slot.size()==2 and slot[0]==label and slot[1] is int:
+		return (L10n.pair("Слой %d","Layer %d") if n is Art else L10n.pair("Группа %d","Group %d"))%slot[1]
+	if not n is Art or not label.begins_with("Ink") or is_image(n) or n.has_meta(DISPLAY_SLOT) or n.svg_source or n.document.get("source","")!="":return label
 	var suffix=label.trim_prefix("Ink")
 	if suffix!="" and (not suffix.is_valid_int() or int(suffix)<2 or str(int(suffix))!=suffix):return label
 	if not n.document.get("shapes",[]).all(func(s):return s.svg_id.begins_with("pen-")):return label
@@ -1032,7 +1167,7 @@ func build_group(parent,tree_parent,children,rank,old):
 		var y=rank.get(b,99999)
 		return a.is_greater_than(b) if x==y else x<y)
 	for n in branches:
-		var item=list.create_item(tree_parent)
+		var item=tree_parent if n==projected_root else list.create_item(tree_parent)
 		item.set_metadata(0,n)
 		var linked=SceneLink.root(n,scene)!=null
 		item.set_text(0,(str(n.name) if linked else layer_caption(n))+(L10n.t(" · экземпляр") if linked else (L10n.pair(" · один слой"," · single layer") if n.has_meta(DrawOrderGroup.KEY) else "")))
@@ -1053,7 +1188,7 @@ func build_group(parent,tree_parent,children,rank,old):
 		item.add_button(1,host.workspace.icon("Lock" if effective_locked(n) else "Unlock"),1,linked,L10n.t("Снять собственный замок") if n.get_meta("_edit_lock_",false) else L10n.t("Защитить ветку от правки"))
 		if not n.is_visible_in_tree():item.set_button_color(1,0,Color("8593a6"))
 		if effective_locked(n):item.set_button_color(1,1,Color("ffb64f"))
-		item.collapsed=old.get(n,false)
+		item.collapsed=false if n==projected_root else old.get(n,false)
 		if not n.is_visible_in_tree():item.set_custom_color(0,Color("8593a6"))
 		items[n]=item
 		if n is Art and not linked:ink_rows.add(self,n,item,not old.has(n))
@@ -1221,7 +1356,7 @@ func on_mouse(_position,mouse_button):
 	pending_selection=false
 	if ink_rows.selected(n,at):
 		if not host.picking.has_selected_path(n,at.get_metadata(1)):
-			host.picking.select_path_targets([{"art":n,"id":at.get_metadata(1)}])
+			if not host.picking.select_path_targets([{"art":n,"id":at.get_metadata(1)}]):return
 	elif n not in sel or host.picking.path_intent():host.picking.select_nodes([n])
 	show_context([],Vector2.ZERO,false,true)
 	context_parent=file_target(_position)
@@ -1342,6 +1477,7 @@ func show_context(overlap=[],overlap_pos=Vector2.ZERO,overlap_alt=false,from_lay
 		image_commands(context,one)
 		context.add_separator()
 		add_layer_commands(context)
+		_rename_command(context,one)
 		if one and items.has(one) and not host.picking.path_intent():
 			context.add_item(L10n.pair("Разблокировать","Unlock") if one.get_meta("_edit_lock_",false) else L10n.pair("Заблокировать","Lock"),LOCK_LAYER)
 			context.set_item_disabled(context.get_item_index(LOCK_LAYER),protected(one.get_parent()) or lock!="")
@@ -1878,6 +2014,7 @@ func erase_path():
 # The same insertion path owns a finished stroke and a closed primitive.
 func _insert_drawing(art: Art, title: String):
 	primitive_parent = host.insert_layer(primitive_parent, art, title)
+	number_new(art,primitive_parent)
 	primitive_parent_required=is_instance_valid(primitive_parent)
 	host.focus(art)
 

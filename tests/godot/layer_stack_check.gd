@@ -255,6 +255,11 @@ static func check(h):
 	print("PASS Layer tree: real Tree drop into transformed folder preserves world coordinates and a direct Node reference, Undo/Redo")
 	h.picking.select_nodes([move])
 	l.refresh()
+	if l.projected_root==figure:
+		await Buttons.click_button(tree,l.edit_figure)
+		await Buttons.select_item(tree,l.edit_figure.get_popup(),l.edit_figure.get_popup().get_item_index(2))
+		await Buttons.frames(tree,6)
+		assert(l.show_roots and l.projected_root==null)
 	l.list.scroll_to_item(l.items[figure])
 	await tree.process_frame
 	var root_area=l.list.get_item_area_rect(l.items[figure],0)
