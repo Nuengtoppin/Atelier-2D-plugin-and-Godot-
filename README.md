@@ -51,6 +51,22 @@ This public alpha is newer than the Beta 2 release ZIPs. Expect workflow changes
 - [Known limits and workarounds](docs/limitations.md)
 - [Contribution guide](CONTRIBUTING.md) · [Report an issue](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/issues)
 
+### Next alpha patch — development roadmap (2026-12-29)
+
+The current public source is **0.27.0-alpha.1**. The next update is a workflow and stability patch, not a feature-complete beta.
+
+| Status | Work |
+| --- | --- |
+| Published in alpha.1 | Draw/Rig/Deform/Motion workspace, editable curves and styles, layer-scoped editing and transforms, seam and Bézier Warp controls, compact canvas parameters, and updated guides. |
+| Implemented locally, not yet published | More predictable Pen and node editing, segment snapping and width/opacity profiles; neutral layer/group names and renaming; filled brush strokes and a first continuous eraser for supported open strokes. Targeted checks have passed; integration is still pending. |
+| Planned for the next alpha | Consolidate shape and drawing tool options; refine curve/node gestures, stroke caps and alpha joins, and transform-frame selection. |
+| Planned for the next alpha | Clarify bone binding and detaching; improve Warp responsiveness, handle picking, cancellation and Surface workflow. |
+| Planned for the next alpha | Simplify seam selection and feedback; verify layer/library behavior, Godot-style rulers and measurement mode, and 1D/XY pin docking, scrolling and opacity. |
+
+The next patch will prioritize targeted editor tests plus a joint regression (drawing → rig/deform → animation → save/reopen and game playback). We will keep the alpha label until these core workflows are stable enough for beta testing. Planned items may change based on test results.
+
+[Alpha.1 release notes](docs/release-notes.md)
+
 ### Earlier beta downloads
 
 The public [v0.26.0-beta.2 prerelease](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/releases/tag/v0.26.0-beta.2) is preserved as the earlier snapshot. Its interface and capabilities differ from the current source.
@@ -69,6 +85,13 @@ The public [v0.26.0-beta.2 prerelease](https://github.com/Nuengtoppin/Atelier-2D
 2. Откройте [Workshop](Workshop.tscn) для пустого рисунка или одну из учебных сцен.
 3. Нажмите **Edit** возле вкладок 2D/3D. Слева постоянные инструменты по семействам, стрелки раскрывают подгруппы; сверху параметры выбранного инструмента. Пресеты «Рисунок», «Риг», «Деформация», «Движение» не запускают инструменты автоматически.
 4. **F6** запускает открытую сцену, **F5** — основную игровую сцену с кротами, **F8** останавливает запуск.
+
+### План следующей альфы (29.12.2026)
+
+- **Уже опубликовано (alpha.1):** рабочее пространство, кривые и стили, слои, трансформации, швы, Bézier Warp, карточки параметров и обновлённые руководства.
+- **Сделано локально, ещё не опубликовано:** улучшения Pen и узлов, магнит к сегментам, профили ширины и прозрачности, нейтральные слои и группы, заливочная кисть и ластик для поддерживаемых открытых штрихов. Целевые проверки пройдены, общая интеграция впереди.
+- **Следующий патч:** единые параметры рисования и примитивов, жесты узлов, плавные края и alpha; рамка выделения; привязка костей; отзывчивость и отмена Warp, Surface; удобный выбор шва; слои/библиотека; линейки и Ruler Mode по Godot, закрепление и прозрачность 1D/XY.
+- **Перед переходом на бету:** совместный прогон рисования, рига, деформаций и анимации, сохранение/повторное открытие и запуск сцены. До этого сохраняем статус альфы.
 
 ### Руководство
 
