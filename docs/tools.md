@@ -11,13 +11,13 @@ Focus the canvas before pressing a shortcut. Hover over the left toolbar for too
 | Tool | Where | Use | Constraint |
 | --- | --- | --- | --- |
 | Select, Box select, Lasso | Select and transform | Pick a drawing, path, fill, stroke or folder | Check the target selector first. Hidden or locked parents affect their children. |
-| Transform | Select and transform | Move, turn or scale the selection around a pivot | Selection must be editable. |
+| Transform | Select and transform | Move with the handle above the frame or its empty interior. Drag a corner to scale, just outside it to rotate | The central cross sets the pivot. Click outside to deselect. **Restore selection** leaves document Undo intact. |
 | Fit, zoom and pan | Navigation or canvas | Zoom around the pointer, even during a drag. Pan with Space + left drag or the middle button | Fit changes the camera. The four view buttons preserve the current zoom. |
 | Nodes | Nodes and shape | Move anchors and Bézier handles, bend segments, insert points, adjust local width | Topology changes can be blocked by shape keys or links. |
-| Width and opacity, Taper | Nodes and shape | Adjust local width and alpha or set node width to 0% | Taper needs a selected node. |
-| Pen | Drawing | Enter ends an open stroke. Click the first anchor to close a path. | Choose an open path in the list to resume it. |
-| Pencil, Line, Outline, Shape | Drawing | Choose Stroke or Brush · fill, drag a straight segment, or place Bézier anchors for unfilled or filled paths | Check the destination above the canvas before starting a stroke. |
-| Rectangle, Ellipse | Shapes | Drag out an editable path | Tiny drag boxes are rejected. |
+| Width · α, Taper, Fade tip | Nodes → toolbar | Drag on the stroke to vary width or hold Shift to change opacity. **Actions → Taper** sets node width to 0% | **Fade tip** requires one endpoint of an open stroke. |
+| Pen | Drawing | Enter or a double-click at the last anchor ends an open stroke. Click the first anchor to close | Click an endpoint to resume. Choose **+ Path** or Alt-click to start a new path after Finish. |
+| Pencil, Line, Closed path | Drawing | Choose Stroke or Brush · fill in Pencil. Drag Line or place anchors with Closed path. Switch Fill on or off above the canvas | Click once in Brush · fill to stamp a dot. Shift constrains freehand strokes horizontally or vertically. |
+| Shape | Shapes | Pick Rectangle or Ellipse above the canvas, then drag | Fill and Stroke use the current paint. Tiny drag boxes are rejected. |
 | Bucket, Eyedropper, Fill, Stroke, Gradient | Color and paint | Sample a color, fill a region, or choose the target channel and style | Check the [area fill limits](artwork-layers.md) for boundaries made of multiple paths. |
 | Eraser | Eraser | Sweep a section of one selected open stroke or explicitly delete the whole path | Radius measures screen pixels to the centerline. Bound paths are protected. |
 | Snap and Result | Connections → Magnet or Nodes | Snap a base point or compare the final edge | Snap creates no persistent binding. |
@@ -61,7 +61,9 @@ Focus the canvas before pressing a shortcut. Hover over the left toolbar for too
 | **Ctrl+Z**, **Ctrl+Shift+Z** or **Ctrl+Y** | Undo, redo in the scene history |
 | **Shift** / **Ctrl** with box select | Add to / subtract from the selection |
 | **Alt** / **Ctrl+Alt** and drag from an anchor | Create the outgoing / incoming handle |
-| Double-click a segment, right-click a node | Insert a point, open the context menu |
+| **Shift** in Line or Pen | Snap to the nearest 45° step, including horizontal and vertical |
+| Drag a segment in Nodes, double-click a segment | Bend the curve, insert a point while keeping the curve intact |
+| Right-click while adding anchors in Pen, right-click a node in Nodes | Remove the most recent new anchor, open the node menu |
 | **Ctrl+click** on a Warp node | Pin or release a lattice node |
 | Left / right button, **Shift** in the weights brush | Add, erase or smooth weights |
 | **Ctrl+S**, **F6**, **F5**, **F8** | Godot defaults for save, run current scene, run project and stop |
