@@ -17,7 +17,7 @@ static func check(h):
 	for i in 300:
 		await tree.process_frame
 		if EditorInterface.get_edited_scene_root():break
-	tree.root.size=Vector2i(2050,1400)
+	tree.root.size=Vector2i(1920,1080)
 	await UI.frames(tree,50)
 	EditorInterface.set_main_screen_editor("Edit")
 	await UI.frames(tree,20)
@@ -223,7 +223,28 @@ static func steady_pen(h,tree,w,c):
 		UI.drag(tree,prev,prev+Vector2(0,24))
 		var reverse=art.document.shapes[0].curve
 		assert(reverse.get_point_in(0)==Vector2.ZERO and reverse.get_point_out(0)!=Vector2.ZERO)
-	print("PASS Pen 0/1/3/5/10/30 px release dead zone at 50/100/400%, first tangent, straight continuation and reverse")
+		# Keep Shift's existing diagonal step (tested in pen_gestures), and
+		# verify the two axes in the actual canvas after a skewed transform.
+		var actions=preload("workspace_actions_check.gd")
+		var input=preload("rotation_ux_check.gd")
+		await actions.tool(h,"line")
+		var original=art.document
+		for axis in [Vector2.RIGHT,Vector2.DOWN]:
+			var origin=a+Vector2(90,-110)
+			var end=origin+axis*137+axis.orthogonal()*13
+			input.send(tree,origin,"press",true)
+			input.send(tree,end,"motion",true)
+			var preview=h.pen.draft
+			assert(preview and preview.curve.point_count==2)
+			var edge=h.pen._matrix(preview).basis_xform(preview.curve.get_point_position(1)-preview.curve.get_point_position(0))
+			assert(absf(edge.cross(axis))<0.001 and edge.dot(axis)>136,str(edge))
+			input.send(tree,end,"release",true)
+			await UI.frames(tree,3)
+			var actual=actions.point(h,art,1,1)-actions.point(h,art,1,0)
+			assert(actual.distance_to(edge)<0.001 and h.pen.creation_kind=="line")
+			assert(History.native(w) and is_same(art.document,original))
+	print("PASS Pen 0/1/3/5/6/7/10/30 px release dead zone at 50/100/400%, first tangent, straight continuation and reverse")
+	print("PASS Shift Line horizontal and vertical preview matches release at 50/100/400% over affine artwork with one Undo")
 
 static func pen_gestures(h,tree,w,c,history):
 	var input=preload("window_gesture_check.gd")
