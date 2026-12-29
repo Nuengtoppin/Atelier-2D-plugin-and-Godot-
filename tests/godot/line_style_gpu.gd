@@ -114,4 +114,66 @@ func run():
 					if not image.get_used_rect().has_area():empty+=1
 					cases+=1
 	verify(different==0 and empty==0,"C02 "+str(cases)+" render comparisons, 50/100/300/800%, both signs and width policies. Differences "+str(different)+", blank "+str(empty))
+	art.preserve_stroke_width=false
+	for zoom in [1.0,4.0]:
+		for opacity in [0.1,0.5,1.0]:
+			for join in ["round","miter"]:
+				await coverage(a,b,art,edit,zoom,opacity,join)
 	quit(1 if bad else 0)
+
+# Transparent render targets expose double coverage even when the same
+# RGB would mask it on a white background. Keep two independent strokes
+# on the right as a positive control for real source-over compositing.
+func coverage(a,b,art,edit,zoom:float,opacity:float,join:String):
+	var shapes=[]
+	for points in [
+		[Vector2(35,40),Vector2(100,320),Vector2(165,40)],
+		[Vector2(220,105),Vector2(420,105)],
+		[Vector2(230,224),Vector2(405,224),Vector2(315,340)],
+		[Vector2(465,176),Vector2(611,176)],
+		[Vector2(538,80),Vector2(538,290)]
+	]:
+		var pts=PackedVector2Array()
+		for p in points:pts.append(p/zoom)
+		var s=path(pts,26.0/zoom,shapes.size()==2)
+		s.stroke.a=opacity
+		s.line_style={"join":join}
+		if not s.closed:
+			s.line_style.start={"cap":"round"}
+			s.line_style.end={"cap":"round"}
+		shapes.append(s)
+	var arc=shapes[1]
+	arc.curve.set_point_out(0,Vector2(70,-96)/zoom)
+	arc.curve.set_point_in(1,Vector2(-70,96)/zoom)
+	arc.line_style.profile=[P.new_pin(arc,0.5,Vector3(1.3,0.8,1.0))]
+	art.transform=Transform2D.IDENTITY.scaled(Vector2.ONE*zoom)
+	art.document={"shapes":shapes}
+	art.queue_redraw()
+	edit.queue_redraw()
+	await settle()
+	var image=a.get_texture().get_image()
+	var other=b.get_texture().get_image()
+	var peak:=0.0
+	var low:=1.0
+	var fringe:=0
+	for y in Size.y:
+		for x in 448:
+			var alpha:float=image.get_pixel(x,y).a
+			peak=maxf(peak,alpha)
+			if alpha>0.005 and alpha<opacity-0.01:fringe+=1
+	for i in 3:
+		var c=shapes[i].curve
+		for j in c.point_count-1:
+			for k in range(2,99):
+				var pos:Vector2=c.sample(j,k*0.01)*zoom
+				for delta in [Vector2.ZERO,Vector2.LEFT*3,Vector2.DOWN*3]:
+					var p:=Vector2i(pos+delta)
+					low=minf(low,image.get_pixelv(p).a)
+	var overlap:float=image.get_pixel(538,176).a
+	var cap:float=image.get_pixel(35,32).a
+	var label="coverage %s x%s a=%s min=%s peak=%s overlap=%s fringe=%s cap=%s"%[join,zoom,opacity,low,peak,overlap,fringe,cap]
+	verify(image.get_data()==other.get_data() and absf(peak-opacity)<0.011 and absf(low-opacity)<0.011 and absf(cap-opacity)<0.011 and absf(overlap-(1.0-pow(1.0-opacity,2)))<0.012 and fringe>0,label)
+	if opacity==0.5 and zoom==1.0:
+		var file="user://stroke-coverage-"+join+".png"
+		assert(image.save_png(file)==OK)
+		print("SHOT ",ProjectSettings.globalize_path(file))
