@@ -6,6 +6,7 @@ const Giz=preload("gizmos.gd")
 const Layer=preload("../runtime/layer.gd")
 const Art=preload("../runtime/art.gd")
 const SceneLink=preload("scene_link.gd")
+const Bindings = preload("rig_bindings.gd")
 
 enum { OFF, CHAIN, JOINT, BIND, POSE }
 var host
@@ -24,6 +25,9 @@ var press_angle:=0.0
 var old_angle:=0.0
 var targets:Array=[]
 var binding_caption=""
+var binding_selection := []
+var explicit_target
+var detach_driver: Bone2D
 var unlink:=Button.new()
 var bone_choice:=OptionButton.new()
 var branch_choice:=OptionButton.new()
@@ -61,8 +65,13 @@ func setup(plugin):
 	bone_choice.tooltip_text=L10n.t("Выбрать звено без щелчка по холсту")
 	bone_choice.item_selected.connect(func(i):
 		if i<0 or i>=numeric_bones.size():return
-		numeric_bone=numeric_bones[i]
-		refresh_numeric()
+		var bone = numeric_bones[i]
+		if not is_instance_valid(bone) or not bones().has(bone):return
+		if mode.selected == BIND:
+			if not binding_plan().by_bone.has(bone):return
+			detach_driver = bone
+		numeric_bone = bone
+		refresh()
 		host.update_overlays())
 	for f in [coordinate_x,coordinate_y,angle]:
 		f.min_value=-100000 if f!=angle else -360
@@ -83,7 +92,10 @@ func setup(plugin):
 	hint.clip_text=true
 	hint.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	mode.item_selected.connect(select)
-	layer.item_selected.connect(func(_i):
+	layer.item_selected.connect(func(i):
+		if mode.selected != BIND or uses_multi_binding() or i < 0 or i >= targets.size():return
+		explicit_target = targets[i]
+		detach_driver = null
 		refresh()
 		host.update_overlays())
 	bar.hide()
@@ -98,6 +110,10 @@ func open(node):
 	root=node
 	numeric_bone=null
 	numeric_bones.clear()
+	bone_choice.clear()
+	binding_selection.clear()
+	explicit_target = null
+	detach_driver = null
 	targets.clear()
 	layer.clear()
 	bar.visible=root!=null
@@ -111,7 +127,10 @@ func select(index):
 	unlink.visible=layer.visible
 	unlink.disabled=true
 	if index!=OFF and root:
-		if index==BIND: rebuild()
+		if index==BIND:
+			detach_driver = null
+			explicit_target = null
+			rebuild()
 		if index!=BIND and not host.edit_screen.active:
 			# Geometry/pose tools operate the existing figure without losing the artist's layer.
 			var keep=index in [JOINT,POSE] and is_instance_valid(host.chosen) and host.chosen is Layer and root.is_ancestor_of(host.chosen)
@@ -127,6 +146,11 @@ func choose_branch(index):
 	if index>0 and index<=branch_bones.size():
 		var b=branch_bones[index-1]
 		if is_instance_valid(b) and b.is_inside_tree() and bones().has(b):
+			var why = _axis_blocker(b)
+			if why != "":
+				refresh()
+				_refuse(why)
+				return
 			chain=b
 			anchor=end(b)
 			cursor=anchor
@@ -142,48 +166,71 @@ func refresh_branch():
 		branch_choice.clear()
 		branch_choice.add_item(L10n.pair("Новая цепь", "New root chain"))
 		for b in found:
-			branch_choice.add_item(L10n.pair("Ветвь: ", "Branch: ")+str(b.name))
-			branch_choice.set_item_tooltip(branch_choice.item_count-1,str(root.get_path_to(b)))
+			branch_choice.add_item(str(b.name))
+	# Inspector edits to a native angle or a node name keep the same objects.
+	for i in found.size():
+		var b = found[i]
+		var label = L10n.pair("Ветвь: ", "Branch: ") + str(b.name)
+		var why = _axis_blocker(b)
+		var note = why if why else str(root.get_path_to(b))
+		if branch_choice.get_item_text(i + 1) != label:
+			branch_choice.set_item_text(i + 1, label)
+		if branch_choice.is_item_disabled(i + 1) != (why != ""):
+			branch_choice.set_item_disabled(i + 1, why != "")
+		if branch_choice.get_item_tooltip(i + 1) != note:
+			branch_choice.set_item_tooltip(i + 1, note)
 	branch_choice.select(found.find(chain)+1 if is_instance_valid(chain) else 0)
 
 func refresh():
 	refresh_branch()
-	hint.text=[L10n.t("Риг · выберите режим слева"),L10n.t("Потяните первую кость, затем кликайте • Enter завершить"),L10n.t("Суставы: тяните круглую ручку, в т.ч. конец последней кости • длина и rest · рисунок на месте"),L10n.t("Выберите слой и нажмите на кость"),L10n.t("Поза: тяните середину, чтобы повернуть звено • Esc отмена")][mode.selected]
-	if mode.selected==BIND and layer.selected>=0 and layer.selected<targets.size():
-		var node=targets[layer.selected]
-		if not is_instance_valid(node):return
-		unlink.disabled=not is_instance_valid(node.driver)
-		var label=str(node.driver.name) if not unlink.disabled else L10n.t("без кости")
-		hint.text="→ "+label+L10n.t("  · нажмите кость")
-	if mode.selected==BIND and uses_multi_binding():
-		var plan=binding_plan()
-		unlink.disabled=plan.detach.is_empty()
-		binding_caption="%s · %d"%[plan.title,plan.total]
-		hint.text=binding_caption+L10n.pair(" • нажмите кость • связано %d • пропуск %d"," • click a bone • linked %d • skipped %d")%[plan.linked,plan.skipped]
-		if plan.skipped:hint.text+=L10n.pair(" (защита, веса или связь)"," (protected, weighted or linked)")
-		if not unlink.disabled:hint.text+=L10n.pair(" • отвязать от "," • unlink from ")+str(plan.detach[0].driver.name)
-		elif plan.linked:hint.text+=L10n.pair(" • выберите кость в FK"," • choose bone in FK")
-		if plan.total>0 and plan.weighted==plan.total:
-			hint.text=L10n.t("Сначала снимите сетку в панели «Веса»")
-	layer.disabled=uses_multi_binding()
-	if mode.selected==BIND and targets.is_empty():hint.text=L10n.t("Сначала импортируйте SVG")
-	if mode.selected==CHAIN and chain!=null and anchor!=null:hint.text=L10n.pair("Щелчок — звено от конца кости • Enter — закончить", "Click to extend from bone tip • Enter to finish")
+	match mode.selected:
+		BIND:
+			_refresh_binding()
+			hint.tooltip_text = hint.text
+			return
+		CHAIN:
+			hint.text = L10n.pair("Тяните первую кость · ЛКМ — звено · Enter — конец",
+					"Drag the first bone · click to extend · Enter to finish")
+			if chain != null and anchor != null:
+				hint.text = L10n.pair("ЛКМ — звено · Enter — конец · кости уже записаны",
+						"Click to extend · Enter to finish · bones committed")
+		JOINT:
+			hint.text = L10n.pair("Основа · тяните конец · отпустите для записи · Esc — сброс",
+					"Rest · drag an end · release to commit · Esc to cancel")
+		POSE:
+			hint.text = L10n.t("Поза: тяните середину, чтобы повернуть звено • Esc отмена")
+			if host.edit_screen.active:
+				hint.text = L10n.pair("FK · угол от основы · Применить — один шаг отмены",
+						"FK · angle from rest · Apply makes one Undo step")
+		_:
+			hint.text = L10n.t("Риг · выберите режим слева")
 	if mode.selected in [CHAIN,JOINT] and not marker_points().is_empty():
 		hint.text+=L10n.pair(" · Marker2D — привязка, Alt — свободно"," · Snap to Marker2D, Alt for free movement")
 	hint.tooltip_text=hint.text
 	refresh_numeric()
+
+func _sync_bones(found):
+	if found != numeric_bones:
+		numeric_bones = found
+		bone_choice.clear()
+		for b in found:
+			bone_choice.add_item(str(b.name))
+	for i in found.size():
+		var name = str(found[i].name)
+		var path = str(root.get_path_to(found[i]))
+		if bone_choice.get_item_text(i) != name:
+			bone_choice.set_item_text(i, name)
+		if bone_choice.get_item_tooltip(i) != path:
+			bone_choice.set_item_tooltip(i, path)
 
 func refresh_numeric():
 	var use=is_instance_valid(root) and root.is_inside_tree() and is_instance_valid(skeleton()) and mode.selected in [JOINT,POSE]
 	numeric.visible=use
 	if not use:return
 	var found=bones()
-	if found!=numeric_bones:
-		numeric_bones=found
-		bone_choice.clear()
-		for b in found:
-			bone_choice.add_item(str(b.name))
-			bone_choice.set_item_tooltip(bone_choice.item_count-1,str(root.get_path_to(b)))
+	_sync_bones(found)
+	numeric_apply.show()
+	bone_choice.tooltip_text=L10n.t("Выбрать звено без щелчка по холсту")
 	if not is_instance_valid(numeric_bone) or not found.has(numeric_bone):numeric_bone=found[0] if not found.is_empty() else null
 	var enabled=is_instance_valid(numeric_bone) and not host.workspace.layers.protected(root,true)
 	bone_choice.disabled=found.is_empty()
@@ -199,6 +246,14 @@ func refresh_numeric():
 	if enabled:
 		bone_choice.select(found.find(numeric_bone))
 		refresh_numeric_values()
+		if mode.selected == JOINT:
+			var why = _joint_blocker(numeric_bone, true)
+			if why != "":
+				numeric_apply.disabled = true
+				coordinate_x.editable = false
+				coordinate_y.editable = false
+				numeric_apply.tooltip_text = why
+				_refuse(why)
 
 func refresh_numeric_values():
 	if not is_instance_valid(numeric_bone):
@@ -221,6 +276,10 @@ func apply_numeric():
 		else:host.change(b,"rotation",b.rotation,value,L10n.t("Задать угол кости"))
 		solve()
 	elif mode.selected==JOINT:
+		var why = _joint_blocker(numeric_bone, true)
+		if why != "":
+			_refuse(why)
+			return
 		var p=Vector2(coordinate_x.value,coordinate_y.value)
 		if end(numeric_bone).distance_to(p)<0.001:return
 		solve()
@@ -242,14 +301,25 @@ func apply_numeric():
 	host.update_overlays()
 
 func rebuild():
+	var selected = EditorInterface.get_selection().get_selected_nodes()
+	var target = host.chosen if selected.size() == 1 and selected[0] == host.chosen else null
+	if selected == binding_selection and is_instance_valid(explicit_target):
+		target = explicit_target
+	else:
+		explicit_target = null
+		if selected != binding_selection:
+			detach_driver = null
+	binding_selection = selected
 	layer.clear()
 	targets.clear()
 	for node in root.find_children("*","Node2D",true,false):
 		if not node is Layer or node.figure!=root or not node.has_meta("artwork"):continue
 		targets.append(node)
-		layer.add_item("  ".repeat(maxi(0,root.get_path_to(node).get_name_count()-1))+str(node.name))
+		layer.add_item("  ".repeat(maxi(0,root.get_path_to(node).get_name_count()-1))+host.workspace.layers.layer_caption(node))
 		layer.set_item_tooltip(layer.item_count-1,str(root.get_path_to(node)))
-		if node==host.chosen:layer.select(targets.size()-1)
+	# OptionButton auto-selects the first item as it is inserted. No chosen
+	# artwork (including a Bone2D or an empty selection) means no Bind target.
+	layer.select(targets.find(target))
 
 func skeleton():
 	if not is_instance_valid(root):return null
@@ -268,8 +338,44 @@ func bones():
 	var sk=skeleton()
 	return sk.find_children("*","Bone2D",true,false) if sk else []
 
+# Godot's Bone2D gizmo angle is local to the bone, independent of its
+# Node2D rotation. Use this vector in both rest and live frames.
+static func local_tip(b: Bone2D) -> Vector2:
+	return Vector2.from_angle(b.get_bone_angle()) * b.get_length()
+
+
 func end(b):
-	return (root.global_transform.affine_inverse()*b.global_transform)*Vector2(b.get_length(),0)
+	return (root.global_transform.affine_inverse()*b.global_transform) * local_tip(b)
+
+
+func _axis_blocker(b: Bone2D) -> String:
+	if b.get_autocalculate_length_and_angle():
+		return L10n.pair("%s · автоось · правьте основу в Bone2D",
+				"%s · auto axis · edit rest in Bone2D") % b.name
+	if not is_zero_approx(angle_difference(0, b.get_bone_angle())):
+		return L10n.pair("%s · bone_angle ≠ 0° · основа в Bone2D",
+				"%s · bone_angle ≠ 0° · edit rest in Bone2D") % b.name
+	return ""
+
+
+func _joint_blocker(b: Bone2D, at_tip: bool) -> String:
+	# Moving the shared base also rebuilds the parent and sibling branches.
+	# joint() authors +X links. Reject the entire affected edit before the
+	# first transform, including when the unsupported bone is a descendant.
+	var first = b
+	var parent = b.get_parent()
+	if not at_tip and parent is Bone2D and end(parent).distance_to(root.to_local(b.global_position)) < 0.01:
+		first = parent
+	for bone in [first] + first.find_children("*", "Bone2D", true, false):
+		var why = _axis_blocker(bone)
+		if not why.is_empty():
+			return why
+	return ""
+
+
+func _refuse(why: String):
+	hint.text = why
+	hint.tooltip_text = why
 
 func canvas():
 	return host.canvas_for(root)
@@ -307,9 +413,9 @@ func draw_tools(overlay,passive=false):
 			var p:=xf*point
 			for axis in [Vector2.RIGHT,Vector2.DOWN]:
 				overlay.draw_line(p-axis*5*Giz.scale_ui(),p+axis*5*Giz.scale_ui(),Giz.OK,1.4,true)
-	var active_bone=numeric_bone if mode.selected in [JOINT,POSE,BIND] else null
-	if mode.selected==BIND and not uses_multi_binding():
-		active_bone=targets[layer.selected].driver if layer.selected>=0 and is_instance_valid(targets[layer.selected]) else null
+	var active_bone = numeric_bone if mode.selected in [JOINT,POSE] else null
+	if mode.selected == BIND and bone_choice.selected >= 0:
+		active_bone = detach_driver
 	for b in bones():
 		var a:Vector2=xf*(root.global_transform.affine_inverse()*b.global_transform).origin
 		var z:Vector2=xf*end(b)
@@ -349,6 +455,11 @@ func add_link(start:Vector2,finish:Vector2):
 	if start.distance_to(finish)<3:return
 	var parent:Node2D=chain if is_instance_valid(chain) and chain.is_inside_tree() else skeleton()
 	if not is_instance_valid(parent):return
+	if parent is Bone2D:
+		var why = _axis_blocker(parent)
+		if why != "":
+			_refuse(why)
+			return
 	var inv:Transform2D=parent.global_transform.affine_inverse()*root.global_transform
 	var axis:=inv.basis_xform(finish-start)
 	var b:=Bone2D.new()
@@ -369,8 +480,7 @@ func add_link(start:Vector2,finish:Vector2):
 	h.commit_action()
 	chain=b
 	anchor=finish
-	refresh_branch()
-	hint.text=L10n.t("Щелчок — следующее звено • Enter — конец цепи")
+	refresh()
 
 func solve():
 	solve_figure(root)
@@ -458,88 +568,118 @@ func uses_multi_binding():
 	var n=selected[0]
 	return n==root or (targets.has(n) and not n is Art)
 
-# Keep a folder as a single rigid unit when it is clean. Split only around
-# existing drivers, locks or weights. Never detach a different bone in bulk.
-func binding_plan():
-	var selected=EditorInterface.get_selection().get_selected_nodes()
-	var plan={"title":str(selected[0].name) if selected.size()==1 else L10n.pair("Выбор","Selection"),
-		"total":0,"skipped":0,"weighted":0,"linked":0,"attach":[],"detach":[]}
-	var drivers=[]
-	for n in selected:
-		if n!=root and not targets.has(n):
-			plan.skipped+=1
-			continue
-		if selected.any(func(other):return other!=n and (other==root or targets.has(other)) and other.is_ancestor_of(n)):continue
-		collect_bindings(n,plan,drivers)
-	var active=drivers[0] if drivers.size()==1 else numeric_bone
-	plan.detach=plan.detach.filter(func(n):return n.driver==active)
-	return plan
-
-func collect_bindings(n,plan,drivers):
-	var descendants=n.find_children("*","Node2D",true,false).filter(func(c):return c is Layer and c.figure==root and c.has_meta("artwork"))
-	var children=descendants.filter(func(c):
-		var parent=c.get_parent()
-		while parent!=n:
-			if parent is Layer:return false
-			parent=parent.get_parent()
-		return true)
-	if n==root:
-		for child in children:collect_bindings(child,plan,drivers)
-		return
-	var count=descendants.filter(func(c):return c is Art).size()+int(n is Art)
-	var blocked=host.workspace.layers.protected(n) or n.skin_owner()!=null or is_instance_valid(n.upstream())
-	var split=descendants.any(func(c):return is_instance_valid(c.driver) or c.field!=null or host.workspace.layers.protected(c))
-	if split and not blocked and not is_instance_valid(n.driver) and not children.is_empty():
-		for child in children:collect_bindings(child,plan,drivers)
-		if n is Art:
-			plan.total+=1
-			plan.skipped+=1
-		return
-	plan.total+=count
-	if n.skin_owner()!=null:plan.weighted+=count
-	if count==0 or blocked or split or host.workspace.layers.protected(n,true):
-		plan.skipped+=count
-	elif is_instance_valid(n.driver):
-		plan.linked+=count
-		if bones().has(n.driver):
-			plan.detach.append(n)
-			if not drivers.has(n.driver):drivers.append(n.driver)
-	else:plan.attach.append(n)
-
-func binding_nodes():
-	if not is_instance_valid(root):return []
+func binding_nodes() -> Array:
+	# A native selection signal can arrive a frame after the input. Never
+	# act on a picker belonging to a different scope in that interval.
+	var selected = EditorInterface.get_selection().get_selected_nodes()
+	if selected != binding_selection or not is_instance_valid(root):
+		return []
+	if not host.workspace.path_scope_reason("bind").is_empty():
+		return []
 	if uses_multi_binding():
-		var plan=binding_plan()
-		return plan.attach+plan.detach
-	return [targets[layer.selected]] if layer.selected>=0 and layer.selected<targets.size() else []
+		return selected
+	if layer.selected < 0 or layer.selected >= targets.size():
+		return []
+	return [targets[layer.selected]]
+
+
+func binding_plan():
+	return Bindings.new(self, binding_nodes())
+
+
+func _refresh_binding():
+	var multi = uses_multi_binding()
+	layer.disabled = multi
+	var plan = binding_plan()
+	binding_caption = "%s · %d" % [plan.title, plan.total]
+	var drivers = plan.by_bone.keys()
+	if not detach_driver and drivers.size() == 1:
+		detach_driver = drivers[0]
+	var selected = drivers.find(detach_driver)
+	# After a detach, require a new choice rather than silently arming the
+	# remaining bone for the next press (including a double click).
+	numeric.visible = drivers.size() > 1 or (selected < 0 and not drivers.is_empty())
+	for control in [coordinate_x, coordinate_y, angle, numeric_apply]:
+		control.hide()
+	_sync_bones(drivers)
+	bone_choice.disabled = drivers.is_empty()
+	bone_choice.select(selected)
+	if selected < 0:
+		bone_choice.text = L10n.pair("От кости…", "From bone…")
+	bone_choice.tooltip_text = L10n.pair("Выбор кости для отвязки. Свободные рисунки не привязываются.",
+			"Choose a bone to detach. Unbound drawings stay free.")
+	unlink.disabled = selected < 0
+	unlink.text = L10n.t("Отвязать")
+	unlink.tooltip_text = bone_choice.tooltip_text
+	if selected >= 0:
+		var members = plan.by_bone[detach_driver]
+		unlink.text += " %s · %d" % [detach_driver.name, members.size()]
+		unlink.tooltip_text = L10n.pair("Снять с %s · назначений %d · рисунков %d",
+				"Detach from %s · assignments %d · drawings %d") % [
+				root.get_path_to(detach_driver), members.size(), plan.affected(members)]
+	if not multi and layer.selected < 0:
+		layer.text = L10n.pair("Выберите слой", "Choose layer")
+	if plan.total == 0:
+		hint.text = L10n.pair("Выберите рисунок, слой или группу для привязки.",
+				"Choose a drawing, layer or group to bind.")
+	elif plan.attach.is_empty():
+		hint.text = plan.summary()
+		if selected < 0 and drivers:
+			hint.text += L10n.pair(" · выберите кость в списке", " · choose a bone in the list")
+		elif plan.weighted > 0:
+			hint.text += L10n.pair(" · веса правятся в «Весах»", " · edit weights in Weights")
+	else:
+		var action = L10n.pair("Жёстко · нажмите кость", "Rigid · click a bone")
+		if plan.attach.size() == 1 and is_instance_valid(plan.attach[0].driver):
+			action = L10n.pair("Жёстко · клик для замены", "Rigid · click to replace")
+		elif plan.attach.size() == 1 and plan.attach[0].upstream():
+			action = L10n.pair("Связь у группы · клик для отдельной привязки",
+					"Inherited link · click for a separate binding")
+		hint.text = "%s · %s" % [action, plan.summary()]
+	layer.tooltip_text = hint.text + "\n" + L10n.pair(
+			"Нажмите кость на холсте для жёсткой привязки. Один клик — один шаг отмены. Для сетки выберите «Веса».",
+			"Click a bone on the canvas for a rigid binding. Each click is one Undo step. For a mesh, choose Weights.")
+
 
 func bind_layer(b):
-	if host.group_keys.active or (b!=null and not bones().has(b)):return
-	if b:
-		if host.workspace.layers.protected(b):return
-		numeric_bone=b
-	var members=[]
-	if uses_multi_binding():
-		var plan=binding_plan()
-		members=plan.attach if b else plan.detach
+	if mode.selected != BIND or host.group_keys.active or has_preview() or not is_instance_valid(root):
+		return
+	var plan = binding_plan()
+	if b and (not bones().has(b) or host.workspace.layers.protected(b)):
+		_refuse(L10n.pair("Выберите доступную кость.", "Choose an editable bone."))
+		return
+	var members = plan.attach if b else plan.by_bone.get(detach_driver, [])
+	var changed = members.filter(func(n): return not b or n.driver != b)
+	if changed.is_empty():
 		refresh()
-	else:members=binding_nodes()
-	if members.is_empty():return
-	for node in members:
-		if not is_instance_valid(node) or not root.is_ancestor_of(node) or host.workspace.layers.protected(node,true):return
-		if b and (node.skin_owner()!=null or node.find_children("*","Node2D",true,false).any(func(c):return c.has_method("update_skin") and c.field!=null)):
-			hint.text=L10n.t("Сначала снимите сетку в панели «Веса»")
-			return
-	var changed=members.filter(func(n):return n.driver!=b)
-	if changed.is_empty():return
+		return
+	var driver = b if b else detach_driver
+	detach_driver = driver
+	numeric_bone = driver
 	solve()
-	var history=host.get_undo_redo()
-	history.create_action(L10n.t("Привязать рисунок") if b else L10n.t("Отвязать рисунок"),UndoRedo.MERGE_DISABLE,root)
+	var history = host.get_undo_redo()
+	var label = L10n.t("Привязать рисунок") if b else L10n.t("Отвязать рисунок")
+	history.create_action(label, UndoRedo.MERGE_DISABLE, root)
 	for node in changed:
-		history.add_do_property(node,"driver",b)
-		history.add_undo_property(node,"driver",node.driver)
+		if node.field != null:
+			history.add_do_property(node, "skin_data", Bindings.without_channel(node, driver))
+			history.add_undo_property(node, "skin_data", node.skin_data)
+		else:
+			history.add_do_property(node, "driver", b)
+			history.add_undo_property(node, "driver", node.driver)
 	history.commit_action()
 	refresh()
+	var action = L10n.pair("Привязано", "Bound") if b else L10n.pair("Отвязано", "Detached")
+	var affected = plan.affected(changed)
+	hint.text = action + L10n.pair(" · %s · назначений %d · рисунков %d",
+			" · %s · assignments %d · drawings %d") % [driver.name, changed.size(), affected]
+	if affected < plan.total:
+		hint.text += L10n.pair(" · пропуск %d", " · skipped %d") % (plan.total - affected)
+		if plan.total - affected > plan.skipped:
+			hint.text += L10n.pair(" · уже связано", " · already linked") if b else L10n.pair(" · другая связь или нет кости", " · other or no bone")
+		hint.text += plan.skip_reasons()
+	hint.tooltip_text = hint.text
+	layer.tooltip_text = hint.text + "\n" + layer.tooltip_text
 
 func snapshot():
 	var state={"scene":root,"bones":{},"layers":{}}
@@ -555,7 +695,8 @@ func restore(state):
 		var r:Array=state.bones[b]
 		b.transform=r[0]
 		b.rest=r[1]
-		b.set_length(r[2])
+		if not b.get_autocalculate_length_and_angle() and b.get_length() != r[2]:
+			b.set_length(r[2])
 	for node in state.layers:
 		if not is_instance_valid(node):continue
 		node.transform=state.layers[node]
@@ -709,10 +850,14 @@ func input(e):
 		if not b:return true
 		if mode.selected==BIND:bind_layer(b)
 		elif mode.selected==JOINT:
+			numeric_bone = b
+			refresh()
+			var why = _joint_blocker(b, tip)
+			if why != "":
+				_refuse(why)
+				return true
 			solve()
 			moving=b
-			numeric_bone=b
-			refresh_numeric()
 			prior=snapshot()
 		elif mode.selected==POSE:
 			solve()
