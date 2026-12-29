@@ -44,7 +44,7 @@ For ZIP-based FLA files with an overstated directory byte count, Atelier checks 
 
 In an editable SVG, the option **Guide marks as Marker2D** recognizes outlined circles in guide groups and unfilled outlines in named registration groups. It keeps those outlines hidden in the tree. Other artwork in the same group stays intact. Uncheck the option to preserve their original visibility. A full-image import includes all visible marks from the source.
 
-In **Rig**, use **Bone chain** or **Joints** to snap to nearby Marker2D nodes. Hold **Alt** to place a point freely. The marker supplies a position. Create and bind bones separately. In **Transform**, the upper yellow handle rotates a group and the central cross sets its pivot. Neither handle appears in PNGs or the running game.
+In **Rig**, use **Bone chain** or **Joints** to snap to nearby Marker2D nodes. Hold **Alt** to place a point freely. The marker supplies a position. Create and bind bones separately. In **Transform**, drag the handle above the frame to move the group. Drag a corner to scale, just outside it to rotate, or the central cross to set the pivot. These controls appear only in the editor.
 
 ## По-русски
 
@@ -66,4 +66,4 @@ In **Rig**, use **Bone chain** or **Joints** to snap to nearby Marker2D nodes. H
 - Если начальная композиция выбрана из библиотеки, основная сцена наследует её. Положение рисунка на странице и скелет остаются в документе. Для изменения структуры композиции откройте её оригинал в библиотеке.
 - Чтобы получить связи для ранее импортированного файла, откройте исходный FLA или XFL заново в отдельном документе. Локальные правки старого документа останутся в прежней сцене.
 
-При векторном импорте SVG флажок **Метки в Marker2D** сохраняет распознанные служебные контуры скрытыми. Снимите его, если метки должны остаться в рисунке. При создании костей и перемещении суставов в **Риг** курсор привязывается к ближайшему Marker2D. Для свободного перемещения удерживайте **Alt**. Кости и привязки создаются отдельно. В режиме трансформации жёлтые ручки задают поворот и точку опоры группы. Они видны только в редакторе.
+При векторном импорте SVG флажок **Метки в Marker2D** сохраняет распознанные служебные контуры скрытыми. Снимите его, если метки должны остаться в рисунке. При создании костей и перемещении суставов в **Риг** курсор привязывается к ближайшему Marker2D. Для свободного перемещения удерживайте **Alt**. Кости и привязки создаются отдельно. В режиме трансформации ручка над рамкой перемещает группу. Потяните угол для масштаба, область чуть снаружи угла для поворота, крест в центре для переноса опоры. Эти элементы видны только в редакторе.

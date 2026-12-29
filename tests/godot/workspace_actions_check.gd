@@ -99,8 +99,16 @@ static func draw_layer(h, history: UndoRedo):
 	var children: int = figure.get_child_count()
 	for id in ["pen", "outline", "form"]:
 		var version: int = history.get_version()
-		await tool(h, id)
-		assert(w.mode == "pen" and h.pen.creation_kind == ("" if id=="pen" else id) and h.pen.target == art)
+		await tool(h, "pen" if id == "pen" else "form")
+		assert(w.mode == "pen" and h.pen.target == art)
+		if id == "pen":
+			assert(h.pen.creation_kind == "")
+		else:
+			assert(h.pen.creation_kind in ["outline","form"] and w.commands.form.button_pressed)
+			assert(h.pen.fill_switch.is_visible_in_tree() and not h.pen.fill_switch.disabled)
+			if h.pen.fill_switch.button_pressed != (id == "form"):
+				await UI.click_button(tree, h.pen.fill_switch, w.toolbar_view.scroll)
+			assert(h.pen.fill_switch.button_pressed == (id == "form"))
 		assert(figure.get_child_count() == children and history.get_version() == version)
 		var start := origin + Vector2(0, 154 * art.document.shapes.size())
 		for delta in [Vector2.ZERO, Vector2(164, 0), Vector2(284, 65), Vector2(62, 92)]:
@@ -115,7 +123,7 @@ static func draw_layer(h, history: UndoRedo):
 	assert(art.document.shapes.size() == 3 and figure.get_child_count() == children)
 	var original := paths(art)
 	assert(original[0][0] != original[1][0] and original[1][0] != original[2][0])
-	print("PASS one visible layer accepts Pen, Outline and Shape without creating extra layers or adding Undo on entry")
+	print("PASS one closed-path command draws Outline and Shape with the fill switch, one layer and no Undo on entry")
 	return art
 
 
@@ -246,6 +254,81 @@ static func inspect_influences(h, art, history: UndoRedo):
 	print("PASS Soft, Heat and sliding seam share one path selection and context row, no implicit effect or Undo")
 
 
+static func shot(tree, name: String):
+	if DisplayServer.get_name() != "headless":
+		var path := "user://draw_" + TranslationServer.get_tool_locale() + "_" + name + ".png"
+		assert(tree.root.get_texture().get_image().save_png(path) == OK)
+		print("SHOT ", ProjectSettings.globalize_path(path))
+
+
+static func verify_first_split(before, after, u: float, xf: Transform2D):
+	assert(before.svg_id == after.svg_id and before.point_ids.size()+1 == after.point_ids.size())
+	assert(before.point_ids[0] == after.point_ids[0] and before.point_ids.slice(1) == after.point_ids.slice(2))
+	var error := 0.0
+	for i in 129:
+		var t := i/128.0
+		var left: Vector2 = before.curve.sample(0,t*u) - after.curve.sample(0,t)
+		var right: Vector2 = before.curve.sample(0,u+(1.0-u)*t) - after.curve.sample(1,t)
+		error = maxf(error, maxf(xf.basis_xform(left).length(),xf.basis_xform(right).length()))
+	assert(error < 0.005, str([u, xf, error]))
+	print("SPLIT ", u, " max screen error ", error)
+
+
+static func node_modifier(h, id: int):
+	var tree = h.get_tree()
+	var w = h.edit_screen
+	var button = w.toolbar_view.modifiers
+	var actions = w.tool_palette.actions
+	# The Pen last authored path 3. A history or geometry refresh in Nodes
+	# must keep path 1's own paint, including while the tip editor is open.
+	var path = h.nodes.art.document.shapes[h.nodes.active]
+	var pen = h.pen
+	assert(pen.style_target() == path)
+	assert(pen.fill.color == path.fill and pen.stroke.color == path.stroke and is_equal_approx(pen.width.value, path.width),
+		str([id, pen.active, path.svg_id, pen.fill.color, path.fill, pen.stroke.color, path.stroke, pen.width.value, path.width]))
+	await UI.click_button(tree, button, w.toolbar_view.scroll)
+	var menu = button.get_popup()
+	assert(menu.visible and menu.get_item_index(id) >= 0)
+	if id == actions.SHARP:
+		assert(menu.is_item_disabled(menu.get_item_index(actions.FADE)))
+		shot(tree, "node")
+	if id == actions.FADE:
+		assert(not menu.is_item_disabled(menu.get_item_index(id)))
+		shot(tree, "tip-alpha")
+	if id == actions.TAPER:
+		assert(menu.is_item_disabled(menu.get_item_index(actions.SMOOTH)))
+	await UI.select_item(tree, menu, menu.get_item_index(id))
+
+
+static func node_handles(h, art, history: UndoRedo):
+	var tree = h.get_tree()
+	var w = h.edit_screen
+	var actions = w.tool_palette.actions
+	var before = Events.snapshot(art)
+	var tokens = art.document.shapes[0].point_ids.duplicate()
+	var action = history.get_current_action()
+	for control in [w.toolbar_view.modifiers, w.tangent, h.line_style.width_button, h.line_style.button]:
+		assert(control.is_visible_in_tree() and w.toolbar_view.scroll.get_global_rect().encloses(control.get_global_rect()),str(control))
+	await node_modifier(h, actions.SHARP)
+	var s = art.document.shapes[0]
+	assert(s.point_ids == tokens and s.curve.get_point_in(1) == Vector2.ZERO and s.curve.get_point_out(1) == Vector2.ZERO)
+	assert(Contour.node_mode(s, 1) == 0 and history.get_current_action() == action+1)
+	await node_modifier(h, actions.SMOOTH)
+	s = art.document.shapes[0]
+	assert(s.point_ids == tokens and s.curve.get_point_in(1) != Vector2.ZERO and s.curve.get_point_out(1) != Vector2.ZERO)
+	assert(Contour.node_mode(s, 1) == 1 and history.get_current_action() == action+2)
+	for i in 2:
+		Events.key(KEY_Z, true)
+		await UI.frames(tree, 6)
+	assert(history.get_current_action() == action and Events.snapshot(art) == before)
+	assert(art.document.shapes[0].point_ids == tokens and Contour.node_mode(art.document.shapes[0], 1) == 2)
+	await node_modifier(h, actions.EDGES)
+	assert(h.line_style.panel.is_visible_in_tree() and h.line_style.section.selected == 1)
+	await UI.click_button(tree, h.line_style.button, w.toolbar_view.scroll)
+	assert(not h.line_style.panel.visible and history.get_current_action() == action)
+	print("PASS node menu creates or clears Bézier handles, keeps IDs, native Undo and selected stroke edges panel")
+
+
 static func edit_nodes(h, art, history: UndoRedo):
 	var tree = h.get_tree()
 	var w = h.edit_screen
@@ -268,6 +351,7 @@ static func edit_nodes(h, art, history: UndoRedo):
 	await UI.frames(tree, 6)
 	var split = art.document.shapes[0]
 	assert(split.curve.point_count == 5 and history.get_current_action() == action + 2)
+	verify_first_split(first, split, 0.5, h.nodes.matrix())
 	for token in original[0][1]:
 		assert(split.point_ids.has(token))
 	var new_token: String = split.point_ids[1]
@@ -278,11 +362,43 @@ static func edit_nodes(h, art, history: UndoRedo):
 	assert(Contour.node_mode(art.document.shapes[0], 1) == 2 and history.get_current_action() == action + 3)
 	assert(art.document.shapes[0].point_ids == split.point_ids)
 	print("PASS real segment bend, double-click insert and symmetric tangent retain all original anchor identities")
+	await node_handles(h, art, history)
 
-	click(point(h, art, 0, 0))
-	await UI.frames(tree, 5)
+	var paint := paths(art)
+	var brush_before = h.pen.brush.duplicate(true)
+	var field: Rect2 = h.pen.width.get_global_rect()
+	assert(h.pen.width.editable and w.toolbar_view.scroll.get_global_rect().encloses(field), str(field))
+	click(Vector2(field.end.x - 7, field.position.y + field.size.y * 0.25))
+	await UI.frames(tree, 6)
+	var changed := paths(art)
+	assert(changed[0][4] > paint[0][4] and history.get_current_action() == action + 4, str(changed))
+	assert(changed[0].slice(0, 4) == paint[0].slice(0, 4) and changed.slice(1) == paint.slice(1))
+	assert(h.pen.brush == brush_before)
+	await UI.click_button(tree, w.undo_button, w.category_scroll)
+	assert(paths(art) == paint and history.get_current_action() == action + 3)
+	print("PASS width spinner after a split keeps the active path paint, sibling paths and next stroke defaults")
+
 	var before_tip = Events.snapshot(art)
-	await tool(h, "taper")
+	var style_before = art.document.shapes[0].line_style.duplicate(true)
+	var line = h.line_style
+	for side in ["end", "start"]:
+		var index: int = art.document.shapes[0].curve.point_count - 1 if side == "end" else 0
+		click(point(h, art, 0, index))
+		await UI.frames(tree, 5)
+		await node_modifier(h, w.tool_palette.actions.FADE)
+		var wanted = style_before.duplicate(true)
+		wanted[side].alpha = true
+		wanted.version = art.document.shapes[0].INK_VERSION
+		assert(art.document.shapes[0].line_style == wanted and Events.snapshot(art) == before_tip)
+		assert(line.panel.is_visible_in_tree() and line.section.selected == 1)
+		assert(line.fields.side.selected == int(side == "end") and line.fields.fade.button_pressed)
+		assert(history.get_current_action() == action + 4)
+		await UI.click_button(tree, line.button, w.toolbar_view.scroll)
+		Events.key(KEY_Z, true)
+		await UI.frames(tree, 6)
+		assert(art.document.shapes[0].line_style == style_before and history.get_current_action() == action + 3)
+	print("PASS Fade tip at each end affects only that end through Line & shape, no geometry changes, native Undo")
+	await node_modifier(h, w.tool_palette.actions.TAPER)
 	assert(w.commands.nodes.is_visible_in_tree() and w.commands.nodes.button_pressed)
 	var tip = art.document.shapes[0]
 	assert(tip.width_profile[tip.point_ids[0]] == 0 and history.get_current_action() == action + 4)
@@ -347,6 +463,43 @@ static func edit_nodes(h, art, history: UndoRedo):
 	print("PASS magnet snaps across contours without a seam, one Undo restores all points and handles, Redo exact")
 
 
+static func shape_controls(h, art, history: UndoRedo):
+	var tree = h.get_tree()
+	var w = h.edit_screen
+	var scroll = w.toolbar_view.scroll
+	var pen = h.pen
+	var chooser = w.toolbar_view.shape_kind
+	var stamp = history.get_version()
+	var original = paths(art)
+	assert(w.mode == "rectangle" and chooser.is_visible_in_tree())
+	assert(w.tool_palette.groups.shapes.get_children().filter(func(item): return item.visible) == [w.commands.rectangle])
+	await option(h, pen.primitive_destination, 1, scroll)
+	pen.width.value = 1.25
+	var color: Color = pen.stroke.color
+	color.a = 0.83
+	pen.stroke.color = color
+	pen.stroke.color_changed.emit(color)
+	for toggle in [pen.fill_switch, pen.stroke_switch]:
+		if toggle.button_pressed: await UI.click_button(tree, toggle, scroll)
+	await tool(h, "ellipse")
+	assert(chooser.is_visible_in_tree() and chooser.text == L.t("Эллипс") and w.mode == "ellipse")
+	assert(not pen.stroke_switch.button_pressed and not pen.fill_switch.button_pressed)
+	assert(pen.primitive_destination.selected == 1 and h.workspace.layers.primitive_target == art)
+	for toggle in [pen.fill_switch, pen.stroke_switch]:
+		await UI.click_button(tree, toggle, scroll)
+	assert(pen.stroke.color.is_equal_approx(color) and pen.width.value == 1.25)
+	await tool(h, "rectangle")
+	assert(pen.primitive_destination.selected == 1 and h.workspace.layers.primitive_target == art)
+	assert(pen.stroke.color.is_equal_approx(color) and pen.width.value == 1.25 and pen.fill_switch.button_pressed)
+	await option(h, pen.primitive_destination, 0, scroll)
+	assert(h.chosen == art and paths(art) == original and history.get_version() == stamp)
+	await UI.frames(tree, 5)
+	for control in [chooser, pen.primitive_destination, pen.fill_switch, pen.fill, pen.stroke_switch, pen.stroke, pen.width]:
+		assert(control.is_visible_in_tree() and scroll.get_global_rect().encloses(control.get_global_rect()),str([control,control.get_global_rect(),scroll.get_global_rect()]))
+	shot(tree, "shape")
+	print("PASS Shape toolbar preserves explicit layer, alpha 83%, stroke 1.25 px and both switches without touching existing artwork")
+
+
 static func use_presets(h, art, history: UndoRedo):
 	var tree = h.get_tree()
 	var w = h.edit_screen
@@ -355,11 +508,18 @@ static func use_presets(h, art, history: UndoRedo):
 	await option(h, w.targets, 0, w.toolbar_view.scroll)
 	assert(not h.picking.path_intent() and h.picking.roots == [art])
 	await tool(h, "rectangle")
+	await shape_controls(h, art, history)
 	var base: Vector2 = c.global_position + Vector2(600, 222)
 	drag(base, base + Vector2(148, 105))
 	await UI.frames(tree, 8)
 	var second = h.chosen
 	assert(second != art and second.figure == art.figure and not h.picking.path_intent())
+	assert(is_equal_approx(second.document.shapes[0].stroke.a,0.83) and second.document.shapes[0].width == 1.25)
+	# Match the first layer for the Inspector's common-width oracle.
+	var tokens = second.document.shapes[0].point_ids.duplicate()
+	h.pen.width.value = 4.0
+	await UI.frames(tree, 5)
+	assert(second.document.shapes[0].point_ids == tokens and second.document.shapes[0].width == 4.0)
 	await tool(h, "pick")
 	click(point(h, art, 2, 1))
 	await UI.frames(tree, 5)

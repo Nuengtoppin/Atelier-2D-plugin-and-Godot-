@@ -34,6 +34,11 @@ static func select_item(tree, popup: PopupMenu, index: int):
 
 static func open_command(tree, b: Button, clip: Control):
 	var group = b.get_parent()
+	if group.id == "shapes":
+		if not group.arrow.is_visible_in_tree():
+			await click_button(tree, group.face, clip)
+		clip = group.arrow.get_parent().get_parent()
+		assert(clip is ScrollContainer and not group.is_ancestor_of(group.arrow))
 	assert(group.arrow and group.arrow.is_visible_in_tree() and not group.arrow.disabled)
 	# Move onto the menu button before pressing it. A tool change can
 	# reflow the palette while the pointer is still over the canvas.
@@ -77,7 +82,12 @@ static func check_groups(w):
 		assert(group.face.is_visible_in_tree() and group.items.has(group.face), id)
 		assert(group.items.filter(func(b): return b.is_visible_in_tree()) == [group.face])
 		if group.items.size() > 1:
-			assert(group.arrow.is_visible_in_tree() and group.arrow.icon and not group.arrow.disabled)
+			if id == "shapes":
+				assert(group.arrow == w.toolbar_view.shape_kind and w.toolbar_view.scroll.is_ancestor_of(group.arrow))
+				assert(group.arrow.is_visible_in_tree() == (w.mode in ["rectangle", "ellipse"] and w.color_tools.active == ""))
+			else:
+				assert(group.arrow.is_visible_in_tree())
+			assert(group.arrow.icon and not group.arrow.disabled)
 			w.tool_palette.populate(group)
 			assert(group.arrow.get_popup().item_count == group.items.size())
 		for i in group.items.size():
@@ -94,7 +104,12 @@ static func check_groups(w):
 				if b.disabled:
 					assert(not w.unavailable(b.id).is_empty() and popup.get_item_text(i).contains(w.unavailable(b.id)))
 			commands[b.id] = true
-	assert(commands.size() == w.commands.size())
+	var legacy = w.commands.outline
+	assert(legacy == w.draw_buttons.outline and not legacy.visible and legacy.handler.is_valid())
+	assert(legacy.get_parent() == w.tool_palette.groups.pen and not commands.has("outline") and commands.has("form"))
+	var taper = w.commands.taper
+	assert(not taper.visible and taper.handler.is_valid() and taper.get_parent() == w.tool_palette.groups.nodes)
+	assert(not commands.has("taper") and commands.has("nodes") and commands.size() + 2 == w.commands.size())
 
 
 # Reach a grouped command through its real menu when another tool is on

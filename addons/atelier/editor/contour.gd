@@ -60,8 +60,8 @@ static func count(s: Shape) -> int:
 
 # Rectangles and four-cubic ellipses are authored in the press view.
 # Tangents are vectors and therefore exclude the parent's translation.
-static func primitive(rect: Rect2, inverse: Transform2D, ellipse: bool) -> Shape:
-	var shape := fresh({})
+static func primitive(rect: Rect2, inverse: Transform2D, ellipse: bool, doc: Dictionary = {}) -> Shape:
+	var shape := fresh(doc)
 	if ellipse:
 		const KAPPA = 0.5522847498307936
 		var center := rect.get_center()

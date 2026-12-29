@@ -63,30 +63,14 @@ func parent_canvas(_node:Node2D)->Transform2D:
 func frame_axes():
 	if members.is_empty() or not is_instance_valid(members[0]):return Transform2D.IDENTITY
 	var delta:Transform2D=members[0].global_transform*reference_inverse
-	return Transform2D(delta.get_rotation(),Vector2.ZERO)
+	var axes:=Transform2D(delta.get_rotation(),Vector2.ZERO)
+	if delta.determinant()<0:axes.y=-axes.y
+	return axes
 
 func layout(n:Node2D):
 	if drag.is_empty() and local_anchor.is_finite() and not members.is_empty() and is_instance_valid(members[0]):
 		proxy.set_meta(KEY,members[0].global_transform*local_anchor)
-	var data=super.layout(n)
-	if data.is_empty():return data
-	var pts:PackedVector2Array=data.pts
-	pts.append(pts[ROTATE])
-	pts[ROTATE]=pts[2]+((pts[2]-pts[1]).normalized()+(pts[2]-pts[3]).normalized()).normalized()*18*Giz.scale_ui()
-	data.pts=pts
-	return data
-
-func contains(data,p):
-	if data.is_empty():return false
-	var pts=data.pts
-	return p.distance_to(pts[10])<=10*Giz.scale_ui() or Geometry2D.is_point_in_polygon(p,PackedVector2Array([pts[0],pts[2],pts[4],pts[6]]))
-
-func hit(data,p):
-	var handle=super.hit(data,p)
-	if handle!=MOVE or data.is_empty() or contains(data,p):return handle
-	for i in [0,2,4,6]:
-		if p.distance_to(data.pts[i])<=23*Giz.scale_ui():return ROTATE
-	return MOVE
+	return super.layout(n)
 
 func bounds(n:Node2D,_world=false):
 	return frame_bounds(n,Transform2D.IDENTITY)

@@ -53,6 +53,7 @@ static func check(h):
 	assert(art.document.shapes.size()==1)
 	assert(art.document.shapes[0].point_ids.slice(1)==ids)
 	w.pen_finish.pressed.emit()
+	w.pen_new.pressed.emit() # A blank tap after Finish now deselects.
 	I.click(canvas,c)
 	I.click(canvas,d)
 	w.pen_finish.pressed.emit()

@@ -49,6 +49,7 @@ static func check(h):
 	I.mouse(canvas,b+Vector2(30,0),1,false)
 	I.click(canvas,c)
 	w.pen_finish.pressed.emit()
+	w.pen_new.pressed.emit() # Explicitly start the separate fill on this layer.
 	for q in [a+Vector2(0,100),b+Vector2(0,100),c+Vector2(0,100),a+Vector2(0,100)]:I.click(canvas,q)
 	w.modes.pick.pressed.emit()
 	var styled=C.copy_shape(art.document.shapes[0])

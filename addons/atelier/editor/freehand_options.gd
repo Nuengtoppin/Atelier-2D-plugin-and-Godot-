@@ -14,6 +14,9 @@ var amount:SpinBox
 var corners:CheckBox
 var pressure:CheckBox
 var pressure_enabled:=false
+# The two fixed presets never own the user's Smooth settings.
+var smooth_values := Vector2(PRESETS[1][0], PRESETS[1][1])
+var pending_smooth := Vector2.ZERO
 
 func _init():
 	var config=EditorInterface.get_editor_settings().get_project_metadata("atelier_pen","pencil_options",{})
@@ -22,6 +25,10 @@ func _init():
 	smoothing=clampf(config.get("amount",smoothing),0,100)
 	preserve=config.get("corners",preserve)
 	pressure_enabled=config.get("pressure",false)
+	if preset == 1:
+		smooth_values = Vector2(simplicity, smoothing)
+	elif config.get("smooth") is Vector2:
+		smooth_values = config.smooth.clamp(Vector2.ZERO, Vector2(12, 100))
 
 func open(parent):
 	if not is_instance_valid(dialog):
@@ -47,9 +54,9 @@ func open(parent):
 		dialog.confirmed.connect(accept)
 		parent.add_child(dialog)
 	modes.select(preset)
+	pending_smooth = Vector2(simplicity, smoothing) if preset == 1 else smooth_values
+	amount.editable = false
 	choose(preset)
-	tolerance.value=simplicity
-	amount.value=smoothing
 	corners.button_pressed=preserve
 	pressure.button_pressed=pressure_enabled
 	pressure.disabled=draw_fill
@@ -71,8 +78,10 @@ func field(parent,title,limit,step,suffix):
 	return spin
 
 func choose(i):
-	tolerance.value=PRESETS[i][0]
-	amount.value=PRESETS[i][1]
+	if amount.editable:
+		pending_smooth = Vector2(tolerance.value, amount.value)
+	tolerance.value = pending_smooth.x if i == 1 else PRESETS[i][0]
+	amount.value = pending_smooth.y if i == 1 else PRESETS[i][1]
 	amount.editable=i==1
 	tolerance.editable=i==1
 	corners.disabled=i!=1
@@ -81,10 +90,11 @@ func accept():
 	preset=modes.selected
 	simplicity=tolerance.value
 	smoothing=amount.value
+	smooth_values = Vector2(simplicity, smoothing) if preset == 1 else pending_smooth
 	preserve=corners.button_pressed
 	pressure_enabled=pressure.button_pressed
 	EditorInterface.get_editor_settings().set_project_metadata("atelier_pen","pencil_options",{
-		"preset":preset,"tolerance":simplicity,"amount":smoothing,"corners":preserve,"pressure":pressure_enabled})
+		"preset":preset,"tolerance":simplicity,"amount":smoothing,"smooth":smooth_values,"corners":preserve,"pressure":pressure_enabled})
 
 # Iterative Douglas-Peucker in the original press view. A later zoom does
 # not change the distance threshold or either endpoint.
@@ -291,10 +301,12 @@ const DisplayCurve=preload("../runtime/render_curve.gd")
 var draw_fill:=false
 
 func quick_preset(index):
-	if index==preset:return
-	preset=index
-	simplicity=PRESETS[index][0]
-	smoothing=PRESETS[index][1]
+	if index == preset or index < 0 or index >= PRESETS.size():return
+	if preset == 1:
+		smooth_values = Vector2(simplicity, smoothing)
+	preset = index
+	simplicity = smooth_values.x if index == 1 else PRESETS[index][0]
+	smoothing = smooth_values.y if index == 1 else PRESETS[index][1]
 
 func footprint(shape,frame):
 	var radius=shape.width*0.5
@@ -315,7 +327,12 @@ func footprint(shape,frame):
 			if segment[j].distance_squared_to(path[-1])>0.00000001:path.append(segment[j])
 		if path.size()>512:return null
 	if path.size()<2:return null
-	var rings=Geometry2D.offset_polyline(path,radius,Geometry2D.JOIN_ROUND,Geometry2D.END_ROUND)
+	# Godot offsets use a fixed 0.25-unit arc tolerance. Work relative to the
+	# first point in display units to bound cap error at the same scale as the fit.
+	var origin: Vector2 = path[0]
+	for i in path.size():
+		path[i] = (path[i] - origin) * detail
+	var rings = Geometry2D.offset_polyline(path, radius * detail, Geometry2D.JOIN_ROUND, Geometry2D.END_ROUND)
 	if rings.is_empty() or rings.size()>9:return null
 	var outer=-1
 	var count=0
@@ -324,9 +341,12 @@ func footprint(shape,frame):
 		var ring=rings[i]
 		count+=ring.size()
 		if ring.size()<3 or count>1024:return null
-		for p in ring:
+		for j in ring.size():
+			var p: Vector2 = origin + ring[j] / detail
 			if not p.is_finite() or seen.has(p):return null
 			seen[p]=true
+			ring[j] = p
+		rings[i] = ring
 		if not Geometry2D.is_polygon_clockwise(ring):
 			if outer!=-1:return null
 			outer=i

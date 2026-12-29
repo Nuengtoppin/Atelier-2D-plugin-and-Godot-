@@ -54,6 +54,8 @@ var index := -1
 var kind := ""
 var start := Vector2.ZERO
 var extending := true
+var finished_path := false
+var dismiss_on_click := false
 var at_start := false
 var hover_position := Vector2.INF
 var creation_kind=""
@@ -173,7 +175,7 @@ func setup(plugin):
 	stroke_switch.toggled.connect(func(on):style_toggle(false,on))
 	width.min_value = 0
 	width.max_value = 256
-	width.step = 0.1
+	width.step = 0.01
 	width.value = brush[2]
 	width.value_changed.connect(func(value):
 		if style_busy or not width.editable:return
@@ -250,6 +252,7 @@ func _selection() -> void:
 		if not is_same(target.document,last_doc):_refresh()
 		return
 	creation_kind=""
+	finished_path=false
 	at_start=false
 	appended_ids.clear()
 	if draft:_cancel()
@@ -267,6 +270,7 @@ func _history() -> void:
 		_refresh()
 
 func _toggle(on: bool) -> void:
+	finished_path=false
 	_cancel()
 	if on:
 		if active=="":use_brush(true)
@@ -278,6 +282,7 @@ func _toggle(on: bool) -> void:
 	style_sync()
 
 func _cancel() -> void:
+	dismiss_on_click=false
 	host.snap.clear()
 	if draft and is_instance_valid(target):
 		target.pen_preview=null
@@ -309,7 +314,9 @@ func _refresh() -> void:
 				if s.svg_id == active:
 					list.select(list.item_count-1)
 	var s := _shape()
-	if s and creation_kind=="":
+	# History also refreshes this list while Nodes owns the shared paint
+	# fields. The last Pen path can belong to another contour of this Art.
+	if s and enabled.button_pressed and creation_kind=="":
 		load_style(s)
 	close_btn.disabled = not s or s.closed or s.curve.point_count < 2
 	_message()
@@ -319,15 +326,16 @@ func _message() -> void:
 		hint.text = L10n.t("Выберите векторный рисунок или нажмите «Создать → Рисунок».")
 	elif not enabled.button_pressed:
 		hint.text = L10n.t("Включите «Рисовать». Для прозрачной заливки поставьте A = 0, для отключения штриха — ширину 0.")
+	elif finished_path:
+		hint.text=L10n.pair("Конец — продолжить · + Путь или Alt+щелчок — новый путь · Esc или щелчок снаружи — снять выделение","Click an end to resume · + Path or Alt-click to start another · Esc or click outside to deselect")
 	else:
 		var s := _shape()
 		var mode := L10n.pair("Enter или Ctrl+щелчок вне узлов — завершить · Shift — шаг 45° · Alt — отдельный путь","Enter or Ctrl-click away to finish · Shift snaps to 45° · Alt starts separately")
 		if s and extending and not s.closed:mode=L10n.pair("Конец — угол, повтор — завершить · Ctrl+щелчок вне узлов — завершить · Shift — шаг 45°","Click end to corner, again to finish · Ctrl-click away to finish · Shift snaps to 45°")
 		if s and (s.closed or not extending):mode=L10n.pair("Клик вне узла — новый путь","Click away from a node to start a new path")
 		elif creation_kind=="line":mode=L10n.pair("Протяните прямую · Shift — шаг 45° · изгиб в режиме «Узлы»","Drag a line · Shift snaps to 45° · Use Nodes to bend")
-		elif creation_kind=="outline":mode=L10n.t("Замкнутый контур: первая точка или Enter замкнуть, без заливки")
-		elif creation_kind=="form":mode=L10n.t("Форма: первая точка или Enter замкнуть и залить")
-		if creation_kind in ["outline","form"]:mode+=L10n.pair(" · Shift — шаг 45° · текущий конец — угол"," · Shift snaps to 45° · Click end for a corner")
+		elif creation_kind in ["outline","form"]:
+			mode=L10n.pair("Первая точка или Enter — замкнуть · заливка на панели · Shift — шаг 45° · текущий конец — угол","First point or Enter to close · Set fill above · Shift snaps to 45° · Click end for a corner")
 		if creation_kind!="line":
 			var end_index=0 if at_start else -1
 			var tangent=Vector2.ZERO
@@ -342,6 +350,7 @@ func _message() -> void:
 	if host.workspace.draw_quick.alive:host.workspace.draw_quick.refresh()
 
 func _choose(i: int) -> void:
+	finished_path=false
 	appended_ids.clear()
 	creation_kind=""
 	active = list.get_item_metadata(i) if i > 0 else ""
@@ -382,7 +391,11 @@ func _new() -> void:
 	if is_instance_valid(target):
 		_choose(0)
 
+func closed_preset() -> String:
+	return "form" if brush[0].a>0 else "outline"
+
 func begin_creation(which):
+	finished_path=false
 	at_start=false
 	creation_kind=which
 	use_brush(true)
@@ -408,6 +421,7 @@ func _finish() -> void:
 		creation_kind=""
 		host.workspace.run("pick")
 	else:
+		finished_path=host.edit_screen.active and _shape()!=null
 		active=""
 		use_brush(true)
 		_refresh()
@@ -425,6 +439,9 @@ func _close() -> void:
 	if creation_kind in ["outline","form"]:next.fill=fill.color
 	else:Contour.restore_fill(next)
 	_commit(next,L10n.t("Замкнуть контур"))
+	if creation_kind=="" and host.edit_screen.active and _shape() and _shape().closed:
+		finished_path=true
+		_message()
 	if creation_kind!="" and _shape() and _shape().closed:
 		creation_kind=""
 		host.workspace.run("pick")
@@ -436,7 +453,7 @@ func stroke_caption()->String:
 	return L10n.t("Штрих")
 
 func stroke_only(s)->bool:
-	return host.workspace.layers.primitive_mode=="pencil" or creation_kind in ["line","outline"] or (s!=null and not s.closed)
+	return host.workspace.layers.primitive_mode=="pencil" or creation_kind=="line" or (s!=null and not s.closed)
 
 func _set_style(s: Shape) -> void:
 	apply_creation_style(s,false,creation_kind!="")
@@ -541,6 +558,8 @@ func remember(channel, value):
 	var settings=EditorInterface.get_editor_settings()
 	if channel==2 and value==0 and brush[2]>0:
 		settings.set_project_metadata("atelier_pen","last_width",brush[2])
+	if channel==0 and value.a==0 and brush[0].a>0:
+		settings.set_project_metadata("atelier_pen","last_fill_alpha",brush[0].a)
 	if channel==1 and value.a==0 and brush[1].a>0:
 		settings.set_project_metadata("atelier_pen","last_stroke_alpha",brush[1].a)
 	brush[channel] = value
@@ -564,16 +583,16 @@ func use_brush(new_path=false):
 	# Start open paths with visible ink, without changing the shared fill-only
 	# brush or overriding a later explicit zero on this path.
 	temporary_ink=[]
+	var settings=EditorInterface.get_editor_settings()
 	if new_path and creation_kind in ["","line","outline"]:
-		var settings=EditorInterface.get_editor_settings()
 		if width.value<=0:
 			width.set_value_no_signal(settings.get_project_metadata("atelier_pen","last_width",4.0))
 		if stroke.color.a<=0:
 			stroke.color.a=settings.get_project_metadata("atelier_pen","last_stroke_alpha",1.0)
 		if creation_kind in ["line","outline"]:fill.color.a=0
 		elif brush[1].a==0 or brush[2]==0:temporary_ink=[stroke.color,width.value]
-	prior_fill_alpha = fill.color.a if fill.color.a > 0 else 1.0
-	prior_stroke_alpha = stroke.color.a if stroke.color.a > 0 else 1.0
+	prior_fill_alpha = brush[0].a if brush[0].a > 0 else settings.get_project_metadata("atelier_pen","last_fill_alpha",1.0)
+	prior_stroke_alpha = stroke.color.a if stroke.color.a > 0 else settings.get_project_metadata("atelier_pen","last_stroke_alpha",1.0)
 	fill_switch.set_pressed_no_signal(fill.color.a > 0)
 	stroke_switch.set_pressed_no_signal(stroke.color.a > 0 and width.value > 0)
 	fill_hex.sync_color()
@@ -743,8 +762,8 @@ func style_toggle(is_fill,on):
 	else: stroke_hex.sync_color()
 	if style_target()==null and creating():remember(0 if is_fill else 1,c)
 	if not is_fill and on and width.value<=0:
-		width.set_value_no_signal(4)
-		if creating():remember(2,4)
+		width.set_value_no_signal(EditorInterface.get_editor_settings().get_project_metadata("atelier_pen","last_width",4.0) if creating() else 4.0)
+		if creating():remember(2,width.value)
 	if style_target()!=null:_style()
 	elif creation_kind!="" and _shape():_style()
 
@@ -833,6 +852,7 @@ func _sync_nodes_path():
 		return
 
 func _commit(s: Shape, title: String) -> void:
+	finished_path=false
 	active = s.svg_id
 	if kind in ["append","prepend"]:extending=true
 	var topology=preload("topology.gd").new()
@@ -948,6 +968,13 @@ func _press(event: InputEventMouseButton) -> void:
 			resume(choice[0],choice[1])
 			return
 	var hit := _hit(s,start) if s else []
+	var empty_click:=false
+	if finished_path and host.edit_screen.active and hit.is_empty() and event.get_modifiers_mask()==0:
+		# Endpoints above still resume their original path. A deliberate drag
+		# can start a fresh curve; an empty tap must not record a stray point.
+		var pick=host.picking
+		if pick.created_frame_press(event,target):return
+		empty_click=not host.frame.contains(host.frame.layout(target),start) and pick.detail(start).is_empty()
 	if hit.is_empty() and s and extending and not s.closed and creation_kind=="" and event.is_command_or_control_pressed():
 		_finish()
 		return
@@ -964,6 +991,7 @@ func _press(event: InputEventMouseButton) -> void:
 			_new()
 			s=null
 			m=_matrix(null)
+		dismiss_on_click=empty_click
 		draft = Contour.copy_shape(s) if s else Contour.fresh(target.document)
 		if not s:draft.line_style=new_stroke_style(creation_kind in ["outline","form"])
 		if not s or creation_kind!="":
@@ -1068,10 +1096,14 @@ func _forward_canvas_gui_input(event: InputEvent) -> bool:
 	if host.group_keys.active:return false
 	if not enabled.button_pressed or not is_instance_valid(target) or not target.is_inside_tree() or host.workspace.layers.protected(target):
 		return false
+	if finished_path and host.edit_screen.active and host.picking.dragging_frame:
+		return host.picking.explicit_frame(event)
 	if event is InputEventKey and event.pressed and not event.echo and not event.is_command_or_control_pressed():
 		if event.keycode == KEY_ESCAPE:
 			if draft:
 				_cancel()
+			elif finished_path and host.edit_screen.active:
+				host.picking.deselect()
 			else:
 				enabled.button_pressed = false
 			return true
@@ -1096,6 +1128,8 @@ func _forward_canvas_gui_input(event: InputEvent) -> bool:
 		return false
 	if event is InputEventMouseButton:
 		if event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
+			if finished_path and host.edit_screen.active and not draft and not event.shift_pressed and host.picking.created_frame_press(event,target):
+				return true
 			var s=_shape()
 			if draft or (not event.shift_pressed and _owns_end(s)):
 				step_back()
@@ -1111,7 +1145,10 @@ func _forward_canvas_gui_input(event: InputEvent) -> bool:
 			if event.pressed:
 				_press(event)
 			elif draft:
-				if (event.position == start and kind not in ["append","prepend"]) or (_growing_end() and event.position.distance_to(start)<3.0):
+				if dismiss_on_click and event.position.distance_to(start)<HANDLE_DRAG_PX:
+					_cancel()
+					host.picking.deselect()
+				elif (event.position == start and kind not in ["append","prepend"]) or (_growing_end() and event.position.distance_to(start)<3.0):
 					_corner_on_click()
 				else:
 					_move(event.position,event.shift_pressed)
@@ -1138,6 +1175,8 @@ func _forward_canvas_draw_over_viewport(overlay: Control) -> void:
 	if not enabled.button_pressed or not is_instance_valid(target) or not target.is_visible_in_tree():
 		return
 	var s := draft if draft else _shape()
+	if finished_path and not draft and host.edit_screen.active and host.picking.roots==[target] and host.picking.frame_allowed():
+		host.frame.paint(overlay,target,true,host.picking.selection_color())
 	if not s or not extending or s.closed:
 		if hover_position.is_finite() and creation_kind=="":
 			var choice=continue_near(hover_position)

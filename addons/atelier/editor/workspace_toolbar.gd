@@ -123,12 +123,14 @@ var fields := HBoxContainer.new()
 var target := Label.new()
 var more := Button.new()
 var erase_row:=HBoxContainer.new()
+var erase_section := Label.new()
 var erase_size:=SpinBox.new()
 var erase_label:=Label.new()
 var erase_whole:=Button.new()
 var ink_kind:=OptionButton.new()
 var ink_fit:=OptionButton.new()
 var pencil_options := Button.new()
+var shape_kind := MenuButton.new()
 var modifiers := MenuButton.new()
 var fill_controls: Array[Control] = []
 var stroke_controls: Array[Control] = []
@@ -140,9 +142,12 @@ var advanced := HBoxContainer.new()
 var magnet := HBoxContainer.new()
 var colors := HBoxContainer.new()
 var codes := HBoxContainer.new()
+var stroke_code_label: Label
+var fill_code_label: Label
 var defaults := HBoxContainer.new()
 var paper := HBoxContainer.new()
 var select := HBoxContainer.new()
+var restore_pick := Button.new()
 var snap := HBoxContainer.new()
 var exits := HBoxContainer.new()
 var key_actions := HBoxContainer.new()
@@ -184,15 +189,13 @@ func setup(owner):
 	screen.toolbar_rows.append(scroll)
 	fields.add_child(erase_row)
 	erase_row.hide()
-	var section=Label.new()
-	section.text=L.pair("Участок · радиус","Section · radius")
-	erase_row.add_child(section)
+	erase_section.mouse_filter = Control.MOUSE_FILTER_PASS
+	erase_row.add_child(erase_section)
 	erase_row.add_child(erase_size)
 	erase_size.min_value=2
 	erase_size.max_value=150
 	erase_size.value=16
 	erase_size.suffix="px"
-	erase_size.tooltip_text=L.pair("Экранный радиус по оси выбранного штриха","Screen radius on the selected stroke centerline")
 	erase_size.value_changed.connect(func(v):screen.host.workspace.layers.erase_radius=v)
 	erase_row.add_child(erase_label)
 	erase_label.custom_minimum_size.x=140*scale
@@ -205,6 +208,13 @@ func setup(owner):
 		layers.erase_path()
 		layers.cancel_primitive()
 		screen.refresh())
+	fields.add_child(restore_pick)
+	restore_pick.hide()
+	restore_pick.text = L.pair("Вернуть выделение", "Restore selection")
+	restore_pick.tooltip_text = L.pair("Снова выделить те же объекты или контуры. Ctrl+Z отменяет правку документа.", "Reselect the same objects or paths. Ctrl+Z undoes the document edit.")
+	restore_pick.pressed.connect(func(): screen.host.picking.restore_selection())
+	fields.add_child(shape_kind)
+	shape_kind.hide()
 	fields.add_child(modifiers)
 	modifiers.hide()
 	modifiers.about_to_popup.connect(_modifier_menu)
@@ -265,6 +275,16 @@ func section(id: String) -> HBoxContainer:
 
 func _modifier_label():
 	var pen = screen.host.pen
+	shape_kind.visible = screen.mode in ["rectangle", "ellipse"] and screen.color_tools.active == ""
+	if shape_kind.visible:
+		shape_kind.text = L.t("Прямоугольник") if screen.mode == "rectangle" else L.t("Эллипс")
+		shape_kind.disabled = screen.locked or screen.host.workspace.layers.primitive_drag
+	if screen.mode == "nodes":
+		modifiers.visible = screen.color_tools.active == "" and not screen.host.nodes.in_pose() and not screen.host.line_style.canvas_mode
+		modifiers.disabled = screen.locked or screen.gesture_active() or screen.paths.disabled or screen.host.pen.editing_line_key()
+		modifiers.text = L.pair("Правка ▾", "Actions ▾")
+		modifiers.tooltip_text = L.pair("Потяните сегмент для изгиба. Двойной щелчок добавит узел без изменения формы. Выберите узел для правки ручек или ширины.", "Drag a segment to bend. Double-click to insert a node without changing the curve. Select a node to edit handles or width.")
+		return
 	modifiers.visible = screen.mode in ["pen", "pencil", "rectangle", "ellipse"] and screen.color_tools.active == ""
 	modifiers.disabled = screen.locked or pen.draft != null or screen.host.workspace.layers.primitive_drag
 	var draw_pen: bool = screen.mode == "pen" and pen.creation_kind != "line"
@@ -278,6 +298,9 @@ func _modifier_label():
 func _modifier_menu():
 	var menu := modifiers.get_popup()
 	menu.clear()
+	if screen.mode == "nodes":
+		screen.tool_palette.actions.node_menu(menu)
+		return
 	var pen = screen.host.pen
 	if screen.mode == "pen" and pen.creation_kind != "line":
 		menu.add_separator(L.pair("Продолжение после изгиба", "After a bend"))
@@ -298,6 +321,9 @@ func _modifier_menu():
 
 
 func _modifier_choice(id: int):
+	if screen.mode == "nodes":
+		screen.tool_palette.actions.node_choice(id)
+		return
 	var pen = screen.host.pen
 	if id in [10, 11]:
 		pen.smooth_next = id == 11
@@ -357,8 +383,10 @@ func enter():
 		codes.add_child(label)
 		borrow(pair[1], codes)
 		if pair[0] == pen.fill_switch:
+			fill_code_label = label
 			fill_controls.append(label)
 		else:
+			stroke_code_label = label
 			stroke_controls.append(label)
 	for control in pen.style_row.get_children():
 		if control is VSeparator:
@@ -614,6 +642,7 @@ func sync():
 	sections.clips.visible = host.clips.is_visible_in_tree()
 	sections.keys.visible = mode == "keys" and host.keys.panel.is_visible_in_tree() and not host.workspace.key_held()
 	select.visible = mode in ["pick", "frame", "marquee", "lasso"] and screen.color_tools.active != "bucket"
+	restore_pick.visible = select.visible and host.picking.can_restore()
 	snap.visible = mode == "pen" or (mode == "nodes" and not host.nodes.in_pose())
 	magnet.visible = snap.visible
 	advanced.visible = mode == "nodes" and not host.nodes.in_pose()
@@ -624,8 +653,16 @@ func sync():
 		var s=layers.erase_target()
 		erase_label.text=host.pen.contour_caption(s) if s else L.pair("Выберите контур","Select a path")
 		erase_label.tooltip_text=erase_label.text
-		erase_whole.disabled=screen.locked or layers.primitive_drag or layers.erase_reason()!=""
-		erase_size.editable=not screen.locked and not layers.primitive_drag
+		layers.sync_erase_access()
+		var section_warning: String = layers.erase_section_warning
+		var whole_warning: String = layers.whole_erase_reason()
+		var idle: bool = not screen.locked and not layers.primitive_drag
+		erase_whole.disabled = not idle or not whole_warning.is_empty()
+		erase_whole.tooltip_text = whole_warning if not whole_warning.is_empty() else erase_whole.text
+		erase_size.editable = idle and section_warning.is_empty()
+		erase_section.text = L.pair("Участок · радиус","Section · radius") if section_warning.is_empty() else L.pair("Участок недоступен","Section unavailable")
+		erase_size.tooltip_text = section_warning if not section_warning.is_empty() else L.pair("Экранный радиус по оси выбранного штриха","Screen radius on the selected stroke centerline")
+		erase_section.tooltip_text = erase_size.tooltip_text
 	pencil_options.visible = mode == "pencil"
 	pencil_options.disabled = host.workspace.layers.primitive_drag or screen.locked
 	var ink=host.workspace.layers.pencil_options
@@ -638,7 +675,7 @@ func sync():
 		modifiers.visible=not ink.draw_fill
 		modifiers.text=L.pair("Стыки ▾","Ends ▾")
 	var pen = host.pen
-	var stroke_only: bool = mode == "pencil" or (mode == "pen" and pen.creation_kind in ["line","outline"])
+	var stroke_only: bool = mode == "pencil" or (mode == "pen" and pen.creation_kind == "line")
 	var fill_only: bool = screen.color_tools.active == "bucket"
 	for control in fill_controls:
 		control.visible = not stroke_only
@@ -646,6 +683,9 @@ func sync():
 		control.visible = not fill_only
 	colors.visible = screen.style_slot.visible
 	codes.visible = colors.visible
+	if is_instance_valid(stroke_code_label):
+		stroke_code_label.text = pen.stroke_switch.text
+		fill_code_label.text = pen.fill_switch.text
 	defaults.visible = drawing and not screen.locked
 	screen.pen_close.visible = mode == "pen"
 	screen.pen_finish.visible = mode == "pen"
