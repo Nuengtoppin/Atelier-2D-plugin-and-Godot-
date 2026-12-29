@@ -4,7 +4,7 @@
 
 **Earlier Edit preview** · [Sprout from a blank Workshop to playback](../examples/Sprout/README.md) · [Changes and known issues / Что работает и что осталось](edit-preview.md)
 
-**Public alpha (0.27.0-alpha.2)** · Open the test project directly in Godot 4.7.2 Standard or .NET. The plugin is enabled. No Python installation is needed. [Scene locations and upgrades](structure.md)
+**Public alpha (0.27.0-alpha.3)** · Open the test project directly in Godot 4.7.2 Standard or .NET. The plugin is enabled. No Python installation is needed. [Scene locations and upgrades](structure.md)
 
 [Overview](../README.md) · [Tools and keys](tools.md) · [Beta tests](beta-tests.md) · [Troubleshooting](limitations.md)
 
@@ -48,7 +48,7 @@ In **Edit → File** choose **[Open File…](open-artwork.md)** to start a new t
 
 ## Draw and restyle
 
-Choose **Shapes → Rectangle** or **Ellipse** and set the destination to **New layer**. Drag twice, then select the second shape to change its fill and width. The first keeps its colors. To start another path in the same layer, open the Drawing group and choose Line, Outline or Shape. Drag and release with Line for a separate straight segment. Click successive points with Line to draw a polyline and press Enter to finish. Use Pen for a multi-anchor Bézier path. Select Nodes to bend a finished segment. Esc removes the primitive selection frame without undoing the drawing. Use **More → Use for new paths** to copy the selected solid colors and width into the brush defaults.
+Choose **Shapes → Rectangle** or **Ellipse** and set the destination to **New layer**. Drag twice, then select the second shape to change its fill and width. The first keeps its colors. To start another path in the same layer, open the Drawing group and choose Line, Outline or Shape. Drag and release with Line for a separate straight segment. Click successive points with Line to draw a polyline and press Enter to finish. Use Pen for a multi-anchor Bézier path. Press **V** and drag the middle of a finished segment to bend it. In Select, press **I** to sample color and alpha, then click the destination. Shift-click applies directly. Esc removes the primitive selection frame without undoing the drawing. Use **More → Use for new paths** to copy the selected solid colors and width into the brush defaults.
 
 Select a layer in **Layers**. With multiple layers selected the Inspector shows shared and differing properties. Choose one editable layer to change a shape. If it has several paths, click the path with the **Curve** target. For a separate fill between open strokes, see [area fill](artwork-layers.md).
 

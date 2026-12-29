@@ -1,4 +1,14 @@
-# Alpha.2 — manual QA and follow-up
+# Alpha.3 — focused regression and manual QA
+
+Godot 4.7.2 on Windows, integrated code at 8d79c5b. The final EN headless sample recorded 123 PASS across CurveUX (21), EditInput (13), CommonTools (13), drawing targets and Bucket (5), LayerStack (22), selection (14), Bezier Warp editor/runtime (15/4) and Q05 seam editor/reopen/runtime (11/2/3). No failures or skips in the final sample. The first CurveUX run with retained project settings failed the Pen preview stroke assertion at line 144. The full suite passed after the standard editor layout and project metadata reset. The exact setting was not isolated. Four older suites with obsolete selection calls (Edit12Deform, LiveInk, Q07 and Q09) were outside this sample.
+
+A single-window GPU editor smoke used synthetic pointer and keyboard events with a neutral drawing. The editor displayed bent Line segments, the eyedropper and the Warp cage with its Layers entry.
+
+**Still open.** Physical pen input, separate native popups and full artist acceptance were outside this run. Inspect imported holes, pivots, tween fidelity and missing bitmap references. SWF is unsupported.
+
+**Library / META.** Automated checks for import and linked symbols cover shared instances. External file and folder storage with repeated placement of independent copies remains a future patch item under review, without manual verification.
+
+## Alpha.2 — manual QA and follow-up
 
 29 December 2026 · Godot 4.7.2, Windows 11. Tested code candidate: 0dc1f568. This is a manual exploratory pass, not a full acceptance suite. Categories follow [CONTRIBUTING](../CONTRIBUTING.md): Bug, Incomplete, Usability, Observation; impact is separate.
 
@@ -12,7 +22,7 @@
 | Bézier Warp | Basic deformation and retained result on Done/reentry confirmed. Some input delay; check transactional Done/Cancel/Exit/reset and editable old versus new cages, move/rotate handles. | PASS / Observation |
 | Performance | A short system sampling session did not show machine-wide CPU, GPU or memory saturation; the actual hitch was not captured. Profile input, geometry, overlay and redraw separately, before/after Warp. | Observation, cause unconfirmed |
 | Rig and workspace | Bone visuals generally looked reasonable; white rotation/bone highlights are hard to see on a light canvas. Review Joint Rest indicator, don't remove blindly. F5 runs main Mole example, F6 open scene. | Usability / Observation |
-| Library | Copy/placement broadly works. Future: folder/reference import, drag assets onto layers, opening supported project structures (SVG or supported FLA/XFL subset); distinguish linked references, imports and copies. | Observation / META |
+| Library | External file and folder storage with repeated placement of independent copies is planned for a future patch. | Under review, manually unverified |
 | Not manually tested | Seams, Surface, XY/1D controls and key editing; no manual PASS claimed. | NOT TESTED |
 
 ## По-русски
@@ -22,7 +32,7 @@
 - **Неудобства:** узнаваемость примитивов, порядок инструментов Open Path → Pen → Pencil, контраст подсветки костей и поворота.
 - **Наблюдения:** временное ограничение самопересечений (восьмёрка), угловатость соединений обводки, локальные точки ширины/альфы, разрывы подсветки толстых линий, заливка без потери контура и с отдельным цветом следующего применения; сеанс Warp с подтверждением/отменой, движение и поворот решётки.
 - **Производительность:** небольшие просадки после длительной ручной работы; перегрузку ПК при замере не зафиксировали, причина пока неизвестна.
-- **META:** импорт папок референсов в библиотеку, перенос ресурсов на слои и раскрытие поддерживаемого содержимого импортированных проектов. Не обещание полной поддержки FLA или других форматов.
+- **META — Library.** Хранение внешних файлов и папок и повторная вставка независимых копий запланированы для будущего патча. Статус QA — на ревью, вручную не проверено. Автоматические проверки импорта и связанных символов не подтверждают этот сценарий.
 - **Не проверено вручную:** швы, Surface, параметры XY/1D и ключи. Магнит, базовые кривые и Warp проверены положительно.
 
 For contributors: use the [feedback form](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/issues/new?template=feedback.yml). Reproduce on a copy, state version and gesture, and distinguish an observed problem from a proposed change.

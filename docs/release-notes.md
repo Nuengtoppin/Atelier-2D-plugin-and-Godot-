@@ -1,4 +1,17 @@
-# Atelier 2D 0.27.0-alpha.2
+# Atelier 2D 0.27.0-alpha.3
+
+Public development alpha for Godot 4.7.2. See the [focused regression and open checks](manual-qa.md).
+
+- **Drawing** — Line drags produce independent two-point segments. V bends a segment without moving its endpoints. Pen supports a closing tangent and filters small release movements. Width and alpha can be adjusted locally.
+- **Color** — I samples RGBA from fills, strokes and visible PNG pixels. Apply on the next click or Shift-click for direct transfer. Opening the Bucket color picker no longer applies brush stroke settings to a selected path.
+- **Layers** — frame movement after path selection, scoped double-clicks, visibility and lock history, group selection and hover performance improved.
+- **Deformation** — Layers shows deformer membership and opens existing controls. Warp grips respond at the fold limit. Seam checks cover ordered targets, cancellation, commit and reopening.
+
+### Import limits and Library plans
+
+Inspect holes and pivots after conversion. Tweened motion may differ, and a missing bitmap can leave gaps. SWF is unsupported. Automated import and linked-symbol checks cover shared source edits. Storing arbitrary external files and folders in Library and repeatedly placing independent copies is planned for a future patch. Manual verification is pending.
+
+## Atelier 2D 0.27.0-alpha.2
 
 **Public development alpha, 29 December 2026.** The source integrates drawing, rig, deformer, seam and workspace refinement. Godot 4.7.2; GDScript; Compatibility renderer. This is not a beta or a promise of production readiness.
 

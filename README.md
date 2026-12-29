@@ -1,6 +1,6 @@
 # Atelier 2D for Godot
 
-**Public alpha (0.27.0-alpha.2)** · Editable 2D artwork, rigging and animation inside Godot.
+**Public alpha (0.27.0-alpha.3)** · Editable 2D artwork, rigging and animation inside Godot.
 Atelier adds an artist workspace called **Edit** without replacing Godot's native 2D editor. It is an independent plugin under active development, not a finished replacement for a full animation suite.
 
 [Download current development source (ZIP)](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/archive/refs/heads/main.zip) · [Earlier releases](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/releases) · [Artist guide](docs/README.md) · [Русский](#русский)
@@ -51,18 +51,14 @@ This public alpha is newer than the Beta 2 release ZIPs. Expect workflow changes
 - [Known limits and workarounds](docs/limitations.md)
 - [Contribution guide](CONTRIBUTING.md) · [Report an issue](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/issues)
 
-### Alpha.2 — workflow and stability update (2026-12-29)
+### Alpha.3 — drawing, selection and deformation
 
-Published as **0.27.0-alpha.2**, still alpha, not a feature-complete beta.
+- Drag with **Line**, press **V** and pull the middle of the segment to bend it. Drag the first Pen anchor when closing to set the tangent. Small pointer movements keep a corner.
+- Press **I** in Select to sample a fill, stroke or visible image pixel. Click a target to apply the color and alpha. Shift-click transfers directly. With **Bucket** active, the top color picker changes the next fill and leaves the previous outline intact.
+- Select a drawing in Layers to move its frame after editing paths. Deformer rows reopen an existing Warp and identify the drawings it affects. Seams use ordered source and target selection.
+- **Next patch plan** — store external files and folders in Library and place independent copies repeatedly. This workflow is under review and has no manual sign-off. Existing linked Animate symbols share edits.
 
-| Status | Work |
-| --- | --- |
-| Implemented | Shared drawing controls, Pen/curve gestures, region fill, local path editing, neutral layer/group names, primitive controls, and improved transform frames. |
-| Implemented | Clearer bone bind/detach selection, seam source/target selection, Bézier Warp editing and Surface projection, rulers, mirror/view controls, and compact 1D/XY docking and opacity. |
-| Verification | 506 successful assertions across joint and targeted reruns of the integrated candidate in English/Russian; a subsequent targeted rig check also passed. Manual testing confirmed snapping, basic curve drawing and basic Bézier Warp, but found remaining issues. |
-| Next alpha | Reproduce layer-frame drag failure and input hitches; refine Fill commit behavior, local width points, stroke joins, group nesting/selection and Warp sessions. Improve icon/overlay contrast; verify seams, Surface and parameter keys with artists. |
-
-See the [manual QA assessment and backlog](docs/manual-qa.md), [release notes](docs/release-notes.md), and [contribution guide](CONTRIBUTING.md). The previous automated checks do not replace manual acceptance. No claim of universal 60 FPS or finished beta.
+Check imported holes, pivots and tweened motion against the source. Missing bitmap files can leave artwork incomplete. SWF is unsupported. See [import scope](docs/open-artwork.md), [QA and open issues](docs/manual-qa.md) and [release notes](docs/release-notes.md).
 
 ### Earlier beta downloads
 
@@ -72,7 +68,7 @@ The public [v0.26.0-beta.2 prerelease](https://github.com/Nuengtoppin/Atelier-2D
 
 ## Русский
 
-**Atelier 2D — публичная альфа 0.27.0-alpha.2.** Независимый плагин для Godot: рисование кривых, сборка фигуры, риггинг, деформации и подготовка интерактивной анимации для игры. В Godot появляется рабочая вкладка **Edit**; обычный редактор 2D остаётся доступен.
+**Atelier 2D — публичная альфа 0.27.0-alpha.3.** Независимый плагин для Godot: рисование кривых, сборка фигуры, риггинг, деформации и подготовка интерактивной анимации для игры. В Godot появляется рабочая вкладка **Edit**; обычный редактор 2D остаётся доступен.
 
 [Скачать текущий исходный проект (ZIP)](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/archive/refs/heads/main.zip) · [Предыдущие релизы](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/releases)
 
@@ -88,7 +84,9 @@ The public [v0.26.0-beta.2 prerelease](https://github.com/Nuengtoppin/Atelier-2D
 - **Опубликовано:** общие параметры рисования, Pen и правка кривых, заливки, рамка трансформации, нейтральные слои, привязка костей, швы, Bézier Warp/Surface, линейки, зеркальный вид, размещение и прозрачность 1D/XY.
 - **Проверено:** 506 успешных утверждений в совместном прогоне и целевых повторах на английском и русском; дополнительная целевая проверка рига прошла. Вручную подтвердились магнит, базовое рисование кривых и Warp, но найдены шероховатости.
 - **Следующий патч:** воспроизвести отказ перетаскивания рамки, задержки ввода, поведение заливки и локальной ширины, вложенность групп, жесты Warp, контраст подсветки и понятность примитивов. Отдельно проверить швы, Surface, XY/1D и ключи в ручной работе.
-- **Статус:** альфа; не beta. [Результаты ручного QA и дальнейшие задачи](docs/manual-qa.md), [история изменений](docs/release-notes.md).
+- **Рисование.** Проведите линию, нажмите **V** и потяните середину для изгиба. В режиме выбора нажмите **I**, возьмите цвет и щёлкните по цели. Цвет в верхней панели при активной заливке применяется к следующей области.
+- **Library.** В план будущего патча входят хранение внешних файлов и папок и повторная вставка независимых копий. Статус QA — на ревью, вручную не проверено.
+- **Статус.** Публичная альфа. [Результаты ручного QA и дальнейшие задачи](docs/manual-qa.md), [история изменений](docs/release-notes.md).
 
 ### Руководство
 
