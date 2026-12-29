@@ -11,7 +11,6 @@ const Multi=preload("multi_frame.gd")
 var host
 var mode=""
 var target_kind=0 # Artwork, curve, fill, stroke, parent
-var picked_detail=[]
 # Explicit contour selection is independent of native node selection. A layer
 # may contain several contours; editor-only refs survive document copies and
 # index changes, but never become scene resources or UndoRedo actions.
@@ -156,15 +155,12 @@ func sync(selected):
 		dragging_frame=false
 		pending_frame={}
 	roots=targets
-	# Native changes to different owners mean a new layer selection. Internal
-	# owner sync for path targets is explicitly marked by select_nodes.
+	# Access can temporarily clear roots without changing native selection.
+	# Keep the exact IDs for Undo and resolve them only while accessible.
 	if not changing and not path_targets.is_empty():
 		var owners=path_owners(path_targets)
-		if owners.size()!=roots.size() or not owners.all(func(n):return roots.has(n)):
+		if owners.size()!=selected.size() or not owners.all(func(n):return selected.has(n)):
 			drop_path_targets()
-		# Keep missing contour IDs while the same owner remains selected.
-		# Undo may restore them; never interpret an absent path as a newly
-		# selected whole layer. selected_paths() resolves live refs on demand.
 	multi.sync(host,roots)
 	if scope:
 		back.text="‹ "+str(scope.name)
@@ -351,17 +347,25 @@ func apply_path_click(refs,e,area=false):
 	if not chosen.is_empty():host.workspace.layers.reveal(chosen[-1].art)
 
 
-func enter(art):
+func enter(art,ref={}):
 	if not valid(art) or SceneLink.root(art,canvas_scene):return
 	var next=art
 	if art is Art and art.symbol:
 		next=art.original()
 		if not allowed(next):return
-	if not allowed(next) or next==scope:return
-	levels.append([scope,art])
-	scope=next
-	select_nodes([scope])
+	if not allowed(next):return
+	# Resolve the original hit before switching tools clears the click.
+	# An ambiguous or inaccessible path must not turn into its entire layer.
+	var exact=next is Art and next==art and not ref.is_empty()
+	if exact:
+		if ref.art!=next or not select_path_targets([ref]):return
+	elif next==scope:return
+	if next!=scope:
+		levels.append([scope,art])
+		scope=next
+		select_nodes([scope],exact)
 	host.workspace.run("nodes" if scope is Art else "pick")
+	if exact:project_primary_path()
 	swallow_release=true
 
 func leave():
@@ -680,14 +684,6 @@ func paint_overlap(overlay,watched):
 		if row.shape_mode and (path[3]!=row.hit[1] or path[3]>=node.document.shapes.size() or node.document.shapes[path[3]]!=row.shape):continue
 		if row.kind==2 and not path[1] or row.kind==3 and path[1]:continue
 		outline(overlay,path,Giz.SELECTED)
-
-func select_shape(hit):
-	# Compatibility for existing one-contour commands. Stable ref is canonical;
-	# its current index is resolved only when projecting into Nodes.
-	var ref=path_ref(hit)
-	if ref.is_empty() or host.chosen!=ref.art:return
-	select_path_targets([ref])
-	host.workspace.refresh()
 
 func ancestry(n):
 	var parents=[]
@@ -1022,7 +1018,7 @@ func handle(e):
 		start=e.position
 		click_press=e.duplicate()
 		trace.clear()
-		picked_detail=detail(start,target_kind)
+		var picked_detail=detail(start,target_kind)
 		picked_path=path_ref(picked_detail)
 		clicked=picked_detail[0] if not picked_detail.is_empty() else null
 		if clicked and (e.alt_pressed or target_kind==4):
@@ -1036,9 +1032,7 @@ func handle(e):
 			if not host.workspace.layers.pose_lock_reason().is_empty():
 				if clicked:apply_click([clicked],e)
 				swallow_release=true
-			elif clicked:
-				enter(clicked)
-				if clicked is Art:select_shape(picked_detail)
+			elif clicked:enter(clicked,picked_path)
 			elif scope:leave()
 			return true
 		# The pick-depth preset is independent of the actual selection. A layer

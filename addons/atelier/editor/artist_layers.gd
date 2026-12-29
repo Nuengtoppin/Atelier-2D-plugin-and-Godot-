@@ -558,7 +558,9 @@ func drop_plan(pos,data):
 	if focus and not host.picking.inside(target):return {"why":L10n.pair("Назначение за пределами фокуса.","Destination outside the focused group.")}
 	if nested and not focus:
 		if target==root or (section!=0 and target.get_parent()==root):return to_root
-		if section>0 and target is Layer and target.figure==root and not item.get_next_visible():return to_root
+		if section>0 and target is Layer and target.figure==root and not item.get_next_visible():
+			# Folding the last sibling must not change a reorder into reparenting.
+			if target in picked or picked.any(func(n):return n.get_parent()!=target.get_parent()):return to_root
 	if section==0:
 		if not is_folder(target) or protected(target) or picked.any(func(n):return n==target or n.is_ancestor_of(target) or n.get_parent()==target):return {}
 		var figure=target.figure if target is Layer else target
@@ -1134,6 +1136,29 @@ func rebuild(rank,old):
 		children[row[1]].append(row[0])
 	build_group(null,root,children,rank,old)
 
+# Only freshly authored layers get a generated name and drawing depth.
+# Never rename an existing branch or change a pasted layer's Z.
+func insert_new(parent,n,title):
+	if is_instance_valid(parent):
+		var figure=parent.figure if parent is Layer else parent
+		if is_instance_valid(figure):
+			var stem=str(n.name)
+			var used={}
+			for child in figure.find_children(stem+"*","",true,false):used[str(child.name)]=true
+			var i=2
+			while used.has(str(n.name)):
+				n.name=stem+str(i)
+				i+=1
+		var active=host.chosen
+		# insert_layer places the new child after its sibling. Match its Z
+		# so that this also means immediately above it after a reorder.
+		if n is Art and ordinary(active) and active.get_parent()==parent and active.z_as_relative \
+				and not protected(active) and not DrawOrderGroup.within(active):
+			n.z_index=active.z_index
+	var destination=host.insert_layer(parent,n,title)
+	number_new(n,destination)
+	return destination
+
 # Only newly authored objects receive a localized display slot. Pair it
 # with the original node name so explicit renames win, including on Undo.
 const DISPLAY_SLOT=&"_atelier_layer_slot"
@@ -1301,8 +1326,11 @@ func on_layer_button(item,_column,id,mouse_button):
 		var old=n.get_meta("_edit_lock_") if n.has_meta("_edit_lock_") else null
 		h.add_do_method(n,"set_meta","_edit_lock_",null if old else true)
 		h.add_undo_method(n,"set_meta","_edit_lock_",old)
+	# Eye and lock change access without emitting selection_changed.
+	# Re-read the current selection after the flag on commit, Undo and Redo.
+	h.add_do_method(host,"sync")
+	h.add_undo_method(host,"sync")
 	h.commit_action()
-	host.sync()
 	if keep_pen:
 		host.pen.style_sync()
 		status.text=""
@@ -2191,8 +2219,7 @@ func erase_path():
 func _insert_drawing(art: Art, title: String):
 	if not primitive_parent_required and primitive_scene.get_child_count()==0:
 		implicit_parent=true
-	primitive_parent = host.insert_layer(primitive_parent, art, title)
-	number_new(art,primitive_parent)
+	primitive_parent = insert_new(primitive_parent, art, title)
 	primitive_parent_required=is_instance_valid(primitive_parent)
 	host.focus(art)
 

@@ -586,7 +586,7 @@ func new_folder():
 	if not workspace.layers.guard("folder") or not EditorInterface.get_edited_scene_root() is Node2D:
 		return
 	var n = item("Folder", null)
-	workspace.layers.number_new(n,insert_layer(destination(), n, L10n.t("Создать папку")))
+	workspace.layers.insert_new(destination(), n, L10n.t("Создать папку"))
 	rig.select(rig.OFF)
 	focus(n)
 	workspace.layers.reveal(n)
@@ -600,7 +600,7 @@ func draw_new():
 		return
 	var n = item("Ink", null, true)
 	n.document = {"shapes": []}
-	workspace.layers.number_new(n,insert_layer(destination(), n, L10n.t("Создать рисунок")))
+	workspace.layers.insert_new(destination(), n, L10n.t("Создать рисунок"))
 	focus(n)
 	workspace.layers.reveal(n)
 	pen._selection()

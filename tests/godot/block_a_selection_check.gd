@@ -1,6 +1,8 @@
 @tool
 extends RefCounted
 
+const Buttons=preload("edit20_palette_check.gd")
+const Events=preload("window_gesture_check.gd")
 const UI=preload("res://tests/godot/xy_pin_check.gd")
 const Contour=preload("res://addons/atelier/editor/contour.gd")
 
@@ -64,6 +66,185 @@ static func same_ids(picking,expected:Array)->bool:
 	var selected=ids(picking)
 	return selected.size()==expected.size() and expected.all(func(id):return selected.has(id))
 
+static func layer_click(h,n,button=-1):
+	var tree=h.get_tree()
+	var list=h.workspace.layers.list
+	var row=h.workspace.layers.items[n]
+	list.scroll_to_item(row)
+	await UI.frames(tree,3)
+	var rect=list.get_item_area_rect(row,0) if button<0 else list.get_item_area_rect(row,1,button)
+	assert(rect.has_area() and list.get_item_at_position(rect.get_center())==row)
+	var at=list.get_global_rect().position+rect.get_center()
+	Events.motion(at,at,0)
+	await UI.frames(tree,3)
+	await click(tree,at)
+
+static func drag_layer(h,a,history,gap=false):
+	var tree=h.get_tree()
+	var version=history.get_version()
+	var base=a.transform
+	var canvas=h.edit_screen.canvas
+	var from=canvas_point(h,a,Vector2(190,115)) if gap else canvas.get_global_rect().position+h.frame.layout(a).pts[h.frame.MOVE_HANDLE]
+	assert(h.picking.frame_allowed() and canvas.drawable_rect().has_point(from-canvas.get_global_rect().position))
+	UI.drag(tree,from,from+Vector2(22,12))
+	await UI.frames(tree,6)
+	assert(a.transform!=base and history.get_version()==version+1)
+	Events.key(KEY_Z,true)
+	await UI.frames(tree,8)
+	assert(a.transform.is_equal_approx(base) and history.get_version()==version and h.picking.roots==[a])
+
+static func access_undo(h,a,part,history):
+	var tree=h.get_tree()
+	var w=h.edit_screen
+	var layers=h.workspace.layers
+	var version=history.get_version()
+	await layer_click(h,a)
+	for n in [a,part]:
+		for button in [0,1]:
+			await layer_click(h,n,button)
+			assert(n.visible==(button==1) and n.get_meta("_edit_lock_",false)==(button==1))
+			assert(layers.protected(a) and h.picking.roots.is_empty() and not h.picking.frame_allowed())
+			assert(history.get_version()==version+1)
+			if n==a:
+				Events.key(KEY_Z,true)
+				await UI.frames(tree,8)
+			else:await Buttons.click_button(tree,w.undo_button,w.category_scroll)
+			assert(not layers.protected(a) and history.get_version()==version)
+			assert(EditorInterface.get_selection().get_selected_nodes()==[a] and layers.items[a].is_selected(0))
+			assert(h.picking.roots==[a] and h.picking.frame_allowed(),"Frame after Undo: %s / %s"%[n.name,button])
+			await drag_layer(h,a,history)
+	print("PASS Layers: layer and parent eye/lock Undo restores row, frame, drag and one-step Undo (4/4) ",TranslationServer.get_tool_locale())
+	await tree_path_click(h,a,"Right")
+	await layer_click(h,part,0)
+	assert(h.picking.path_intent() and ids(h.picking).is_empty())
+	for redo in [false,true,false]:
+		await Buttons.click_button(tree,w.redo_button if redo else w.undo_button,w.category_scroll)
+		assert(layers.protected(a)==redo and not h.picking.frame_allowed())
+		assert(ids(h.picking)==([] if redo else ["Right"]) and h.picking.path_intent())
+		assert(layers.ink_rows.paths[a]["Right"].is_selected(0)==(not redo))
+	assert(history.get_version()==version)
+	await layer_click(h,a,1)
+	assert(ids(h.picking).is_empty() and h.picking.path_intent())
+	await layer_click(h,a,1)
+	assert(ids(h.picking)==["Right"] and not h.picking.frame_allowed())
+	for i in 2:await Buttons.click_button(tree,w.undo_button,w.category_scroll)
+	assert(history.get_version()==version and ids(h.picking)==["Right"])
+	print("PASS Layers: parent visibility Undo/Redo and layer unlock retain exact path intent")
+
+static func double_click_path(h,a,history):
+	var tree=h.get_tree()
+	var w=h.edit_screen
+	var layers=h.workspace.layers
+	var version=history.get_version()
+	for depth in [0,1,2,3]:
+		h.picking.target_kind=depth
+		await tree_path_click(h,a,"Right")
+		assert(ids(h.picking)==["Right"] and h.nodes.active==1)
+		var point=canvas_point(h,a,Vector2(80,135) if depth==3 else Vector2(125,135))
+		await click(tree,point)
+		await click(tree,point,false,false,true)
+		assert(w.mode=="nodes" and h.nodes.art==a and h.nodes.active==0 and ids(h.picking)==["Left"],"Double-click depth %d"%depth)
+		assert(h.picking.path_primary().id=="Left" and h.picking.scope==a)
+		assert(layers.ink_rows.paths[a]["Left"].is_selected(0) and not layers.ink_rows.paths[a]["Right"].is_selected(0))
+		assert(not layers.items[a].is_selected(0) and not h.picking.frame_allowed())
+		for id in ["warp","weights","bind"]:
+			assert(w.modes[id].disabled and h.workspace.path_scope_reason(id)!="",id)
+		if depth==0:
+			Events.key(KEY_F2)
+			await UI.frames(tree,6)
+			assert(layers.rename_dialog.visible and layers.rename_target==a and layers.rename_path=="Left")
+			layers.rename_dialog.hide()
+		assert(history.get_version()==version)
+		h.picking.leave()
+		await UI.frames(tree,6)
+	h.picking.target_kind=0
+	await tree_path_click(h,a,"Left")
+	var right=canvas_point(h,a,Vector2(270,135))
+	await click(tree,right)
+	await click(tree,right,false,false,true)
+	assert(w.mode=="nodes" and h.nodes.active==1 and ids(h.picking)==["Right"])
+	assert(layers.ink_rows.paths[a]["Right"].is_selected(0) and history.get_version()==version)
+	h.picking.leave()
+	await UI.frames(tree,6)
+	print("PASS Layers: double-click targets the exact path in Nodes and Tree, guards Warp/Mesh/Bind at all four depths")
+
+static func new_names(h,ink,history):
+	var tree=h.get_tree()
+	var l=h.workspace.layers
+	var w=h.edit_screen
+	var version=history.get_version()
+	await layer_click(h,ink)
+	await Buttons.click_button(tree,l.edit_folder)
+	var outer=h.chosen
+	await Buttons.click_button(tree,l.edit_folder)
+	var inner=h.chosen
+	await Buttons.click_button(tree,l.edit_new)
+	var child=h.chosen
+	w.choose("pick")
+	await UI.frames(tree,6)
+	assert(child.get_parent()==inner and inner.get_parent()==outer and outer.get_parent()==ink.get_parent())
+	assert(child.name!=ink.name and inner.name!=outer.name)
+	for n in [inner,child]:
+		await layer_click(h,n)
+		l.edit_more.get_popup().id_pressed.emit(l.MOVE_PARENT)
+		await UI.frames(tree,8)
+		assert(n.get_parent()==ink.get_parent(),l.status.text)
+	for i in 5:await Buttons.click_button(tree,w.undo_button,w.category_scroll)
+	assert(history.get_version()==version)
+	print("PASS Layers: new layers and groups in separate branches keep distinct names when moving up")
+
+static func sibling_order(h,a,peer,history):
+	var tree=h.get_tree()
+	var l=h.workspace.layers
+	var w=h.edit_screen
+	var version=history.get_version()
+	var parent=a.get_parent()
+	# The bottom edge of another sibling is distinct from empty space below the tree.
+	await layer_click(h,peer)
+	l.items[a].collapsed=true
+	l.items[peer].collapsed=true
+	await UI.frames(tree,4)
+	assert(l.order==[peer,a] and not l.items[a].get_next_visible())
+	var start=l.list.get_global_rect().position+l.list.get_item_area_rect(l.items[peer],0).get_center()
+	var row=l.list.get_item_area_rect(l.items[a],0)
+	var end=l.list.get_global_rect().position+Vector2(row.get_center().x,row.end.y-2)
+	Events.motion(start,start,0)
+	await UI.frames(tree,2)
+	Events.button(start,true)
+	await UI.frames(tree,2)
+	Events.motion(start,start+Vector2(18,0))
+	await UI.frames(tree,3)
+	Events.motion(start+Vector2(18,0),end)
+	await UI.frames(tree,4)
+	assert(tree.root.gui_is_dragging() and l.list.get_drop_section_at_position(end-l.list.get_global_rect().position)>0)
+	Events.button(end,false)
+	await UI.frames(tree,10)
+	assert(peer.get_parent()==parent and l.order==[a,peer] and l.items[peer].is_selected(0))
+	assert(history.get_version()==version+1)
+	await Buttons.click_button(tree,l.edit_new)
+	var added=h.chosen
+	w.choose("pick")
+	await UI.frames(tree,6)
+	assert(added.get_parent()==parent and l.order==[a,added,peer])
+	await new_names(h,added,history)
+	await Buttons.click_button(tree,w.undo_button,w.category_scroll)
+	assert(l.order==[a,peer])
+	await Buttons.click_button(tree,w.redo_button,w.category_scroll)
+	assert(l.order==[a,added,peer])
+	await Buttons.click_button(tree,w.undo_button,w.category_scroll)
+	await layer_click(h,peer)
+	w.choose("rectangle")
+	await UI.frames(tree,5)
+	var at=w.canvas.get_global_rect().get_center()
+	UI.drag(tree,at,at+Vector2(65,45))
+	await UI.frames(tree,6)
+	assert(h.chosen!=peer and h.chosen.get_parent()==parent and l.order==[a,h.chosen,peer])
+	w.choose("pick")
+	await Buttons.click_button(tree,w.undo_button,w.category_scroll)
+	await Buttons.click_button(tree,w.undo_button,w.category_scroll)
+	assert(l.order==[peer,a] and history.get_version()==version)
+	print("PASS Layers: bottom edge of folded sibling reorders locally, new sibling keeps its slot through Redo")
+
 static func hover_snapshot(h):
 	var result={}
 	var canvas=h.edit_screen.canvas
@@ -116,6 +297,12 @@ static func check(h):
 	var manager=h.get_undo_redo()
 	var history=manager.get_history_undo_redo(manager.get_object_history_id(scene))
 	var version=history.get_version()
+	await sibling_order(h,a,peer,history)
+	await access_undo(h,a,part,history)
+	await double_click_path(h,a,history)
+	h.focus(figure)
+	screen.choose("pick")
+	await UI.frames(tree,8)
 	# Parent and leaf are real canvas selection levels. Entering a parent
 	# should not silently select the contour that happened to be under it.
 	picking.target_kind=4
@@ -271,6 +458,12 @@ static func check(h):
 	await click(tree,canvas_point(h,a,Vector2(125,135)))
 	assert(ids(picking)==["Left"] and not picking.frame_allowed())
 	print("PASS MAN-19/26: layer frame responds at Curve depth, stale Bucket release cannot stop drag, stationary click selects exact contour")
+	for depth in [1,2,3]:
+		picking.target_kind=depth
+		await layer_click(h,a)
+		for gap in [false,true]:await drag_layer(h,a,history,gap)
+	assert(a.document==original_doc and history.get_version()==version)
+	print("PASS MAN-19/26: selected layer drag by handle and gap, Curve/Fill/Stroke (6/6)")
 	# MAN-16: reuse only the geometry rendered in this draw pass. Both
 	# hover and click resolve the same visible path identities and depth.
 	picking.select_nodes([a])
