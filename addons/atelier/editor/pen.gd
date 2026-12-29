@@ -54,6 +54,8 @@ var index := -1
 var kind := ""
 var start := Vector2.ZERO
 var extending := true
+var finished_path := false
+var dismiss_on_click := false
 var at_start := false
 var hover_position := Vector2.INF
 var creation_kind=""
@@ -250,6 +252,7 @@ func _selection() -> void:
 		if not is_same(target.document,last_doc):_refresh()
 		return
 	creation_kind=""
+	finished_path=false
 	at_start=false
 	appended_ids.clear()
 	if draft:_cancel()
@@ -267,6 +270,7 @@ func _history() -> void:
 		_refresh()
 
 func _toggle(on: bool) -> void:
+	finished_path=false
 	_cancel()
 	if on:
 		if active=="":use_brush(true)
@@ -278,6 +282,7 @@ func _toggle(on: bool) -> void:
 	style_sync()
 
 func _cancel() -> void:
+	dismiss_on_click=false
 	host.snap.clear()
 	if draft and is_instance_valid(target):
 		target.pen_preview=null
@@ -319,6 +324,8 @@ func _message() -> void:
 		hint.text = L10n.t("Выберите векторный рисунок или нажмите «Создать → Рисунок».")
 	elif not enabled.button_pressed:
 		hint.text = L10n.t("Включите «Рисовать». Для прозрачной заливки поставьте A = 0, для отключения штриха — ширину 0.")
+	elif finished_path:
+		hint.text=L10n.pair("Конец — продолжить · + Путь или Alt+щелчок — новый путь · Esc или щелчок снаружи — снять выделение","Click an end to resume · + Path or Alt-click to start another · Esc or click outside to deselect")
 	else:
 		var s := _shape()
 		var mode := L10n.pair("Enter или Ctrl+щелчок вне узлов — завершить · Shift — шаг 45° · Alt — отдельный путь","Enter or Ctrl-click away to finish · Shift snaps to 45° · Alt starts separately")
@@ -341,6 +348,7 @@ func _message() -> void:
 	if host.workspace.draw_quick.alive:host.workspace.draw_quick.refresh()
 
 func _choose(i: int) -> void:
+	finished_path=false
 	appended_ids.clear()
 	creation_kind=""
 	active = list.get_item_metadata(i) if i > 0 else ""
@@ -385,6 +393,7 @@ func closed_preset() -> String:
 	return "form" if brush[0].a>0 else "outline"
 
 func begin_creation(which):
+	finished_path=false
 	at_start=false
 	creation_kind=which
 	use_brush(true)
@@ -410,6 +419,7 @@ func _finish() -> void:
 		creation_kind=""
 		host.workspace.run("pick")
 	else:
+		finished_path=host.edit_screen.active and _shape()!=null
 		active=""
 		use_brush(true)
 		_refresh()
@@ -427,6 +437,9 @@ func _close() -> void:
 	if creation_kind in ["outline","form"]:next.fill=fill.color
 	else:Contour.restore_fill(next)
 	_commit(next,L10n.t("Замкнуть контур"))
+	if creation_kind=="" and host.edit_screen.active and _shape() and _shape().closed:
+		finished_path=true
+		_message()
 	if creation_kind!="" and _shape() and _shape().closed:
 		creation_kind=""
 		host.workspace.run("pick")
@@ -837,6 +850,7 @@ func _sync_nodes_path():
 		return
 
 func _commit(s: Shape, title: String) -> void:
+	finished_path=false
 	active = s.svg_id
 	if kind in ["append","prepend"]:extending=true
 	var topology=preload("topology.gd").new()
@@ -952,6 +966,13 @@ func _press(event: InputEventMouseButton) -> void:
 			resume(choice[0],choice[1])
 			return
 	var hit := _hit(s,start) if s else []
+	var empty_click:=false
+	if finished_path and host.edit_screen.active and hit.is_empty() and event.get_modifiers_mask()==0:
+		# Endpoints above still resume their original path. A deliberate drag
+		# can start a fresh curve; an empty tap must not record a stray point.
+		var pick=host.picking
+		if pick.created_frame_press(event,target):return
+		empty_click=not host.frame.contains(host.frame.layout(target),start) and pick.detail(start).is_empty()
 	if hit.is_empty() and s and extending and not s.closed and creation_kind=="" and event.is_command_or_control_pressed():
 		_finish()
 		return
@@ -968,6 +989,7 @@ func _press(event: InputEventMouseButton) -> void:
 			_new()
 			s=null
 			m=_matrix(null)
+		dismiss_on_click=empty_click
 		draft = Contour.copy_shape(s) if s else Contour.fresh(target.document)
 		if not s:draft.line_style=new_stroke_style(creation_kind in ["outline","form"])
 		if not s or creation_kind!="":
@@ -1072,10 +1094,14 @@ func _forward_canvas_gui_input(event: InputEvent) -> bool:
 	if host.group_keys.active:return false
 	if not enabled.button_pressed or not is_instance_valid(target) or not target.is_inside_tree() or host.workspace.layers.protected(target):
 		return false
+	if finished_path and host.edit_screen.active and host.picking.dragging_frame:
+		return host.picking.explicit_frame(event)
 	if event is InputEventKey and event.pressed and not event.echo and not event.is_command_or_control_pressed():
 		if event.keycode == KEY_ESCAPE:
 			if draft:
 				_cancel()
+			elif finished_path and host.edit_screen.active:
+				host.picking.deselect()
 			else:
 				enabled.button_pressed = false
 			return true
@@ -1100,6 +1126,8 @@ func _forward_canvas_gui_input(event: InputEvent) -> bool:
 		return false
 	if event is InputEventMouseButton:
 		if event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
+			if finished_path and host.edit_screen.active and not draft and not event.shift_pressed and host.picking.created_frame_press(event,target):
+				return true
 			var s=_shape()
 			if draft or (not event.shift_pressed and _owns_end(s)):
 				step_back()
@@ -1115,7 +1143,10 @@ func _forward_canvas_gui_input(event: InputEvent) -> bool:
 			if event.pressed:
 				_press(event)
 			elif draft:
-				if (event.position == start and kind not in ["append","prepend"]) or (_growing_end() and event.position.distance_to(start)<3.0):
+				if dismiss_on_click and event.position.distance_to(start)<HANDLE_DRAG_PX:
+					_cancel()
+					host.picking.deselect()
+				elif (event.position == start and kind not in ["append","prepend"]) or (_growing_end() and event.position.distance_to(start)<3.0):
 					_corner_on_click()
 				else:
 					_move(event.position,event.shift_pressed)
@@ -1142,6 +1173,8 @@ func _forward_canvas_draw_over_viewport(overlay: Control) -> void:
 	if not enabled.button_pressed or not is_instance_valid(target) or not target.is_visible_in_tree():
 		return
 	var s := draft if draft else _shape()
+	if finished_path and not draft and host.edit_screen.active and host.picking.roots==[target] and host.picking.frame_allowed():
+		host.frame.paint(overlay,target,true,host.picking.selection_color())
 	if not s or not extending or s.closed:
 		if hover_position.is_finite() and creation_kind=="":
 			var choice=continue_near(hover_position)

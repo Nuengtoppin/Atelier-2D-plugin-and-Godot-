@@ -1798,22 +1798,10 @@ func primitive_input(e):
 			implicit_parent=false
 			primitive_drawn=false
 			host.pen.style_sync()
-	# A newly created primitive already shows the standard frame. Send
-	# presses on its actual handles through Frame, not into the next shape.
-	# An empty area inside an unfilled shape can also move its frame.
 	var pick=host.picking
 	if primitive_drawn and not primitive_drag and primitive_mode in ["rectangle","ellipse"]:
-		if pick.dragging_frame:
-			return pick.explicit_frame(e)
-		if e is InputEventMouseButton and e.pressed and pick.roots.size()==1 and pick.frame_allowed():
-			var f=pick.active_frame()
-			var data=f.layout(pick.subject())
-			if e.button_index==MOUSE_BUTTON_RIGHT and f.contains(data,e.position):
-				return pick.explicit_frame(e)
-			if e.button_index==MOUSE_BUTTON_LEFT:
-				var empty=not e.alt_pressed and not e.shift_pressed and f.contains(data,e.position) and pick.detail(e.position).is_empty()
-				if empty or f.move_handle(data,e.position) or f.hit(data,e.position)!=f.MOVE:
-					return pick.explicit_frame(e)
+		if pick.dragging_frame:return pick.explicit_frame(e)
+		if e is InputEventMouseButton and pick.created_frame_press(e):return true
 	if e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE:
 		var clear_frame=primitive_drawn and not primitive_drag and primitive_mode in ["rectangle","ellipse"]
 		cancel_primitive()

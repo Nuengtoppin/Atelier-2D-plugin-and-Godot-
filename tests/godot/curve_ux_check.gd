@@ -462,7 +462,8 @@ static func unified(h,tree,w,c,root):
 	enter.pressed=true
 	tree.root.push_input(enter,true)
 	await UI.frames(tree,4)
-	assert(h.pen.active=="" and w.mode=="pen")
+	assert(h.pen.active=="" and w.mode=="pen" and h.pen.finished_path)
+	await buttons.click_button(tree,w.pen_new,w.toolbar_view.scroll)
 	UI.click(tree,d)
 	UI.click(tree,d+Vector2(68,42))
 	await UI.frames(tree,4)

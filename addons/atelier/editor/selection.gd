@@ -194,7 +194,7 @@ func deselect():
 	if not roots.is_empty() and is_instance_valid(canvas_scene):
 		saved={"scene":canvas_scene.get_instance_id(),"version":_version(),"depth":target_kind,
 			"scope":scope,"roots":roots.duplicate(),"paths":path_targets.duplicate(),"area":area_selection}
-	if mode!="pick":host.workspace.run("pick")
+	if mode!="pick" or host.pen.enabled.button_pressed:host.workspace.run("pick")
 	area_selection=false
 	select_nodes([])
 	last_selection=saved
@@ -883,6 +883,21 @@ func flip(horizontal:bool):
 		if absf(parent.determinant())<0.000001:return
 		host.change(n,"transform",n.transform,parent.affine_inverse()*reflection*n.global_transform,L10n.pair("Отразить","Flip"))
 	host.redraw_atelier()
+
+# A completed drawing still shows the selection frame. Only a handle or
+# unpainted interior can move it. The active tool owns the painted area.
+func created_frame_press(e: InputEventMouseButton, owner_node=null):
+	if not e.pressed or roots.size()!=1 or (owner_node and roots[0]!=owner_node) or not frame_allowed():return false
+	var f=active_frame()
+	var data=f.layout(subject())
+	if e.button_index==MOUSE_BUTTON_RIGHT:
+		return f.contains(data,e.position) and explicit_frame(e)
+	if e.button_index!=MOUSE_BUTTON_LEFT:return false
+	if f.move_handle(data,e.position) or f.hit(data,e.position)!=f.MOVE:
+		return explicit_frame(e)
+	if not e.alt_pressed and not e.shift_pressed and f.contains(data,e.position) and detail(e.position).is_empty():
+		return explicit_frame(e)
+	return false
 
 func explicit_frame(e):
 	# Same Frame/MultiFrame math as Pick; deliberate transform never retargets.
