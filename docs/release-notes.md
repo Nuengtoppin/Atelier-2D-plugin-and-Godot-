@@ -1,3 +1,21 @@
+# Atelier 2D 0.27.0-alpha.1
+
+**Public alpha.** The current source targets Godot 4.7.2 Standard or .NET. The development status is deliberately alpha: workflows, editing gestures and scene behavior are still being refined. Older beta releases remain available as historical snapshots; their stability labels do not imply that this development version is complete.
+
+## Current work
+
+- Straight-line creation and curve editing, selection across visible editable layers, layer context operations and multi-object transforms.
+- Direct canvas stitch selection, Bézier Warp editing grids with internal controls, and a more explicit view of the existing deformation assignments.
+- Compact XY and 1D pinned parameter layout with configurable frame opacity and scrolling above the timeline.
+- Read the [current artist guide](README.md), [known limits](limitations.md) and [workspace checks](workspace-checks.md). F5 runs the project's main demonstration; F6 runs the open scene. Experimental authoring behavior is not a guarantee of production compatibility.
+
+The current source is available from [main](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-). The separate plugin and example-project ZIPs must be built from the same tested commit. Never overwrite the assets of a historical release.
+
+**По-русски:** это публичная альфа, версия 0.27.0-alpha.1. Основная задача — удобная повседневная рисовалка в Godot, устойчивые деформации и понятные параметры. Старые беты сохранены в истории. Остаются ограничения и необходима проверка художниками.
+
+---
+
+
 # Atelier 2D v0.26.0-beta.2
 
 **Public beta for Godot 4.7.2.** Atelier adds an Edit workspace for drawing Bézier paths, rigging them with bones and correcting curves in a pose. Expect rough edges. Please test on a copy of your project.

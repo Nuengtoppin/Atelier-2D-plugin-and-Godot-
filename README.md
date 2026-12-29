@@ -1,6 +1,6 @@
 # Atelier 2D for Godot
 
-**Editable 2D artwork, rigging and animation inside Godot.**
+**Public alpha (0.27.0-alpha.1)** · Editable 2D artwork, rigging and animation inside Godot.
 Atelier adds an artist workspace called **Edit** without replacing Godot's native 2D editor. It is an independent plugin under active development, not a finished replacement for a full animation suite.
 
 [Download current development source (ZIP)](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/archive/refs/heads/main.zip) · [Earlier releases](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/releases) · [Artist guide](docs/README.md) · [Русский](#русский)
@@ -44,7 +44,7 @@ Editable SVG imports cover supported shapes, groups, compound paths and gradient
 
 ## Status and contribution
 
-The current development source is newer than the Beta 2 release ZIPs. Windows checks use Godot 4.7.2 Standard and the Compatibility renderer; earlier .NET checks are documented separately. Automated results do not guarantee that the tools are intuitive for every artist, work on all devices, or hold 60 FPS in every scene.
+This public alpha is newer than the Beta 2 release ZIPs. Expect workflow changes, unfinished tools and bugs. The old beta tags are historical snapshots, not a maturity guarantee. Windows checks use Godot 4.7.2 Standard and the Compatibility renderer; earlier .NET checks are documented separately. Automated results do not guarantee that the tools are intuitive for every artist, work on all devices, or hold 60 FPS in every scene.
 
 - [Workspace checks](docs/workspace-checks.md)
 - [Engineering checks and performance](docs/engineering-checks.md)
@@ -59,7 +59,7 @@ The public [v0.26.0-beta.2 prerelease](https://github.com/Nuengtoppin/Atelier-2D
 
 ## Русский
 
-**Atelier 2D** — независимый плагин для Godot: рисование кривых, сборка фигуры, риггинг, деформации и подготовка интерактивной анимации для игры. В Godot появляется рабочая вкладка **Edit**; обычный редактор 2D остаётся доступен.
+**Atelier 2D — публичная альфа 0.27.0-alpha.1.** Независимый плагин для Godot: рисование кривых, сборка фигуры, риггинг, деформации и подготовка интерактивной анимации для игры. В Godot появляется рабочая вкладка **Edit**; обычный редактор 2D остаётся доступен.
 
 [Скачать текущий исходный проект (ZIP)](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/archive/refs/heads/main.zip) · [Предыдущие релизы](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/releases)
 
