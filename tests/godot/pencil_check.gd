@@ -176,8 +176,23 @@ static func fitted_stroke(tree,h,w,c,art,history):
 	for i in range(1,121):Drawing.move(tree,arc[i])
 	await UI.frames(tree,2)
 	assert(h.workspace.layers.samples.size()==121 and history.get_version()==before)
-	var preview=options.preview(h.workspace.layers.samples)
-	assert(preview.size()>=2 and preview[-1]==h.workspace.layers.samples[-1])
+	# Preview now uses the same detached Art representation as the final stroke.
+	# In graphical runs inspect the actual rendered draft, never generate a substitute.
+	var preview_layers=h.workspace.layers
+	var preview_shape
+	if DisplayServer.get_name()=="headless":
+		preview_shape=preview_layers._pencil_shape({})
+	else:
+		assert(is_instance_valid(preview_layers.ink_preview))
+		assert(preview_layers.preview_samples==preview_layers.samples.size())
+		preview_shape=preview_layers.ink_preview.document.shapes[0]
+	assert(preview_shape and preview_shape.curve.point_count>=2)
+	var preview_curve=preview_shape.curve
+	var preview_xf=preview_layers.ink_frame
+	assert((preview_xf*preview_curve.get_point_position(0)).distance_to(preview_layers.samples[0])<0.01)
+	assert((preview_xf*preview_curve.get_point_position(preview_curve.point_count-1)).distance_to(preview_layers.samples[-1])<0.01)
+	assert(preview_curve.point_count<16 and preview_curve.get_point_out(0)!=Vector2.ZERO)
+	verify_error(preview_curve,preview_xf,preview_layers.samples,1.25)
 	UI.mouse(tree,arc[-1],false)
 	await UI.frames(tree,6)
 	assert(art.document.shapes.size()==3 and history.get_version()==before+1)
