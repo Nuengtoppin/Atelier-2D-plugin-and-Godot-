@@ -12,6 +12,8 @@ var cubic=Button.new()
 var mode_menu:PopupMenu
 var menu_button=MenuButton.new()
 var clear_cubic=Button.new()
+var divisions=1
+var base_owner
 var draft_owner
 var host
 var panel=VBoxContainer.new()
@@ -53,7 +55,9 @@ func setup(plugin):
 	mode_menu=menu_button.get_popup()
 	mode_menu.about_to_popup.connect(refresh_menu)
 	mode_menu.id_pressed.connect(select_mode)
-	handles.level.item_selected.connect(func(_i):update_mode_label())
+	handles.level.item_selected.connect(func(_i):
+		if cubic.button_pressed and valid() and not warp.grid.has(Bezier.KEY):toggle_cubic(false)
+		update_mode_label())
 	cubic.text="Bézier"
 	cubic.toggle_mode=true
 	cubic.toggled.connect(toggle_cubic)
@@ -64,7 +68,7 @@ func setup(plugin):
 	handles.bar.add_child(clear_cubic)
 	handles.bar.move_child(clear_cubic,1)
 	handles.move_button.pressed.connect(numeric_move)
-	create=button(L10n.t("Создать Warp"),attach)
+	create=button(L10n.t("Создать Warp"),attach.bind(true))
 	for n in [3,5,9]:
 		var density_button=button("%d × %d"%[n,n],density.bind(n))
 		density_button.tooltip_text=L10n.pair("Пересчитать решётку. Для сохранения узлов меняйте только уровень правки.","Resample grid. To keep nodes, change only the edit level.")
@@ -90,25 +94,31 @@ func setup(plugin):
 		else:stop())
 
 func update_mode_label():
-	menu_button.text=("Bézier" if cubic.button_pressed else handles.level.get_item_text(handles.level.selected))+" ▾"
+	menu_button.text=(("Bézier" if divisions==1 else "Bézier %d×%d"%[divisions,divisions]) if cubic.button_pressed else handles.level.get_item_text(handles.level.selected))+" ▾"
 	menu_button.disabled=not valid()
 
 func refresh_menu():
 	mode_menu.clear()
+	for n in [2,3,1]:
+		mode_menu.add_radio_check_item("Bézier" if n==1 else "Bézier %d × %d"%[n,n],10 if n==1 else 10+n)
+		var k=mode_menu.item_count-1
+		mode_menu.set_item_checked(k,cubic.button_pressed and divisions==n)
+		mode_menu.set_item_disabled(k,not cubic_allowed() or (warp.grid.has(Bezier.KEY) and divisions!=n))
+		mode_menu.set_item_tooltip(k,cubic.tooltip_text)
 	for i in handles.level.item_count:
 		mode_menu.add_radio_check_item(handles.level.get_item_text(i),i)
-		mode_menu.set_item_checked(i,not cubic.button_pressed and handles.level.selected==i)
-		mode_menu.set_item_disabled(i,not valid() or (warp.grid.has(Bezier.KEY) if valid() else false))
-	mode_menu.add_radio_check_item("Bézier",10)
-	mode_menu.set_item_checked(mode_menu.item_count-1,cubic.button_pressed)
-	mode_menu.set_item_disabled(mode_menu.item_count-1,not cubic_allowed())
-	mode_menu.set_item_tooltip(mode_menu.item_count - 1, cubic.tooltip_text)
+		mode_menu.set_item_checked(mode_menu.item_count-1,not cubic.button_pressed and handles.level.selected==i)
+		mode_menu.set_item_disabled(mode_menu.item_count-1,not valid() or (warp.grid.has(Bezier.KEY) and not warp.grid.has(Bezier.NET)))
 
 func select_mode(id):
 	if not valid():return
-	if id==10:
-		if cubic_allowed() and not cubic.button_pressed:toggle_cubic(true)
-	elif id>=0 and id<handles.level.item_count and not warp.grid.has(Bezier.KEY):
+	if id in [10,12,13]:
+		if not cubic_allowed() or (warp.grid.has(Bezier.KEY) and maxi(1,id-10)!=divisions):return
+		base_owner=null
+		divisions=maxi(1,id-10)
+		toggle_cubic(true)
+	elif id>=0 and id<handles.level.item_count and (not warp.grid.has(Bezier.KEY) or warp.grid.has(Bezier.NET)):
+		base_owner=warp if warp.grid.has(Bezier.NET) else null
 		if cubic.button_pressed:toggle_cubic(false)
 		handles.level.select(id)
 		handles.level.item_selected.emit(id)
@@ -126,12 +136,14 @@ func toggle_cubic(on):
 
 func refresh_cubic():
 	var stored=valid() and warp.grid.has(Bezier.KEY)
+	if stored:divisions=Bezier.divisions(warp.grid)
+	elif draft_owner!=warp:divisions=1
 	var allowed=cubic_allowed()
-	var on=allowed and (stored or draft_owner==warp)
+	var on=allowed and (stored or draft_owner==warp) and not (base_owner==warp and warp.grid.has(Bezier.NET))
 	cubic.set_pressed_no_signal(on)
 	update_mode_label()
 	cubic.disabled=not allowed or stored
-	cubic.tooltip_text=L10n.pair("Четыре опоры и восемь ручек. Включите плавный Warp и снимите закрепления.","Four anchors and eight handles. Enable smooth Warp and remove pins first.")
+	cubic.tooltip_text=L10n.pair("Опоры и ручки кривых. Включите плавный Warp и снимите закрепления.","Curve anchors and handles. Enable smooth Warp and remove pins first.")
 	clear_cubic.visible=stored
 	for child in handles.bar.get_children():
 		if child!=cubic and child!=clear_cubic:child.visible=not on
@@ -160,29 +172,46 @@ func remove_cubic():
 	if not active or not valid() or index>=0 or not warp.grid.has(Bezier.KEY):return
 	var next=warp.grid.duplicate(true)
 	next.erase(Bezier.KEY)
+	next.erase(Bezier.NET)
 	draft_owner=null
 	apply(next,L10n.pair("Снять Bézier","Remove Bézier"))
 
 func cubic_points():
-	return matrix()*Bezier.controls(warp.grid)
+	if divisions==1:return matrix()*Bezier.controls(warp.grid)
+	var pts=Bezier.net_controls(warp.grid,divisions)
+	# Overlay the additive control net on the existing smooth displacement.
+	# Anchor positions coincide exactly with the corresponding field samples.
+	if warp.active:
+		var parent=Bezier.owners(divisions)
+		var correction=PackedVector2Array()
+		for i in (divisions+1)*(divisions+1):
+			var x=roundi(float(i%(divisions+1))*64/divisions)
+			var y=roundi(float(i/(divisions+1))*64/divisions)
+			correction.append(warp.field.posed[y*65+x]-pts[i])
+		for i in pts.size():pts[i]+=correction[parent[i]]
+	return matrix()*pts
 
 func draw_cubic(overlay):
 	var xf=matrix()
 	var box=warp.grid.box
-	for j in [0,16,32,48,64]:
+	for j in ([0,21,43,64] if divisions==3 else [0,16,32,48,64]):
 		for vertical in [true,false]:
 			var path=PackedVector2Array()
 			for i in 65:
 				var v=Vector2(j,i) if vertical else Vector2(i,j)
-				path.append(xf*warp.map(box.position+box.size*v/64.0))
+				var point=warp.field.posed[int(v.y)*65+int(v.x)] if warp.active else box.position+box.size*v/64.0
+				path.append(xf*point)
 			Giz.path(overlay,path,Color("53e5de") if j in [0,64] else Color("53e5de77"),1.5)
 	var pts=cubic_points()
 	var size=Giz.scale_ui()
-	for j in [0,3,6,9]:
-		for k in [j-1,j+1]:
-			overlay.draw_line(pts[j],pts[k],Color("ffce83"),1.8*size,true)
-			overlay.draw_circle(pts[k],6*size,Color("17263b"),true,-1,true)
-			overlay.draw_circle(pts[k],4*size,Color.WHITE if index==posmod(k,12) else Color("ffce83"),true,-1,true)
+	var owners=Bezier.owners(divisions) if divisions>1 else PackedInt32Array([0,0,3,3,3,6,6,6,9,9,9,0])
+	for k in pts.size():
+		if owners[k]==k:continue
+		overlay.draw_line(pts[owners[k]],pts[k],Color("ffce83"),1.8*size,true)
+		overlay.draw_circle(pts[k],6*size,Color("17263b"),true,-1,true)
+		overlay.draw_circle(pts[k],4*size,Color.WHITE if index==k else Color("ffce83"),true,-1,true)
+	for j in pts.size():
+		if owners[j]!=j:continue
 		overlay.draw_rect(Rect2(pts[j]-Vector2.ONE*7*size,Vector2.ONE*14*size),Color("17263b"))
 		overlay.draw_rect(Rect2(pts[j]-Vector2.ONE*5*size,Vector2.ONE*10*size),Color.WHITE if index==j else Color("53e5de"))
 
@@ -205,6 +234,7 @@ func press_cubic(pos):
 	from_rest=false
 
 func stop():
+	base_owner=null
 	draft_owner=null
 	cancel()
 	unwatch()
@@ -221,7 +251,7 @@ func open():
 	host.workspace.show_page(panel)
 	active=true
 	sync()
-	if not create.disabled:attach()
+	if not create.disabled:attach(host.edit_screen.active)
 
 func drawings():
 	var found=[]
@@ -299,7 +329,7 @@ func assign(targets,grid,anchor,title):
 	h.commit_action()
 	sync()
 
-func attach():
+func attach(primary=false):
 	if not active or create.disabled:return
 	var roots=host.picking.roots
 	if roots.is_empty() or members.is_empty():return
@@ -328,6 +358,7 @@ func attach():
 	g.smooth=true
 	data.grid=g
 	assign(members,data,anchor,L10n.t("Общая решётка Warp"))
+	if primary and warp==data:select_mode(12)
 
 func remove():
 	if warp:assign(members,null,null,L10n.t("Снять Warp со всех участников"))
@@ -346,6 +377,7 @@ func apply(grid,title):
 
 func density(n):
 	if not valid() or warp.grid.has(Bezier.KEY):return
+	if cubic.button_pressed:toggle_cubic(false)
 	var g=Cage.density(warp.grid,n)
 	var old=warp.grid.x.size()
 	var pins=[]
@@ -372,6 +404,7 @@ func set_smooth(on):
 
 func reset():
 	if not valid() or warp.grid.has(Bezier.KEY):return
+	if cubic.button_pressed:toggle_cubic(false)
 	var g=Cage.grid(warp.grid.box,warp.grid.x.size())
 	g.smooth=warp.grid.get("smooth",false)
 	if warp.grid.has("pins"):g.pins=warp.grid.pins.duplicate()
@@ -387,7 +420,9 @@ func edge(i):
 func points():
 	var out=PackedVector2Array()
 	var xf=matrix()
-	for i in warp.grid.delta.size():out.append(xf*(Cage.rest(warp.grid,i)+warp.grid.delta[i]))
+	for i in warp.grid.delta.size():
+		var rest=Cage.rest(warp.grid,i)
+		out.append(xf*(warp.map(rest) if warp.grid.has(Bezier.NET) else rest+warp.grid.delta[i]))
 	return out
 
 func prepare_handles():
@@ -465,7 +500,9 @@ func input(e):
 		return true
 	if e is InputEventMouseButton and e.button_index==1:
 		if e.pressed:
+			if index>=0:cancel()
 			last_motion=Vector2.ZERO
+			if e.ctrl_pressed and cubic.button_pressed and not warp.grid.has(Bezier.KEY):toggle_cubic(false)
 			if cubic.button_pressed:
 				press_cubic(e.position)
 				return true
@@ -483,6 +520,10 @@ func input(e):
 				host.redraw_atelier()
 				return true
 			if e.ctrl_pressed:
+				if warp.grid.has(Bezier.NET):
+					index=-1
+					hint.text=L10n.pair("Перед закреплением снимите Bézier.","Remove Bézier before pinning.")
+					return true
 				var g=warp.grid.duplicate(true)
 				var pins=g.get("pins",[])
 				if index in pins:pins.erase(index)
@@ -546,6 +587,20 @@ func numeric_move():
 func trial(change:PackedVector2Array,amount:float):
 	var g=prior.duplicate()
 	if cubic.button_pressed:
+		if divisions>1:
+			# The default nine anchors coincide with the original 3×3 knots.
+			# Keep them editable in Nodes/Frame until a tangent is authored.
+			if divisions==2 and index<9 and prior.x.size()==3 and prior.y.size()==3 and not prior.has(Bezier.NET):
+				g.delta=prior.delta.duplicate()
+				g.delta[index]+=change[0]*amount
+				return warp.try_grid(g)
+			if change[0].is_zero_approx():return warp.try_grid(g)
+			var net=prior.get(Bezier.NET,PackedVector2Array()).duplicate()
+			net.resize(Bezier.net_size(divisions))
+			net[index]+=change[0]*amount
+			g[Bezier.NET]=net
+			g[Bezier.KEY]=Bezier.offsets(prior)
+			return warp.try_grid(g)
 		var d=Bezier.offsets(prior)
 		d[index]+=change[0]*amount
 		if change[0].is_zero_approx() and not prior.has(Bezier.KEY):g.erase(Bezier.KEY)

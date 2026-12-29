@@ -4,7 +4,7 @@
 
 **Earlier Edit preview** · [Sprout from a blank Workshop to playback](../examples/Sprout/README.md) · [Changes and known issues / Что работает и что осталось](edit-preview.md)
 
-**Beta 2** · Open the test project directly in Godot 4.7.2 Standard or .NET. The plugin is enabled. No Python installation is needed. [Scene locations and upgrades](structure.md)
+**Public alpha (0.27.0-alpha.1)** · Open the test project directly in Godot 4.7.2 Standard or .NET. The plugin is enabled. No Python installation is needed. [Scene locations and upgrades](structure.md)
 
 [Overview](../README.md) · [Tools and keys](tools.md) · [Beta tests](beta-tests.md) · [Troubleshooting](limitations.md)
 
@@ -34,14 +34,14 @@ In **Edit → File** choose **[Open File…](open-artwork.md)** to start a new t
 ## Start with a blank drawing
 
 1. Open a copy of `Workshop.tscn` in the test project. In your own project, create and save a scene with a **Node2D** root. Enable Atelier in **Project Settings → Plugins**.
-2. In **Edit**, open the **Bones** group on the left and choose **Create Figure with skeleton**. A Figure groups layers and a native skeleton.
+2. In **Edit**, click **+ Figure** in Layers to create an independent artwork group. A Figure groups layers and a native skeleton; it need not represent a person.
 3. Choose **Drawing → Pen**. Place three anchors and drag as you place one to make a curve. Click the first anchor to close the path and enable fill if needed. To keep a stroke open, press **Enter**. Select an open path in the Pen list to continue it.
 4. Focus the canvas and press **N**. Squares are anchors and circles are Bézier handles. Drag a segment to bend it or double-click to insert a point. Right-click a point to see its available operations.
 5. Check the selected path above the canvas. Choose **Fill** or **Stroke** beside the swatches, then click a color. For a custom color click the matching well above the canvas, or use the HEX field in **More**. Drag to preview, close the picker and press **Ctrl+Z** once to undo the whole color change. Save the scene and reopen it.
 
 ## Draw and restyle
 
-Choose **Shapes → Rectangle** or **Ellipse** and set the destination to **New layer**. Drag twice, then select the second shape to change its fill and width. The first keeps its colors. To start another path in the same layer, open the Drawing group and choose Line, Outline or Shape. Use **More → Use for new paths** to copy the selected solid colors and width into the brush defaults.
+Choose **Shapes → Rectangle** or **Ellipse** and set the destination to **New layer**. Drag twice, then select the second shape to change its fill and width. The first keeps its colors. To start another path in the same layer, open the Drawing group and choose Line, Outline or Shape. Line creates a straight segment by drag and release (or two clicks) and stays active for another stroke; use Pen for a multi-anchor Bézier path. Select Nodes to bend a finished segment. Esc removes the primitive selection frame without undoing the drawing. Use **More → Use for new paths** to copy the selected solid colors and width into the brush defaults.
 
 Select a layer in **Layers**. With multiple layers selected the Inspector shows shared and differing properties. Choose one editable layer to change a shape. If it has several paths, click the path with the **Curve** target. For a separate fill between open strokes, see [area fill](artwork-layers.md).
 
@@ -53,7 +53,7 @@ The **Canvas** menu sets a white, gray or dark background. The adjacent color we
 
 [Artwork layers, selection, fill and Library / Слои, выделение, заливка и библиотека](artwork-layers.md)
 
-Use **Layers** to select a drawing by name or reveal a hidden parent. Use the Godot **Scene** tree for nodes and their hierarchy. Choose the selection target next to the top-left tools if a click selects a whole drawing when you need a single curve. A parent lock also protects its children.
+Use **Layers** to select a drawing by name or reveal a hidden parent. Use the Godot **Scene** tree for nodes and their hierarchy. Choose the selection target next to the top-left tools if a click selects a whole drawing when you need a single curve. A parent lock also protects its children. Double-click a layer name or press F2 to rename; right-click a group and choose Isolate, then Back to return. Add a new layer next to the selected drawing in its current folder. Select a group or layer to copy it; select a path to copy just that path.
 
 Choose **Atelier Layers → + Add → [Add File…](add-file.md)** for SVG, PNG/JPEG or Animate artwork. Use **Reference…** for a drawing guide that stays out of the game. The **Library** also places scenes, saved drawings and SVGs. Keep SVG IDs stable across revisions and review **Update SVG…** before applying changes.
 

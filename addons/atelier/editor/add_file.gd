@@ -283,13 +283,15 @@ func drop(paths,target=null,at=null)->bool:
 	if not begin(target,"auto",null,at):return false
 	return submit(paths)
 
-func external_drop(paths):
+func external_drop(paths,window_point=null):
 	if not screen.active or question.visible or picker.visible:return
-	var pos=layers.list.get_local_mouse_position()
+	# Detached docks have their own viewport. Query each control directly
+	# unless the sender already supplied a coordinate in the editor window.
+	var pos=layers.list.get_local_mouse_position() if window_point==null else layers.list.get_global_transform_with_canvas().affine_inverse()*window_point
 	if layers.list.is_visible_in_tree() and Rect2(Vector2.ZERO,layers.list.size).has_point(pos):
 		drop(paths,layers.file_target(pos))
 		return
-	pos=screen.canvas.get_local_mouse_position()
+	pos=screen.canvas.get_local_mouse_position() if window_point==null else screen.canvas.get_global_transform_with_canvas().affine_inverse()*window_point
 	if Rect2(Vector2.ZERO,screen.canvas.size).has_point(pos):drop(paths,null,screen.canvas.camera().affine_inverse()*pos)
 
 func submit(paths)->bool:
@@ -538,6 +540,7 @@ func select_import(root,nodes):
 	if root!=EditorInterface.get_edited_scene_root():return
 	host.rig.select(host.rig.OFF)
 	host.picking.select_nodes(nodes.filter(func(n):return is_instance_valid(n) and n.is_inside_tree()))
+	if nodes.size()==1 and is_instance_valid(nodes[0]):layers.reveal(nodes[0])
 	host.workspace.run("pick")
 	host.redraw_atelier()
 

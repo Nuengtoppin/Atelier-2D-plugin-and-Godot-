@@ -61,7 +61,9 @@ static func build(g:Dictionary,field)->bool:
 	var delta:=dense(g.delta,nx,ny,count)
 	if g.has(Bezier.KEY):
 		if not Bezier.valid(g):return false
-		Bezier.add_patch(delta,g[Bezier.KEY],count)
+		if g.has(Bezier.NET):
+			Bezier.add_net(delta,g[Bezier.NET],count,Bezier.divisions(g))
+		else:Bezier.add_patch(delta,g[Bezier.KEY],count)
 	var points:PackedVector2Array=field.rest.duplicate()
 	for i in points.size():points[i]+=delta[i]
 	# Convex coarse cells alone do not guarantee a valid cubic patch.

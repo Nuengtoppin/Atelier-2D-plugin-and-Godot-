@@ -308,8 +308,16 @@ static func fork(h,w,c,fig,root):
 	await frames(tree,5)
 	c.fit_rect(Rect2(45,50,460,315))
 	assert(j.art==a and j.branch_pick.is_visible_in_tree())
+	await preload("edit13_links_check.gd").modifier(tree,c,j,j.TRIM)
+	assert(j.branch_pick.button_pressed and j.branch_clean.button_pressed and not j.branch_merge.button_pressed)
+	I.click(c,c.camera()*shapes[1][0])
+	I.click(c,c.camera()*shapes[0][1])
+	assert(a.branch_preview.size()==1 and a.branch_preview[0].get("clean_contact",false))
+	j.cancel_preview()
+	assert(a.branch_rules.is_empty() and a.branch_preview.is_empty())
 	for k in [1,2]:
-		j.branch_pick.button_pressed=true
+		if k==1:await preload("edit13_links_check.gd").modifier(tree,c,j,j.FORK)
+		else:j.branch_pick.button_pressed=true
 		j.branch_width.button_pressed=true
 		j.branch_length.value=60
 		j.branch_merge.button_pressed=true

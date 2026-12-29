@@ -26,8 +26,9 @@ static func check(h):
 	var w=h.edit_screen
 	var c=w.canvas
 	w.create_figure.pressed.emit()
-	w.draw_buttons.line.pressed.emit()
+	w.modes.pen.pressed.emit()
 	var line=h.chosen
+	assert(w.mode=="pen" and h.pen.target==line and h.pen.creation_kind=="")
 	await UI.frames(tree)
 	c.offset=Vector2(120,100)
 	c.zoom=2
@@ -172,7 +173,7 @@ static func open_joins(h,tree,w,c):
 		for delta in [Vector2(290,80),Vector2(0,276),Vector2(-187,153),Vector2(-334,56)]:
 			# One fresh layer per zoom/angle, as in the original width oracle.
 			w.choose("new")
-			w.draw_buttons.line.pressed.emit()
+			assert(w.mode=="pen" and h.pen.target==h.chosen and h.pen.creation_kind=="")
 			assert(h.chosen.document.shapes.is_empty())
 			await UI.frames(tree,2)
 			var art=h.chosen

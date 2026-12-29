@@ -36,6 +36,7 @@ var help_button:MenuButton
 var legacy_rows=[]
 var style_bar:HBoxContainer
 var edit_row:HBoxContainer
+var edit_figure:Button
 var edit_new:Button
 var edit_folder:Button
 var edit_more:MenuButton
@@ -91,6 +92,14 @@ const ADD_REFERENCE=912
 const FIT_REFERENCE=913
 const MOVE_PARENT=914
 const FOCUS_GROUP=915
+const LOCK_LAYER=916
+const FLIP_X=917
+const FLIP_Y=918
+const COPY_DRAWING=919
+const COPY=920
+const PASTE=921
+var clipboard=preload("drawing_clipboard.gd").new()
+var context_from_layers=false
 const DrawOrderGroup=preload("draw_order_group.gd")
 var rename_dialog=ConfirmationDialog.new()
 var rename_field=LineEdit.new()
@@ -144,6 +153,9 @@ func image_commands(menu,n):
 			menu.set_item_disabled(index,true)
 			menu.set_item_tooltip(index,reason)
 
+func can_isolate(n):
+	return edit_controls and is_instance_valid(n) and (is_folder(n) or (n is Art and not is_image(n))) and host.picking.allowed(n) and host.picking.inside(n) and not SceneLink.root(n,scene)
+
 func add_layer_commands(menu):
 	menu.add_item(L10n.pair("Переименовать…  F2","Rename…  F2"),RENAME)
 	menu.add_item(L10n.pair("На передний план","Bring to front"),FRONT)
@@ -151,9 +163,9 @@ func add_layer_commands(menu):
 	menu.add_item(L10n.pair("Сгруппировать  Ctrl+G","Group  Ctrl+G"),GROUP_LAYERS)
 	menu.add_item(L10n.pair("Разгруппировать  Ctrl+Shift+G","Ungroup  Ctrl+Shift+G"),UNGROUP_LAYERS)
 	menu.add_item(L10n.pair("Вынести из группы","Move to parent"),MOVE_PARENT)
-	menu.add_item(L10n.pair("Войти в группу","Focus group"),FOCUS_GROUP)
+	menu.add_item(L10n.pair("Изолировать","Isolate"),FOCUS_GROUP)
 	var choice=EditorInterface.get_selection().get_selected_nodes()
-	menu.set_item_disabled(menu.get_item_index(FOCUS_GROUP),not edit_controls or choice.size()!=1 or not is_folder(choice[0]))
+	menu.set_item_disabled(menu.get_item_index(FOCUS_GROUP),choice.size()!=1 or not can_isolate(choice[0]))
 	menu.add_check_item(L10n.pair("Папка как один слой","Folder as a single layer"),DRAW_ORDER_GROUP)
 	var current=EditorInterface.get_selection().get_selected_nodes()
 	var index=menu.get_item_index(DRAW_ORDER_GROUP)
@@ -202,12 +214,35 @@ func layer_key(e):
 		list.accept_event()
 		leave_focus()
 		return
-	if e is InputEventKey and group_shortcut(e):
+	if e is InputEventKey and (clipboard_key(e) or group_shortcut(e)):
 		list.accept_event()
 		return
 	if e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_F2 and not e.get_modifiers_mask():
 		list.accept_event()
 		activate_name()
+
+func clipboard_key(e)->bool:
+	if not edit_controls or not e.pressed or e.echo or not e.is_command_or_control_pressed() or e.alt_pressed or e.shift_pressed:return false
+	if e.keycode not in [KEY_C,KEY_V,KEY_D]:return false
+	if not list.has_focus() and host.edit_screen.mode not in ["pick","frame","nodes","marquee","lasso"]:return false
+	clipboard_action({KEY_C:COPY,KEY_V:PASTE,KEY_D:COPY_DRAWING}[e.keycode],list.has_focus())
+	return true
+
+func clipboard_action(id,from_layers=false):
+	if not focus_guard() or not guard("library_insert"):return
+	var source=layer_target()
+	if not source and not EditorInterface.get_selection().get_selected_nodes().is_empty():
+		status.text=L10n.pair("Выберите один слой или контур.","Select one layer or path.")
+		return
+	if id==COPY_DRAWING and source and source.has_meta("atelier_group"):
+		host.workspace.library.duplicate_template()
+		return
+	var buffer=preload("drawing_clipboard.gd").new() if id==COPY_DRAWING else clipboard
+	var problem=""
+	if id!=PASTE:problem=buffer.capture(self,source,from_layers)
+	if problem=="" and id!=COPY:problem=buffer.paste(self,source,id==COPY_DRAWING)
+	if id==COPY_DRAWING:buffer.clear()
+	status.text=problem if problem!="" else (L10n.pair("Скопировано","Copied") if id==COPY else L10n.pair("Копия создана","Copy created"))
 
 func group_shortcut(e)->bool:
 	if not e.pressed or e.echo or e.keycode!=KEY_G or not e.is_command_or_control_pressed() or e.alt_pressed:return false
@@ -221,7 +256,7 @@ func refresh_order_group_menu():
 	var folder=current[0] if current.size()==1 else null
 	menu.set_item_disabled(index,not (folder is Layer and not folder is Art))
 	menu.set_item_checked(index,is_instance_valid(folder) and folder.has_meta(DrawOrderGroup.KEY))
-	menu.set_item_disabled(menu.get_item_index(FOCUS_GROUP),not edit_controls or not is_instance_valid(folder) or not is_folder(folder))
+	menu.set_item_disabled(menu.get_item_index(FOCUS_GROUP),not can_isolate(folder))
 	for id in [REPLACE_IMAGE,DUPLICATE_IMAGE,DELETE_IMAGE]:
 		var row=menu.get_item_index(id)
 		if row>=0:menu.remove_item(row)
@@ -275,12 +310,8 @@ func activate_layer():
 		if is_instance_valid(n) and SceneLink.root(n,scene):
 			host.workspace.library.open_original(n.scene_file_path)
 			return
-		if is_instance_valid(n) and is_folder(n):
-			if edit_controls:enter_focus(n)
-			else:row.collapsed=not row.collapsed
-			return
-		if edit_controls and n is Art and not is_image(n):
-			enter_focus(n)
+		if not edit_controls and is_instance_valid(n) and is_folder(n):
+			row.collapsed=not row.collapsed
 			return
 	activate_name()
 func focused_scope():
@@ -353,7 +384,7 @@ func begin_rename():
 	rename_target=n
 	rename_before=n.name
 	rename_error.text=""
-	rename_field.text=String(n.name)
+	rename_field.text=layer_caption(n)
 	rename_dialog.popup_centered()
 	focus_name.call_deferred()
 
@@ -367,6 +398,9 @@ func confirm_name():
 	var n=layer_target()
 	if not is_instance_valid(rename_target) or n!=rename_target or n.name!=rename_before:
 		rename_error.text=L10n.pair("Выбор изменился. Отмените и откройте заново.","Selection changed. Cancel and reopen.")
+		return
+	if rename_field.text==layer_caption(n):
+		rename_dialog.hide()
 		return
 	rename_error.text=layer_problem(n)
 	var plan=RenamePlan.new()
@@ -586,6 +620,7 @@ func _setup_layer_controls():
 	layer_icon(edit_new,"Add")
 	edit_folder=button(edit_row,L10n.t("Новая папка"),L10n.t("Создать художественную группу в выбранной Figure или папке."),func():host.edit_screen.choose("folder"))
 	layer_icon(edit_folder,"Folder")
+	edit_figure=button(edit_row,"+ Figure",L10n.pair("Создать отдельную Figure с пустым скелетом","Create a separate Figure with an empty skeleton"),host.new_group)
 	edit_more=MenuButton.new()
 	edit_more.text="…"
 	edit_more.accessibility_name=L10n.t("Дополнительные операции слоя")
@@ -713,7 +748,7 @@ func apply_filter():
 			if scope and not host.picking.inside(n):continue
 			var child_match=not query.is_empty() and n is Art and n.document.get("shapes",[]).any(func(s):return (s.contour_name+" "+s.svg_id).to_lower().contains(query))
 			if child_match:expanded[n]=true
-			matched[n]=query.is_empty() or child_match or str(n.name).to_lower().contains(query) or matched.get(parent,false) or (not is_folder(n) and relations.matches(n,query))
+			matched[n]=query.is_empty() or child_match or items[n].get_text(0).to_lower().contains(query) or str(n.name).to_lower().contains(query) or matched.get(parent,false) or (not is_folder(n) and relations.matches(n,query))
 			shown[n]=matched[n] or n in selection or n==scope
 		for i in range(rows.size()-1,-1,-1):
 			var n=rows[i][0]
@@ -786,6 +821,7 @@ func enabled_changed(on):
 		dock.close()
 
 func close():
+	clipboard.clear()
 	opacity.cancel()
 	files=null
 	alive=false
@@ -935,6 +971,7 @@ func _sync_layer_actions(requested: Array):
 	var layer_scope=whole_layer_reason()
 	opacity.sync(first if requested.size()==1 and layer_scope=="" else null)
 	fit_button.disabled=selected.is_empty()
+	edit_figure.disabled=host.rig.has_preview() or pose_lock_reason()!="" or host.edit_screen.gesture_active()
 	var pause_hint=L10n.pair("Перо на паузе. Покажите слой.","Pen paused. Show the layer to resume.")
 	if host.pen.enabled.button_pressed and is_instance_valid(first) and first==host.pen.target and not first.is_visible_in_tree():
 		status.text=pause_hint
@@ -978,6 +1015,15 @@ func rebuild(rank,old):
 		children[row[1]].append(row[0])
 	build_group(null,root,children,rank,old)
 
+# Leave Godot NodePaths (including saved animation tracks) untouched.
+func layer_caption(n):
+	var label=str(n.name)
+	if not n is Art or not label.begins_with("Ink") or is_image(n):return label
+	var suffix=label.trim_prefix("Ink")
+	if suffix!="" and (not suffix.is_valid_int() or int(suffix)<2 or str(int(suffix))!=suffix):return label
+	if not n.document.get("shapes",[]).all(func(s):return s.svg_id.begins_with("pen-")):return label
+	return L10n.pair("Слой %s","Layer %s")%("1" if suffix=="" else suffix)
+
 func build_group(parent,tree_parent,children,rank,old):
 	var branches=children.get(parent,[])
 	branches.sort_custom(func(a,b):
@@ -988,7 +1034,7 @@ func build_group(parent,tree_parent,children,rank,old):
 		var item=list.create_item(tree_parent)
 		item.set_metadata(0,n)
 		var linked=SceneLink.root(n,scene)!=null
-		item.set_text(0,str(n.name)+(L10n.t(" · экземпляр") if linked else (L10n.pair(" · один слой"," · single layer") if n.has_meta(DrawOrderGroup.KEY) else "")))
+		item.set_text(0,(str(n.name) if linked else layer_caption(n))+(L10n.t(" · экземпляр") if linked else (L10n.pair(" · один слой"," · single layer") if n.has_meta(DrawOrderGroup.KEY) else "")))
 		item.set_icon(0,host.workspace.icon("PackedScene" if linked else ("Curve2D" if n is Art else "Folder")))
 		var tip=L10n.t("Рисунок · порядок ")+str(order.find(n)+1)+" · Z "+str(depth(n,{})) if n is Art else L10n.t("Группа рисунков (не меняет родителей Godot)")
 		if linked:tip=L10n.t("Связанный экземпляр · ")+n.scene_file_path+L10n.t(" · правка внутри исходной сцены")
@@ -997,7 +1043,7 @@ func build_group(parent,tree_parent,children,rank,old):
 		if linked:tip+=L10n.pair(" · Двойной щелчок открывает оригинал"," · Double-click to open the original")
 		else:
 			if edit_controls and (not n is Art or not is_image(n)):
-				tip+=L10n.pair(" · Двойной щелчок — войти; F2 — имя"," · Double-click to focus; F2 to rename")
+				tip+=L10n.pair(" · Двойной щелчок — имя · ПКМ — изоляция"," · Double-click to rename · Right-click to isolate")
 			else:tip+=L10n.pair(" · F2 или двойной щелчок — переименовать"," · F2 or double-click to rename") if n is Art else L10n.pair(" · Двойной щелчок — раскрыть / свернуть; F2 — имя"," · Double-click to expand/collapse; F2 to rename")
 		if n is Art and not linked:item.set_metadata(1,tip)
 		else:item.set_tooltip_text(0,tip)
@@ -1172,7 +1218,10 @@ func on_mouse(_position,mouse_button):
 	var sel=EditorInterface.get_selection().get_selected_nodes()
 	# Right-click a member of the current selection without collapsing it.
 	pending_selection=false
-	if n not in sel:host.picking.select_nodes([n])
+	if ink_rows.selected(n,at):
+		if not host.picking.has_selected_path(n,at.get_metadata(1)):
+			host.picking.select_path_targets([{"art":n,"id":at.get_metadata(1)}])
+	elif n not in sel or host.picking.path_intent():host.picking.select_nodes([n])
 	show_context([],Vector2.ZERO,false,true)
 	context_parent=file_target(_position)
 
@@ -1188,6 +1237,10 @@ func canvas_input(e):
 	if primitive_mode!="":return primitive_input(e)
 	if host.picking.mode=="" or host.picking.dragging_frame or not host.picking.trace.is_empty() or not host.picking.pending_frame.is_empty():return false
 	if not e is InputEventMouseButton or e.button_index!=MOUSE_BUTTON_RIGHT or not e.pressed or pose_drag():return false
+	var pick=host.picking
+	if pick.roots.size()>1 and pick.frame_allowed() and pick.multi.contains(pick.multi.layout(pick.subject()),e.position):
+		show_context()
+		return true
 	var overlap=host.picking.overlap_candidates(e.position,host.picking.target_kind,e.alt_pressed)
 	if overlap.is_empty():
 		# After an area selection, RMB on a blank point opens commands
@@ -1246,6 +1299,13 @@ func context_group(title,key):
 	context.add_submenu_item(title,key)
 	return sub
 
+func add_clipboard_commands(menu,one):
+	if edit_controls and one:
+		menu.add_item(L10n.pair("Копировать  Ctrl+C","Copy  Ctrl+C"),COPY)
+		menu.add_item(L10n.pair("Вставить  Ctrl+V","Paste  Ctrl+V"),PASTE)
+		menu.set_item_disabled(menu.get_item_index(PASTE),not clipboard.branch and not clipboard.path)
+		if not is_image(one):menu.add_item(L10n.pair("Дублировать  Ctrl+D","Duplicate  Ctrl+D"),COPY_DRAWING)
+
 func show_selection_context():
 	if not alive or host.workspace.native_selection or host.group_keys.active or pose_drag() or not host.picking.mode in ["pick","lasso","marquee"] or host.picking.dragging_frame or not host.picking.trace.is_empty() or not host.picking.pending_frame.is_empty():return false
 	if host.picking.roots.is_empty() or not host.picking.roots.all(func(n):return host.picking.allowed(n)):return false
@@ -1253,6 +1313,7 @@ func show_selection_context():
 	return true
 
 func show_context(overlap=[],overlap_pos=Vector2.ZERO,overlap_alt=false,from_layers=false):
+	context_from_layers=from_layers
 	context_parent=null
 	var selection=EditorInterface.get_selection().get_selected_nodes()
 	var one=selection[0] if selection.size()==1 else null
@@ -1273,26 +1334,37 @@ func show_context(overlap=[],overlap_pos=Vector2.ZERO,overlap_alt=false,from_lay
 		command(L10n.t("Сделать независимым"),"linked_unique")
 		context.popup(Rect2i(Vector2i(host.get_tree().root.get_mouse_position()),Vector2i.ZERO))
 		return
+	if from_layers:add_clipboard_commands(context,one)
 	if from_layers:
 		add_file_commands(context)
 		context.add_item(L10n.pair("Вписать выделение","Fit Selection"),FIT_SELECTION)
 		image_commands(context,one)
 		context.add_separator()
 		add_layer_commands(context)
+		if one and items.has(one) and not host.picking.path_intent():
+			context.add_item(L10n.pair("Разблокировать","Unlock") if one.get_meta("_edit_lock_",false) else L10n.pair("Заблокировать","Lock"),LOCK_LAYER)
+			context.set_item_disabled(context.get_item_index(LOCK_LAYER),protected(one.get_parent()) or lock!="")
+	if host.picking.frame_allowed() and not host.edit_screen.gesture_active():
+		context.add_item(L10n.pair("Отразить по X","Flip X"),FLIP_X)
+		context.add_item(L10n.pair("Отразить по Y","Flip Y"),FLIP_Y)
+		if selection.size()>1 and not from_layers:
+			context.add_item(L10n.pair("Сгруппировать","Group"),GROUP_LAYERS)
 	var ancestors=host.picking.ancestry(one)
 	if not ancestors.is_empty():
 		command(L10n.t("Родитель: ")+str(ancestors[0].name),"parent")
 		if ancestors.size()>1:command(L10n.t("Верхняя группа: ")+str(ancestors[-1].name),"outer")
 	command(L10n.t("Править узлы"),"nodes",lock if not lock.is_empty() else ("" if has_curve else need_curve))
-	command(L10n.t("Перо"),"pen",lock if not lock.is_empty() else ("" if usable else one_reason))
 	var create=context_group(L10n.t("Создать / оформление"),"ArtistCreate")
+	command(L10n.t("Перо"),"pen",lock if not lock.is_empty() else ("" if usable else one_reason),create)
 	command(L10n.t("Новая линия · открытая"),"line",lock,create)
 	command(L10n.t("Новый контур · замкнутый без заливки"),"outline",lock,create)
 	command(L10n.t("Новая фигура · заливка"),"form",lock,create)
 	command(L10n.t("Прямоугольник"),"rectangle",lock,create)
 	command(L10n.t("Эллипс"),"ellipse",lock,create)
 	command(L10n.t("Переключить заливку"),"fill",lock if not lock.is_empty() else ("" if is_instance_valid(closed_shape(art)) and usable else L10n.t("Выберите замкнутый контур.")),create)
-	context.add_separator(L10n.t("Воздействия"))
+	if not from_layers and edit_controls and one:
+		create.add_separator()
+		add_clipboard_commands(create,one)
 	command(L10n.t("Воздействия… · назначения и порядок"), "effects_context")
 	command(L10n.t("Назначить / открыть общий Warp"),"warp",lock if not lock.is_empty() else ("" if not host.warp_tool.drawings().is_empty() else L10n.t("Выберите рисунки с кривыми или их папку.")))
 	var rig_menu=context_group(L10n.t("Сетка / связи / поверхность"),"ArtistRig")
@@ -1325,9 +1397,19 @@ func on_command(id):
 		return
 	if id==DRAW_ORDER_GROUP:toggle_draw_order_group();return
 	if id==MOVE_PARENT:move_to_parent();return
+	if id in [FLIP_X,FLIP_Y]:
+		host.picking.flip(id==FLIP_X)
+		return
+	if id in [COPY_DRAWING,COPY,PASTE]:
+		clipboard_action(id,context_from_layers)
+		return
+	if id==LOCK_LAYER:
+		var target=layer_target()
+		if target and not host.picking.path_intent():on_layer_button(items[target],1,1,MOUSE_BUTTON_LEFT)
+		return
 	if id==FOCUS_GROUP:
 		var n=layer_target()
-		if is_instance_valid(n) and is_folder(n):enter_focus(n)
+		if can_isolate(n):enter_focus(n)
 		return
 	if id==GROUP_LAYERS:group_selection();return
 	if id==UNGROUP_LAYERS:group_selection(true);return
@@ -1473,10 +1555,6 @@ func primitive_candidate()->Art:
 	return n
 
 func primitive_new_parent():
-	var chosen=host.chosen
-	if is_instance_valid(chosen) and chosen is Art:
-		var parent=chosen.get_parent()
-		if is_instance_valid(parent) and is_folder(parent):return parent
 	return host.destination()
 
 func capture_primitive_parent():
@@ -1528,7 +1606,7 @@ func begin_primitive(id):
 		if not pencil_options:pencil_options=FreehandOptions.new()
 		status.text=L10n.pair("Рисуйте ЛКМ · ПКМ — настройки карандаша · Esc отменяет","Drag to draw · Right-click for Pencil options · Esc cancels")
 		return
-	status.text=(L10n.t("Прямоугольник") if id=="rectangle" else L10n.t("Эллипс"))+L10n.t(" · протяните рамку ЛКМ на холсте; Esc — отменить.")
+	status.text=(L10n.t("Прямоугольник") if id=="rectangle" else L10n.t("Эллипс"))+L10n.pair(" · протяните рамку · Shift — равные стороны · Esc — отменить"," · Drag a box · Shift for equal sides · Esc to cancel")
 	host.update_overlays()
 
 func cancel_primitive():
@@ -1546,12 +1624,25 @@ func cancel_primitive():
 	primitive_target=null
 	if alive:host.update_overlays()
 
+func primitive_corner(e):
+	if not e.shift_pressed:return host.snap.point(e.position)
+	host.snap.clear()
+	var delta:Vector2=e.position-primitive_start
+	var side=maxf(absf(delta.x),absf(delta.y))
+	return primitive_start+Vector2(-side if delta.x<0 else side,-side if delta.y<0 else side)
+
 func primitive_input(e):
 	if EditorInterface.get_edited_scene_root()!=primitive_scene or not guard(primitive_mode):
 		cancel_primitive()
 		return false
 	if e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE:
+		var clear_frame=primitive_drawn and not primitive_drag and primitive_mode in ["rectangle","ellipse"]
 		cancel_primitive()
+		if clear_frame:
+			host.workspace.run("pick")
+			host.picking.select_nodes([])
+			status.text=""
+			return true
 		status.text=L10n.t("Создание фигуры отменено.")
 		return true
 	var problem=primitive_target_reason()
@@ -1583,7 +1674,7 @@ func primitive_input(e):
 			primitive_start=host.snap.point(e.position)
 			primitive_end=primitive_start
 		elif primitive_drag:
-			primitive_end=host.snap.point(e.position)
+			primitive_end=primitive_corner(e)
 			var rect=Rect2(primitive_start,primitive_end-primitive_start).abs()
 			var mode=primitive_mode
 			primitive_drag=false
@@ -1594,7 +1685,7 @@ func primitive_input(e):
 		host.update_overlays()
 		return true
 	if e is InputEventMouseMotion and primitive_drag:
-		primitive_end=host.snap.point(e.position)
+		primitive_end=primitive_corner(e)
 		host.update_overlays()
 		return true
 	return false
@@ -1773,13 +1864,7 @@ func create_primitive(mode: String, rect: Rect2):
 	# The first primitive uses the visible fields. Further drags use the
 	# brush defaults because the fields now belong to the selected drawing.
 	var pen = host.pen
-	shape.fill = pen.brush[0] if primitive_drawn else pen.fill.color
-	shape.stroke = pen.brush[1] if primitive_drawn else pen.stroke.color
-	shape.width = pen.brush[2] if primitive_drawn else pen.width.value
-	if shape.fill.a == 0:
-		shape.set_meta("_atelier_fill_alpha", pen.prior_fill_alpha)
-	if shape.stroke.a == 0:
-		shape.set_meta("_atelier_stroke_alpha", pen.prior_stroke_alpha)
+	pen.apply_creation_style(shape,primitive_drawn)
 	var art:Art
 	if primitive_append:
 		art=primitive_target

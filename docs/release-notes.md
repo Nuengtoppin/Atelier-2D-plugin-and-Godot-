@@ -1,3 +1,31 @@
+# Atelier 2D 0.27.0-alpha.1
+
+**Public alpha.** The current source targets Godot 4.7.2 Standard or .NET. The development status is deliberately alpha: workflows, editing gestures and scene behavior are still being refined. Older beta releases remain available as historical snapshots; their stability labels do not imply that this development version is complete.
+
+## Current work
+
+- Straight-line creation and curve editing, selection across visible editable layers, layer context operations and multi-object transforms.
+- Direct canvas stitch selection, Bézier Warp editing grids with internal controls, and a more explicit view of the existing deformation assignments.
+- Compact XY and 1D pinned parameter layout with configurable frame opacity and scrolling above the timeline.
+- Layers expose an independent Figure command, rename and explicit isolation. New layer placement follows the selected drawing's folder; clipboard operations respect the selected depth. Multi-selection keeps its transform frame's orientation and can move by its empty interior or handle; object flips and mirrored view are different commands.
+- New Warp cages start in Bezier mode. The 2x2 and 3x3 control grids have shared internal edges; older saved cages keep their existing representation. Cancel and Undo remain separate operations.
+- Point, span, sliding and elastic stitches use visible source/guide picking. AutoPatch remains a visibility operation; elastic stitch uses the existing runtime soft-path system. The Inspector reports assigned effects, parameters and animation tracks, not arbitrary future script writes.
+
+## Verification and limits
+
+The initial integrated source was exercised by 202 EN headless suites (1,053 passing assertions; three outdated gesture/menu expectations initially failed) and 29 targeted RU graphical suites (276 passing assertions, one input-harness failure and its blocked playback prerequisite). The affected scenarios were then repaired and rerun in EN and RU without skipping their assertions. The menu adjustment keeps common commands at the top level; legacy multi-anchor curve tests now use Pen, not Line. The graphical palette test now moves the pointer before selecting its real popup. Tests use disposable projects and the Windows Godot 4.7.2 Standard editor; the final candidate repeats the changed paths.
+
+In the specific GTX 1070 Bezier-drag benchmark, median input handling was approximately 2.1 ms, and the measured frame median was 16.4 ms (p95 19 ms). This is not a guarantee for every document. Surface has a height/relief mesh and drawing projection; escaped triangles reported during exploration were not reproduced by the targeted checks. It is not a general 3D cloth solver. These changes do not claim complete parity with Animate or Live2D.
+
+- Read the [current artist guide](README.md), [known limits](limitations.md) and [workspace checks](workspace-checks.md). F5 runs the project's main demonstration; F6 runs the open scene. Experimental authoring behavior is not a guarantee of production compatibility.
+
+The current source is available from [main](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-). The separate plugin and example-project ZIPs must be built from the same tested commit. Never overwrite the assets of a historical release.
+
+**По-русски:** это публичная альфа, версия 0.27.0-alpha.1. Основная задача — удобная повседневная рисовалка в Godot, устойчивые деформации и понятные параметры. Старые беты сохранены в истории. Остаются ограничения и необходима проверка художниками.
+
+---
+
+
 # Atelier 2D v0.26.0-beta.2
 
 **Public beta for Godot 4.7.2.** Atelier adds an Edit workspace for drawing Bézier paths, rigging them with bones and correcting curves in a pose. Expect rough edges. Please test on a copy of your project.

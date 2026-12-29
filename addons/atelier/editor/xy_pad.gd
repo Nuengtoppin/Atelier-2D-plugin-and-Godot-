@@ -22,6 +22,16 @@ var field={}
 var tag=""
 var sc=1.0
 
+static func panel_style(factor):
+	var style=StyleBoxFlat.new()
+	style.bg_color=Color("202b39f9")
+	style.border_color=Color("46596d")
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(roundi(8*factor))
+	style.shadow_color=Color("00000048")
+	style.shadow_size=roundi(5*factor)
+	return style
+
 func slider_view():
 	var ui=clips.host.motors
 	return ui.is_visible_in_tree() and is_instance_valid(ui.preview) and ui.picked>=0 and ui.entries[ui.picked].clip==""
@@ -124,13 +134,27 @@ func draw(o):
 		clear_overlay()
 		return
 	panel.size=Vector2(268,298)*sc
-	if origin.x<0:origin=Vector2(o.size.x-panel.size.x-32*sc,25*sc)
+	var desk=clips.host.workspace.desk
+	if origin.x<0:
+		origin=Vector2(o.size.x-panel.size.x-32*sc,25*sc)
+		if clips.host.edit_screen.active:
+			for card in desk.pin_layout.cards.values():
+				if not is_instance_valid(card) or not card.visible:continue
+				if card.get_rect().intersects(Rect2(origin,panel.size)):
+					var below=card.get_rect().end.y+8*sc
+					if below+panel.size.y<=o.size.y:origin.y=below
+	var previous=panel.position
 	panel.position=origin.clamp(Vector2.ZERO,(o.size-panel.size).max(Vector2.ZERO))
+	if previous!=panel.position and clips.host.edit_screen.active:desk.refresh_pins.call_deferred()
 	square=Rect2(panel.position+Vector2(36,51)*sc,Vector2.ONE*196*sc)
-	o.draw_rect(panel,Color("101a29f7"))
-	o.draw_rect(panel,Color("526781"),false,1)
-	o.draw_rect(Rect2(panel.position,Vector2(panel.size.x,30*sc)),Color("25364a"))
-	label(o,panel.position+Vector2(10,20)*sc,"XY  ·  "+title,GREEN,192 if can_pin() else 223)
+	var frame=panel_style(sc)
+	if clips.host.edit_screen.active:
+		var opacity=clips.host.workspace.desk.pin_layout.layout.get("opacity",100)/100.0
+		preload("canvas_pin_layout.gd").set_opacity(frame,opacity)
+	o.draw_style_box(frame,panel)
+	for i in 3:
+		for j in 2:o.draw_circle(panel.position+Vector2(10+j*4,11+i*4)*sc,sc,Color("8397aa"),true,-1,true)
+	label(o,panel.position+Vector2(22,20)*sc,"XY  ·  "+title,Color("e5eef7"),180 if can_pin() else 211)
 	if can_pin():
 		var icon=clips.host.workspace.icon("Pin")
 		var pinned=clips.host.workspace.desk.field_pinned(clips.figure,clips.selected)
@@ -138,8 +162,12 @@ func draw(o):
 	label(o,panel.position+Vector2(246,20)*sc,"×")
 	var limits=bounds.map(func(v):return String.num(v,3).trim_suffix(".0"))
 	label(o,panel.position+Vector2(12,42)*sc,"X %s … %s     Y %s … %s"%limits,DIM,244)
-	o.draw_rect(square,Color("182639"))
-	o.draw_rect(square,Color("618097"),false,1)
+	o.draw_rect(square,Color("121c29",frame.bg_color.a))
+	o.draw_rect(square,Color("394d61",frame.border_color.a),false,1)
+	for i in range(1,4):
+		var grid=square.position.lerp(square.end,i*0.25).round()
+		o.draw_line(Vector2(grid.x,square.position.y),Vector2(grid.x,square.end.y),Color("2b3a4b"))
+		o.draw_line(Vector2(square.position.x,grid.y),Vector2(square.end.x,grid.y),Color("2b3a4b"))
 	pos=Field.clamp_point(bounds,pos)
 	Field.position(field,pos)
 	var weights=XY.weights(field)

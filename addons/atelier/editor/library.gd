@@ -365,9 +365,9 @@ func rebuild():
 			path=catalog.entries[entry].name
 			if folders.selected>0 and path.get_base_dir()!=folders.get_selected_metadata():continue
 		if source.selected in [0,3] and folders.selected>0 and path.get_base_dir()!=folders.get_selected_metadata():continue
-		if not search.text.is_empty() and path.findn(search.text)<0:continue
+		var label=path.get_file().get_basename() if file else host.workspace.layers.layer_caption(entry)
+		if not search.text.is_empty() and path.findn(search.text)<0 and label.findn(search.text)<0:continue
 		var image=fallback if source.selected!=3 else dock.get_theme_icon("PackedScene","EditorIcons")
-		var label=path.get_file().get_basename() if file else str(entry.name)
 		if source.selected==ANIMATE:label=path.get_file()
 		var i=list.add_item(label,image)
 		if source.selected==ANIMATE:
@@ -677,6 +677,7 @@ func duplicate_template():
 	copy.name=source.name+"_Copy"
 	host.add_tree(parent,copy,L10n.t("Копировать независимый шаблон"))
 	host.focus(copy)
+	host.workspace.layers.reveal(copy)
 	host.workspace.run("pick")
 	info.text=L10n.t("Независимый шаблон создан. Переносите SVG или правьте ключи в копии.")
 	info.tooltip_text=info.text
@@ -741,6 +742,7 @@ func place(resource,link,world=null):
 		copy.position+=Vector2(16,16)
 		host.add_tree(host.destination(),copy,L10n.t("Создать экземпляр") if link else L10n.t("Копировать рисунок"),world)
 		host.focus(copy)
+	if is_instance_valid(host.chosen):host.workspace.layers.reveal(host.chosen)
 	# Keep the imported unit selected, but the next click must select the
 	# visible drawing; the dedicated Frame tool remains an explicit choice.
 	host.workspace.run("pick")
@@ -909,6 +911,7 @@ func insert_scene(path:String,world=null,linked=false)->bool:
 			return false
 		add_linked(scene,candidate,world)
 		host.focus(candidate)
+		host.workspace.layers.reveal(candidate)
 		host.workspace.run("pick")
 		if catalog.entries.has(path) and not catalog.entries[path].get("preview",""):
 			notice(str(candidate.name)+" · "+("Marker2D" if candidate is Marker2D else L10n.pair("нет видимой графики в первом кадре","no visible artwork on frame one")))
@@ -917,6 +920,7 @@ func insert_scene(path:String,world=null,linked=false)->bool:
 	candidate.free()
 	host.add_tree(scene,clone,L10n.t("Вставить независимую Figure"),world)
 	host.focus(clone)
+	host.workspace.layers.reveal(clone)
 	host.workspace.run("pick")
 	notice(L10n.t("Вставлена независимая Figure. Исходная сцена не меняется."))
 	return true
@@ -1001,6 +1005,7 @@ func make_unique()->bool:
 	h.add_undo_reference(linked)
 	h.commit_action()
 	host.focus(clone)
+	host.workspace.layers.reveal(clone)
 	host.workspace.run("pick")
 	notice(L10n.t("Figure теперь независимая. Исходная сцена не меняется."))
 	return true

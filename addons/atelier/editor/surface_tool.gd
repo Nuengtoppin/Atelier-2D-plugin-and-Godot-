@@ -72,6 +72,8 @@ func setup(plugin):
 	var b=row()
 	enabled.text=L10n.t("Объём")
 	lighting.text=L10n.t("Свет")
+	lighting.tooltip_text=L10n.pair("Меняет только освещение. Проекция зависит от высоты, поворота и наклона.","Shading only. Height, rotation and tilt control projection.")
+	amount.tooltip_text=L10n.pair("При нуле поверхность плоская. Увеличьте высоту перед поворотом или наклоном.","Zero is flat. Raise the height before rotating or tilting.")
 	b.add_child(enabled)
 	b.add_child(lighting)
 	spin(b,amount,L10n.t("Высота"),0,100,0)
@@ -142,6 +144,7 @@ func setup(plugin):
 	binding.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	add_child(binding)
 	brush.text=L10n.t("Кисть высоты")
+	brush.tooltip_text=L10n.pair("ЛКМ поднимает, ПКМ опускает. Карта общая для всех наложений этой основы.","Left raises, right lowers. All attachments on this surface share its height map.")
 	brush.toggle_mode=true
 	brush.toggled.connect(func(on):
 		if on:ink.button_pressed=false
@@ -323,7 +326,9 @@ func refresh():
 	if host.edit_screen.active:
 		if not is_instance_valid(leader):status.text=L10n.t("Выберите явную замкнутую заливку в списке «Основа».")
 		elif not leader_writable():status.text=L10n.t("Опора или связанный рисунок защищён. Снимите замок или откройте видимость для правки.")
-		elif data and not linked and leader.surface_field().warning.is_empty():status.text=L10n.t("Выберите явный рисунок для наложения; высота и поворот меняют существующую поверхность.")
+		elif data and leader.surface_field().warning.is_empty():
+			if data.height==0:status.text=L10n.pair("Плоскость · увеличьте высоту, затем поворот или наклон. Свет необязателен.","Flat · raise Height, then adjust Rotation or Tilt. Light is optional.")
+			elif not linked:status.text=L10n.pair("Рисуйте по поверхности или выберите рисунок и нажмите «Наложить».","Draw on the surface or choose a drawing and click Attach.")
 	if drag.has("rebind"):
 		status.text=L10n.pair("Новая основа изменит проекцию всех наложений. Проверьте результат. Esc — отмена.","New rest changes all attachments. Review the projection. Esc cancels.")
 	if ink.button_pressed:status.text=L10n.pair("Ведите ЛКМ по поверхности. Отпустите для привязки. Esc — выход.","Drag on the surface. Release to attach. Esc exits.")

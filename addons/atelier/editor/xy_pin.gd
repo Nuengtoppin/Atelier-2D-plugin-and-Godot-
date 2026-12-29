@@ -35,14 +35,7 @@ var panel=panel_style(1.0)
 var well=StyleBoxFlat.new()
 
 static func panel_style(factor):
-	var style=StyleBoxFlat.new()
-	style.bg_color=Color("202b39f9")
-	style.border_color=Color("46596d")
-	style.set_border_width_all(1)
-	style.set_corner_radius_all(roundi(8*factor))
-	style.shadow_color=Color("00000048")
-	style.shadow_size=roundi(5*factor)
-	return style
+	return Pad.panel_style(factor)
 
 func _init():
 	name="PinnedXY"

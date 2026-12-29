@@ -12,18 +12,23 @@ var resources:Dictionary={}
 var error:String=""
 var serial:=0
 
-func make(source:Node2D,scene:Node,portable=false,library:Dictionary={})->Node2D:
+func make(source:Node2D,scene:Node,portable=false,library:Dictionary={},local_layer=false)->Node2D:
 	nodes.clear()
 	resources.clear()
 	error=""
 	serial=0
-	if not is_instance_valid(source) or not source.has_meta("atelier_group") or (source!=scene and source.owner!=scene):
+	if not is_instance_valid(source) or (not source is Layer if local_layer else not source.has_meta("atelier_group")) or (source!=scene and source.owner!=scene):
 		error=L10n.t("Выберите целую Figure в редактируемой сцене.")
 		return null
 	var all:Array=[source]
 	all.append_array(source.find_children("*","",true,false))
 	var owners:={scene:true}
 	for n in all:
+		# A layer stays within the same Figure. Never clone Figure-scoped
+		# identities or silently reinterpret an external link in that scope.
+		if local_layer and (not n is Layer or n.has_meta(Art.JOIN_ID) or n.has_meta(preload("../runtime/motion/controller.gd").UID) or n.has_meta("animate_name") or n.has_meta("animate_index") or n.has_meta("animate_slot") or (n is Art and n.symbol)):
+			error=L10n.pair("Скопируйте целую Figure, чтобы сохранить связи.","Copy the entire Figure to preserve its links.")
+			return null
 		var local_symbol=source.has_meta("animate_name") and n.has_meta("animate_name") and (n.has_meta("animate_play") or n is Marker2D)
 		var member=library.has(n.scene_file_path) and n.has_meta("animate_name") and n.get_meta("animate_name")==library[n.scene_file_path].name
 		if (n!=scene and not owners.has(n.owner)) or (n.scene_file_path!="" and n!=scene and not member) or (n!=source and n.has_meta("atelier_group") and not local_symbol and not member):

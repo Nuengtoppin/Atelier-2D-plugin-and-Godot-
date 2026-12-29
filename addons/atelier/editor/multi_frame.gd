@@ -6,6 +6,8 @@ var proxy=Node2D.new()
 var members=[]
 var initial=[]
 var shared=[]
+var reference_inverse:=Transform2D.IDENTITY
+var local_anchor:=Vector2.INF
 
 func close(host):
 	cancel(host)
@@ -14,8 +16,12 @@ func close(host):
 func sync(host,nodes):
 	if nodes==members:return
 	cancel(host)
-	members=nodes
+	members=nodes.duplicate()
+	reference_inverse=Transform2D.IDENTITY
+	if members.size()>1 and absf(members[0].global_transform.determinant())>0.000001:
+		reference_inverse=members[0].global_transform.affine_inverse()
 	proxy.transform=Transform2D.IDENTITY
+	local_anchor=Vector2.INF
 	proxy.remove_meta(KEY)
 
 func canvas(_node:Node2D)->Transform2D:
@@ -24,11 +30,44 @@ func canvas(_node:Node2D)->Transform2D:
 func parent_canvas(_node:Node2D)->Transform2D:
 	return view_for(members[0])
 
-func bounds(_node:Node2D,_world=false):
+# Follow the first member relative to selection time. Undo/redo therefore
+# restore the frame orientation without storing editor state in the scene.
+func frame_axes():
+	if members.is_empty() or not is_instance_valid(members[0]):return Transform2D.IDENTITY
+	var delta:Transform2D=members[0].global_transform*reference_inverse
+	return Transform2D(delta.get_rotation(),Vector2.ZERO)
+
+func layout(n:Node2D):
+	if drag.is_empty() and local_anchor.is_finite() and not members.is_empty() and is_instance_valid(members[0]):
+		proxy.set_meta(KEY,members[0].global_transform*local_anchor)
+	var data=super.layout(n)
+	if data.is_empty():return data
+	var pts:PackedVector2Array=data.pts
+	pts.append(pts[ROTATE])
+	pts[ROTATE]=pts[2]+((pts[2]-pts[1]).normalized()+(pts[2]-pts[3]).normalized()).normalized()*18*Giz.scale_ui()
+	data.pts=pts
+	return data
+
+func contains(data,p):
+	if data.is_empty():return false
+	var pts=data.pts
+	return p.distance_to(pts[10])<=10*Giz.scale_ui() or Geometry2D.is_point_in_polygon(p,PackedVector2Array([pts[0],pts[2],pts[4],pts[6]]))
+
+func hit(data,p):
+	var handle=super.hit(data,p)
+	if handle!=MOVE or data.is_empty() or contains(data,p):return handle
+	for i in [0,2,4,6]:
+		if p.distance_to(data.pts[i])<=23*Giz.scale_ui():return ROTATE
+	return MOVE
+
+func bounds(n:Node2D,_world=false):
+	return frame_bounds(n,Transform2D.IDENTITY)
+
+func frame_bounds(_node,axes):
 	var result=null
 	for node in members:
 		if not is_instance_valid(node) or not node.is_inside_tree():return null
-		var b=super.bounds(node,true)
+		var b=geometry_bounds(node,true,false,axes.inverse())
 		if b!=null:result=b if result==null else result.merge(b)
 	return result
 
@@ -57,7 +96,7 @@ func prepare(host,n:Node2D):
 
 func numeric(host,xf):
 	if not prepare(host,proxy):return
-	drag={"kind":MOVE}
+	drag={"kind":MOVE,"node":proxy,"axes":Transform2D.IDENTITY,"box":bounds(proxy),"base":Transform2D.IDENTITY}
 	proxy.transform=xf
 	apply_motion(host)
 	finish(host)
@@ -87,10 +126,13 @@ func remember_anchor(_host,_node,_old,_value):
 
 func reset(host,_node):
 	cancel(host)
+	local_anchor=Vector2.INF
 	proxy.remove_meta(KEY)
 	host.update_overlays()
 
 func finish(host):
+	if drag.kind==PIVOT and proxy.has_meta(KEY):
+		local_anchor=members[0].to_local(proxy.get_meta(KEY))
 	if drag.kind!=PIVOT and not proxy.transform.is_equal_approx(Transform2D.IDENTITY):
 		var h=host.get_undo_redo()
 		h.create_action(L10n.t("Общая рамка · %d")%members.size(),UndoRedo.MERGE_DISABLE,members[0])

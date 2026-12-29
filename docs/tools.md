@@ -16,7 +16,7 @@ Focus the canvas before pressing a shortcut. Hover over the left toolbar for too
 | Nodes | Nodes and shape | Move anchors and Bézier handles, bend segments, insert points, adjust local width | Topology changes can be blocked by shape keys or links. |
 | Width and opacity, Taper | Nodes and shape | Adjust local width and alpha or set node width to 0% | Taper needs a selected node. |
 | Pen | Drawing | Enter ends an open stroke. Click the first anchor to close a path. | Choose an open path in the list to resume it. |
-| Pencil, Line, Outline, Shape | Drawing | Draw freehand or place an open, unfilled or filled path | Check the destination above the canvas before starting a stroke. |
+| Pencil, Line, Outline, Shape | Drawing | Draw freehand, drag a straight segment, or place Bézier anchors for unfilled or filled paths | Check the destination above the canvas before starting a stroke. |
 | Rectangle, Ellipse | Shapes | Drag out an editable path | Tiny drag boxes are rejected. |
 | Bucket, Eyedropper, Fill, Stroke, Gradient | Color and paint | Sample a color, fill a region, or choose the target channel and style | Check the [area fill limits](artwork-layers.md) for boundaries made of multiple paths. |
 | Eraser | Eraser | Delete the selected path as a whole | Some linked paths are protected. Undo restores the path. |
@@ -30,7 +30,7 @@ Focus the canvas before pressing a shortcut. Hover over the left toolbar for too
 | Fit Selection | Layers or Shift+F over the canvas | Center the view on selected artwork | F frames the entire scene. |
 | Library | Library dock or More | Reuse artwork, save a Figure, insert a linked or independent copy | Edit linked content in the original or make it independent. |
 | Document | More | Check links, inspect IDs and move artwork | Test reparenting on a copy. |
-| Create Figure with skeleton | Bones | Add an art group and native Skeleton2D | Start in a 2D scene. |
+| + Figure / Create Figure with skeleton | Layers / Bones | Add an independent art group and native Skeleton2D | Start in a 2D scene. |
 | Bone chain, Joints · rest | Bones | Create bones and set their rest positions | Changing rest affects rig setup. |
 | Bind, FK · pose | Bones | Attach art and preview bone rotation | Apply the preview to persist it. |
 | Warp · lattice | Deform | Bend several layers with a shared grid | Edits that fold cells can be limited or rejected. |

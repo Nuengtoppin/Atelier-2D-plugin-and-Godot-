@@ -117,16 +117,25 @@ static func check(host):
 	assert(l.context.item_count<=12 and l.context_groups.size()==4)
 	for id in ["nodes","warp","effects_context"]:assert(l.context.get_item_index(1000+l.commands.find(id))>=0)
 	var creation=l.context_groups.ArtistCreate
+	assert(creation.get_item_index(1000+l.commands.find("pen"))>=0)
 	var line_id=1000+l.commands.find("line")
 	assert(creation.get_item_index(line_id)>=0 and not creation.is_item_disabled(creation.get_item_index(line_id)))
 	l.context.hide()
 	creation.id_pressed.emit(line_id)
 	assert(host.pen.creation_kind=="line" and quick.row.visible and quick.new_path.disabled and not host.pen.fill_switch.button_pressed)
 	var line=host.chosen
+	assert(Check.mouse(host,Vector2(570,250),MOUSE_BUTTON_LEFT,true))
+	move.position=Vector2(640,300)
+	assert(host._forward_canvas_gui_input(move))
+	assert(Check.mouse(host,move.position,MOUSE_BUTTON_LEFT,false))
+	assert(host.pen.creation_kind=="line" and line.document.shapes.size()==1)
+	var segment=line.document.shapes[0]
+	assert(not segment.closed and segment.fill.a==0 and segment.curve.point_count==2)
+	assert(segment.curve.get_point_out(0)==Vector2.ZERO and segment.curve.get_point_in(1)==Vector2.ZERO)
 	Check.click(host,Vector2(570,250))
 	Check.click(host,Vector2(640,300))
 	quick.finish.pressed.emit()
-	assert(not line.document.shapes[0].closed and line.document.shapes[0].fill.a==0 and host.picking.mode=="pick")
+	assert(line.document.shapes.size()==2 and not line.document.shapes[1].closed and line.document.shapes[1].fill.a==0 and host.picking.mode=="pick")
 	print("PASS artist07: grouped Art menu routes actual no-fill line creation; frequent nodes/Warp/effects stay in root")
 
 	# Canonical node menu still owns point RMB; group menu never shadows it.

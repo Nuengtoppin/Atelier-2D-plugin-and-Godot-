@@ -2,6 +2,7 @@
 extends VBoxContainer
 const L10n = preload("localization.gd")
 const Param=preload("../runtime/parameter.gd")
+const Art=preload("../runtime/art.gd")
 const Giz=preload("gizmos.gd")
 
 var controller
@@ -23,6 +24,7 @@ var stroke:=ColorPickerButton.new()
 var width:SpinBox
 var style_apply:=Button.new()
 var effects_button:=Button.new()
+var scope_button:=MenuButton.new()
 var message:=Label.new()
 var assignments=VBoxContainer.new()
 var expand_links=Button.new()
@@ -80,6 +82,12 @@ func setup(owner,object):
 	effects_button.tooltip_text=L10n.t("Открыть существующую диагностику связей, сеток и деформаторов.")
 	effects_button.pressed.connect(func():if is_instance_valid(controller):controller.effects(art))
 	add_child(effects_button)
+	scope_button.text=L10n.pair("Источники и свойства ▾","Sources and properties ▾")
+	scope_button.clip_text=true
+	scope_button.tooltip_text=L10n.pair("Назначения рисунка и дорожки сцены на момент открытия. Выберите свойство для перехода к полю Godot.","Drawing assignments and scene tracks when opened. Choose a property to locate its Godot editor.")
+	scope_button.get_popup().about_to_popup.connect(build_scope)
+	scope_button.get_popup().index_pressed.connect(reveal_property)
+	add_child(scope_button)
 	message.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	add_child(message)
 	disable()
@@ -109,6 +117,7 @@ func disable():
 	point_apply.disabled=true
 	style_apply.disabled=true
 	effects_button.disabled=true
+	scope_button.disabled=true
 
 func refresh(c):
 	visible=is_instance_valid(controller) and controller.alive and controller.host.edit_screen.active
@@ -149,6 +158,7 @@ func refresh(c):
 	point_box.visible=not posing and c.point>=0
 	style_box.visible=not posing and c.shape!=null
 	effects_button.disabled=not c.effects
+	scope_button.disabled=not c.effects
 	var editable=c.reason.is_empty()
 	var style_editable=editable and c.style_reason.is_empty()
 	if editable and not c.style_reason.is_empty():note.text+="\n"+c.style_reason
@@ -181,6 +191,90 @@ func refresh(c):
 		if shape:
 			for spin in coords+[width]:
 				spin.get_line_edit().text=str(spin.value)
+
+func valid_scope():
+	return is_instance_valid(controller) and controller.alive and is_instance_valid(art) and art.is_inside_tree() and controller.context(art).effects
+
+func reveal_property(index):
+	if not valid_scope():return
+	var key=scope_button.get_popup().get_item_metadata(index)
+	if not key:return
+	var inspector=EditorInterface.get_inspector()
+	for field in inspector.find_children("*","EditorProperty",true,false):
+		if field.get_edited_object()!=art or field.get_edited_property()!=key:continue
+		var section=field.get_parent()
+		while section and section!=inspector:
+			if section.has_method("unfold"):section.call("unfold")
+			section=section.get_parent()
+		inspector.ensure_control_visible.call_deferred(field)
+		return
+	message.text=L10n.pair("Снимите фильтр свойств в Inspector.","Clear the property filter in Inspector.")
+
+func scope_row(menu,text,key=""):
+	menu.add_item(text.left(96))
+	var index=menu.item_count-1
+	menu.set_item_tooltip(index,text)
+	menu.set_item_metadata(index,key)
+	menu.set_item_disabled(index,key=="")
+
+func build_scope():
+	var menu=scope_button.get_popup()
+	menu.clear()
+	if not valid_scope():return
+	var scene=EditorInterface.get_edited_scene_root()
+	if not is_instance_valid(scene) or not scene.is_ancestor_of(art):return
+	var drivers=[art]
+	var missing=L10n.pair("нет опоры","missing reference")
+	menu.add_separator(L10n.pair("Рисунок · ","Drawing · ")+str(art.name))
+	var skin=art.skin_owner()
+	if skin:
+		for i in skin.field.order.size():
+			var source=skin.field.sources[i] if i<skin.field.sources.size() else null
+			if is_instance_valid(source):drivers.append(source)
+			scope_row(menu,"Bone · "+(str(source.name) if is_instance_valid(source) else missing)+" → "+str(skin.name))
+	if art.warp:
+		var members=[]
+		for node in scene.find_children("*","Node2D",true,false):
+			if node is Art and node.warp==art.warp:members.append(str(node.name))
+		scope_row(menu,"Warp · "+(str(art.warp_space.name) if is_instance_valid(art.warp_space) else missing)+" → "+", ".join(members),"warp_space")
+	if art.effects.has("slide"):
+		var slide=art.effects.slide
+		scope_row(menu,L10n.pair("Связь · ","Link · ")+str(slide.source)+" → "+(str(art.slide_guide.name) if is_instance_valid(art.slide_guide) else missing),"slide_guide")
+		if slide.mode in [1,2]:scope_row(menu,"slide_position · %.1f%% → %.1f%%"%[art.slide_position,art.parameter_value("slide",art.slide_position)],"slide_position")
+	for rule in art.seam_rules:scope_row(menu,L10n.pair("Стык · ","Stitch · ")+str(rule.source)+" → "+str(rule.shape))
+	if art.relief:scope_row(menu,L10n.pair("Поверхность · ","Surface · ")+str(art.relief.shape))
+	if is_instance_valid(art.surface_target):
+		scope_row(menu,"surface_target · "+str(art.surface_target.name),"surface_target")
+		for key in ["surface_x","surface_y"]:scope_row(menu,key+" · "+str(art.get(key)),key)
+	for shape in art.document.get("shapes",[]):
+		if art.soft_settings.has(shape.svg_id):
+			scope_row(menu,L10n.pair("Физика · ","Physics · ")+str(shape.svg_id)+" · "+(L10n.t("вкл") if art.dynamic(shape) else L10n.t("выкл")))
+	var sources=Param.source_map(art.figure)
+	for token in art.parameters:
+		var source=sources.get(str(token))
+		if is_instance_valid(source):drivers.append(source)
+		var data=art.parameters[token]
+		var targets=data.get("channels",{}).keys()+data.get("tracks",{}).keys()
+		var origin=str(source.name) if is_instance_valid(source) else ("manual_value" if token==Param.MANUAL else missing)
+		scope_row(menu,origin+" → "+", ".join(targets.map(func(item):return str(item))),"manual_value" if token==Param.MANUAL else "")
+	for key in art.driven:scope_row(menu,L10n.pair("Внешнее значение · ","External value · ")+str(key)+" = "+str(art.driven[key]))
+	# List authored tracks, including inactive clips, without inferring who
+	# last wrote a value. Scripts and runtime animation graphs are opaque.
+	var players=scene.find_children("*","AnimationPlayer",true,false)
+	if scene is AnimationPlayer:players.append(scene)
+	for player in players:
+		var root=player.get_node_or_null(player.root_node)
+		if not root:continue
+		for clip in player.get_animation_list():
+			var animation=player.get_animation(clip)
+			for i in animation.get_track_count():
+				var path=animation.track_get_path(i)
+				var target=root.get_node_or_null(NodePath(path.get_concatenated_names()))
+				if not target or target not in drivers:continue
+				scope_row(menu,str(player.name)+" / "+str(clip)+" → "+str(path))
+	scope_row(menu,L10n.pair("Дорожки включают неактивные. Записи из скриптов не отслеживаются.","Tracks include inactive clips. Script writes are not tracked."))
+	menu.add_separator("Godot Inspector")
+	scope_row(menu,"preserve_stroke_width","preserve_stroke_width")
 
 func apply_point():
 	var next=[]

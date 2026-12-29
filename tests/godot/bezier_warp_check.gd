@@ -67,13 +67,15 @@ static func check_all_bezier_controls(w,wt,warp,undo):
 	print("PASS Willow §6.10 fold bound reverses immediately, held wheel preserves handle, final sample commits one Undo/Redo")
 
 static func pick_mode(tree, w, wt, id: int):
+	# Let the toolbar settle after inserting/removing the Clear action.
+	await UI.frames(tree,5)
 	assert(not wt.cubic.visible and not wt.handles.level.visible and not wt.pick_button.visible)
 	assert(w.toolbar_view.row.is_ancestor_of(wt.menu_button))
 	await UI.click_button(tree, wt.menu_button, w.toolbar_view.scroll)
 	var popup: PopupMenu = wt.menu_button.get_popup()
 	await UI.select_item(tree, popup, popup.get_item_index(id))
-	assert(wt.cubic.button_pressed == (id == 10))
-	if id != 10:
+	assert(wt.cubic.button_pressed == (id >= 10))
+	if id < 10:
 		assert(wt.handles.level.selected == id and wt.handles.radius.is_visible_in_tree())
 		assert(w.toolbar_view.row.is_ancestor_of(wt.handles.strength))
 	else:
@@ -124,6 +126,7 @@ static func check(h):
 	var wt=h.warp_tool
 	var warp=a.warp
 	assert(warp and b.warp==warp)
+	assert(wt.cubic.button_pressed and wt.divisions==2)
 	var p=wt.points()[4]
 	D.drag(canvas,p,p+Vector2(2,1))
 	var base=warp.grid.duplicate(true)
@@ -158,6 +161,63 @@ static func check(h):
 	await pick_mode(tree, w, wt, wt.handles.BROAD)
 	assert(wt.handles.radius.value == 55)
 	await pick_mode(tree, w, wt, wt.handles.DETAIL)
+	for n in [2,3]:
+		await pick_mode(tree,w,wt,10+n)
+		var points=wt.cubic_points()
+		assert(points.size()==wt.Bezier.net_size(n))
+		var timings=[]
+		for i in points.size():
+			var start=points[i]
+			var end=start+Vector2(2,1)
+			D.mouse(canvas,start,true)
+			assert(wt.index==i,str([n,i,wt.index]))
+			var tick=Time.get_ticks_usec()
+			I.motion(canvas,end,1)
+			timings.append(Time.get_ticks_usec()-tick)
+			assert(wt.cubic_points()[i].distance_to(end)<0.02 and not warp.limited)
+			R.key(canvas,KEY_ESCAPE)
+			D.mouse(canvas,end,false)
+			assert(warp.grid==base)
+		timings.sort()
+		print("PROFILE Bezier ",n," all handles input us median/p95 ",timings[timings.size()/2],"/",timings[int(timings.size()*0.95)])
+		assert(undo.get_version()==before_modes)
+		var interior=points[n+2] if n==3 else points[13]
+		var old=a.contour(s)
+		D.drag(canvas,interior,interior+Vector2(5,-3))
+		assert(warp.grid.has(wt.Bezier.NET) and a.contour(s)!=old)
+		assert(warp.field.cells==Vector2i(64,64))
+		var probe=wt.Warp.new()
+		probe.grid=warp.grid.duplicate(true)
+		var compute=[]
+		for repeat in 12:
+			var began=Time.get_ticks_usec()
+			assert(probe.try_grid(warp.grid))
+			compute.append(Time.get_ticks_usec()-began)
+		compute.sort()
+		print("PROFILE Bezier ",n," isolated field build us median ",compute[6])
+		var file_path="res://tests/proof/BezierNet%d.tres"%n
+		assert(ResourceSaver.save(warp,file_path)==OK)
+		var loaded=ResourceLoader.load(file_path,"",ResourceLoader.CACHE_MODE_IGNORE)
+		assert(loaded.grid==warp.grid and loaded.field.posed==warp.field.posed)
+		await pick_mode(tree,w,wt,wt.handles.FRAME)
+		var center=wt.points()[4]
+		var before_frame=warp.grid.duplicate(true)
+		D.drag(canvas,center,center+Vector2(3,2))
+		assert(warp.grid[wt.Bezier.NET]==before_frame[wt.Bezier.NET] and wt.points()[4].distance_to(center+Vector2(3,2))<0.02)
+		undo.undo()
+		assert(warp.grid==before_frame)
+		await pick_mode(tree,w,wt,10+n)
+		# Commit without cancelling between controls. Each release must free
+		# capture and the next press must start from the newly posed handle.
+		for i in points.size():
+			var start=wt.cubic_points()[i]
+			var end=start+Vector2(1,-1)
+			D.drag(canvas,start,end)
+			assert(wt.index<0 and not canvas.held and wt.cubic_points()[i].distance_to(end)<0.02,str([n,i]))
+		for i in points.size()+1:undo.undo()
+		assert(warp.grid==base)
+		before_modes=undo.get_version()
+	print("PASS Bezier 2x2 and 3x3 shared anchors, tangent drag, cancel, internal displacement and Undo")
 	await pick_mode(tree, w, wt, 10)
 	assert(undo.get_version() == before_modes)
 	assert(wt.cubic.button_pressed and warp.grid==base)

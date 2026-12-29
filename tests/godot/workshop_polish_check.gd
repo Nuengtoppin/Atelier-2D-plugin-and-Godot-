@@ -226,8 +226,9 @@ static func check(host):
 	print("PASS polish: closed outline separate from filled shape; independent fill toggle and alpha restore, Undo, same points and IDs")
 
 	host.focus(g2)
-	l.run("line")
+	w.run("new")
 	var curved=host.chosen
+	assert(host.pen.enabled.button_pressed and host.pen.target==curved and host.pen.creation_kind=="")
 	Check.click(host,Vector2(500,295))
 	var second=Vector2(580,335)
 	assert(Check.mouse(host,second,MOUSE_BUTTON_LEFT,true))

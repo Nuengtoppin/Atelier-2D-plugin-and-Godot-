@@ -60,16 +60,19 @@ func clear():
 	kind=""
 	if is_instance_valid(host):host.update_overlays()
 
-func point(p,skip_art=null,skip_id=""):
+# Reuse the exact authored anchor in the same coordinate space. A round
+# trip through screen pixels can open a microscopic gap in a fill boundary.
+func point(p,skip_art=null,skip_id="",local_to_screen=null):
 	marker=Vector2.INF
 	kind=""
-	if not magnet.button_pressed:return p
+	if not magnet.button_pressed:return local_to_screen.affine_inverse()*p if local_to_screen!=null else p
 	var scene=EditorInterface.get_edited_scene_root()
-	if not is_instance_valid(scene):return p
+	if not is_instance_valid(scene):return local_to_screen.affine_inverse()*p if local_to_screen!=null else p
 	var best=float(radius.value)+0.00001
 	var canvas=host.edit_screen.canvas
-	if host.edit_screen.active and canvas.routing:best*=canvas.press_camera.x.x/canvas.zoom
+	if host.edit_screen.active and canvas.routing:best*=canvas.press_camera.x.length()/canvas.zoom
 	var result=p
+	var exact=Vector2.INF
 	# Snap in screen space, to authored curve positions. Ignore hidden,
 	# protected or genuinely deformed drawings; no inferred topology.
 	for a in host.picking.artwork():
@@ -87,6 +90,7 @@ func point(p,skip_art=null,skip_id=""):
 						best=d
 						result=q
 						kind=L10n.t("Узел")
+						exact=s.curve.get_point_position(i) if local_to_screen!=null and xf==local_to_screen else Vector2.INF
 			if segments:
 				for edge in Giz.Heat.count(s):
 					var controls=Giz.segment_controls(s,xf,edge)
@@ -107,14 +111,13 @@ func point(p,skip_art=null,skip_id=""):
 				result=q
 				kind=L10n.t("Сетка")
 	if kind!="":marker=result
+	if local_to_screen!=null:
+		if exact.is_finite() and kind==L10n.t("Узел"):return exact
+		return local_to_screen.affine_inverse()*result
 	return result
 
 func paint(overlay):
 	if not magnet.button_pressed or not marker.is_finite():return
 	var display=overlay.gesture_view()*marker if overlay.has_method("gesture_view") else marker
-	overlay.draw_circle(display,8,Color("193147"),false,3,true)
-	overlay.draw_circle(display,7,Color("ffb64f"),false,1.5,true)
-	overlay.draw_line(display-Vector2(12,0),display-Vector2(4,0),Color("ffb64f"),1.5,true)
-	overlay.draw_line(display+Vector2(4,0),display+Vector2(12,0),Color("ffb64f"),1.5,true)
-	overlay.draw_line(display-Vector2(0,12),display-Vector2(0,4),Color("ffb64f"),1.5,true)
-	overlay.draw_line(display+Vector2(0,4),display+Vector2(0,12),Color("ffb64f"),1.5,true)
+	overlay.draw_circle(display,4,Color("193147"),false,3,true)
+	overlay.draw_circle(display,4,Color("ffb64f"),false,1.5,true)

@@ -1,41 +1,32 @@
-"""Build the two release candidates locally with Python 3.10+ and the standard library."""
+"""Build two reproducible release ZIPs from a committed Git tree (Python 3.10+)."""
 from __future__ import annotations
 
+import argparse
 import hashlib
-import re
+from io import BytesIO
 from pathlib import Path
+import re
+import subprocess
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "dist" / "candidate"
-ADDON = "addons/atelier"
-PROJECT_FILES = (
-    "project.godot", "Workshop.tscn", "LICENSE", "README.md",
-    "examples/Mole/Studio.tscn", "examples/Mole/Mole.tscn", "examples/Mole/Playground.tscn",
-    "examples/Mole/playground.gd", "examples/Mole/playground.gd.uid",
-    "examples/Tie/Tie.tscn", "examples/Tie/import06_tie_revised.svg",
-    "examples/Sleeve/PoseSleeveDemo.tscn", "samples/sleeve.svg", "samples/sleeve_motif.svg",
-    "docs/.gdignore", "docs/architecture.md", "docs/README.md", "docs/INSTALL.md", "docs/beta-tests.md",
-    "docs/structure.md", "docs/tools.md", "docs/limitations.md", "docs/release-notes.md", "docs/releasing.md",
-    "docs/screenshots/beta-tie.png", "docs/screenshots/beta-mole.png",
-    "docs/screenshots/beta-playground.png",
-)
+ADDON = "addons/atelier/"
+PROJECT_ROOT_FILES = {"project.godot", "Workshop.tscn", "LICENSE", "README.md", "CONTRIBUTING.md"}
+PROJECT_FOLDERS = ("examples/", "samples/", "docs/")
 
 
-def data(name: str) -> bytes:
-    path = ROOT / name
-    if not path.resolve().is_relative_to(ROOT) or not path.is_file():
-        raise ValueError(f"Missing file or path outside project: {name}")
-    content = path.read_bytes()
-    if name.endswith((".gd", ".uid", ".tscn", ".tres", ".cfg", ".md", ".godot", ".svg")):
-        content = content.replace(b"\r\n", b"\n")
-    return content
+def committed_files(ref: str) -> tuple[str, dict[str, bytes]]:
+    """Never include working-tree edits, local photos, caches or untracked assets."""
+    commit = subprocess.check_output(["git", "rev-parse", "--verify", f"{ref}^{{commit}}"], cwd=ROOT, text=True).strip()
+    archive = subprocess.check_output(["git", "archive", "--format=zip", commit], cwd=ROOT)
+    with ZipFile(BytesIO(archive)) as source:
+        files = {item.filename: source.read(item) for item in source.infolist() if not item.is_dir()}
+    return commit, files
 
 
 def write_zip(path: Path, contents: dict[str, bytes]) -> str:
     with ZipFile(path, "w") as archive:
         for name, payload in sorted(contents.items()):
-            # A fixed timestamp, entry order and attributes keep rebuilds reproducible.
             info = ZipInfo(name, date_time=(2026, 1, 1, 0, 0, 0))
             info.create_system = 3
             info.external_attr = 0o100644 << 16
@@ -48,47 +39,48 @@ def write_zip(path: Path, contents: dict[str, bytes]) -> str:
 
 
 def main() -> None:
-    cfg = data(f"{ADDON}/plugin.cfg").decode("utf-8")
-    match = re.search(r'^version="(\d+\.\d+\.\d+(?:-(?:beta|rc)\.\d+)?)"$', cfg, re.MULTILINE)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--ref", default="HEAD", help="tested commit, tag or branch (committed content only)")
+    parser.add_argument("--out", type=Path, default=ROOT / "dist" / "candidate")
+    opt = parser.parse_args()
+    commit, files = committed_files(opt.ref)
+    cfg = files[f"{ADDON}plugin.cfg"].decode("utf-8")
+    match = re.search(r'^version="(\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)\.\d+)?)"$', cfg, re.MULTILINE)
     if not match:
-        raise ValueError("Expected X.Y.Z, X.Y.Z-beta.N or X.Y.Z-rc.N")
+        raise ValueError("Expected X.Y.Z or X.Y.Z-(alpha|beta|rc).N")
     version = match.group(1)
     for name in ("README.md", "docs/release-notes.md"):
-        if version not in data(name).decode("utf-8"):
+        if version not in files[name].decode("utf-8"):
             raise ValueError(f"Update {name} for {version} first")
-    addon = {}
-    for folder in ("editor", "runtime"):
-        for path in (ROOT / ADDON / folder).rglob("*"):
-            if path.is_file() and path.name.endswith((".gd", ".gd.uid", ".tres")):
-                key = path.relative_to(ROOT).as_posix()
-                addon[key] = data(key)
-    # The approved toolbar icons are embedded path geometry. Their upstream
-    # MIT attribution must be bundled with both plugin and example project.
-    tabler_notice = f"{ADDON}/editor/TABLER-LICENSE.txt"
-    addon[tabler_notice] = data(tabler_notice)
-    for file in ("plugin.cfg", "plugin.gd", "plugin.gd.uid"):
-        addon[f"{ADDON}/{file}"] = data(f"{ADDON}/{file}")
+    addon = {name: payload for name, payload in files.items() if name.startswith(ADDON)}
     for name in addon:
         if name.endswith(".gd") and name + ".uid" not in addon:
-            raise ValueError(f"Missing .uid for {name}. Import once in Godot.")
-    plugin = {**addon, "INSTALL.md": data("docs/INSTALL.md"), f"{ADDON}/LICENSE": data("LICENSE")}
-    project = {**addon, **{name: data(name) for name in PROJECT_FILES}}
-    # Use a separate user:// folder for the packaged project.
+            raise ValueError(f"Missing committed .uid for {name}.")
+    plugin = {**addon, "INSTALL.md": files["docs/INSTALL.md"], f"{ADDON}LICENSE": files["LICENSE"]}
+    project = {**addon, **{name: payload for name, payload in files.items()
+                          if name in PROJECT_ROOT_FILES or name.startswith(PROJECT_FOLDERS)}}
+    missing = PROJECT_ROOT_FILES - project.keys()
+    if missing:
+        raise ValueError(f"Missing committed project files: {sorted(missing)}")
+    # Use separate user:// data for the packaged project, without changing the source scene.
     project["project.godot"] = re.sub(
-        rb'^(config/name|project/assembly_name)="[^"]*"$',
-        rb'\1="Atelier 2D Beta Test Project"', project["project.godot"], flags=re.MULTILINE)
+        rb'^(config/name|project/assembly_name)="[^"\r\n]*"$',
+        rb'\1="Atelier 2D Test Project"', project["project.godot"], flags=re.MULTILINE)
     for name, payload in project.items():
         if name.endswith((".tscn", ".tres")):
-            for dep in re.findall(rb'res://([^"\r\n]+)', payload):
+            for dep in re.findall(rb'"res://([^"\r\n]+)"', payload):
                 if dep.decode("utf-8") not in project:
                     raise ValueError(f"Missing dependency in {name}: {dep!r}")
-    OUT.mkdir(parents=True, exist_ok=True)
-    (OUT.parent / ".gdignore").touch()
+    out = opt.out.resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    if out == (ROOT / "dist" / "candidate").resolve():
+        (out.parent / ".gdignore").touch()
     checksums = []
     for kind, contents in (("plugin", plugin), ("test-project", project)):
-        path = OUT / f"Atelier2D-{version}-{kind}.zip"
+        path = out / f"Atelier2D-{version}-{kind}.zip"
         checksums.append(write_zip(path, contents))
-    (OUT / "SHA256SUMS.txt").write_bytes("".join(checksums).encode("ascii"))
+    (out / "SHA256SUMS.txt").write_bytes("".join(checksums).encode("ascii"))
+    print(f"Commit: {commit}")
 
 
 if __name__ == "__main__":
