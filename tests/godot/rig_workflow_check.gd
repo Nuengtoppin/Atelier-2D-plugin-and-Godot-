@@ -9,6 +9,9 @@ static func check(h):
 		if EditorInterface.get_edited_scene_root()!=null:break
 	for i in 60:await tree.process_frame
 	var fig=EditorInterface.get_edited_scene_root()
+	if fig.scene_file_path=="res://Workshop.tscn":
+		await preload("rig_binding_check.gd").check(h)
+		return
 	assert(fig.scene_file_path=="res://examples/Look/Studio.tscn")
 	tree.root.size=Vector2i(1366,768)
 	EditorInterface.set_main_screen_editor("Edit")
@@ -160,7 +163,7 @@ static func check(h):
 	assert(layers.group_selection())
 	var folder=h.chosen
 	w.modes.bind.pressed.emit()
-	assert(w.rig_layers.get_item_text(0)==str(folder.name)+" · 2",r.hint.text)
+	assert(w.rig_layers.get_item_text(0)==layers.layer_caption(folder)+" · 2",r.hint.text)
 	R.click(h,R.middle(r,b))
 	assert(folder.driver==b)
 	w.rig_unlink.pressed.emit()

@@ -489,15 +489,16 @@ func _build_rig_tools(rig):
 	rig_bones.custom_minimum_size.x=125
 	rig_tools.add_child(rig_bones)
 	rig_bones.item_selected.connect(func(i):
-		if updating or i<0 or i>=rig.numeric_bones.size():return
+		if locked or updating or i<0 or i>=rig.numeric_bones.size():return
 		rig.bone_choice.select(i)
 		rig.bone_choice.item_selected.emit(i)
 		refresh())
 	rig_layers.fit_to_longest_item=false
 	rig_layers.custom_minimum_size.x=155
 	rig_tools.add_child(rig_layers)
+	rig_tools.move_child(rig_layers, rig_bones.get_index())
 	rig_layers.item_selected.connect(func(i):
-		if updating or i<0 or i>=rig.targets.size():return
+		if locked or updating or rig_layers.disabled or i<0 or i>=rig.targets.size():return
 		rig.layer.select(i)
 		rig.layer.item_selected.emit(i)
 		refresh())
@@ -525,6 +526,9 @@ func _build_rig_tools(rig):
 	bone_dialog.confirmed.connect(confirm_bone_delete)
 	rig_apply=button(toolbar_view.exits,L10n.t("Применить FK"),func():rig.apply_preview();refresh())
 	rig_reset=button(toolbar_view.exits,L10n.t("Сброс позы"),func():rig.cancel();refresh())
+	rig_apply.tooltip_text = L10n.pair("Записать всю позу одним шагом отмены", "Commit the whole pose in one Undo step")
+	rig_reset.tooltip_text = L10n.pair("Сброс без записи. Enter/Esc/ПКМ на холсте, сохранение и смена экрана или сцены тоже сбрасывают позу.",
+			"Reset without an Undo step. Enter/Esc/RMB on the canvas, saving or switching screens or scenes also resets the preview.")
 	rig_hint.clip_text=true
 	rig_tools.hide()
 	rig_hint.hide()
@@ -1501,7 +1505,8 @@ func _status_text(state: ToolAvailability) -> String:
 			return L10n.t("Ключ формы: правьте ненулевую позу; В основу завершает режим.")
 		return L10n.t("Ключ удержан или открыт предпросмотр. Здесь только просмотр.")
 	if state.preview:
-		return L10n.pair("FK · примените или сбросьте позу. При смене экрана, сцены или сохранении поза сбрасывается.", "FK · Apply or Reset before switching tools. Changing screen, scene or saving resets the preview.")
+		return L10n.pair("FK · Enter/Esc/ПКМ, сохранение и выход — сброс",
+				"FK · Enter/Esc/RMB, save or exit resets preview")
 	return L10n.pair("Масштаб · колесо    Панорама · Пробел + ЛКМ или СКМ", "Zoom · wheel    Pan · Space + drag or MMB")
 
 func _sync_feedback(state: ToolAvailability):
@@ -1536,11 +1541,18 @@ func refresh_rig(rig, rigged, state: ToolAvailability = null):
 	if not enabled:return
 	var numeric_mode=mode in ["joint","pose"]
 	var binding=mode=="bind"
+	# Each Bind click / completed rest drag is already in scene history.
+	# There is no pending draft to discard between gestures.
+	if binding or (numeric_mode and rig.moving == null):
+		cancel_button.hide()
 	rig_branch.visible=mode=="chain"
 	var rig_locked = state.rig_locked if state else host.workspace.layers.protected(rig.root, true)
 	_sync_choices(rig_branch, rig.branch_choice, true)
+	if rig_branch.visible:
+		for i in rig_branch.item_count:
+			rig_branch.set_item_disabled(i, rig.branch_choice.is_item_disabled(i))
 	rig_branch.disabled = locked or rig_locked
-	rig_bones.visible=numeric_mode
+	rig_bones.visible=numeric_mode or (binding and rig.numeric.visible)
 	rig_layers.visible=binding
 	rig_x.visible=mode=="joint"
 	rig_y.visible=rig_x.visible
@@ -1552,29 +1564,36 @@ func refresh_rig(rig, rigged, state: ToolAvailability = null):
 	rig_apply.visible=mode=="pose"
 	rig_reset.visible=mode=="pose"
 	rig_numeric.text=L10n.t("Задать конец · rest") if mode=="joint" else L10n.t("Предпросмотр угла FK")
-	_sync_choices(rig_bones, rig.bone_choice)
+	_sync_choices(rig_bones, rig.bone_choice, true)
+	rig_bones.tooltip_text = rig.bone_choice.tooltip_text
+	if binding and rig_bones.selected < 0:
+		rig_bones.text = rig.bone_choice.text
 	var multi = rig.uses_multi_binding()
 	if binding and multi:
 		if rig_layers.item_count != 1 or rig_layers.get_item_text(0) != rig.binding_caption:
 			rig_layers.clear()
 			rig_layers.add_item(rig.binding_caption)
+		rig_layers.select(0)
 	else:
 		_sync_choices(rig_layers, rig.layer, true)
+		if binding and rig_layers.selected < 0:
+			rig_layers.text = rig.layer.text
+	rig_layers.tooltip_text = rig.layer.tooltip_text
 	_sync_rig_coordinates(rig)
 	var numeric_allowed=not locked and not rig.numeric_apply.disabled
-	rig_bones.disabled=not numeric_allowed
+	rig_bones.disabled=locked or rig.bone_choice.disabled or (not binding and rig_locked)
+	rig_numeric.tooltip_text=rig.numeric_apply.tooltip_text
 	rig_x.editable=numeric_allowed
 	rig_y.editable=numeric_allowed
 	rig_angle.editable=numeric_allowed
 	rig_numeric.disabled=not numeric_allowed
 	rig_layers.disabled = locked or rig_layers.item_count == 0 or multi
 	rig_unlink.disabled=locked or rig.unlink.disabled
-	if binding and not multi:
-		var members=rig.binding_nodes()
-		if members.is_empty() or host.workspace.layers.protected(members[0],true):rig_unlink.disabled=true
+	rig_unlink.text=rig.unlink.text
+	rig_unlink.tooltip_text=rig.unlink.tooltip_text
 	rig_apply.disabled=locked or not rig.has_preview() or rig.moving!=null or rig_locked
 	rig_reset.disabled=not rig.has_preview()
-	rig_hint.text=rig.hint.text if mode!="pose" else L10n.t("FK · тяните середину кости или задайте угол относительно rest. Применить FK — одна запись Undo; Сброс — без записи.")
+	rig_hint.text=rig.hint.text
 
 func preview_blocked_for_magnet():
 	return not host.workspace.layers.pose_lock_reason().is_empty() or host.rig.has_preview()
