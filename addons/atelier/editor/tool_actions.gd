@@ -5,6 +5,10 @@ extends RefCounted
 ## They keep no selection, brush, preview or transaction of their own.
 const L = preload("localization.gd")
 const Art = preload("../runtime/art.gd")
+const SHARP := 40
+const SMOOTH := 41
+const TAPER := 42
+const EDGES := 43
 var screen
 var host
 
@@ -58,6 +62,55 @@ func _selected_point():
 	if not path.curve or index < 0 or index >= path.curve.point_count:
 		return null
 	return path
+
+
+# The tangent selector changes a constraint. These explicit commands instead
+# edit the handles or width once, using the existing canvas context actions.
+func _can_modify(id: int, path) -> bool:
+	if screen.mode != "nodes" or screen.locked or screen.gesture_active() or host.nodes.in_pose() or host.pen.editing_line_key():
+		return false
+	if id == EDGES:
+		return not host.line_style.button.disabled
+	if not path or host.nodes.points_selected().size() != 1:
+		return false
+	var index: int = host.nodes.selection[0]
+	match id:
+		SHARP: return true
+		SMOOTH: return path.closed or index not in [0, path.curve.point_count - 1]
+		TAPER: return not screen.commands.taper.disabled
+	return false
+
+
+func node_menu(menu: PopupMenu):
+	var path = _selected_point()
+	menu.add_separator(L.pair("Геометрия узла", "Node geometry"))
+	menu.add_item(L.pair("Заострить · убрать ручки", "Sharpen · clear handles"), SHARP)
+	menu.add_item(L.pair("Сгладить · создать ручки", "Smooth · create handles"), SMOOTH)
+	menu.add_separator(L.pair("Штрих", "Stroke"))
+	menu.add_item(screen.commands.taper.hint, TAPER)
+	menu.add_item(L.pair("Концы и стыки…", "Caps and joins…"), EDGES)
+	for id in [SHARP, SMOOTH, TAPER, EDGES]:
+		menu.set_item_disabled(menu.get_item_index(id), not _can_modify(id, path))
+
+
+func node_choice(id: int):
+	var path = _selected_point()
+	if not _can_modify(id, path) or not host.nodes.usable() or not host.workspace.layers.guard("nodes"):
+		return
+	match id:
+		SHARP, SMOOTH:
+			var nodes = host.nodes
+			var index: int = nodes.selection[0]
+			nodes.context_data = {"art": nodes.art, "shape": path, "index": index}
+			nodes.point_command(5 if id == SHARP else 4)
+			var mode: int = preload("contour.gd").node_mode(nodes.art.document.shapes[nodes.active], index)
+			if mode >= 0: nodes.tangents.select(mode)
+		TAPER: screen.invoke("taper")
+		EDGES:
+			host.line_style.open()
+			host.line_style.show_page(1)
+	screen.refresh()
+	screen.canvas.grab_focus()
 
 
 func node_action(id: String):

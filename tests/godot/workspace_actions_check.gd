@@ -254,6 +254,70 @@ static func inspect_influences(h, art, history: UndoRedo):
 	print("PASS Soft, Heat and sliding seam share one path selection and context row, no implicit effect or Undo")
 
 
+static func shot(tree, name: String):
+	if DisplayServer.get_name() != "headless":
+		var path := "user://draw_" + TranslationServer.get_tool_locale() + "_" + name + ".png"
+		assert(tree.root.get_texture().get_image().save_png(path) == OK)
+		print("SHOT ", ProjectSettings.globalize_path(path))
+
+
+static func verify_first_split(before, after, u: float, xf: Transform2D):
+	assert(before.svg_id == after.svg_id and before.point_ids.size()+1 == after.point_ids.size())
+	assert(before.point_ids[0] == after.point_ids[0] and before.point_ids.slice(1) == after.point_ids.slice(2))
+	var error := 0.0
+	for i in 129:
+		var t := i/128.0
+		var left: Vector2 = before.curve.sample(0,t*u) - after.curve.sample(0,t)
+		var right: Vector2 = before.curve.sample(0,u+(1.0-u)*t) - after.curve.sample(1,t)
+		error = maxf(error, maxf(xf.basis_xform(left).length(),xf.basis_xform(right).length()))
+	assert(error < 0.005, str([u, xf, error]))
+	print("SPLIT ", u, " max screen error ", error)
+
+
+static func node_modifier(h, id: int):
+	var tree = h.get_tree()
+	var w = h.edit_screen
+	var button = w.toolbar_view.modifiers
+	var actions = w.tool_palette.actions
+	await UI.click_button(tree, button, w.toolbar_view.scroll)
+	var menu = button.get_popup()
+	assert(menu.visible and menu.get_item_index(id) >= 0)
+	if id == actions.SHARP:
+		shot(tree, "node")
+	if id == actions.TAPER:
+		assert(menu.is_item_disabled(menu.get_item_index(actions.SMOOTH)))
+	await UI.select_item(tree, menu, menu.get_item_index(id))
+
+
+static func node_handles(h, art, history: UndoRedo):
+	var tree = h.get_tree()
+	var w = h.edit_screen
+	var actions = w.tool_palette.actions
+	var before = Events.snapshot(art)
+	var tokens = art.document.shapes[0].point_ids.duplicate()
+	var action = history.get_current_action()
+	for control in [w.toolbar_view.modifiers, w.tangent, h.line_style.width_button, h.line_style.button]:
+		assert(control.is_visible_in_tree() and w.toolbar_view.scroll.get_global_rect().encloses(control.get_global_rect()),str(control))
+	await node_modifier(h, actions.SHARP)
+	var s = art.document.shapes[0]
+	assert(s.point_ids == tokens and s.curve.get_point_in(1) == Vector2.ZERO and s.curve.get_point_out(1) == Vector2.ZERO)
+	assert(Contour.node_mode(s, 1) == 0 and history.get_current_action() == action+1)
+	await node_modifier(h, actions.SMOOTH)
+	s = art.document.shapes[0]
+	assert(s.point_ids == tokens and s.curve.get_point_in(1) != Vector2.ZERO and s.curve.get_point_out(1) != Vector2.ZERO)
+	assert(Contour.node_mode(s, 1) == 1 and history.get_current_action() == action+2)
+	for i in 2:
+		Events.key(KEY_Z, true)
+		await UI.frames(tree, 6)
+	assert(history.get_current_action() == action and Events.snapshot(art) == before)
+	assert(art.document.shapes[0].point_ids == tokens and Contour.node_mode(art.document.shapes[0], 1) == 2)
+	await node_modifier(h, actions.EDGES)
+	assert(h.line_style.panel.is_visible_in_tree() and h.line_style.section.selected == 1)
+	await UI.click_button(tree, h.line_style.button, w.toolbar_view.scroll)
+	assert(not h.line_style.panel.visible and history.get_current_action() == action)
+	print("PASS node menu creates or clears Bézier handles, keeps IDs, native Undo and selected stroke edges panel")
+
+
 static func edit_nodes(h, art, history: UndoRedo):
 	var tree = h.get_tree()
 	var w = h.edit_screen
@@ -276,6 +340,7 @@ static func edit_nodes(h, art, history: UndoRedo):
 	await UI.frames(tree, 6)
 	var split = art.document.shapes[0]
 	assert(split.curve.point_count == 5 and history.get_current_action() == action + 2)
+	verify_first_split(first, split, 0.5, h.nodes.matrix())
 	for token in original[0][1]:
 		assert(split.point_ids.has(token))
 	var new_token: String = split.point_ids[1]
@@ -286,11 +351,12 @@ static func edit_nodes(h, art, history: UndoRedo):
 	assert(Contour.node_mode(art.document.shapes[0], 1) == 2 and history.get_current_action() == action + 3)
 	assert(art.document.shapes[0].point_ids == split.point_ids)
 	print("PASS real segment bend, double-click insert and symmetric tangent retain all original anchor identities")
+	await node_handles(h, art, history)
 
 	click(point(h, art, 0, 0))
 	await UI.frames(tree, 5)
 	var before_tip = Events.snapshot(art)
-	await tool(h, "taper")
+	await node_modifier(h, w.tool_palette.actions.TAPER)
 	assert(w.commands.nodes.is_visible_in_tree() and w.commands.nodes.button_pressed)
 	var tip = art.document.shapes[0]
 	assert(tip.width_profile[tip.point_ids[0]] == 0 and history.get_current_action() == action + 4)
@@ -388,10 +454,7 @@ static func shape_controls(h, art, history: UndoRedo):
 	await UI.frames(tree, 5)
 	for control in [chooser, pen.primitive_destination, pen.fill_switch, pen.fill, pen.stroke_switch, pen.stroke, pen.width]:
 		assert(control.is_visible_in_tree() and scroll.get_global_rect().encloses(control.get_global_rect()),str([control,control.get_global_rect(),scroll.get_global_rect()]))
-	if DisplayServer.get_name() != "headless":
-		var path := "user://draw_" + TranslationServer.get_tool_locale() + "_shape.png"
-		assert(tree.root.get_texture().get_image().save_png(path) == OK)
-		print("SHOT ", ProjectSettings.globalize_path(path))
+	shot(tree, "shape")
 	print("PASS Shape toolbar preserves explicit layer, alpha 83%, stroke 1.25 px and both switches without touching existing artwork")
 
 

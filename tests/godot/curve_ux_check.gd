@@ -203,7 +203,7 @@ static func steady_pen(h,tree,w,c):
 		var a=c.global_position+Vector2(180,240)
 		UI.drag(tree,a,a+Vector2(0,30))
 		assert(art.document.shapes[0].curve.get_point_out(0)!=Vector2.ZERO)
-		var steps=[10,0,1,3,5,30]
+		var steps=[10,0,1,3,5,6,7,30]
 		for i in steps.size():
 			var p=a+Vector2((i+1)*83,0)
 			UI.mouse(tree,p,true)
@@ -335,6 +335,7 @@ static func pen_gestures(h,tree,w,c,history):
 	var divided=art.document.shapes[0]
 	assert(divided.curve.point_count==4 and divided.point_ids[0]==old_ids[0] and divided.point_ids[2]==old_ids[1])
 	assert((c.global_position+h.nodes.matrix()*divided.curve.get_point_position(1)).distance_to(hit)<0.005)
+	preload("workspace_actions_check.gd").verify_first_split(path, divided, u, h.nodes.matrix())
 	assert(History.native(w) and art.document.shapes[0].point_ids==old_ids)
 	print("PASS affine bend and double-click split use the exact same cubic parameter as the magnet")
 

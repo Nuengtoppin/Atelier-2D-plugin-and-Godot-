@@ -23,7 +23,6 @@ var view_label=Label.new()
 var notice=Label.new()
 var info=Label.new()
 var snap_button:Button
-var sharpen:Button
 var fill_button:Button
 var undo_button:Button
 var redo_button:Button
@@ -427,6 +426,7 @@ func _build_node_tools(nodes):
 	tools.add_child(paths)
 	for i in nodes.tangents.item_count:tangent.add_item(nodes.tangents.get_item_text(i))
 	tangent.allow_reselect=true
+	tangent.tooltip_text=L10n.pair("Связь ручек Безье. Чтобы убрать или создать ручки, откройте меню «Правка».","Bézier handle behavior. Use the Actions menu to remove or create handles.")
 	tangent.item_selected.connect(func(i):nodes.set_node_mode(i))
 	tools.add_child(tangent)
 	var markers=OptionButton.new()
@@ -445,8 +445,7 @@ func _build_node_tools(nodes):
 		canvas.queue_redraw())
 	toolbar_view.advanced.add_child(comparison)
 	snap_button = host.snap.magnet
-	sharpen = button(toolbar_view.advanced, L10n.t("Острый узел"), func(): nodes.sharpen(); refresh())
-	rest_controls = [markers, comparison, sharpen]
+	rest_controls = [markers, comparison]
 	context_row(corrections)
 	corrections.setup(self)
 
@@ -1407,7 +1406,6 @@ func _sync_node_controls(node, state: ToolAvailability):
 	tangent.select(node.tangents.selected)
 	tangent.disabled=paths.disabled
 	snap_button.disabled = not state.can_edit or mode not in ["nodes", "pen"]
-	sharpen.disabled=paths.disabled or node.selection.is_empty()
 	var closed=host.workspace.layers.closed_shape(host.chosen) if state.can_edit else null
 	fill_button.disabled=closed==null
 	if closed:

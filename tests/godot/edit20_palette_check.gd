@@ -107,7 +107,9 @@ static func check_groups(w):
 	var legacy = w.commands.outline
 	assert(legacy == w.draw_buttons.outline and not legacy.visible and legacy.handler.is_valid())
 	assert(legacy.get_parent() == w.tool_palette.groups.pen and not commands.has("outline") and commands.has("form"))
-	assert(commands.size() + 1 == w.commands.size())
+	var taper = w.commands.taper
+	assert(not taper.visible and taper.handler.is_valid() and taper.get_parent() == w.tool_palette.groups.nodes)
+	assert(not commands.has("taper") and commands.has("nodes") and commands.size() + 2 == w.commands.size())
 
 
 # Reach a grouped command through its real menu when another tool is on

@@ -140,8 +140,10 @@ func _drawing():
 	_add(group, "nodes", "vector-bezier", L.pair("Узлы · точки и ручки", "Nodes · anchors and handles"), Role.MODE, Callable(), "N")
 	screen.width_tool = _add(group, "width", "arrow-autofit-width", L.pair("Ширина и непрозрачность", "Width and opacity"),
 		Role.TOGGLE, actions.toggle_width)
-	_add(group, "taper", "vector-bezier-arc", L.pair("Остриё · ширина узла 0%", "Taper · 0% width at node"),
+	var taper := _add(group, "taper", "vector-bezier-arc", L.pair("Остриё · ширина узла 0%", "Taper · 0% width at node"),
 		Role.ACTION, actions.node_action.bind("taper"))
+	# This one-shot edit belongs in the node modifier menu.
+	group.items.erase(taper)
 	group = _group("shapes", L.pair("Фигура", "Shape"), "draw")
 	for id in ["rectangle", "ellipse"]:
 		var subtype := L.t("Прямоугольник") if id == "rectangle" else L.t("Эллипс")
@@ -277,7 +279,10 @@ func _show(group: Family, item: Command):
 
 
 func _face_for(id: String) -> Command:
-	return commands.get("form" if id == "outline" else id) as Command
+	match id:
+		"outline": return commands.form
+		"taper": return commands.nodes
+		_: return commands.get(id) as Command
 
 
 func remember(id: String):
@@ -342,7 +347,8 @@ func show_view(id: String, reveal: bool):
 func reveal(id := ""):
 	if not is_instance_valid(screen) or not screen.active:
 		return
-	var item := commands.get(actions.active_id(), commands.get(id)) as Command
+	var item := _face_for(actions.active_id())
+	if not item: item = _face_for(id)
 	if item and item.is_visible_in_tree():
 		screen.palette_scroll.ensure_control_visible(item)
 

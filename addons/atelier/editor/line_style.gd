@@ -123,7 +123,7 @@ func setup(plugin):
 	button.tooltip_text=L.pair("Свойства и ручки ширины выбранного контура (W)","Stroke properties and width handles (W)")
 	button.toggle_mode=true
 	screen.node_tools.move_child(button,1)
-	width_button=action(screen.node_tools,L.pair("Толщина","Width"),screen.tool_palette.actions.toggle_width)
+	width_button=action(screen.node_tools,L.pair("Толщина · α","Width · α"),screen.tool_palette.actions.toggle_width)
 	width_button.toggle_mode=true
 	width_button.add_theme_color_override("font_pressed_color",Graph.Left)
 	width_button.tooltip_text=L.pair("Тяни от линии · Alt — одна сторона · Shift — непрозрачность · ПКМ — удалить точку · W — свойства","Drag from stroke · Alt for one side · Shift for opacity · RMB to delete a point · W for properties")

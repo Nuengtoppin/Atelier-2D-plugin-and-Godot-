@@ -273,6 +273,12 @@ func _modifier_label():
 	if shape_kind.visible:
 		shape_kind.text = L.t("Прямоугольник") if screen.mode == "rectangle" else L.t("Эллипс")
 		shape_kind.disabled = screen.locked or screen.host.workspace.layers.primitive_drag
+	if screen.mode == "nodes":
+		modifiers.visible = screen.color_tools.active == "" and not screen.host.nodes.in_pose() and not screen.host.line_style.canvas_mode
+		modifiers.disabled = screen.locked or screen.gesture_active() or screen.paths.disabled or screen.host.pen.editing_line_key()
+		modifiers.text = L.pair("Правка ▾", "Actions ▾")
+		modifiers.tooltip_text = L.pair("Потяните сегмент для изгиба. Двойной щелчок добавит узел без изменения формы. Выберите узел для правки ручек или ширины.", "Drag a segment to bend. Double-click to insert a node without changing the curve. Select a node to edit handles or width.")
+		return
 	modifiers.visible = screen.mode in ["pen", "pencil", "rectangle", "ellipse"] and screen.color_tools.active == ""
 	modifiers.disabled = screen.locked or pen.draft != null or screen.host.workspace.layers.primitive_drag
 	var draw_pen: bool = screen.mode == "pen" and pen.creation_kind != "line"
@@ -286,6 +292,9 @@ func _modifier_label():
 func _modifier_menu():
 	var menu := modifiers.get_popup()
 	menu.clear()
+	if screen.mode == "nodes":
+		screen.tool_palette.actions.node_menu(menu)
+		return
 	var pen = screen.host.pen
 	if screen.mode == "pen" and pen.creation_kind != "line":
 		menu.add_separator(L.pair("Продолжение после изгиба", "After a bend"))
@@ -306,6 +315,9 @@ func _modifier_menu():
 
 
 func _modifier_choice(id: int):
+	if screen.mode == "nodes":
+		screen.tool_palette.actions.node_choice(id)
+		return
 	var pen = screen.host.pen
 	if id in [10, 11]:
 		pen.smooth_next = id == 11
