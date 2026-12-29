@@ -82,6 +82,79 @@ static func pick_mode(tree, w, wt, id: int):
 		assert(not wt.handles.radius.visible and not wt.handles.bar.visible)
 
 
+static func profile_limit(tree,canvas,wt,n,k,points):
+	var start=points[k]
+	var inward=(points[0]-start)*3.0
+	for clipped in [false,true]:
+		var inputs=[]
+		var frames=[]
+		var last=0
+		D.mouse(canvas,start,true)
+		for sample in 24:
+			var movement=inward+Vector2(0,sample-12) if clipped else Vector2(0,sample*0.4)
+			var tick=Time.get_ticks_usec()
+			I.motion(canvas,start+movement,1)
+			inputs.append(Time.get_ticks_usec()-tick)
+			assert(wt.index==k and not wt.warp.limited)
+			if DisplayServer.get_name()!="headless":
+				await RenderingServer.frame_post_draw
+				var now=Time.get_ticks_usec()
+				if sample>=4:frames.append(now-last)
+				last=now
+		if clipped:assert(not wt.limited_dir.is_zero_approx())
+		I.motion(canvas,start+Vector2(5,-4),1)
+		assert(wt.cubic_points()[k].distance_to(start+Vector2(5,-4))<0.02)
+		R.key(canvas,KEY_ESCAPE)
+		D.mouse(canvas,start,false)
+		inputs.sort()
+		frames.sort()
+		print("PROFILE Bezier ",n," clipped=",clipped," input median/p95 us ",inputs[11],"/",inputs[22]," frame median/p95 us ",[frames[9],frames[18]] if frames else [])
+	print("PASS Bezier ",n," constrained tangent tracks a new angle and reverses immediately")
+
+static func repick_tangent(tree,w,wt,warp,undo,n,points,k):
+	var mouse=preload("xy_pin_check.gd")
+	var canvas=w.canvas
+	var corner=points[0]
+	var offset=canvas.global_position
+	var version=undo.get_version()
+	var base=warp.grid.duplicate(true)
+	mouse.drag(tree,offset+points[k],offset+corner)
+	await UI.frames(tree,4)
+	var closed=wt.cubic_points()
+	assert(closed[k].distance_to(corner)<0.01 and undo.get_version()==version+1)
+	var net=warp.grid.duplicate(true)
+	var owners=wt.cubic_owners()
+	var grips=wt.cubic_grips(closed,owners)
+	var grip=grips[k]
+	assert(grip.distance_to(corner)>14*wt.Giz.scale_ui())
+	var hover=InputEventMouseMotion.new()
+	hover.global_position=offset+grip
+	hover.position=hover.global_position
+	tree.root.push_input(hover,true)
+	await UI.frames(tree,3)
+	assert(wt.cubic_hover==k)
+	if DisplayServer.get_name()!="headless":
+		assert(tree.root.get_texture().get_image().save_png("res://tests/proof/BezierRepick%d.png"%n)==OK)
+	mouse.mouse(tree,offset+corner,true)
+	assert(wt.index==0)
+	mouse.mouse(tree,offset+corner,false)
+	mouse.mouse(tree,offset+grip,true)
+	assert(wt.index==k)
+	var step=Vector2(8,-3)
+	I.motion(canvas,grip+step,1)
+	assert(wt.cubic_points()[k].distance_to(corner+step)<0.02)
+	assert(wt.cubic_points()[0].distance_to(corner)<0.02)
+	R.key(canvas,KEY_ESCAPE)
+	mouse.mouse(tree,offset+grip+step,false)
+	assert(warp.grid==net and undo.get_version()==version+1 and wt.index<0)
+	mouse.drag(tree,offset+grip,offset+grip+step)
+	assert(wt.cubic_points()[k].distance_to(corner+step)<0.02)
+	assert(NativeHistory.native(w) and warp.grid==net)
+	assert(NativeHistory.native(w) and warp.grid==base)
+	var tied=PackedVector2Array([Vector2(2,0),Vector2(-2,0)])
+	assert(wt.cubic_hit(Vector2.ZERO,tied,PackedInt32Array([1,1]))==1)
+	print("PASS Bezier ",n," collapsed grip and anchor hover, independent repick, Escape and native Undo")
+
 static func check(h):
 	var tree=h.get_tree()
 	for i in 300:
@@ -157,6 +230,16 @@ static func check(h):
 	w.modes.warp.pressed.emit()
 	await UI.frames(tree)
 	assert(warp.grid==base and not wt.cubic.disabled)
+	if DisplayServer.get_name()!="headless":
+		print("PROFILE focused=",DisplayServer.window_is_focused()," idle=",OS.low_processor_usage_mode," sleep_us=",OS.low_processor_usage_mode_sleep_usec," vsync=",DisplayServer.window_get_vsync_mode()," fps_limit=",Engine.max_fps)
+		var flat=[]
+		for i in 20:
+			var started=Time.get_ticks_usec()
+			canvas.queue_redraw()
+			await RenderingServer.frame_post_draw
+			flat.append(Time.get_ticks_usec()-started)
+		flat.sort()
+		print("PROFILE no gesture redraw median/p95 us ",flat[9],"/",flat[18])
 	var before_modes = undo.get_version()
 	await pick_mode(tree, w, wt, wt.handles.BROAD)
 	assert(wt.handles.radius.value == 55)
@@ -165,6 +248,11 @@ static func check(h):
 		await pick_mode(tree,w,wt,10+n)
 		var points=wt.cubic_points()
 		assert(points.size()==wt.Bezier.net_size(n))
+		var k=(n+1)*(n+1)
+		await profile_limit(tree,canvas,wt,n,k,points)
+		await repick_tangent(tree,w,wt,warp,undo,n,points,k)
+		assert(warp.grid==base)
+		before_modes=undo.get_version()
 		var timings=[]
 		for i in points.size():
 			var start=points[i]

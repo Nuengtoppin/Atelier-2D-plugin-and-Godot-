@@ -36,6 +36,8 @@ var last_motion=Vector2.ZERO
 var from_rest=false
 var limited_dir=Vector2.ZERO
 var blocked=[]
+var cubic_hover := -1
+var grip_offset := Vector2.ZERO
 
 func button(title,callback):
 	var b=Button.new()
@@ -191,6 +193,50 @@ func cubic_points():
 		for i in pts.size():pts[i]+=correction[parent[i]]
 	return matrix()*pts
 
+func cubic_owners() -> PackedInt32Array:
+	return Bezier.owners(divisions) if divisions>1 else PackedInt32Array([0,0,3,3,3,6,6,6,9,9,9,0])
+
+# A tangent can legally coincide with its anchor. Fan out the screen grips,
+# never the stored control net. Use the same locations for drawing and input.
+func cubic_grips(points:PackedVector2Array, owners:PackedInt32Array) -> PackedVector2Array:
+	var grips:=points.duplicate()
+	var scale:float=Giz.scale_ui()
+	for k in points.size():
+		var owner:=owners[k]
+		if k==owner:continue
+		if k==index:
+			grips[k]+=grip_offset
+			continue
+		if points[k].distance_to(points[owner])>=14*scale:continue
+		# Tangents are stored in pairs. The opposite end identifies the
+		# edge even when the tangent has shrunk all the way to zero.
+		var first:bool=k%3==1 if divisions==1 else (k-(divisions+1)*(divisions+1))%2==0
+		var other:=owners[k+1 if first else k-1]
+		var ray:=points[other]-points[owner]
+		if ray.is_zero_approx():ray=Vector2.RIGHT
+		var offset:=ray.normalized()*19*scale
+		for turn in [0,1,-1,2,-2,3,-3,4]:
+			var candidate:=points[owner]+offset.rotated(turn*PI/4.0)
+			var free:=true
+			for j in points.size():
+				if j!=k and candidate.distance_to(grips[j])<14*scale:
+					free=false
+					break
+			if free:
+				grips[k]=candidate
+				break
+	return grips
+
+func cubic_hit(pos:Vector2, grips:PackedVector2Array, owners:PackedInt32Array) -> int:
+	var best:float=11.0*Giz.scale_ui()
+	var hit:=-1
+	for i in grips.size():
+		var d:=grips[i].distance_to(pos)
+		if d<best or (hit>=0 and is_equal_approx(d,best) and owners[i]==i and owners[hit]!=hit):
+			best=d
+			hit=i
+	return hit
+
 func draw_cubic(overlay):
 	var xf=matrix()
 	var box=warp.grid.box
@@ -204,12 +250,18 @@ func draw_cubic(overlay):
 			Giz.path(overlay,path,Color("53e5de") if j in [0,64] else Color("53e5de77"),1.5)
 	var pts=cubic_points()
 	var size=Giz.scale_ui()
-	var owners=Bezier.owners(divisions) if divisions>1 else PackedInt32Array([0,0,3,3,3,6,6,6,9,9,9,0])
+	var owners=cubic_owners()
+	var grips=cubic_grips(pts,owners)
+	if index<0 and cubic_hover>=0 and cubic_hover<grips.size():
+		Giz.ring(overlay,grips[cubic_hover],Color.WHITE,10)
 	for k in pts.size():
 		if owners[k]==k:continue
 		overlay.draw_line(pts[owners[k]],pts[k],Color("ffce83"),1.8*size,true)
-		overlay.draw_circle(pts[k],6*size,Color("17263b"),true,-1,true)
-		overlay.draw_circle(pts[k],4*size,Color.WHITE if index==k else Color("ffce83"),true,-1,true)
+		if grips[k]!=pts[k]:
+			overlay.draw_dashed_line(pts[k],grips[k],Color("ffce83"),1.5*size,3*size)
+			overlay.draw_circle(pts[k],2*size,Color.WHITE)
+		overlay.draw_circle(grips[k],6*size,Color("17263b"),true,-1,true)
+		overlay.draw_circle(grips[k],4*size,Color.WHITE if index==k else Color("ffce83"),true,-1,true)
 	for j in pts.size():
 		if owners[j]!=j:continue
 		overlay.draw_rect(Rect2(pts[j]-Vector2.ONE*7*size,Vector2.ONE*14*size),Color("17263b"))
@@ -218,14 +270,11 @@ func draw_cubic(overlay):
 func press_cubic(pos):
 	if not cubic_allowed() or absf(matrix().determinant())<0.000001:return
 	var pts=cubic_points()
-	var best=11.0*Giz.scale_ui()
-	index=-1
-	for i in pts.size():
-		var d=pts[i].distance_to(pos)
-		if d<best:
-			best=d
-			index=i
+	var owners=cubic_owners()
+	var grips=cubic_grips(pts,owners)
+	index=cubic_hit(pos,grips,owners)
 	if index<0:return
+	grip_offset=grips[index]-pts[index]
 	prior=warp.grid
 	handles.start=pos
 	handles.mode=handles.MOVE
@@ -470,6 +519,8 @@ func paint(overlay):
 	handles.draw(overlay,pts)
 
 func cancel():
+	cubic_hover=-1
+	grip_offset=Vector2.ZERO
 	handles.cancel()
 	if index>=0 and warp:warp.grid=prior
 	index=-1
@@ -551,7 +602,11 @@ func input(e):
 			cancel()
 			apply(next,L10n.t("Изгиб общей решётки"))
 		return true
-	if e is InputEventMouseMotion and index<0:return (e.button_mask&MOUSE_BUTTON_MASK_LEFT)!=0
+	if e is InputEventMouseMotion and index<0:
+		if cubic.button_pressed:
+			var owners=cubic_owners()
+			cubic_hover=cubic_hit(e.position,cubic_grips(cubic_points(),owners),owners)
+		return (e.button_mask&MOUSE_BUTTON_MASK_LEFT)!=0
 	if e is InputEventMouseMotion and index>=0:
 		if (e.button_mask&MOUSE_BUTTON_MASK_LEFT)==0:
 			cancel()
@@ -641,4 +696,5 @@ func drag(motion:Vector2):
 	if lo>0:
 		last_safe=motion*lo
 		limited_dir=direction
-	hint.text=("%d%% · "%floori(100*lo))+L10n.pair("Предел изгиба · увеличьте радиус или выберите соседние узлы.","Bend limit · increase radius or select adjacent nodes.")
+	var reason=L10n.pair("Предел изгиба · измените направление или сдвиньте опору.","Bend limit · change direction or move the anchor.") if cubic.button_pressed else L10n.pair("Предел изгиба · увеличьте радиус или выберите соседние узлы.","Bend limit · increase radius or select adjacent nodes.")
+	hint.text=("%d%% · "%floori(100*lo))+reason
