@@ -123,6 +123,7 @@ var fields := HBoxContainer.new()
 var target := Label.new()
 var more := Button.new()
 var pencil_options := Button.new()
+var modifiers := MenuButton.new()
 var fill_controls: Array[Control] = []
 var stroke_controls: Array[Control] = []
 var popup := PopupPanel.new()
@@ -175,6 +176,10 @@ func setup(owner):
 	scroll = screen.scroll_wrap(fields, row)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_RESERVE
 	screen.toolbar_rows.append(scroll)
+	fields.add_child(modifiers)
+	modifiers.hide()
+	modifiers.about_to_popup.connect(_modifier_menu)
+	modifiers.get_popup().id_pressed.connect(_modifier_choice)
 	fields.add_child(pencil_options)
 	pencil_options.text = L.pair("Сглаживание…", "Smoothing…")
 	pencil_options.tooltip_text = L.pair("Точность, сглаживание и углы следующего штриха. ПКМ на холсте.", "Precision, smoothing and corners for the next stroke. Also on canvas right-click.")
@@ -212,6 +217,32 @@ func section(id: String) -> HBoxContainer:
 	if id == "weights":
 		group.add_child(mesh_handles)
 	return group
+
+
+func _modifier_label():
+	var pen = screen.host.pen
+	modifiers.visible = screen.mode == "pen" and pen.creation_kind != "line" and screen.color_tools.active == ""
+	modifiers.disabled = screen.locked or pen.draft != null
+	modifiers.text = L.pair("Далее плавно", "Next smooth") if pen.smooth_next else L.pair("Далее прямо", "Next straight")
+	modifiers.tooltip_text = L.pair("После изгиба следующая линия идёт прямо или сохраняет касательную. Клик по концу убирает касательную. ПКМ — шаг назад.", "After a bend, continue straight or keep the tangent. Click the endpoint to clear its tangent. Right-click to step back.")
+
+
+func _modifier_menu():
+	var menu := modifiers.get_popup()
+	menu.clear()
+	var pen = screen.host.pen
+	menu.add_separator(L.pair("Продолжение после изгиба", "After a bend"))
+	menu.add_radio_check_item(L.pair("Прямое", "Straight"), 10)
+	menu.add_radio_check_item(L.pair("Плавное", "Smooth"), 11)
+	menu.set_item_checked(menu.get_item_index(11 if pen.smooth_next else 10), true)
+
+
+func _modifier_choice(id: int):
+	var pen = screen.host.pen
+	if id in [10, 11]:
+		pen.smooth_next = id == 11
+	_modifier_label()
+	screen.canvas.grab_focus()
 
 
 func _open_pencil_options():
@@ -522,6 +553,7 @@ func sync():
 	snap.visible = mode == "pen" or (mode == "nodes" and not host.nodes.in_pose())
 	magnet.visible = snap.visible
 	advanced.visible = mode == "nodes" and not host.nodes.in_pose()
+	_modifier_label()
 	pencil_options.visible = mode == "pencil"
 	pencil_options.disabled = host.workspace.layers.primitive_drag or screen.locked
 	var pen = host.pen

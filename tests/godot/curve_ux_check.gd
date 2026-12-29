@@ -30,6 +30,8 @@ static func check(h):
 	var line=h.chosen
 	assert(w.mode=="pen" and h.pen.target==line and h.pen.creation_kind=="")
 	await UI.frames(tree)
+	assert(not h.pen.smooth_next)
+	await continuation(tree,w,true)
 	c.offset=Vector2(120,100)
 	c.zoom=2
 	var origin=c.global_position+c.offset
@@ -165,7 +167,51 @@ static func check(h):
 	await open_joins(h,tree,w,c)
 	await unified(h,tree,w,c,root)
 	await pen_gestures(h,tree,w,c,history)
+	await steady_pen(h,tree,w,c)
 	tree.quit()
+
+static func continuation(tree,w,smooth:bool):
+	var buttons=preload("edit20_palette_check.gd")
+	var menu=w.toolbar_view.modifiers
+	await buttons.click_button(tree,menu,w.toolbar_view.scroll)
+	var popup=menu.get_popup()
+	await buttons.select_item(tree,popup,popup.get_item_index(11 if smooth else 10))
+	await UI.frames(tree,5)
+	assert(w.host.pen.smooth_next==smooth)
+
+static func steady_pen(h,tree,w,c):
+	if h.snap.magnet.button_pressed:await preload("workspace_actions_check.gd").tool(h,"magnet")
+	for zoom in [0.5,1.0,4.0]:
+		w.choose("new")
+		await UI.frames(tree,5)
+		if h.pen.smooth_next:await continuation(tree,w,false)
+		var art=h.chosen
+		art.transform=Transform2D(0.4,Vector2(0.7,1.3),0.2,Vector2(3,9))
+		c.zoom=zoom
+		var a=c.global_position+Vector2(180,240)
+		UI.drag(tree,a,a+Vector2(0,30))
+		assert(art.document.shapes[0].curve.get_point_out(0)!=Vector2.ZERO)
+		var steps=[10,0,1,3,5,30]
+		for i in steps.size():
+			var p=a+Vector2((i+1)*83,0)
+			UI.mouse(tree,p,true)
+			move(tree,p+Vector2(0,30))
+			assert(art.pen_preview.curve.get_point_in(i+1)!=Vector2.ZERO)
+			UI.mouse(tree,p+Vector2(0,steps[i]),false)
+			var curve=art.document.shapes[0].curve
+			assert(curve.get_point_out(i+1)==Vector2.ZERO)
+			assert((curve.get_point_in(i+1)!=Vector2.ZERO)==(steps[i]>=7))
+			if i==1:
+				assert(curve.get_point_in(1)!=Vector2.ZERO and curve.get_point_in(2)==Vector2.ZERO)
+				assert(curve.sample(1,0.5).distance_to(curve.get_point_position(1).lerp(curve.get_point_position(2),0.5))<0.001)
+		w.pen_finish.pressed.emit()
+		UI.click(tree,a)
+		assert(h.pen.at_start)
+		var prev=a-Vector2(70,50)
+		UI.drag(tree,prev,prev+Vector2(0,24))
+		var reverse=art.document.shapes[0].curve
+		assert(reverse.get_point_in(0)==Vector2.ZERO and reverse.get_point_out(0)!=Vector2.ZERO)
+	print("PASS Pen 0/1/3/5/10/30 px release dead zone at 50/100/400%, first tangent, straight continuation and reverse")
 
 static func pen_gestures(h,tree,w,c,history):
 	var input=preload("window_gesture_check.gd")

@@ -63,6 +63,8 @@ var last_doc: Dictionary
 var canvas: Control
 # Only endpoints created in this active drawing session can be stepped back.
 var appended_ids:Array[String]=[]
+var smooth_next:=false
+const HANDLE_DRAG_PX:=7.0
 var end_menu=PopupMenu.new()
 
 func setup(plugin):
@@ -312,6 +314,16 @@ func _message() -> void:
 		elif creation_kind=="outline":mode=L10n.t("Замкнутый контур: первая точка или Enter замкнуть, без заливки")
 		elif creation_kind=="form":mode=L10n.t("Форма: первая точка или Enter замкнуть и залить")
 		if creation_kind in ["outline","form"]:mode+=L10n.pair(" · Shift — шаг 45° · текущий конец — угол"," · Shift snaps to 45° · Click end for a corner")
+		if creation_kind!="line":
+			var end_index=0 if at_start else -1
+			var tangent=Vector2.ZERO
+			if s and extending and not s.closed and s.curve.point_count:
+				if not at_start:end_index=s.curve.point_count-1
+				tangent=s.curve.get_point_in(end_index) if at_start else s.curve.get_point_out(end_index)
+			if not tangent.is_zero_approx():
+				mode=L10n.pair("Щёлкните по концу для прямого продолжения","Click the endpoint to continue straight")+" · "+mode
+			else:
+				mode=L10n.pair("Тяните от 7 пикселей для изгиба","Drag 7 px or more to bend")+" · "+mode
 		hint.text = mode + L10n.pair(". Двойной щелчок по последней точке — завершить. ПКМ или Backspace — убрать новый узел. Shift+ПКМ по концу — шов. Esc — отменить жест.",". Double-click the last point to finish. Right-click or Backspace removes the last new point. Shift-right-click the end to stitch. Esc cancels the gesture.")
 	if host.workspace.draw_quick.alive:host.workspace.draw_quick.refresh()
 
@@ -1004,13 +1016,18 @@ func _move(cursor: Vector2, paired: bool) -> void:
 		update_overlays()
 		return
 	var local := m.affine_inverse() * cursor
-	if kind in ["append","prepend"] and cursor.distance_to(start) < 3.0:
+	if kind in ["append","prepend"] and cursor.distance_to(start) < (3.0 if creation_kind=="line" else HANDLE_DRAG_PX):
 		local = draft.curve.get_point_position(index)
 	elif paired and creation_kind!="line" and kind in ["append","prepend","in","out"]:
 		local=m.affine_inverse()*_angle45(m*draft.curve.get_point_position(index),cursor)
 	var mode=Contour.node_mode(draft,index)
 	var mirror=paired or kind in ["pair","append","prepend"] or mode==2
 	Contour.change(draft,index,"in" if kind=="prepend" else kind,local,mirror)
+	# A deliberate drag still bends the arriving segment. Only the first
+	# point must seed a tangent for the yet-to-be-drawn first segment.
+	if not smooth_next and creation_kind!="line" and draft.curve.point_count>1:
+		if kind=="append":draft.curve.set_point_out(index,Vector2.ZERO)
+		elif kind=="prepend":draft.curve.set_point_in(index,Vector2.ZERO)
 	if kind in ["anchor","append","prepend"]:
 		Contour.update_auto(draft)
 	elif mode in [1,3]:
