@@ -196,8 +196,8 @@ Editor 'Edit09' '--edit09-check' 10 1400 0 'res://examples/Sleeve/SleeveStudio07
 Editor 'Edit10Rig' '--edit10-rig-check' 8 1400 0 'res://Workshop.tscn' $false
 Editor 'RevisionEffectsRig' '--revision-b-check' 16 1400 0 'res://Workshop.tscn' $false
 Runtime 'WarpLinksB2' 'warp_links_b2_runtime.gd' 1
-Editor 'BezierWarp' '--bezier-warp-check' 5 850 0 'res://Workshop.tscn' $false
-Runtime 'BezierWarpRuntime' 'bezier_warp_runtime.gd' 3
+Editor 'BezierWarp' '--bezier-warp-check' 15 1500 0 'res://Workshop.tscn' $false
+Runtime 'BezierWarpRuntime' 'bezier_warp_runtime.gd' 4
 Editor 'WholePath' '--whole-path-check' 9 1600 0 'res://examples/Willow/Studio.tscn' $false
 Runtime 'WholePathRuntime' 'whole_path_runtime.gd' 4 600
 Editor 'TemperatureB2' '--temperature-b2-check' 2 1400 0 'res://Workshop.tscn' $false
@@ -223,7 +223,7 @@ Editor 'WindowGestures' '--window-gesture-check' 17 1900 0 'res://Workshop.tscn'
 Editor 'WindowManual' '--window-parameter-check' 3 900 0 'res://examples/Studies/Petals.tscn' $false
 Editor 'WindowBone' '--window-parameter-check' 3 900 0 'res://examples/Studies/Keys.tscn' $false
 Editor 'WindowShared' '--window-parameter-check' 2 900 0 'res://examples/ParameterStudio.tscn' $false
-Editor 'WindowMesh' '--window-mesh-check' 3 1100 0 'res://examples/Daisy/Studio.tscn' $false
+Editor 'WindowMesh' '--window-mesh-check' 4 1100 0 'res://examples/Daisy/Studio.tscn' $false
 Editor 'WorkspaceActions' '--workspace-actions-check' 18 3400 0 'res://Workshop.tscn' $false
 Editor 'WindowArtist' '--atelier-window-artist-check' 11 1700 0 'res://Workshop.tscn' $false
 Editor 'WindowArtistReopen' '--atelier-window-artist-check' 1 800 0 'res://tests/proof/WindowArtist.tscn' $false
@@ -240,7 +240,7 @@ Editor 'DeformUX' '--deform-ux-check' 5 930 0 'res://Workshop.tscn' $false
 Runtime 'DeformUXRuntime' 'deform_ux_runtime.gd' 2
 Editor 'Edit12Deform' '--edit12-deform-check' 6 1400 0 'res://Workshop.tscn'
 Editor 'Edit13Links' '--edit13-links-check' 14 1400 0 'res://Workshop.tscn'
-Editor 'Edit14Surface' '--edit14-surface-check' 10 1400 0 'res://Workshop.tscn'
+Editor 'Edit14Surface' '--edit14-surface-check' 15 1400 0 'res://Workshop.tscn'
 Runtime 'SeamSurfaceRuntime' 'seam_surface_runtime.gd' 3
 Editor 'SurfaceXYFill' '--surface-xy-fill-check' 3 350 0 'res://Workshop.tscn' $false
 Runtime 'SurfaceXYFillRuntime' 'surface_xy_fill_runtime.gd' 1

@@ -118,6 +118,9 @@ static func check(h):
 	var old=wt.points()[0]
 	D.drag(c,top,bounds.get_center()+(top-bounds.get_center()).rotated(0.1))
 	assert(wt.points()[0].distance_to(bounds.get_center()+(old-bounds.get_center()).rotated(0.1))<0.02)
+	var turned = handles.frame_layout(wt.points())
+	assert(absf(angle_difference(turned.xf.x.angle(), 0.1)) < 0.0001)
+	assert(turned.pivot.distance_to(bounds.get_center()) < 0.02)
 	print("PASS Sparse 3x3 over 81, Shift box, group move, frame scale + rotation, Undo/Redo")
 	wt.reset()
 	level(handles,0)

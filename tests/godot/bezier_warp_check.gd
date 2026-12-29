@@ -234,6 +234,145 @@ static func repick_tangent(tree,w,wt,warp,undo,n,points,k):
 	assert(wt.cubic_hit(Vector2.ZERO,tied,PackedInt32Array([1,1]))==1)
 	print("PASS Bezier ",n," collapsed grip and anchor hover, independent repick, Escape and native Undo")
 
+static func paths_for_frame(h, wt):
+	var paths = []
+	for art in wt.members:
+		var s = art.document.shapes[0]
+		paths.append(h.canvas_for(art) * s.matrix * art.contour(s))
+	return paths
+
+# Verify both a flat base and a previously bent base, using the exact hit
+# coordinates and the visible paths as well as all 65 x 65 field samples.
+static func check_frame(h, warp, history, n, bend):
+	var tree = h.get_tree()
+	var wt = h.warp_tool
+	var w = h.edit_screen
+	var c = w.canvas
+	var mouse = preload("xy_pin_check.gd")
+	var base = warp.grid.duplicate(true)
+	var version = history.get_version()
+	var zoom = c.zoom
+	var offset = c.offset
+	var view = c.drawable_rect()
+	var bounds = Rect2(wt.points()[0], Vector2.ZERO)
+	for p in wt.points(): bounds = bounds.expand(p)
+	c.offset += view.get_center() - bounds.get_center()
+	c.zoom_at(view.get_center(), minf(1.0, 0.58 * minf(view.size.x, view.size.y) / bounds.size.length()))
+	if bend != Vector2.ZERO:
+		var start = wt.points()[4]
+		D.drag(c, start, start + wt.matrix().basis_xform(bend))
+		assert(warp.grid.delta[4].distance_to(bend) < 0.01)
+		version += 1
+	if n == 3: await pick_mode(tree, w, wt, 13)
+	var tangent = wt.Bezier.edge_index(n, 1, 0, false)
+	for k in [tangent, n + 2]:
+		var point = wt.cubic_grips(wt.cubic_points(), wt.cubic_owners())[k]
+		assert(view.has_point(point))
+		var at = c.global_position + point
+		var shift = Vector2(0, -20) if k == tangent else Vector2(5, 3)
+		mouse.drag(tree, at, at + wt.matrix().basis_xform(shift))
+		assert(warp.grid[wt.Bezier.NET][k].distance_to(shift) < 0.01)
+	assert(history.get_version() == version + 2 and warp.grid.has(wt.Bezier.NET))
+	await pick_mode(tree, w, wt, wt.handles.FRAME)
+	wt.prepare_handles()
+	for degrees in [30, 15, 0]:
+		var before = wt.handles.frame_layout(wt.points())
+		var angle = deg_to_rad(float(degrees))
+		var factor = 1.0 if degrees else 1.08
+		var pivot = before.pivot
+		var point = before.rotate if degrees else before.scale
+		var goal = pivot + (point - pivot).rotated(angle) * factor
+		assert(c.drawable_rect().has_point(point) and c.drawable_rect().has_point(goal))
+		var knots = wt.cubic_points()
+		var contours = paths_for_frame(h, wt)
+		var dense = wt.matrix() * warp.field.posed
+		var previous = history.get_version()
+		mouse.mouse(tree, c.global_position + point, true)
+		assert(wt.index >= 0 and wt.handles.mode == (wt.handles.ROTATE if degrees else wt.handles.SCALE))
+		I.motion(c, goal, MOUSE_BUTTON_MASK_LEFT)
+		mouse.mouse(tree, c.global_position + goal, false)
+		assert(history.get_version() == previous + 1 and wt.index == -1 and not warp.limited)
+		var after = wt.handles.frame_layout(wt.points())
+		assert(absf(angle_difference(before.xf.x.angle() + angle, after.xf.x.angle())) < 0.0001)
+		assert(after.pivot.distance_to(pivot) < 0.03)
+		var next_knots = wt.cubic_points()
+		var next_dense = wt.matrix() * warp.field.posed
+		var grip_err := 0.0
+		for i in knots.size():
+			var expected = pivot + (knots[i] - pivot).rotated(angle) * factor
+			grip_err = maxf(grip_err, expected.distance_to(next_knots[i]))
+		var error := 0.0
+		for i in dense.size():
+			var expected = pivot + (dense[i] - pivot).rotated(angle) * factor
+			error = maxf(error, expected.distance_to(next_dense[i]))
+		var next_paths = paths_for_frame(h, wt)
+		for j in contours.size():
+			assert(contours[j].size() == next_paths[j].size())
+			for i in contours[j].size():
+				var expected = pivot + (contours[j][i] - pivot).rotated(angle) * factor
+				error = maxf(error, expected.distance_to(next_paths[j][i]))
+		assert(error < 0.05 and grip_err < 0.05, str([n, bend, degrees, error, grip_err]))
+		if degrees == 30:
+			var old_zoom = c.zoom
+			I.mouse(c, pivot, MOUSE_BUTTON_WHEEL_UP, true)
+			assert(c.zoom > old_zoom)
+			var zoomed = wt.handles.frame_layout(wt.points())
+			assert(zoomed.xf.x.is_equal_approx(after.xf.x))
+	assert(history.get_version() == version + 5)
+	var rotated = warp.grid.duplicate(true)
+	var shape = wt.handles.frame_layout(wt.points())
+	assert(absf(angle_difference(shape.xf.x.angle(), PI / 4)) < 0.0001)
+	var outside = wt.handles.bounds(wt.points()).position + Vector2.ONE * 5
+	assert(c.drawable_rect().has_point(outside))
+	D.mouse(c, outside, true)
+	assert(wt.index < 0)
+	D.mouse(c, outside, false)
+	var move = Vector2(9, -3)
+	D.drag(c, shape.pivot, shape.pivot + move)
+	assert(wt.handles.frame_layout(wt.points()).pivot.distance_to(shape.pivot + move) < 0.03)
+	assert(NativeHistory.native(w) and warp.grid == rotated)
+	if n == 3:
+		var layers = h.workspace.layers
+		var rows = preload("deformer_layers_check.gd")
+		var paths = paths_for_frame(h, wt)
+		await rows.click(h, rows.find(layers, "warp", warp), layers.deformers.HANDLES)
+		assert(not h.effect_context.overlay_visible() and warp.active and paths_for_frame(h, wt) == paths)
+		D.drag(c, shape.pivot, shape.pivot + move)
+		assert(warp.grid == rotated and history.get_version() == version + 5)
+		await rows.click(h, rows.find(layers, "warp", warp), layers.deformers.HANDLES)
+		assert(h.effect_context.overlay_visible() and paths_for_frame(h, wt) == paths)
+	for use_escape in [true, false]:
+		var at = shape.rotate
+		D.mouse(c, at, true)
+		I.motion(c, at + Vector2(12, -7), MOUSE_BUTTON_MASK_LEFT)
+		assert(wt.index >= 0 and warp.grid != rotated)
+		if use_escape: R.key(c, KEY_ESCAPE)
+		else: I.mouse(c, at, MOUSE_BUTTON_RIGHT, true)
+		D.mouse(c, at, false)
+		assert(warp.grid == rotated and history.get_version() == version + 5)
+	var path = "res://tests/proof/OrientedWarp.tres"
+	assert(ResourceSaver.save(warp, path) == OK)
+	var reloaded = ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE)
+	assert(reloaded.grid == rotated and reloaded.field.posed == warp.field.posed)
+	var saved = reloaded.field.posed.duplicate()
+	if DisplayServer.get_name() != "headless":
+		c.queue_redraw()
+		await RenderingServer.frame_post_draw
+		assert(tree.root.get_texture().get_image().save_png("res://tests/proof/OrientedWarp.png") == OK)
+	assert(NativeHistory.native(w) and NativeHistory.native(w, true) and warp.grid == rotated)
+	for i in 5: assert(NativeHistory.native(w))
+	if bend != Vector2.ZERO:
+		assert(NativeHistory.native(w))
+		version -= 1
+	assert(warp.grid == base and history.get_version() == version)
+	c.zoom = zoom
+	c.offset = offset
+	c.queue_redraw()
+	await pick_mode(tree, w, wt, 12)
+	print("PASS Bézier ", n, " bent tangent and knot, oriented 30 + 15 across zoom, scale, hit, geometry and Undo")
+	return saved
+
+
 static func check(h):
 	var tree=h.get_tree()
 	for i in 300:
@@ -300,12 +439,15 @@ static func check(h):
 	assert(w.mode=="pick" and a.warp==warp and undo.get_version()==unassigned+1)
 	assert(NativeHistory.native(w) and not a.warp and not b.warp and not neighbor.warp)
 	assert(NativeHistory.native(w,true) and a.warp==warp and b.warp==warp and not neighbor.warp)
+	await preload("deformer_layers_check.gd").warp_row(h, a, b, neighbor, undo)
 	h.picking.select_nodes([a,b])
 	await UI.frames(tree)
 	await UI.click_button(tree,w.commands.warp,w.palette_scroll)
 	await UI.frames(tree)
 	if not wt.cubic.button_pressed or wt.divisions!=2:await pick_mode(tree,w,wt,12)
 	print("PASS Warp assignment and Exit are independent of gesture history, members A and B exclude neighbor C")
+	await check_frame(h, warp, undo, 2, Vector2.ZERO)
+	var rotated_field = await check_frame(h, warp, undo, 3, Vector2(16, 8))
 	var p=wt.points()[4]
 	D.drag(canvas,p,p+Vector2(2,1))
 	var base=warp.grid.duplicate(true)
@@ -514,7 +656,7 @@ static func check(h):
 	print("PASS Bezier reopen from Effects, anchor carries tangents, fold guard, Escape, remove preserving base and key")
 	check_all_bezier_controls(w,wt,warp,undo)
 	w.choose("pick")
-	var proof={"a":root.get_path_to(a),"b":root.get_path_to(b),"control":root.get_path_to(control),"ids":ids,"cases":{}}
+	var proof={"a":root.get_path_to(a),"b":root.get_path_to(b),"control":root.get_path_to(control),"ids":ids,"cases":{},"rotated_field":rotated_field}
 	for value in [0,50,100]:
 		control.value=value
 		await UI.frames(tree,4)
@@ -537,6 +679,9 @@ static func check(h):
 	assert(inst.get_node(proof.a).warp!=warp)
 	assert(inst.get_node(proof.a).warp==inst.get_node(proof.b).warp)
 	assert(inst.get_node(proof.a).warp.grid.has("bezier_v1"))
+	var rows = h.workspace.layers.deformers.describe([[inst.get_node(proof.a), null], [inst.get_node(proof.b), null], [inst.get_node(root.get_path_to(neighbor)), null]])
+	var shared = rows.filter(func(r): return r.mode == "warp")
+	assert(shared.size() == 1 and shared[0].members.size() == 2 and shared[0].key == inst.get_node(proof.a).warp)
 	var loaded_neighbor=inst.get_node(root.get_path_to(neighbor))
 	for fixed in [neighbor,loaded_neighbor]:
 		assert(not fixed.warp and fixed.transform==neighbor_transform)

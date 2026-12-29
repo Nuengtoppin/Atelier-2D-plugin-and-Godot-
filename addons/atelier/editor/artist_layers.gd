@@ -51,6 +51,7 @@ var focus_back=Button.new()
 var scene
 var items={}
 var ink_rows=preload("ink_rows.gd").new()
+var deformers = preload("deformer_rows.gd").new()
 var rows=[]
 var order=[]
 var selected=[]
@@ -206,6 +207,9 @@ func setup_layer_commands():
 	box.add_child(rename_dialog)
 
 func layer_key(e):
+	if deformers.handle(self, e):
+		list.accept_event()
+		return
 	# An already selected row can start a native multi-selection drag
 	# instead of emitting button_clicked. Resolve the link before that drag.
 	if e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_LEFT and list.get_button_id_at_position(e.position)==2:
@@ -312,6 +316,7 @@ func group_selection(ungroup=false):
 	return host.tree_tools.relocate_layers(Array(chosen),null,not ungroup,ungroup)
 
 func activate_layer():
+	if deformers.focused: return
 	var row=list.get_selected()
 	if row and list.get_selected_column()==0:
 		var n=row.get_metadata(0)
@@ -521,6 +526,7 @@ const LayerStack=preload("layer_stack.gd")
 
 func drag_layer(pos):
 	var item=list.get_item_at_position(pos)
+	if deformers.owns(item): return null
 	if not item or list.get_column_at_position(pos)!=0 or layer_filter.text!="":return null
 	apply_selection()
 	var n=item.get_metadata(0)
@@ -544,6 +550,7 @@ func drop_plan(pos,data):
 	for n in picked:
 		if not is_instance_valid(n) or not items.has(n) or not items[n].is_selected(0) or layer_problem(n)!="":return {}
 	var item=list.get_item_at_position(pos)
+	if deformers.owns(item): return {}
 	var root=picked[0].figure
 	var nested=is_instance_valid(root) and not protected(root) and picked.all(func(n):return n.figure==root and n.get_parent()!=root)
 	var focus=focused_scope()
@@ -575,6 +582,7 @@ func reparent_drop(picked,dest):
 	return {"reparent":picked,"destination":dest} if why=="" else {"why":why}
 
 func can_drop_layer(pos,data):
+	if deformers.owns(list.get_item_at_position(pos)): return false
 	if accepts_files(data):
 		list.drop_mode_flags=Tree.DROP_MODE_ON_ITEM
 		var parent=file_target(pos)
@@ -876,6 +884,7 @@ func apply_filter():
 		elif not active_filter or not query.is_empty() or changed:
 			if filter_collapsed.has(n):item.collapsed=filter_collapsed[n]
 	if not active_filter:filter_collapsed.clear()
+	deformers.sync(self, query, scope)
 	update_focus_bar(scope)
 	syncing=was_syncing
 
@@ -1033,6 +1042,8 @@ func _rebuild_if_needed(rank: Dictionary, same: bool):
 	var identity=rows.map(func(row):
 		var n=row[0]
 		return [n,row[1],layer_caption(n),rank.get(n,99999),n.is_visible_in_tree(),n.visible,effective_locked(n),n.get_meta("_edit_lock_",false),depth(n,{}),n.has_meta(DrawOrderGroup.KEY),n.document.get("shapes",[]).map(func(s):return s.svg_id) if n is Art else []])
+	var bindings: Array = deformers.describe(rows)
+	identity.append(bindings)
 	# Bind the one ordinary technical Figure to Tree's invisible root.
 	# rows/order, ownership and all transactions still use the actual nodes.
 	var root=_projectable_root()
@@ -1043,7 +1054,7 @@ func _rebuild_if_needed(rank: Dictionary, same: bool):
 			for n in items:
 				if is_instance_valid(n) and (not n is Art or ink_rows.paths.has(n)):old[n]=filter_collapsed.get(n,items[n].collapsed)
 		signature=identity
-		rebuild(rank,old)
+		rebuild(rank, old, bindings)
 
 func _sync_tree_selection(requested: Array):
 	for n in items:
@@ -1125,7 +1136,8 @@ func _sync_help(first, lock: String):
 	elif host.move_tool.button_pressed:note.text=L10n.t("Рамка: перенос и ручки. Shift — пропорции / 15°, Ctrl — опора; Esc отменить. Alt+V — снова выбор.")
 	else:note.text=L10n.t("Выбор или Узлы — прямо на холсте. Глаз и замок действуют на ветку. Стрелки — безопасный порядок рисунков и групп.")
 
-func rebuild(rank,old):
+func rebuild(rank, old, bindings):
+	var folds: Dictionary = deformers.reset()
 	list.clear()
 	items.clear()
 	ink_rows.reset()
@@ -1135,6 +1147,7 @@ func rebuild(rank,old):
 		if not children.has(row[1]):children[row[1]]=[]
 		children[row[1]].append(row[0])
 	build_group(null,root,children,rank,old)
+	deformers.build(self, bindings, folds)
 
 # Only freshly authored layers get a generated name and drawing depth.
 # Never rename an existing branch or change a pasted layer's Z.
@@ -1295,6 +1308,9 @@ func open_link(index):
 
 func on_layer_button(item,_column,id,mouse_button):
 	if mouse_button!=MOUSE_BUTTON_LEFT:return
+	if deformers.entries.has(item):
+		deformers.request(self, deformers.entries[item], id)
+		return
 	var n=item.get_metadata(0)
 	if not is_instance_valid(n) or not items.has(n) or SceneLink.root(n,scene):return
 	if focused_scope() and not host.picking.inside(n):return

@@ -55,6 +55,7 @@ func toggle(on):
 		report(L.pair("Завершите жест перед скрытием ручек.","Finish the gesture before hiding handles."))
 		return
 	hidden_mode="" if on else h.edit_screen.mode
+	h.workspace.layers.schedule()
 	h.redraw_atelier()
 
 func row(parent,title,info,token,color):

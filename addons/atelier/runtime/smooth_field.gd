@@ -1,6 +1,7 @@
 @tool
 extends RefCounted
 const Bezier=preload("bezier_cage.gd")
+const FRAME_BASIS = "smooth_frame_basis_v1"
 
 # Cubic Hermite interpolation of *displacement*, not of the artist's
 # contours. Zero slope at a reversal avoids ringing between control points.
@@ -58,7 +59,24 @@ static func build(g:Dictionary,field)->bool:
 	var ny:int=g.y.size()
 	var count:int=field.cells.x
 	if count%(nx-1) or count%(ny-1):return false
-	var delta:=dense(g.delta,nx,ny,count)
+	var delta: PackedVector2Array
+	if not g.has(FRAME_BASIS):
+		delta = dense(g.delta, nx, ny, count)
+	else:
+		# Component-wise slope limiting is not rotation invariant. Interpolate
+		# the bend in its original axes, then return to the posed grid.
+		var basis = g[FRAME_BASIS]
+		if not basis is Transform2D or not basis.is_finite() or basis.determinant() <= 0.0000001: return false
+		var inverse: Transform2D = basis.affine_inverse()
+		var local: PackedVector2Array = g.delta.duplicate()
+		var origin := local[0]
+		for i in local.size():
+			var rest: Vector2 = g.box.size * Vector2(g.x[i % nx], g.y[i / nx])
+			local[i] = inverse.basis_xform(rest + local[i] - origin) - rest
+		delta = dense(local, nx, ny, count)
+		for i in delta.size():
+			var rest: Vector2 = field.rest[i] - g.box.position
+			delta[i] = basis.basis_xform(rest + delta[i]) - rest + origin
 	if g.has(Bezier.KEY):
 		if not Bezier.valid(g):return false
 		if g.has(Bezier.NET):

@@ -194,6 +194,16 @@ func cubic_points():
 			var y=roundi(float(i/(divisions+1))*64/divisions)
 			correction.append(warp.field.posed[y*65+x]-pts[i])
 		for i in pts.size():pts[i]+=correction[parent[i]]
+		# net_controls adds an unposed third of a span to each tangent.
+		# Orient that span with the base cage. The authored offset is separate.
+		var d: PackedVector2Array = warp.grid.delta
+		var cols: int = warp.grid.x.size()
+		var along: Vector2 = ((d[cols - 1] - d[0]) + (d[-1] - d[-cols])) / (6.0 * divisions)
+		var down: Vector2 = ((d[-cols] - d[0]) + (d[-1] - d[cols - 1])) / (6.0 * divisions)
+		for k in range((divisions + 1) * (divisions + 1), pts.size(), 2):
+			var shift: Vector2 = along if parent[k + 1] == parent[k] + 1 else down
+			pts[k] += shift
+			pts[k + 1] -= shift
 	return matrix()*pts
 
 func cubic_owners() -> PackedInt32Array:
@@ -485,6 +495,7 @@ func prepare_handles():
 	for i in warp.grid.delta.size():
 		if lock.button_pressed and edge(i) and i not in blocked:blocked.append(i)
 		rest.append(Cage.rest(warp.grid,i))
+	handles.frame_columns = warp.grid.x.size()
 	handles.prepare(warp,rest,blocked)
 
 func paint(overlay):
@@ -649,7 +660,7 @@ func numeric_move():
 func moves_base_node() -> bool:
 	return divisions==2 and index<9 and prior.x.size()==3 and prior.y.size()==3 and not prior.has(Bezier.NET)
 
-func trial(change:PackedVector2Array,amount:float):
+func trial(change:PackedVector2Array,amount:float,frame:=Transform2D.IDENTITY):
 	var g=prior.duplicate()
 	if cubic.button_pressed:
 		if divisions>1:
@@ -674,6 +685,15 @@ func trial(change:PackedVector2Array,amount:float):
 	var offsets:PackedVector2Array=prior.delta.duplicate()
 	for i in offsets.size():offsets[i]+=change[i]*amount
 	g.delta=offsets
+	if frame != Transform2D.IDENTITY:
+		# The fold guard can accept a fraction of the proposed point motion.
+		# Use that same fraction for the interpolation axes.
+		var accepted := Transform2D(Vector2.RIGHT.lerp(frame.x, amount), Vector2.DOWN.lerp(frame.y, amount), Vector2.ZERO)
+		g[Warp.Smooth.FRAME_BASIS] = accepted * prior.get(Warp.Smooth.FRAME_BASIS, Transform2D.IDENTITY)
+	if change.size() > offsets.size():
+		var net: PackedVector2Array = prior[Bezier.NET].duplicate()
+		for i in net.size(): net[i] += change[offsets.size() + i] * amount
+		g[Bezier.NET] = net
 	return warp.try_grid(g)
 
 # A single additive Bézier grip moves every sample parallel to the pointer
@@ -713,15 +733,40 @@ func bend_fraction(delta:Vector2,distance:float) -> float:
 	# Leave a small sub-pixel margin for packed float coordinates.
 	return maxf(0.0,1.0/peak-0.04/maxf(1.0,distance)) if peak>1.0 else 1.0
 
+# Frame handles are picked on the *posed* knots. For a full transform,
+# rotate/scale each base knot exactly once and each additive Bézier vector
+# without pivot translation. Partial selections and locked edges stay local.
+func frame_changes(frame: Transform2D) -> PackedVector2Array:
+	var pivot: Vector2 = matrix().affine_inverse() * handles.pivot
+	var result := PackedVector2Array()
+	for i in prior.delta.size():
+		var ray: Vector2 = Cage.rest(prior, i) + prior.delta[i] - pivot
+		result.append(frame * ray - ray)
+	if prior.has(Bezier.NET):
+		for offset in prior[Bezier.NET]:
+			result.append(frame * offset - offset)
+	return result
+
+
 func drag(motion:Vector2):
 	# A saturated translation need not recompute an identical surface for
 	# every event. A change of direction or inward movement resumes at once.
 	var translation=handles.mode==handles.MOVE
 	var direction=motion.normalized()
 	if translation and limited_dir!=Vector2.ZERO and motion.length()>=last_safe.length() and absf(motion.cross(limited_dir))<0.35 and motion.dot(limited_dir)>0:return
-	var change=PackedVector2Array([matrix().affine_inverse().basis_xform(motion)]) if cubic.button_pressed else handles.changes(handles.start+motion,matrix())
+	var change: PackedVector2Array
+	var frame := Transform2D.IDENTITY
+	if cubic.button_pressed:
+		change = PackedVector2Array([matrix().affine_inverse().basis_xform(motion)])
+	elif not translation and handles.level.selected == handles.FRAME and blocked.is_empty() and prior.get("smooth", false):
+		var xf: Transform2D = matrix()
+		xf.origin = Vector2.ZERO
+		frame = xf.affine_inverse() * handles.linear_at(handles.start + motion) * xf
+		change = frame_changes(frame)
+	else:
+		change = handles.changes(handles.start + motion, matrix())
 	var proposed:=bend_fraction(change[0],motion.length()) if not bend_planes.is_empty() else 1.0
-	if proposed==1.0 and trial(change,1.0):
+	if proposed==1.0 and trial(change,1.0,frame):
 		last_safe=motion
 		limited_dir=Vector2.ZERO
 		status()
@@ -745,7 +790,7 @@ func drag(motion:Vector2):
 	for j in 12:
 		if hi==lo:break
 		var mid=(lo+hi)*0.5
-		if trial(change,mid):lo=mid
+		if trial(change,mid,frame):lo=mid
 		else:hi=mid
 		if (hi-lo)*maxf(1.0,motion.length())<0.25:break
 	if lo>0:

@@ -107,6 +107,9 @@ static func check(h):
 	await UI.click_button(tree, w.done_button, w.exit_scroll)
 	await UI.frames(tree)
 	assert(w.mode == "pick" and not a.editing() and stem.skin_data == baseline)
+	await preload("deformer_layers_check.gd").open_owner(h, "weights", stem,
+		[stem.get_node("Stem"), stem.get_node("Leaf"), stem.get_node("Vein")],
+		[root.get_node("daisy/Daisy/Crown/Ray0")], history)
 	await check_details(h, root.get_node("daisy/Daisy/Crown/Ray0"))
 	EditorInterface.set_main_screen_editor("2D")
 	await UI.frames(tree, 15)

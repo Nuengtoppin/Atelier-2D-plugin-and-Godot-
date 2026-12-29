@@ -125,6 +125,9 @@ static func check(h):
 		assert(tree.root.get_texture().get_image().save_png("res://tests/proof/SurfaceHeight.png")==OK)
 	print("PASS Create and Height in the active Surface toolbar explain the flat initial projection")
 	assert(not art.relief.is_empty() and art.relief.height==0.0 and art.relief.enabled)
+	var layers = h.workspace.layers
+	var bare = preload("deformer_layers_check.gd").find(layers, "surface", art)
+	assert(layers.deformers.entries[bare].members.is_empty())
 	assert(surf.mesh.button_pressed and art.surface_field().prepare(art))
 	assert(art.surface_field().field.triangles.size()>0)
 	var surface=art.surface_field()
@@ -455,6 +458,7 @@ static func check(h):
 	copy.free()
 	print("PASS Surface raster reload preserves the target, original UV rectangle and projected contour")
 	w.choose("pick")
+	await preload("deformer_layers_check.gd").open_owner(h, "surface", art, [decal, bitmap], [other], undo)
 	h.focus(art)
 	var ctx=h.effect_context
 	ctx.show()

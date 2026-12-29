@@ -14,6 +14,9 @@ func _initialize():run.call_deferred()
 
 func run():
 	var data=FileAccess.open(DATA,FileAccess.READ).get_var()
+	var rotated = load("res://tests/proof/OrientedWarp.tres")
+	assert(rotated.active and not rotated.limited and rotated.field.posed == data.rotated_field)
+	print("PASS Runtime reproduces all rotated smooth field samples from the editor")
 	var scene=load(FILE).instantiate()
 	root.add_child(scene)
 	await process_frame

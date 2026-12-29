@@ -24,6 +24,8 @@ var base:PackedVector2Array
 var influence:PackedFloat32Array
 var layout=[]
 var previous=[]
+# Only a Warp lattice has ordered rows. Mesh and arbitrary selections stay axis aligned.
+var frame_columns := 0
 
 func setup(panel,host):
 	panel.add_child(bar)
@@ -102,14 +104,39 @@ func bounds(pts):
 	for i in selected:box=box.expand(pts[i])
 	return box
 
+func frame_layout(pts: PackedVector2Array) -> Dictionary:
+	var xf := Transform2D.IDENTITY
+	if level.selected == FRAME and frame_columns > 1 and pts.size() >= frame_columns:
+		var top := pts[frame_columns - 1] - pts[0]
+		var axis := top + pts[-1] - pts[-frame_columns]
+		if axis.is_zero_approx(): axis = top
+		if not axis.is_zero_approx(): xf = Transform2D(axis.angle(), pts[0])
+	var inverse := xf.affine_inverse()
+	var box: Rect2 = bounds(pts if xf == Transform2D.IDENTITY else inverse * pts)
+	var u: float = Giz.scale_ui()
+	var center := box.get_center()
+	return {
+		"xf": xf, "box": box, "pivot": xf * center,
+		"rotate": xf * Vector2(center.x, box.position.y - 24 * u),
+		"scale": xf * (box.end + Vector2.ONE * 12 * u)
+	}
+
+
 func draw(overlay,pts):
 	if selected.size()>1:
-		var box=bounds(pts)
-		var top=box.get_center()-Vector2(0,box.size.y*0.5+24*Giz.scale_ui())
-		overlay.draw_rect(box,Color("63dbef"),false,1.0)
-		overlay.draw_line(top,top+Vector2(0,24*Giz.scale_ui()),Color("63dbef"),1.0)
-		Giz.ring(overlay,top,Color("ffca70"),6.0)
-		overlay.draw_rect(Rect2(box.end+Vector2.ONE*7*Giz.scale_ui(),Vector2.ONE*10*Giz.scale_ui()),Color("ffca70"))
+		var shape := frame_layout(pts)
+		var xf: Transform2D = shape.xf
+		var box: Rect2 = shape.box
+		var u: float = Giz.scale_ui()
+		if xf == Transform2D.IDENTITY:
+			overlay.draw_rect(box, Color("63dbef"), false, 1.0)
+		else:
+			var corners := PackedVector2Array([box.position, Vector2(box.end.x, box.position.y),
+				box.end, Vector2(box.position.x, box.end.y), box.position])
+			overlay.draw_polyline(xf * corners, Color("63dbef"), 1.0)
+		overlay.draw_line(shape.rotate, shape.rotate + xf.y * 24 * u, Color("63dbef"), 1.0)
+		Giz.ring(overlay, shape.rotate, Color("ffca70"), 6.0)
+		overlay.draw_rect(Rect2(shape.scale - Vector2.ONE * 5 * u, Vector2.ONE * 10 * u), Color("ffca70"))
 	for i in available:
 		if i in selected:Giz.ring(overlay,pts[i],Color("ffca70"),7.0)
 	if boxing:
@@ -123,14 +150,14 @@ func press(e,pts:PackedVector2Array,blocked:Array,hit:int):
 	base=pts
 	mode=MOVE
 	previous=selected.duplicate()
-	if selected.size()>1 and not e.shift_pressed:
-		var box=bounds(pts)
-		pivot=box.get_center()
-		var u=Giz.scale_ui()
-		if start.distance_to(box.end+Vector2.ONE*12*u)<9*u:mode=SCALE
-		elif start.distance_to(pivot-Vector2(0,box.size.y*0.5+24*u))<9*u:mode=ROTATE
-		if mode!=MOVE:hit=selected[0]
-		elif level.selected==FRAME and box.has_point(start):hit=selected[0]
+	if selected.size() > 1 and (not e.shift_pressed or (level.selected == FRAME and frame_columns > 1)):
+		var shape := frame_layout(pts)
+		pivot = shape.pivot
+		var u: float = Giz.scale_ui()
+		if start.distance_to(shape.scale) < 9 * u: mode = SCALE
+		elif start.distance_to(shape.rotate) < 9 * u: mode = ROTATE
+		if mode != MOVE: hit = selected[0]
+		elif level.selected == FRAME and shape.box.has_point(shape.xf.affine_inverse() * start): hit = selected[0]
 	if hit<0:
 		if level.selected==FRAME:return -1
 		if not e.shift_pressed:selected.clear()
@@ -189,16 +216,26 @@ func cancel():
 	if boxing:selected=previous
 	boxing=false
 
+func linear_at(point: Vector2) -> Transform2D:
+	var ray := start - pivot
+	if mode == ROTATE:
+		return Transform2D(ray.angle_to(point - pivot), Vector2.ZERO)
+	if mode == SCALE:
+		var ratio := maxf(0.02, point.distance_to(pivot) / maxf(ray.length(), 0.01))
+		return Transform2D.IDENTITY.scaled(Vector2.ONE * ratio)
+	return Transform2D.IDENTITY
+
+
 func changes(p:Vector2,xf:Transform2D,axis=false)->PackedVector2Array:
 	var d=p-start
 	if axis:d[0 if absf(d.x)<absf(d.y) else 1]=0
 	var inv=xf.affine_inverse()
-	var scale=maxf(0.02,p.distance_to(pivot)/maxf(start.distance_to(pivot),0.01))
-	var angle=(start-pivot).angle_to(p-pivot)
+	var linear := linear_at(p)
 	var result:=PackedVector2Array()
 	for i in base.size():
 		var move=d
-		if mode==SCALE:move=(base[i]-pivot)*(scale-1.0)
-		if mode==ROTATE:move=(base[i]-pivot).rotated(angle)-(base[i]-pivot)
+		if mode != MOVE:
+			var ray := base[i] - pivot
+			move = linear * ray - ray
 		result.append(inv.basis_xform(move)*influence[i])
 	return result
