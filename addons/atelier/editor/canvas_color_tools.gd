@@ -198,7 +198,7 @@ func fill_region(w,point,intersections=false)->String:
 	if not xf.is_finite() or is_zero_approx(xf.determinant()):
 		return L.pair("Нулевой или некорректный масштаб слоя.","Zero or invalid layer scale.")
 	var local_point=xf.affine_inverse()*point
-	var found=RegionFill.intersection_face(paths,local_point) if intersections else RegionFill.find_region(paths,local_point)
+	var found=RegionFill.intersection_face(paths,local_point,true) if intersections else RegionFill.find_region(paths,local_point)
 	match found.status:
 		"ok":pass
 		"unsupported":return L.pair("Для Shift-заливки нужны открытые штрихи без замкнутых обводок.","Shift-fill needs open strokes without closed outlines.")
@@ -220,6 +220,10 @@ func fill_region(w,point,intersections=false)->String:
 	if color.a<=0:return L.pair("Выберите видимый цвет заливки.","Choose a visible fill color.")
 	var shape=Contour.fresh(art.document)
 	shape.curve=found.curve
+	if found.has("hole"):
+		shape.compound_curves.append(found.hole)
+		shape.compound_closed=PackedByteArray([1])
+		shape.even_odd=true
 	shape.closed=true
 	shape.fill=color
 	shape.stroke=Color.TRANSPARENT

@@ -48,7 +48,7 @@ func _initialize():
 
 	var separated:=paths+rectangle(Vector2(200,0),Vector2(80,60))
 	assert(Region.find_region(separated,Vector2(240,30)).status=="ok")
-	var crossing:=paths.duplicate()
+	var crossing:=paths.duplicate(true)
 	crossing.append(edge(Vector2(-20,40),Vector2(120,40)))
 	assert(Region.find_region(crossing,Vector2(50,20)).status=="ambiguous")
 	var nested:=paths+rectangle(Vector2(30,20),Vector2(40,40))
@@ -142,4 +142,16 @@ func _initialize():
 	overlap.fill_only=true
 	assert(Region.intersection_face(paths+[overlap],Vector2(71,47)).status!="ok")
 	print("PASS triple crossing and partial paint overlap away from click")
+	var ring=Region.intersection_face(nested,Vector2(5,5),true)
+	assert(ring.status=="ok" and ring.path_indices.size()==8 and ring.hole.point_count==5,str(ring))
+	assert(Region.intersection_face(nested,Vector2(40,30),true).status!="ok")
+	assert(Region.intersection_face(nested+rectangle(Vector2(40,30),Vector2(10,10)),Vector2(5,5),true).status!="ok")
+	assert(Region.intersection_face(nested+[edge(Vector2(0,0),Vector2(-10,0))],Vector2(5,5),true).status!="ok")
+	var round_hole=rectangle(Vector2(30,20),Vector2(40,40))
+	round_hole[0].curve.set_point_out(0,Vector2(10,-12))
+	round_hole[0].curve.set_point_in(1,Vector2(-10,-12))
+	for part in round_hole:part.transform=xf
+	var band=Region.intersection_face(curved+round_hole,xf*Vector2(10,10),true)
+	assert(band.status=="ok" and band.hole.get_point_out(0).is_equal_approx(xf.basis_xform(Vector2(10,-12))),str(band))
+	print("PASS single compound annulus, affine cubic hole, inner clicks, extra cycles and branches refused")
 	quit()

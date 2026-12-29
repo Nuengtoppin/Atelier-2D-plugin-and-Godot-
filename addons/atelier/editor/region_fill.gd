@@ -411,7 +411,35 @@ static func _paint_clear(painted:Array,edges:Array,polygon:PackedVector2Array)->
 			if not matched:return false
 	return true
 
-static func intersection_face(paths:Array,point:Vector2)->Dictionary:
+# A single hole is unambiguous only when the complete graph consists of
+# two separate simple cycles. Keep ordinary Bucket and general nesting
+# conservative. Both source boundaries participate in selection and z-order.
+static func _ring(faces:Array,point:Vector2)->Dictionary:
+	var refused:={"status":"nested"}
+	if faces.size()!=2:return refused
+	var outer=faces[0]
+	var inner=faces[1]
+	if inner.area>outer.area:
+		outer=faces[1]
+		inner=faces[0]
+	if not Geometry2D.is_point_in_polygon(point,outer.poly) or Geometry2D.is_point_in_polygon(point,inner.poly):return refused
+	if not Geometry2D.is_point_in_polygon(inner.poly[0],outer.poly):return refused
+	var outer_leaves:=[]
+	var inner_leaves:=[]
+	var budget:=[0]
+	for c in outer.cubics:
+		if not _flatten(c,0,outer_leaves,budget):return refused
+	for c in inner.cubics:
+		if not _flatten(c,0,inner_leaves,budget):return refused
+	for a in outer_leaves:
+		for b in inner_leaves:
+			if not _separate(a,b,EPS):return refused
+	var ids:PackedInt32Array=outer.ids.duplicate()
+	for i in inner.ids:
+		if not ids.has(i):ids.append(i)
+	return {"status":"ok","curve":_face_curve(outer.cubics),"hole":_face_curve(inner.cubics),"path_indices":ids}
+
+static func intersection_face(paths:Array,point:Vector2,allow_hole:=false)->Dictionary:
 	if not point.is_finite():return {"status":"invalid_input"}
 	if paths.size()>MAX_PATHS:return {"status":"limit"}
 	var nodes:Array[Vector2]=[]
@@ -518,6 +546,9 @@ static func intersection_face(paths:Array,point:Vector2)->Dictionary:
 			if star.size()>1 and edges[star[i]].dir.distance_to(edges[star[i-1]].dir)<0.002:return ambiguous
 	var seen:={}
 	var selected:=[]
+	var ring_candidate:=allow_hole and painted.is_empty() and stars.all(func(star):return star.size()==2)
+	var faces:=[]
+	var nested:=false
 	for start in edges.size():
 		if seen.has(start):continue
 		var key:int=start
@@ -540,11 +571,20 @@ static func intersection_face(paths:Array,point:Vector2)->Dictionary:
 			var outgoing:Array=stars[edge.v]
 			key=outgoing[outgoing.find(key^1)-1]
 		if key!=start:return ambiguous
-		if area<=EPS or polygon.size()<3 or not Geometry2D.is_point_in_polygon(point,polygon):continue
+		if area<=EPS or polygon.size()<3:continue
+		var contains:=Geometry2D.is_point_in_polygon(point,polygon)
+		if not contains and not ring_candidate:continue
 		if not simple or Geometry2D.triangulate_polygon(polygon).is_empty():return ambiguous
+		if ring_candidate:faces.append({"cubics":cubics,"ids":ids,"area":area,"poly":polygon})
+		if not contains:continue
 		for i in nodes.size():
-			if not vertices.has(i) and Geometry2D.is_point_in_polygon(nodes[i],polygon):return {"status":"nested"}
+			if not vertices.has(i) and Geometry2D.is_point_in_polygon(nodes[i],polygon):
+				if not ring_candidate:return {"status":"nested"}
+				nested=true
 		if not _paint_clear(painted,edges,polygon):return ambiguous
 		selected.append({"status":"ok","curve":_face_curve(cubics),"path_indices":ids})
+	if nested and faces.size()==2 and faces[0].cubics.size()+faces[1].cubics.size()==lines.size():
+		return _ring(faces,point)
+	if nested:return {"status":"nested"}
 	if selected.is_empty():return {"status":"outside"}
 	return selected[0] if selected.size()==1 else ambiguous

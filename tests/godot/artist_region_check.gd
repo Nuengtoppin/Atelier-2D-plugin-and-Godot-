@@ -370,11 +370,11 @@ static func curved_bucket(h,history):
 	await UI.click_button(tree,layers.edit_new)
 	var art=h.chosen
 	assert(art.document.shapes.is_empty())
-	art.transform=Transform2D(0.32,Vector2(1.25,0.83),0.14,Vector2(310,240))
+	art.transform=Transform2D(0.32,Vector2(1.25,0.83),0.14,Vector2(720,380))
 	var canvas=w.canvas
 	var center=canvas.drawable_rect().get_center()
 	canvas.zoom_at(center,4.0/canvas.zoom)
-	canvas.offset=center-Vector2(310,240)*canvas.zoom
+	canvas.offset=center-Vector2(720,380)*canvas.zoom
 	var mid=canvas.global_position+center
 	await Actions.tool(h,"pen")
 	if h.snap.magnet.button_pressed:await Actions.tool(h,"magnet")
@@ -442,3 +442,52 @@ static func curved_bucket(h,history):
 	assert(Events.snapshot(stored)==after and stored.document.shapes[0].fill==fill.fill)
 	saved.free()
 	print("PASS 400% affine Pen and Pencil crossing, protected refusals, curved Shift-fill, Undo/Redo and reload with IDs")
+	await UI.click_button(tree,layers.edit_new)
+	var ring=h.chosen
+	assert(ring!=art and ring.document.shapes.is_empty())
+	await Actions.tool(h,"line")
+	if not h.snap.magnet.button_pressed:await Actions.tool(h,"magnet")
+	var ring_center=mid
+	for half in [Vector2(300,195),Vector2(214,130)]:
+		var corners=[-half,Vector2(half.x,-half.y),half,Vector2(-half.x,half.y)]
+		for i in 4:
+			Actions.drag(ring_center+corners[i],ring_center+corners[(i+1)%4])
+			await UI.frames(tree,3)
+	assert(ring.document.shapes.size()==8)
+	await Actions.tool(h,"pick")
+	if w.targets.selected!=0:await Actions.option(h,w.targets,0,w.toolbar_view.scroll)
+	Actions.click(ring_center+Vector2(300,0))
+	await UI.frames(tree,5)
+	assert(h.chosen==ring and not h.picking.path_intent())
+	await Actions.tool(h,"bucket")
+	await UI.click_button(tree,w.strip.colors[13],w.toolbar_view.palette)
+	var outline=Events.snapshot(ring)
+	var band=ring_center+Vector2(260,0)
+	Actions.click(band)
+	await UI.frames(tree,4)
+	assert(Events.snapshot(ring)==outline)
+	Actions.click(band,true)
+	await UI.frames(tree,6)
+	assert(ring.document.shapes.size()==9,str(w.color_tools.feedback))
+	var punched=Events.snapshot(ring)
+	var ink=ring.document.shapes[0]
+	assert(punched.slice(1)==outline and ink.even_odd and ink.compound_curves.size()==1 and ink.compound_closed==PackedByteArray([1]))
+	var hit=h.picking.geometry(ring).filter(func(entry):return entry[3]==0)
+	assert(hit.size()==1 and h.picking.touches(hit[0],band-canvas.global_position,[]))
+	assert(not h.picking.touches(hit[0],ring_center-canvas.global_position,[]))
+	await UI.click_button(tree,w.undo_button,w.category_scroll)
+	assert(Events.snapshot(ring)==outline)
+	await UI.click_button(tree,w.redo_button,w.category_scroll)
+	assert(Events.snapshot(ring)==punched)
+	await shot(tree,"06-ring")
+	var ring_file="res://tests/proof/ArtistRing.tscn"
+	EditorInterface.save_scene_as(ring_file,false)
+	await UI.frames(tree,14)
+	var reopened=ResourceLoader.load(ring_file,"PackedScene",ResourceLoader.CACHE_MODE_IGNORE).instantiate()
+	var copy=reopened.get_node(root.get_path_to(ring))
+	var paint=copy.document.shapes[0]
+	assert(Events.snapshot(copy)==punched and paint.even_odd and paint.compound_closed==PackedByteArray([1]))
+	assert(paint.compound_curves[0].tessellate()==ink.compound_curves[0].tessellate())
+	assert(not copy.compound_ink(paint,paint.curve.tessellate(),copy.subpaths(paint)).is_empty())
+	reopened.free()
+	print("PASS Shift ring compound hit, empty center, Undo, Redo and saved hole geometry")
