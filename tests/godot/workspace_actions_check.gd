@@ -598,7 +598,8 @@ static func stitch_paths(h, art, second, history: UndoRedo):
 	click(point(h, art, 0, 1))
 	await UI.frames(tree, 8)
 	assert(h.picking.path_primary().shape == art.document.shapes[0])
-	assert(w.commands.stitch_points.disabled and not w.commands.stitch_edges.disabled)
+	# Explicit open A must never fall back to another closed contour.
+	assert(w.commands.stitch_points.disabled and w.commands.stitch_edges.disabled)
 	assert(w.commands.stitch_fork.disabled and not w.unavailable("stitch_fork").is_empty())
 	click(point(h, art, 2, 1))
 	await UI.frames(tree, 8)
