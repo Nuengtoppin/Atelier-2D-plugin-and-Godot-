@@ -21,6 +21,9 @@ var advanced=CheckBox.new()
 var edge_pick=Button.new()
 var cancel_button=Button.new()
 var save_button := Button.new()
+enum {SPAN,POINT,SLIDE,ELASTIC,FORK,TRIM}
+var modifiers=PopupMenu.new()
+var edge_mode=SPAN
 var stage=0
 var hover={}
 var preview=false
@@ -364,6 +367,62 @@ func spin(r,p,text,limit):
 	r.add_child(p)
 	p.value_changed.connect(draft_changed)
 
+func show_modifiers():
+	if not writable() or pick.button_pressed or edge_pick.button_pressed or preview:return
+	modifiers.clear()
+	for caption in [L10n.pair("Участок → участок","Span → span"),L10n.pair("Точка → участок","Point → span"),L10n.pair("Скольжение · узел → путь","Slide · node → path"),L10n.pair("Упругость · мягкий контур","Elastic · soft path"),L10n.pair("Развилка T/Y","T/Y fork"),L10n.pair("T/Y · подрезать перекрытие","T/Y · trim overlap")]:
+		modifiers.add_item(caption)
+	for i in [SPAN,POINT]:modifiers.set_item_disabled(i,edge_pick.disabled or branch_draft or branch_pick.button_pressed)
+	for i in [SLIDE,ELASTIC]:modifiers.set_item_disabled(i,not host.edit_screen.active or branch_draft or branch_pick.button_pressed)
+	modifiers.set_item_disabled(FORK,branch_pick.disabled or branch_draft or branch_pick.button_pressed)
+	modifiers.set_item_disabled(TRIM,branch_pick.disabled and not branch_draft)
+	if branch_draft:
+		modifiers.set_item_as_checkable(TRIM,true)
+		modifiers.set_item_checked(TRIM,branch_clean.button_pressed)
+	modifiers.position=DisplayServer.mouse_get_position()
+	modifiers.popup()
+
+func choose_modifier(id):
+	if not writable() or preview or edge_pick.button_pressed or pick.button_pressed:return
+	if id==TRIM and branch_draft:
+		branch_clean.button_pressed=not branch_clean.button_pressed
+		return
+	if branch_draft:return
+	if id in [FORK,TRIM]:
+		if branch_pick.disabled:return
+		branch_pick.button_pressed=true
+		branch_clean.button_pressed=id==TRIM
+		if id==TRIM:branch_merge.button_pressed=false
+		return
+	if id in [SLIDE,ELASTIC]:
+		# Continue in the native link or material tool on the explicitly
+		# selected path. Neither action writes a second seam or starts physics.
+		var subject=art
+		var options=subject.document.shapes.filter(func(s):return _side_path(s))
+		var selected=host.picking.selected_paths()
+		var shape=selected[0].shape if selected.size()==1 and selected[0].art==subject else null
+		if not shape and options.size()==1:shape=options[0]
+		if not shape and sources.selected>=0 and rules.selected>0:shape=pair(0)[1]
+		if not shape or shape not in options:
+			status.text=L10n.pair("Сначала выберите один контур.","Select one path first.")
+			return
+		var f=host.influences
+		if not f.inspect_member(subject):return
+		host.workspace.desk.activate("slide" if id==SLIDE else "fx")
+		if not f.panel.is_visible_in_tree() or host.effect_context.match_pair(f.shapes,subject,shape.svg_id)<0:return
+		f.select_shape()
+		if id==SLIDE:
+			if f.has_slide():f.focus_travel()
+			else:f.mode.select(1)
+		else:host.workspace.desk.change_part(3)
+		f.inspect()
+		return
+	if id not in [SPAN,POINT] or edge_pick.disabled:return
+	rules.select(0)
+	choose(0)
+	edge_mode=id
+	edge_pick.button_pressed=true
+
 func setup(plugin):
 	host=plugin
 	setup_branches()
@@ -394,6 +453,15 @@ func setup(plugin):
 	edge_pick.toggle_mode=true
 	edge_pick.toggled.connect(begin_edges)
 	c.add_child(edge_pick)
+	edge_pick.add_child(modifiers)
+	modifiers.id_pressed.connect(choose_modifier)
+	edge_pick.tooltip_text=L10n.pair("ЛКМ — два края. ПКМ — точка, участок, скольжение, упругость или T/Y. Автопатч меняет видимость штриха отдельно.","Left-click for two edges. Right-click for point, span, slide, elasticity or T/Y. AutoPatch separately controls stroke visibility.")
+	edge_pick.gui_input.connect(func(e):
+		if e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_RIGHT:show_modifiers())
+	var modes=Button.new()
+	modes.text=L10n.pair("Режим шва ▾","Stitch mode ▾")
+	modes.pressed.connect(show_modifiers)
+	c.add_child(modes)
 	cancel_button.text=L10n.pair("Отмена","Cancel")
 	cancel_button.pressed.connect(cancel_preview)
 	c.add_child(cancel_button)
@@ -589,7 +657,7 @@ func choose(idx):
 		_label_sides()
 		pick.disabled=not valid()
 		if not valid():
-			status.text=L10n.pair("Shift+щелчок по краю → цель. Ctrl — точка.","Shift-click an edge → target. Ctrl for a point.")
+			status.text=L10n.pair("Shift+щелчок по краю → цель. Ctrl — точка. ПКМ — режимы.","Shift-click an edge → target. Ctrl for a point. Right-click for modes.")
 			return
 		limits()
 		status.text=L10n.t("Сначала начало и конец участка формы, затем начало и конец пути. Одинаковые номера формы дают точечный шов.")
@@ -754,7 +822,12 @@ func draw(overlay):
 		draw_branch(overlay)
 		return
 	if edge_pick.button_pressed:
-		if stage==1:Giz.path(overlay,edge_path(pair(0),int(nums[0].value)-1),Giz.A,3.0)
+		if stage==1:
+			var anchor=int(nums[0].value)-1
+			if edge_mode==POINT:
+				var pts=points(0)
+				if pts.has(anchor):Giz.ring(overlay,pts[anchor],Giz.A,8)
+			else:Giz.path(overlay,edge_path(pair(0),anchor),Giz.A,3.0)
 		if hover:Giz.path(overlay,hover.path,Giz.A if stage==0 else Giz.B,4.0)
 		return
 	if not valid():return
@@ -821,6 +894,9 @@ static func sample_at(path,f):
 
 func input(e):
 	if e is InputEventMouse and not host.effect_context.overlay_visible():return false
+	if e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_RIGHT and not (edge_pick.button_pressed or preview or pick.button_pressed or branch_pick.button_pressed or branch_draft) and writable():
+		show_modifiers()
+		return true
 	if branch_pick.button_pressed or branch_draft:return branch_input(e)
 	if consume_release and e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT and not e.pressed:
 		consume_release=false
@@ -864,6 +940,7 @@ func input(e):
 func clear_edges():
 	if preview and is_instance_valid(art) and art.seam_rules.is_empty():art.seam_warning=""
 	gesture_version=-1
+	edge_mode=SPAN
 	cancel_branch()
 	edge_pick.set_pressed_no_signal(false)
 	hover={}
@@ -889,7 +966,7 @@ func begin_edges(on):
 	preview=false
 	stage=0
 	hover={}
-	status.text=L10n.pair("1/2 · Нажмите на край выбранной формы. Esc — отмена.","1/2 · Click an edge of the selected shape. Esc cancels.")
+	status.text=L10n.pair("1/2 · Выберите узел формы. Esc — отмена.","1/2 · Pick a shape node. Esc cancels.") if edge_mode==POINT else L10n.pair("1/2 · Нажмите на край выбранной формы. Esc — отмена.","1/2 · Click an edge of the selected shape. Esc cancels.")
 	host.redraw_atelier()
 
 func has_preview() -> bool:
@@ -947,14 +1024,21 @@ func edge_input(e):
 		field.value=hit.segment+j+1
 	hover={}
 	if stage==0:
-		if e.ctrl_pressed and hit.path.size()>1:
+		if (edge_mode==POINT or e.ctrl_pressed) and hit.path.size()>1:
+			edge_mode=POINT
 			var anchor=hit.segment+int(hit.path[-1].distance_squared_to(e.position)<hit.path[0].distance_squared_to(e.position))
 			for j in 2:nums[j].value=1+anchor%Heat.count(pair(0)[1])
 		stage=1
 		status.text=L10n.pair("2/2 · Нажмите на край другого рисунка. Esc — отмена.","2/2 · Click an edge on another drawing. Esc cancels.")
 	else:
 		var first=edge_path(pair(0),int(nums[0].value)-1)
-		if first.size()>1 and hit.path.size()>1:
+		if edge_mode==POINT and hit.path.size()>1:
+			flip.button_pressed=false
+			var xf=host.canvas_for(art)*pair(0)[1].matrix
+			if absf(xf.determinant())>0.000001:
+				var inv=xf.affine_inverse()
+				travel.value=100.0*Art.FX.project(inv*hit.path,inv*e.position,-1.0).fraction
+		elif first.size()>1 and hit.path.size()>1:
 			flip.button_pressed=(first[-1]-first[0]).dot(hit.path[-1]-hit.path[0])<0
 		consume_release=true
 		edge_pick.set_pressed_no_signal(false)
