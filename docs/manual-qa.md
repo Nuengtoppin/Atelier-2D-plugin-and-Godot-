@@ -77,3 +77,9 @@ Reproduced four input bugs on `4a54dbd`. [EditInput](../tests/godot/edit_input_c
 Additional checks covered hidden path snapping and visibility Undo/Redo, Alt+M and Shift in Rectangle and Ellipse, + Path with both closed-path fill states, and reselecting a tapered end at 50% tip width. The failed two-point Closed path Finish already preserved Backspace on the starting revision. The old `ButlerCanvas` test clicked outside the frame after Finish. Its next path now starts with **+ Path**. All seven checks passed against the original editor with only that test updated.
 
 **Remaining checks and limitations** — At 1280×720 and 1× scale the Russian toolbar still needs horizontal scrolling for some width fields. Line still allows closing a two-point segment. Closed path still exposes both Finish and Close. Opacity interpolates to neighboring profile points or ends. To limit a change to a short span, add two neutral profile points first. The gesture does not split the curve. Compound artwork snapping and long sessions were outside this run.
+
+## Focused editor regression on de78005
+
+Godot 4.7.2 on Windows recorded 89 PASS across curves, selection, seams, Bucket and repeated EN/RU input checks, including single-window GPU. The separate-window GPU run failed at Delete then Esc. In 3/3 isolated repeats, synthetic Esc targeted the main window while the confirmation dialog had focus. Addressing both key events to the dialog closed it with selection and Undo history unchanged. Physical keyboard input was not tested.
+
+After the test fix, headless EN passed 11/11. Separate-window GPU RU passed the initial Delete/Esc check but recorded only 6 PASS and three assertion failures, starting with hover over More > Inspector and followed by Inspector visibility and the next Delete confirmation. Multi-window coverage remains incomplete.

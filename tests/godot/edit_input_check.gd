@@ -36,10 +36,34 @@ static func type_value(tree, field: LineEdit, value: String, clip: ScrollContain
 
 
 static func has_confirmation(node: Node) -> bool:
+	return visible_confirmation(node) != null
+
+
+static func visible_confirmation(node: Node) -> ConfirmationDialog:
 	for child in node.get_children(true):
 		if child is Window and not child.visible: continue
-		if child is ConfirmationDialog or has_confirmation(child): return true
-	return false
+		if child is ConfirmationDialog: return child
+		var dialog := visible_confirmation(child)
+		if dialog: return dialog
+	return null
+
+
+static func escape_confirmation(tree):
+	var dialog := visible_confirmation(tree.root)
+	assert(dialog != null)
+	if dialog.is_embedded():
+		await key(tree, KEY_ESCAPE)
+		return
+	# A native dialog owns a separate window. Pressing Esc can close it
+	# before release, so keep the same destination for both events.
+	var window_id := dialog.get_window_id()
+	for down in [true, false]:
+		var event := InputEventKey.new()
+		event.window_id = window_id
+		event.keycode = KEY_ESCAPE
+		event.pressed = down
+		Input.parse_input_event(event)
+	await UI.frames(tree, 8)
 
 
 static func check(h):
@@ -72,7 +96,7 @@ static func check(h):
 	var version := history.get_version()
 	await key(tree, KEY_DELETE)
 	assert(has_confirmation(tree.root))
-	await key(tree, KEY_ESCAPE)
+	await escape_confirmation(tree)
 	assert(not has_confirmation(tree.root) and h.chosen == art and history.get_version() == version)
 	print("PASS + Path retains Open Path and Delete still asks about a selected whole layer")
 	await check_style(h, art, history)
@@ -131,7 +155,7 @@ static func check_width(h, art, history: UndoRedo):
 	assert(not h.nodes.selection and not h.picking.path_intent() and w.canvas.has_focus())
 	await key(tree, KEY_DELETE)
 	assert(has_confirmation(tree.root))
-	await key(tree, KEY_ESCAPE)
+	await escape_confirmation(tree)
 	assert(not has_confirmation(tree.root) and h.chosen == art)
 	var caption: String = w.mode_caption.text
 	await UI.click_button(tree, line.width_button, w.toolbar_view.scroll)
