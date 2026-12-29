@@ -6,6 +6,7 @@ extends RefCounted
 const L=preload("localization.gd")
 const Layer=preload("../runtime/layer.gd")
 const Art=preload("../runtime/art.gd")
+const Param=preload("../runtime/parameter.gd")
 const MODES=["warp","weights","fx","joins","patch","surface","chain","joint","bind","pose"]
 var tree=Tree.new()
 var hidden_mode=""
@@ -114,11 +115,11 @@ func sync(c):
 		var title=str(owner.name) if is_instance_valid(owner) else "?"
 		descriptions.append([r.name,r.action,r.extra,r.state,title,targets.map(func(a):return str(a.name)),r.why])
 	var skeleton=[]
+	var assignments = _bone_assignments(root, layers, h.workspace.layers) if bones else {}
 	for bone in bones:
-		var linked=layers.filter(func(a):return a.driver==bone)
-		var names=linked.map(func(a):return str(a.name))
+		var owned = assignments.get(bone, {"links": [], "drawings": []})
 		var angle=rad_to_deg(angle_difference(bone.rest.get_rotation(),bone.rotation))
-		skeleton.append([bone,bone.get_parent(),str(bone.name),snappedf(angle,0.1),names])
+		skeleton.append([bone,bone.get_parent(),str(bone.name),snappedf(angle,0.1),owned.links,owned.drawings])
 	var key=[c.art,c.shape,descriptions,skeleton,rig.numeric_bone,c.row_epoch]
 	if key==signature:
 		for i in entries.size():entries[i].set_tooltip_text(0,details(c.data[i],descriptions[i]))
@@ -148,18 +149,58 @@ func sync(c):
 		entries.append(item)
 		if old is Dictionary and token==old:item.select(0)
 	if bones:
-		var title=L.pair("Кости · поза от основы","Bones · pose from rest")
-		var group=row(base,title,title,null,c.MINT)
+		var title=L.pair("Кости · связи → рисунки","Bones · links → drawings")
+		var legend=L.pair("Прямые назначения → рисунки · угол от основы", "Direct assignments → drawings · angle from rest")
+		var group=row(base,title,legend,null,c.MINT)
 		group.collapsed=closed.get(title,false)
 		var nodes={}
 		for d in skeleton:
-			var caption="%s  %+.1f° · %d"%[d[2],d[3],d[4].size()]
-			var item=row(nodes.get(d[1],group),caption,caption+"\n"+", ".join(d[4]),d[0],c.GOLD if rig.numeric_bone==d[0] else c.MINT)
+			var caption = "%s · %d → %d · %+.1f°" % [d[2], d[4].size(), d[5].size(), d[3]]
+			var tip = ("%s  %+.1f° · " % [d[2], d[3]]) + L.pair(
+					"связей %d · рисунков %d", "links %d · drawings %d") % [d[4].size(), d[5].size()]
+			if d[4]: tip += "\n" + "\n".join(d[4])
+			if d[5]: tip += "\n" + ", ".join(d[5])
+			var item=row(nodes.get(d[1],group),caption,tip,d[0],c.GOLD if rig.numeric_bone==d[0] else c.MINT)
 			nodes[d[0]]=item
 			if is_instance_valid_bone(old) and old==d[0]:item.select(0)
 	if not bones and not c.data:
 		row(base,L.pair("Нет назначений","No assignments"),"",null,c.DIM)
 	selected()
+
+# Count direct owners and the drawings they drive separately. A child
+# with its own rigid driver overrides the inherited driver of its folder.
+static func _bone_assignments(root, layers, captions):
+	var result := {}
+	var sources = null
+	var owners := {}
+	for node in layers:
+		if node.field:
+			if sources == null:
+				sources = Param.source_map(root)
+			owners[node] = []
+			for id in node.field.order:
+				var bone = sources.get(str(id))
+				if bone is Bone2D:
+					owners[node].append(bone)
+		elif is_instance_valid(node.driver):
+			owners[node] = [node.driver]
+		else:
+			continue
+		for bone in owners[node]:
+			if not result.has(bone):
+				result[bone] = {"links": [], "drawings": []}
+			var kind = L.pair("Веса", "Weights") if node.field else L.pair("Жёстко", "Rigid")
+			result[bone].links.append("%s · %s" % [kind, captions.layer_caption(node)])
+	for node in layers:
+		if not node is Art:
+			continue
+		var owner = node
+		while owner and owner != root and not owners.has(owner):
+			owner = owner.get_parent()
+		for bone in owners.get(owner, []):
+			result[bone].drawings.append(captions.layer_caption(node))
+	return result
+
 
 func details(r,d):
 	return "\n".join([r.name,r.detail,r.why,", ".join(d[5])]).strip_edges()
