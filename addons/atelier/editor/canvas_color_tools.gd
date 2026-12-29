@@ -71,7 +71,7 @@ func sync(w,preview,base_locked):
 		w.notice.text=label+(" · "+feedback if feedback!="" else L.pair(" · Укажите цвет"," · Pick color"))
 	else:w.notice.text=feedback if feedback!="" else tool.accessibility_name
 	if active=="bucket" and not sampling and feedback=="":
-		w.notice.text+=L.pair(" · Shift — область между пересекающимися прямыми"," · Shift for a region between crossing straight lines")
+		w.notice.text+=L.pair(" · Shift — область между пересекающимися штрихами"," · Shift for a region between crossing strokes")
 	w.notice.tooltip_text=w.notice.text
 
 func input(w,event):
@@ -144,7 +144,7 @@ func region_subject_reason(w,art)->String:
 	if layers.protected(art) or not h.picking.allowed(art) or not h.picking.inside(art) or not w.canvas.visible_art().has(art) or w.canvas.tint_for(art).a<=0:
 		return L.pair("Слой скрыт, защищён или вне группы.","Layer hidden, locked or outside group.")
 	if not layers.guard("fill"):return layers.status.text
-	if art.symbol or art.document.get("source","")!="" or art.document.get("bindings",{}) or art.preview_layer!="":
+	if art.symbol or art.svg_source or art.document.get("source","")!="" or art.document.get("bindings",{}) or art.preview_layer!="":
 		return L.pair("Заливка области пока только в независимом слое без импорта.","Region fill currently requires an independent, non-imported layer.")
 	if art.parameters or art.pose_corrections or art.effects or art.soft_settings or art.seam_rules or art.branch_rules or art.patch_rule or art.relief or art.warp or art.warp_space or art.slide_guide or art.patch_mask or art.patch_masks or art.surface_target:
 		return L.pair("Заливка области пока не поддерживает назначения и деформации.","Region fill currently does not support assignments or deformation.")
@@ -198,10 +198,10 @@ func fill_region(w,point,intersections=false)->String:
 	if not xf.is_finite() or is_zero_approx(xf.determinant()):
 		return L.pair("Нулевой или некорректный масштаб слоя.","Zero or invalid layer scale.")
 	var local_point=xf.affine_inverse()*point
-	var found=RegionFill.straight_face(paths,local_point) if intersections else RegionFill.find_region(paths,local_point)
+	var found=RegionFill.intersection_face(paths,local_point) if intersections else RegionFill.find_region(paths,local_point)
 	match found.status:
 		"ok":pass
-		"unsupported":return L.pair("Shift-заливка работает с открытыми прямыми. Для кривых используйте обычную заливку.","Shift-fill needs straight open strokes. Use ordinary fill for curves.")
+		"unsupported":return L.pair("Для Shift-заливки нужны открытые штрихи без замкнутых обводок.","Shift-fill needs open strokes without closed outlines.")
 		"outside":return L.pair("Внутри одного выбранного слоя не найдена замкнутая область.","No closed region inside the selected layer.")
 		"boundary":return L.pair("Щёлкните внутри области, не на границе.","Click inside the region, not on its boundary.")
 		"nested","ambiguous","existing_closed":return L.pair("Граница неоднозначна или содержит вложения. Заливка не создана.","Ambiguous or nested boundary. No region fill created.")

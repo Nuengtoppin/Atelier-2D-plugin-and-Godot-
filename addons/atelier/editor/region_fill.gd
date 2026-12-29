@@ -4,6 +4,7 @@ extends RefCounted
 ## Authoring-only fill boundary discovery. Inputs are complete vector paths
 ## whose anchors/handles are converted to ONE caller-chosen coordinate space.
 ## This does not read or mutate a document, its source paths, or their IDs.
+## Default Bucket uses find_region. Shift+Bucket uses intersection_face.
 ## A v1 region is a simple endpoint-connected cycle; crossings, junctions,
 ## nested cycles and unresolved/oversized geometry are deliberately refused.
 const MAX_PATHS := 128
@@ -134,15 +135,7 @@ static func find_region(paths: Array, point: Vector2, endpoint_epsilon: float = 
 			for leaf in leaves:
 				if not _separate(leaf,other,endpoint_epsilon):return {"status":"ambiguous"}
 
-	var output := Curve2D.new()
-	for i in region.cubics.size():
-		var cubic: PackedVector2Array = region.cubics[i]
-		var incoming := Vector2.ZERO
-		if i>0:incoming=region.cubics[i-1][2]-cubic[0]
-		output.add_point(cubic[0],incoming,cubic[1]-cubic[0])
-	var final: PackedVector2Array = region.cubics[-1]
-	output.add_point(final[3],final[2]-final[3])
-	return {"status":"ok","curve":output,"path_indices":PackedInt32Array(region.indices)}
+	return {"status":"ok","curve":_face_curve(region.cubics),"path_indices":PackedInt32Array(region.indices)}
 
 static func _endpoint(nodes: Array[Vector2], adjacency: Array, p: Vector2, epsilon: float) -> int:
 	var matches: Array[int] = []
@@ -247,113 +240,311 @@ static func _separate(left: Dictionary, right: Dictionary, epsilon: float) -> bo
 	var distance := minf(minf(_point_distance(a,c,d),_point_distance(b,c,d)),minf(_point_distance(c,a,b),_point_distance(d,a,b)))
 	return distance>margin
 
-# Explicit Shift+Bucket. Build a temporary planar graph of straight open
-# strokes only. No authoring vertices, path IDs or bindings are split.
-static func straight_face(paths: Array, point: Vector2) -> Dictionary:
-	if not point.is_finite() or paths.size()>MAX_PATHS:return {"status":"limit"}
-	var nodes: Array[Vector2]=[]
-	var stars: Array=[]
-	var lines: Array=[]
-	var painted: Array=[]
-	var eps := DEFAULT_ENDPOINT_EPSILON
+# Shift+Bucket only. Work in layer coordinates. The graph owns cuts, never
+# the document. Double scalar evaluation keeps Newton steps independent of
+# the precision of Vector2 at the layer's origin.
+const Gizmos=preload("gizmos.gd")
+const EPS=DEFAULT_ENDPOINT_EPSILON
+const MAX_BOXES=32768
+const MAX_NODES=512
+
+static func _jet(c:PackedVector2Array,t:float)->Array:
+	var s:=1.0-t
+	var result:=[]
+	for k in 2:
+		var a:=c[0][k]
+		var b:=c[1][k]
+		var d:=c[2][k]
+		var e:=c[3][k]
+		if c[0]==c[1] and c[2]==c[3]:
+			# A straight edge can use arc fraction, preserving zero handles.
+			result.append(lerpf(a,e,t))
+			result.append(e-a)
+		else:
+			result.append(s*s*s*a+3.0*s*t*(s*b+t*d)+t*t*t*e)
+			result.append(3.0*(s*s*(b-a)+2.0*s*t*(d-b)+t*t*(e-d)))
+	return result
+
+static func _box(c:PackedVector2Array,l:float,r:float)->Dictionary:
+	var a:=_jet(c,l)
+	var b:=_jet(c,r)
+	var h:=(r-l)/3.0
+	var lo:=[]
+	var hi:=[]
+	for k in [0,2]:
+		var p:float=a[k]+a[k+1]*h
+		var q:float=b[k]-b[k+1]*h
+		lo.append(minf(minf(a[k],b[k]),minf(p,q)))
+		hi.append(maxf(maxf(a[k],b[k]),maxf(p,q)))
+	var d:=Vector2(a[1],a[3])
+	var e:=Vector2(b[1],b[3])
+	var mid:=Vector2((b[0]-a[0])/h,(b[2]-a[2])/h)-d-e
+	return {"c":c,"l":l,"r":r,"lo":lo,"hi":hi,"size":maxf(hi[0]-lo[0],hi[1]-lo[1]),
+		"dirs":[d.normalized(),mid.normalized(),e.normalized()]}
+
+# The derivative is a convex combination of the three difference vectors.
+# A consistent strict cross sign for both nets excludes a second root:
+# two intersections would give parallel secants. Ignore zero differences.
+static func _transverse(a,b)->bool:
+	var sign_cross:=0.0
+	for d in a.dirs:
+		if d==Vector2.ZERO:continue
+		for e in b.dirs:
+			if e==Vector2.ZERO:continue
+			var det:float=d.cross(e)
+			if absf(det)<0.002 or det*sign_cross<0.0:return false
+			sign_cross=det
+	return sign_cross!=0.0
+
+static func _root(a,b)->Array:
+	var t:float=(a.l+a.r)*0.5
+	var u:float=(b.l+b.r)*0.5
+	for iteration in 14:
+		var p:=_jet(a.c,t)
+		var q:=_jet(b.c,u)
+		var x:float=q[0]-p[0]
+		var y:float=q[2]-p[2]
+		var det:float=p[1]*q[3]-p[3]*q[1]
+		if not is_finite(det) or absf(det)<1e-12:return []
+		if maxf(absf(x),absf(y))<1e-10:
+			return [t,u,Vector2(p[0],p[2])]
+		t+=(x*q[3]-y*q[1])/det
+		u+=(x*p[3]-y*p[1])/det
+		if not is_finite(t) or not is_finite(u):return []
+		t=clampf(t,a.l,a.r)
+		u=clampf(u,b.l,b.r)
+	return []
+
+# A true root can lie just beyond a subdivision boundary (e.g. under
+# affine roundoff). Only accept the wider interval if uniqueness still
+# holds on its entirety. Duplicate hits are reconciled by both parameters.
+static func _padded(box)->Dictionary:
+	var pad:float=(box.r-box.l)*0.125
+	return _box(box.c,maxf(0,box.l-pad),minf(1,box.r+pad))
+
+static func _crossings(a,b,hits:Array,work:Array,depth:=0)->bool:
+	work[0]+=1
+	if work[0]>MAX_BOXES:return false
+	for k in 2:
+		if a.hi[k]+EPS<b.lo[k] or b.hi[k]+EPS<a.lo[k]:return true
+	# Adjacent authored segments may continue smoothly across a shared
+	# endpoint. Prove their local hulls meet only at that point.
+	for i in [0,3]:
+		if (i==0 and a.l!=0.0) or (i==3 and a.r!=1.0):continue
+		for j in [0,3]:
+			if (j==0 and b.l!=0.0) or (j==3 and b.r!=1.0) or a.c[i]!=b.c[j]:continue
+			var left:=_portion(a.c,a.l,a.r)
+			var right:=_portion(b.c,b.l,b.r)
+			if i==0:left=_reverse(left)
+			if j==3:right=_reverse(right)
+			if _safe_join({"controls":left},{"controls":right}):return true
+	if _transverse(a,b):
+		var hit:=_root(a,b)
+		if hit.is_empty() and depth>0:
+			var wide_a:=_padded(a)
+			var wide_b:=_padded(b)
+			if _transverse(wide_a,wide_b):hit=_root(wide_a,wide_b)
+		if not hit.is_empty():
+			hits.append(hit)
+			return true
+	if depth>=36 or maxf(a.size,b.size)<EPS:return false
+	if a.size>=b.size:
+		var m:float=(a.l+a.r)*0.5
+		return _crossings(_box(a.c,a.l,m),b,hits,work,depth+1) and _crossings(_box(a.c,m,a.r),b,hits,work,depth+1)
+	var mid:float=(b.l+b.r)*0.5
+	return _crossings(a,_box(b.c,b.l,mid),hits,work,depth+1) and _crossings(a,_box(b.c,mid,b.r),hits,work,depth+1)
+
+static func _cut(c:PackedVector2Array,t:float)->Array:
+	var a:=c[0].lerp(c[1],t)
+	var b:=c[1].lerp(c[2],t)
+	var d:=c[2].lerp(c[3],t)
+	var e:=a.lerp(b,t)
+	var f:=b.lerp(d,t)
+	var g:=e.lerp(f,t)
+	return [PackedVector2Array([c[0],a,e,g]),PackedVector2Array([g,f,d,c[3]])]
+
+static func _portion(c:PackedVector2Array,l:float,r:float)->PackedVector2Array:
+	if c[0]==c[1] and c[2]==c[3]:
+		var a:=c[0].lerp(c[3],l)
+		var b:=c[0].lerp(c[3],r)
+		return PackedVector2Array([a,a,b,b])
+	var left:PackedVector2Array=c if r==1.0 else _cut(c,r)[0]
+	return left if l==0.0 else _cut(left,l/r)[1]
+
+static func _direction(c:PackedVector2Array)->Vector2:
+	for i in range(1,4):
+		if c[i]!=c[0]:return (c[i]-c[0]).normalized()
+	return Vector2.ZERO
+
+static func _face_curve(cubics:Array)->Curve2D:
+	var output:=Curve2D.new()
+	for i in cubics.size():
+		var c:PackedVector2Array=cubics[i]
+		output.add_point(c[0],Vector2.ZERO if i==0 else cubics[i-1][2]-c[0],c[1]-c[0])
+	output.add_point(cubics[-1][3],cubics[-1][2]-cubics[-1][3])
+	return output
+
+static func _insert_cut(line,k:int,t:float)->bool:
+	if line.cuts.has(k):return absf(line.cuts[k]-t)<1e-9
+	if t<=0.0 or t>=1.0:return false
+	line.cuts[k]=t
+	return true
+
+static func _half_edge(edges:Array,stars:Array,u:int,v:int,id:int,c:PackedVector2Array,poly:PackedVector2Array):
+	stars[u].append(edges.size())
+	edges.append({"u":u,"v":v,"id":id,"c":c,"poly":poly,"dir":_direction(c)})
+
+# Existing painted faces must still follow this graph or be entirely clear
+# of its selected component. A moved fill must not become a hidden overlap.
+static func _paint_clear(painted:Array,edges:Array,polygon:PackedVector2Array)->bool:
+	for prior in painted:
+		if not Geometry2D.intersect_polygons(polygon,prior.poly).is_empty():return false
+		var bounds:=Rect2(polygon[0],Vector2.ZERO)
+		for p in polygon:bounds=bounds.expand(p)
+		if not bounds.grow(FLATNESS).intersects(prior.bounds.grow(FLATNESS)):continue
+		for c in prior.cubics:
+			var matched:=false
+			for e in edges:
+				if c==e.c:
+					matched=true
+					break
+			if not matched:return false
+	return true
+
+static func intersection_face(paths:Array,point:Vector2)->Dictionary:
+	if not point.is_finite():return {"status":"invalid_input"}
+	if paths.size()>MAX_PATHS:return {"status":"limit"}
+	var nodes:Array[Vector2]=[]
+	var stars:Array=[]
+	var lines:Array=[]
+	var painted:Array=[]
+	var budget:=[0]
+	var ambiguous:={"status":"ambiguous"}
+	var invalid:={"status":"invalid_input"}
+	var limit:={"status":"limit"}
+	var count:=0
 	for index in paths.size():
 		var item=paths[index]
-		var c: Curve2D=item.curve
-		var xf: Transform2D=item.get("transform",Transform2D.IDENTITY)
-		if not xf.is_finite() or is_zero_approx(xf.determinant()) or c.point_count<2:return {"status":"invalid_input"}
-		if c.point_count>MAX_PATHS+1:return {"status":"limit"}
+		if not item is Dictionary or not item.get("curve") is Curve2D:return invalid
+		var c:Curve2D=item.curve
+		var xf=item.get("transform",Transform2D.IDENTITY)
+		if not xf is Transform2D or not xf.is_finite() or not is_finite(xf.determinant()) or is_zero_approx(xf.determinant()) or c.point_count<2:return invalid
+		var closed:bool=item.get("closed",false)
+		if closed and not item.get("fill_only",false):return {"status":"unsupported"}
+		var n:=c.point_count-1
+		if closed and c.get_point_position(0)!=c.get_point_position(n):n+=1
+		count+=n
+		if count>MAX_CUBICS:return limit
 		var poly:=PackedVector2Array()
-		for i in c.point_count:
-			if c.get_point_in(i)!=Vector2.ZERO or c.get_point_out(i)!=Vector2.ZERO:return {"status":"unsupported"}
-			var q:=xf*c.get_point_position(i)
-			if not q.is_finite():return {"status":"invalid_input"}
-			poly.append(q)
-		if item.get("closed",false):
-			if not item.get("fill_only",false):return {"status":"unsupported"}
+		var cubics:=[]
+		var bounds:=Rect2(xf*c.get_point_position(0),Vector2.ZERO)
+		for i in n:
+			var j:=(i+1)%c.point_count
+			var a:=c.get_point_position(i)
+			var b:=c.get_point_position(j)
+			var net:=PackedVector2Array([xf*a,xf*(a+c.get_point_out(i)),xf*(b+c.get_point_in(j)),xf*b])
+			for p in net:
+				if not p.is_finite() or p.length_squared()>1e16:return invalid
+				bounds=bounds.expand(p)
+			if net[0].distance_to(net[3])<=EPS:return ambiguous
+			var chord:=net[3]-net[0]
+			var monotone:=true
+			for k in 3:
+				if (net[k+1]-net[k]).dot(chord)<0.0:monotone=false
+			var leaves:=[]
+			if not _flatten(net,0,leaves,budget):return limit
+			for l in leaves.size():
+				var leaf=leaves[l]
+				if _point_distance(point,leaf.controls[0],leaf.controls[3])<=leaf.error+EPS:
+					if Gizmos.nearest_cubic(Array(net),point).distance_to(point)<=EPS:return {"status":"boundary"}
+					return ambiguous
+				# A single cubic must not loop back through itself.
+				if l>0 and not _safe_join(leaves[l-1],leaf):return ambiguous
+				if not monotone:
+					for m in range(l-1):
+						if not _separate(leaves[m],leaf,EPS):return ambiguous
+				poly.append(leaf.controls[0])
+			if closed:
+				cubics.append(net)
+				continue
+			if lines.size()>=MAX_PATHS:return limit
+			var u:=_endpoint(nodes,stars,net[0],EPS)
+			var v:=_endpoint(nodes,stars,net[3],EPS)
+			if u<0 or v<0 or u==v:return ambiguous
+			lines.append({"box":_box(net,0.0,1.0),"id":index,"cuts":{u:0.0,v:1.0}})
+		if closed:
+			if poly.size()<3 or Geometry2D.triangulate_polygon(poly).is_empty():return ambiguous
 			if Geometry2D.is_point_in_polygon(point,poly):return {"status":"existing_closed"}
-			painted.append(poly)
-			continue
-		for i in range(1,poly.size()):
-			if lines.size()>=MAX_PATHS:return {"status":"limit"}
-			var a:=poly[i-1]
-			var b:=poly[i]
-			if a.distance_to(b)<=eps:return {"status":"ambiguous"}
-			if _point_distance(point,a,b)<=eps:return {"status":"boundary"}
-			var u:=_endpoint(nodes,stars,a,eps)
-			var v:=_endpoint(nodes,stars,b,eps)
-			if u<0 or v<0 or u==v:return {"status":"ambiguous"}
-			lines.append({"a":a,"b":b,"id":index,"cuts":[u,v]})
+			painted.append({"poly":poly,"cubics":cubics,"bounds":bounds})
+	var work:=[0]
 	for i in lines.size():
 		var line=lines[i]
 		for j in i:
 			var other=lines[j]
-			var d: Vector2=line.b-line.a
-			var e: Vector2=other.b-other.a
-			if absf(d.normalized().cross(e.normalized()))<0.00001:
-				# Collinear overlap and near-parallel crossings have no
-				# reliable angular order. Permit a single shared endpoint.
-				if Geometry2D.segment_intersects_segment(line.a,line.b,other.a,other.b)!=null:return {"status":"ambiguous"}
-				for pair in [[line,other],[other,line]]:
-					for p in [pair[0].a,pair[0].b]:
-						if p!=pair[1].a and p!=pair[1].b and _point_distance(p,pair[1].a,pair[1].b)<=eps:return {"status":"ambiguous"}
-				continue
-			var hit=Geometry2D.segment_intersects_segment(line.a,line.b,other.a,other.b)
-			if hit==null:continue
-			# Snap an exact shared endpoint by identity before relying on
-			# floating point line intersection at high scene coordinates.
-			for end in [line.a,line.b]:
-				if end==other.a or end==other.b:hit=end
-			var k:=_endpoint(nodes,stars,hit,eps)
-			if k<0:return {"status":"ambiguous"}
-			if nodes.size()>512:return {"status":"limit"}
-			if not line.cuts.has(k):line.cuts.append(k)
-			if not other.cuts.has(k):other.cuts.append(k)
-	var owner: Dictionary={}
+			var hits:=[]
+			if not _crossings(line.box,other.box,hits,work):return limit if work[0]>MAX_BOXES else ambiguous
+			for hit in hits:
+				var k:=_endpoint(nodes,stars,hit[2],EPS)
+				if nodes.size()>MAX_NODES:return limit
+				if k<0 or not _insert_cut(line,k,hit[0]) or not _insert_cut(other,k,hit[1]):return ambiguous
+
+	# Half-edge identity, not just endpoint pairs: two arcs of a lens have
+	# the same endpoints. Twins are consecutive and differ in their low bit.
+	var edges:=[]
+	budget[0]=0
 	for line in lines:
-		var origin:Vector2=line.a
-		line.cuts.sort_custom(func(i,j):return origin.distance_squared_to(nodes[i])<origin.distance_squared_to(nodes[j]))
-		for i in range(1,line.cuts.size()):
-			var u:int=line.cuts[i-1]
-			var v:int=line.cuts[i]
-			if stars[u].has(v):return {"status":"ambiguous"}
-			stars[u].append(v)
-			stars[v].append(u)
-			owner[Vector2i(u,v)]=line.id
-			owner[Vector2i(v,u)]=line.id
-	for i in nodes.size():
-		var center:=nodes[i]
-		stars[i].sort_custom(func(a,b):return (nodes[a]-center).angle()<(nodes[b]-center).angle())
-	var seen: Dictionary={}
-	var selected: Array=[]
-	for start in owner:
+		var order:Array=line.cuts.keys()
+		order.sort_custom(func(i,j):return line.cuts[i]<line.cuts[j])
+		for i in range(1,order.size()):
+			var u:int=order[i-1]
+			var v:int=order[i]
+			var c:=_portion(line.box.c,line.cuts[u],line.cuts[v])
+			c[1]+=nodes[u]-c[0]
+			c[2]+=nodes[v]-c[3]
+			c[0]=nodes[u]
+			c[3]=nodes[v]
+			var leaves:=[]
+			if not _flatten(c,0,leaves,budget):return limit
+			var poly:=PackedVector2Array()
+			for leaf in leaves:poly.append(leaf.controls[0])
+			poly.append(c[3])
+			_half_edge(edges,stars,u,v,line.id,c,poly)
+			var back:=poly.duplicate()
+			back.reverse()
+			_half_edge(edges,stars,v,u,line.id,_reverse(c),back)
+	for star in stars:
+		star.sort_custom(func(i,j):return edges[i].dir.angle()<edges[j].dir.angle())
+		for i in star.size():
+			if star.size()>1 and edges[star[i]].dir.distance_to(edges[star[i-1]].dir)<0.002:return ambiguous
+	var seen:={}
+	var selected:=[]
+	for start in edges.size():
 		if seen.has(start):continue
-		var edge:Vector2i=start
+		var key:int=start
 		var polygon:=PackedVector2Array()
 		var ids:=PackedInt32Array()
+		var cubics:=[]
 		var area:=0.0
-		var vertices: Dictionary={}
+		var vertices:Dictionary={}
 		var simple:=true
-		while not seen.has(edge):
-			seen[edge]=true
-			if vertices.has(edge.x):simple=false
-			vertices[edge.x]=true
-			polygon.append(nodes[edge.x])
-			area+=(nodes[edge.x]-point).cross(nodes[edge.y]-point)
-			if not ids.has(owner[edge]):ids.append(owner[edge])
-			var outgoing: Array=stars[edge.y]
-			edge=Vector2i(edge.y,outgoing[outgoing.find(edge.x)-1])
-		if edge!=start:return {"status":"ambiguous"}
-		if area<=eps or polygon.size()<3 or not Geometry2D.is_point_in_polygon(point,polygon):continue
-		if not simple or Geometry2D.triangulate_polygon(polygon).is_empty():return {"status":"ambiguous"}
+		while not seen.has(key):
+			seen[key]=true
+			var edge=edges[key]
+			if vertices.has(edge.u):simple=false
+			vertices[edge.u]=true
+			cubics.append(edge.c)
+			for j in range(1,edge.poly.size()):
+				polygon.append(edge.poly[j-1])
+				area+=(edge.poly[j-1]-point).cross(edge.poly[j]-point)
+			if not ids.has(edge.id):ids.append(edge.id)
+			var outgoing:Array=stars[edge.v]
+			key=outgoing[outgoing.find(key^1)-1]
+		if key!=start:return ambiguous
+		if area<=EPS or polygon.size()<3 or not Geometry2D.is_point_in_polygon(point,polygon):continue
+		if not simple or Geometry2D.triangulate_polygon(polygon).is_empty():return ambiguous
 		for i in nodes.size():
 			if not vertices.has(i) and Geometry2D.is_point_in_polygon(nodes[i],polygon):return {"status":"nested"}
-		for prior in painted:
-			var overlap=Geometry2D.intersect_polygons(polygon,prior)
-			if not overlap.is_empty():return {"status":"ambiguous"}
-		selected.append([polygon,ids])
+		if not _paint_clear(painted,edges,polygon):return ambiguous
+		selected.append({"status":"ok","curve":_face_curve(cubics),"path_indices":ids})
 	if selected.is_empty():return {"status":"outside"}
-	if selected.size()!=1:return {"status":"ambiguous"}
-	var curve:=Curve2D.new()
-	for p in selected[0][0]:curve.add_point(p)
-	curve.add_point(selected[0][0][0])
-	return {"status":"ok","curve":curve,"path_indices":selected[0][1]}
+	return selected[0] if selected.size()==1 else ambiguous

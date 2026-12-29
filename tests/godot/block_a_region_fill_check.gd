@@ -67,24 +67,79 @@ func _initialize():
 	many.resize(Region.MAX_PATHS+1)
 	assert(Region.find_region(many,Vector2.ZERO).status=="limit")
 	print("PASS region fill: path budget refuses oversized input")
-	var top=Region.straight_face(crossing,Vector2(50,20))
+	var top=Region.intersection_face(crossing,Vector2(50,20))
 	assert(top.status=="ok" and top.curve.point_count==5 and top.path_indices.size()==4,str(top))
 	assert(top.path_indices.has(4) and not top.path_indices.has(2))
 	for i in top.curve.point_count:assert(top.curve.get_point_position(i).y<=40)
 	crossing.append(edge(Vector2(50,-20),Vector2(50,100)))
 	for at in [Vector2(25,20),Vector2(75,20),Vector2(25,60),Vector2(75,60)]:
-		var cell=Region.straight_face(crossing,at)
+		var cell=Region.intersection_face(crossing,at)
 		assert(cell.status=="ok" and cell.curve.point_count==5,str(cell))
 		for i in cell.curve.point_count:
 			var diff=(cell.curve.get_point_position(i)-at).abs()
 			assert(diff.is_equal_approx(Vector2(25,20)))
-	assert(Region.straight_face(crossing,Vector2(50,20)).status=="boundary")
-	assert(Region.straight_face(crossing,Vector2(-8,-8)).status=="outside")
-	assert(Region.straight_face(nested,Vector2(5,5)).status!="ok")
-	assert(Region.straight_face(gap,Vector2(50,40)).status!="ok")
-	assert(Region.straight_face(paths+[paths[0]],Vector2(50,40)).status!="ok")
-	assert(Region.straight_face(curved,Vector2(50,40)).status=="unsupported")
+	assert(Region.intersection_face(crossing,Vector2(50,20)).status=="boundary")
+	assert(Region.intersection_face(crossing,Vector2(-8,-8)).status=="outside")
+	assert(Region.intersection_face(nested,Vector2(5,5)).status!="ok")
+	assert(Region.intersection_face(gap,Vector2(50,40)).status!="ok")
+	assert(Region.intersection_face(paths+[paths[0]],Vector2(50,40)).status!="ok")
+	assert(Region.intersection_face(curved,xf*Vector2(50,40)).status=="ok")
 	for item in crossing:item.transform=xf
-	assert(Region.straight_face(crossing,xf*Vector2(25,20)).status=="ok")
+	assert(Region.intersection_face(crossing,xf*Vector2(25,20)).status=="ok")
 	print("PASS explicit face walk selects four split cells, affine, no overlaps, gaps, holes or curved approximations")
+	# The two cubic arches meet at t=1/4 and 3/4. Both directed edges
+	# have identical endpoints but different tangent order.
+	var lens:=[]
+	for side in [1,-1]:
+		var y:float=0 if side==1 else 90
+		lens.append(edge(Vector2(0,y),Vector2(120,y),Transform2D.IDENTITY,Vector2(40,side*80),Vector2(-40,side*80)))
+	var center:=Vector2(60,45)
+	var full=Region.intersection_face(lens,center)
+	assert(full.status=="ok" and full.path_indices.size()==2 and full.curve.point_count==3,str(full))
+	for j in 2:
+		for k in 101:
+			var p:Vector2=full.curve.sample(j,k/100.0)
+			var t:=p.x/120.0
+			assert(t>=0.24999 and t<=0.75001)
+			assert(absf(absf(p.y-45.0)-(240.0*t*(1.0-t)-45.0))<0.0001,str(p))
+	assert(Region.intersection_face(lens,Vector2(30,45)).status=="boundary")
+	assert(Region.intersection_face(lens,Vector2(10,45)).status=="outside")
+	var divided:=lens+[edge(Vector2(60,-10),Vector2(60,100))]
+	var left=Region.intersection_face(divided,Vector2(45,45))
+	assert(left.status=="ok" and left.curve.point_count==4 and left.path_indices.size()==3,str(left))
+	var filled:={"closed":true,"fill_only":true,"curve":left.curve}
+	assert(Region.intersection_face(divided+[filled],Vector2(45,45)).status=="existing_closed")
+	assert(Region.intersection_face(divided+[filled],Vector2(75,45)).status=="ok")
+	assert(Region.intersection_face(divided+[{"closed":true,"fill_only":true,"curve":full.curve}],Vector2(75,45)).status!="ok")
+	for item in divided:item.transform=xf
+	for x in [45,75]:
+		var half=Region.intersection_face(divided,xf*Vector2(x,45))
+		assert(half.status=="ok" and half.curve.point_count==4,str(half))
+		for j in 3:
+			var q:Vector2=xf.affine_inverse()*half.curve.sample(j,0.5)
+			assert(absf(q.x-60)<0.0001 or absf(absf(q.y-45)-(q.x*(120-q.x)/60.0-45))<0.0002,str(q))
+	print("PASS exact two-arc lens, affine mixed line cuts, adjacent curved cells and prior paint")
+	var arc=edge(Vector2.ZERO,Vector2(120,0),Transform2D.IDENTITY,Vector2(40,80),Vector2(-40,80))
+	for y in [60.0,59.999996,60.000004]:
+		assert(Region.intersection_face([arc,edge(Vector2(0,y),Vector2(120,y))],center).status!="ok")
+	assert(Region.intersection_face([arc,arc],center).status!="ok")
+	assert(Region.intersection_face([null],center).status=="invalid_input")
+	assert(Region.intersection_face([arc],Vector2(NAN,1)).status=="invalid_input")
+	var bad:=arc.duplicate()
+	bad.transform=Transform2D(0,Vector2(INF,0))
+	assert(Region.intersection_face([bad],center).status=="invalid_input")
+	print("PASS tangency, near tangency, coincidence and non-finite inputs refused")
+	# Three transverse roots of the same pair produce two separate lenses.
+	var wave=edge(Vector2(0,-20),Vector2(120,20),Transform2D.IDENTITY,Vector2(40,100),Vector2(-40,-100))
+	var rail=edge(Vector2(0,0),Vector2(120,0))
+	for p in [Vector2(38,3),Vector2(82,-3)]:
+		var lobe=Region.intersection_face([wave,rail],p)
+		assert(lobe.status=="ok" and lobe.curve.point_count==3,str(lobe))
+	var overlap:Dictionary=rectangle(Vector2(30,10),Vector2(10,10))[0]
+	overlap.curve.add_point(Vector2(40,20))
+	overlap.curve.add_point(Vector2(30,20))
+	overlap.closed=true
+	overlap.fill_only=true
+	assert(Region.intersection_face(paths+[overlap],Vector2(71,47)).status!="ok")
+	print("PASS triple crossing and partial paint overlap away from click")
 	quit()

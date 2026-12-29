@@ -359,4 +359,86 @@ static func check(h):
 	menu.id_pressed.emit(16)
 	assert(not canvas.mirrored and history.get_version()==stamp and Events.snapshot(art)==complete)
 	print("PASS mirrored view and pointer zoom never edit drawing or history")
+	await curved_bucket(h,history)
 	tree.quit()
+
+static func curved_bucket(h,history):
+	var tree=h.get_tree()
+	var root=EditorInterface.get_edited_scene_root()
+	var w=h.edit_screen
+	var layers=h.workspace.layers
+	await UI.click_button(tree,layers.edit_new)
+	var art=h.chosen
+	assert(art.document.shapes.is_empty())
+	art.transform=Transform2D(0.32,Vector2(1.25,0.83),0.14,Vector2(310,240))
+	var canvas=w.canvas
+	var center=canvas.drawable_rect().get_center()
+	canvas.zoom_at(center,4.0/canvas.zoom)
+	canvas.offset=center-Vector2(310,240)*canvas.zoom
+	var mid=canvas.global_position+center
+	await Actions.tool(h,"pen")
+	if h.snap.magnet.button_pressed:await Actions.tool(h,"magnet")
+	h.pen.width.value=1.5
+	var a=mid+Vector2(-180,-100)
+	var b=mid+Vector2(180,-100)
+	Actions.drag(a,a+Vector2(120,220))
+	Actions.drag(b,b+Vector2(120,-220))
+	await UI.frames(tree,4)
+	await UI.click_button(tree,w.pen_finish)
+	await UI.frames(tree,5)
+	assert(art.document.shapes.size()==1)
+	await Actions.tool(h,"pencil")
+	var from=mid+Vector2(-180,28)
+	Events.button(from,true)
+	for i in range(1,121):
+		var next=mid+Vector2(-180+3*i,28-44*sin(PI*i/120.0))
+		Events.motion(from,next)
+		from=next
+	Events.button(from,false)
+	await UI.frames(tree,6)
+	assert(h.chosen==art and art.document.shapes.size()==2)
+	assert(art.document.shapes[1].curve.get_point_out(0)!=Vector2.ZERO)
+	await Actions.tool(h,"pick")
+	if w.targets.selected!=0:await Actions.option(h,w.targets,0,w.toolbar_view.scroll)
+	Actions.click(a.lerp(b,0.5)+Vector2(0,165))
+	await UI.frames(tree,5)
+	assert(h.chosen==art and not h.picking.path_intent())
+	await Actions.tool(h,"bucket")
+	await UI.click_button(tree,w.strip.colors[13],w.toolbar_view.palette)
+	var before=Events.snapshot(art)
+	var stamp=history.get_version()
+	var at=mid+Vector2(0,21)
+	var original=art.document
+	for mode in ["lock","import","bound"]:
+		if mode=="lock":art.set_meta("_edit_lock_",true)
+		elif mode=="import":
+			var imported=original.duplicate()
+			imported.source="res://test.svg"
+			art.document=imported
+		else:art.warp_space=art.get_parent()
+		Actions.click(at,true)
+		await UI.frames(tree,4)
+		assert(history.get_version()==stamp and Events.snapshot(art)==before,mode)
+		if mode=="lock":art.remove_meta("_edit_lock_")
+		elif mode=="import":art.document=original
+		else:art.warp_space=null
+	Actions.click(at,true)
+	await UI.frames(tree,6)
+	assert(history.get_version()==stamp+1 and art.document.shapes.size()==3,str(w.color_tools.feedback))
+	var after=Events.snapshot(art)
+	var fill=art.document.shapes[0]
+	assert(after.slice(1)==before and fill.closed and fill.width==0 and fill.fill==Color("3478df"))
+	for i in fill.curve.point_count-1:assert(fill.curve.get_point_out(i)!=Vector2.ZERO or fill.curve.get_point_in(i+1)!=Vector2.ZERO)
+	await UI.click_button(tree,w.undo_button,w.category_scroll)
+	assert(Events.snapshot(art)==before)
+	await UI.click_button(tree,w.redo_button,w.category_scroll)
+	assert(Events.snapshot(art)==after)
+	await shot(tree,"05-cubic")
+	var path="res://tests/proof/ArtistCubic.tscn"
+	EditorInterface.save_scene_as(path,false)
+	await UI.frames(tree,14)
+	var saved=ResourceLoader.load(path,"PackedScene",ResourceLoader.CACHE_MODE_IGNORE).instantiate()
+	var stored=saved.get_node(root.get_path_to(art))
+	assert(Events.snapshot(stored)==after and stored.document.shapes[0].fill==fill.fill)
+	saved.free()
+	print("PASS 400% affine Pen and Pencil crossing, protected refusals, curved Shift-fill, Undo/Redo and reload with IDs")
