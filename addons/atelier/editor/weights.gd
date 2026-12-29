@@ -472,7 +472,7 @@ func build(auto_weights,retrace=false,manual=null):
 			h.add_undo_method(b,"remove_meta",ID)
 		ids.append(id)
 		var xf=MeshData.rest_frame(b,host.rig.root)
-		segments.append([xf.origin,xf*Vector2(b.get_length(),0)])
+		segments.append([xf.origin,xf*host.rig.local_tip(b)])
 		var arr=PackedFloat32Array()
 		arr.resize(m.rest.size())
 		maps[id]=arr
@@ -698,6 +698,6 @@ func draw(overlay):
 	for b in bones:
 		if not is_instance_valid(b) or b.get_meta(ID,"")!=active_id:continue
 		var x=host.canvas_for(b)
-		overlay.draw_line(x.origin,x*Vector2(b.get_length(),0),Color.WHITE,3,true)
+		overlay.draw_line(x.origin,x*host.rig.local_tip(b),Color.WHITE,3,true)
 	if cursor.is_finite():
 		overlay.draw_arc(cursor,radius.value,0,TAU,48,Color.WHITE,1.5,true)
