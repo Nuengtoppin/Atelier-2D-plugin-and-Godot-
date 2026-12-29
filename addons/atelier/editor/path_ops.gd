@@ -334,3 +334,108 @@ static func bend(host,art,s,edges,straight):
 		for index in [i,j]:modes[s.point_ids[index%C.count(s)]]=0
 	next.set_meta(C.MODES,modes)
 	return T.new().commit(host,art,next,L.pair("Выпрямить","Straighten") if straight else L.pair("Создать ручки","Add handles"))
+
+# The eraser tests the centerline in the frozen press view. A swept disc
+# is a union of capsules. Accept whole spans inside a convex capsule and
+# prune spans whose enclosing ball misses it. Only rim cells are refined.
+class Sweep:
+	var remaining=80000
+	var spans=[]
+	var failed=false
+
+	func visit(c,a,b,r,lo,hi,depth):
+		remaining-=1
+		if remaining<0 or depth>26 or spans.size()>4096:
+			failed=true
+			return
+		var size=0.0
+		var inside=true
+		var center=c[0].lerp(c[3],0.5)
+		for p in c:
+			size=maxf(size,p.distance_to(center))
+			if p.distance_to(Geometry2D.get_closest_point_to_segment(p,a,b))>r:inside=false
+		if not inside:
+			var d=center.distance_to(Geometry2D.get_closest_point_to_segment(center,a,b))
+			if d>=r+size:return
+			if size>0.005:
+				var u=c[0].lerp(c[1],0.5)
+				var v=c[1].lerp(c[2],0.5)
+				var w=c[2].lerp(c[3],0.5)
+				var x=u.lerp(v,0.5)
+				var y=v.lerp(w,0.5)
+				var p=x.lerp(y,0.5)
+				var mid=(lo+hi)*0.5
+				visit([c[0],u,x,p],a,b,r,lo,mid,depth+1)
+				if not failed:visit([p,y,w,c[3]],a,b,r,mid,hi,depth+1)
+				return
+			if d>=r:return
+		spans.append([lo,hi])
+
+	func ranges():
+		spans.sort_custom(func(a,b):return a[0]<b[0])
+		var merged=[]
+		for pair in spans:
+			if merged and pair[0]<=merged[-1][1]:
+				merged[-1][1]=maxf(pair[1],merged[-1][1])
+			else:merged.append(pair)
+		return merged
+
+static func swept_parts(doc,s,xf,trail,radius):
+	var busy=L.pair("Слишком сложный разрез. Сократите жест или увеличьте масштаб.","Complex cut. Shorten the gesture or zoom in.")
+	if not xf.is_finite() or is_zero_approx(xf.determinant()) or not is_finite(radius) or radius<=0:return busy
+	var n=s.curve.point_count-1
+	if n<1 or n>1024 or trail.is_empty() or trail.size()>1024 or n*trail.size()>60000:return busy
+	for p in trail:
+		if not p.is_finite():return busy
+	var sweep=Sweep.new()
+	for edge in n:
+		var c=preload("gizmos.gd").segment_controls(s,xf,edge)
+		for p in c:
+			if not p.is_finite():return busy
+		for i in range(1,maxi(2,trail.size())):
+			sweep.visit(c,trail[i-1],trail[mini(i,trail.size()-1)],radius,float(edge),float(edge+1),0)
+			if sweep.failed:return busy
+	var cuts=sweep.ranges()
+	if not cuts:return []
+	if cuts.size()>32:return busy
+	var keep=[]
+	var start=0.0
+	for pair in cuts:
+		if pair[0]>start:keep.append([start,pair[0]])
+		start=pair[1]
+	if start<n:keep.append([start,float(n)])
+	if not keep:return L.pair("Жест охватил весь путь. Используйте «Целый контур».","Entire path covered. Use Whole path.")
+	# Work backwards so segment indices before each split stay valid.
+	var divided=s
+	var limits=[]
+	for span in keep:limits.append_array(span)
+	var upper=float(n)
+	var knots=[]
+	for i in n+1:knots.append(float(i))
+	limits.reverse()
+	for t in limits:
+		var edge=floori(t)
+		if t!=edge:
+			var fraction=(t-edge)/(minf(upper,edge+1.0)-edge)
+			var split=T.new().subdivide(divided,edge,fraction)
+			if split is String:return split
+			divided=split
+			knots.insert(edge+1,t)
+		upper=t
+	var result=[]
+	var reserve=doc
+	for span in keep:
+		var id=C.fresh(reserve).svg_id if result else ""
+		var part=piece(divided,knots.find(span[0]),knots.find(span[1]),id)
+		if result and s.contour_name!="":part.contour_name=s.contour_name+" · "+str(result.size()+1)
+		result.append(part)
+		reserve=C.replace(reserve,part)
+	return result
+
+static func sweep_erase(host,art,s,xf,trail,radius):
+	var reason=gap_reason(host,art,s)
+	if reason!="":return reason
+	var parts=swept_parts(art.document,s,xf,trail,radius)
+	if parts is String:return parts
+	if not parts:return L.pair("Нет пересечения с выбранной линией.","Missed the selected centerline.")
+	return save(host,art,s,parts,L.pair("Стереть участок","Erase section"))

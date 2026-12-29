@@ -1156,7 +1156,7 @@ func choose(id):
 		host.workspace.layers.status.text=host.workspace.layers.image_warning()
 		return
 	if id=="erase_path":
-		if not gesture_active():host.workspace.layers.erase_path()
+		if not gesture_active():host.workspace.layers.begin_eraser()
 		refresh()
 		return
 	if id=="pen" and not host.chosen is Art:

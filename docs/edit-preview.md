@@ -10,7 +10,7 @@ This page describes the earlier Sprout preview on **development/edit** after [3f
 
 | Area | In this preview | Boundary |
 | --- | --- | --- |
-| Drawing | The tool strip stays visible across Draw, Rig, Deform and Motion. Draw a Pencil stroke, select a closed outline to fill, sample a colour and move or zoom the view. The opposite resize handle stays anchored. | The contour eraser removes a selected, unbound contour. It does not paint a partial cut through an arbitrary rigged path. |
+| Drawing | The tool strip stays visible across Draw, Rig, Deform and Motion. Draw a Pencil stroke, select a closed outline to fill, sample a colour and move or zoom the view. The opposite resize handle stays anchored. | Sweep the eraser across one selected plain open stroke, or explicitly delete a whole eligible contour. Rigged paths are protected. |
 | Rig and Mesh | Bind several drawings rigidly to one bone, or share a mesh across a group. Use automatic weights, brush adjustments and FK. | For one shared mesh put the drawings under a common owner. Arbitrary subsets and exact numeric editing per vertex are outside the verified workflow. |
 | [Bézier Warp](bezier-warp.md) and [linked points](revision-b2.md) | Shape the four edges with eight handles. Supported smooth Warp pairs now account for both deformation fields when positioning a linked point. | One region, one overall strength and a fixed 64 × 64 field. No independent handle keys or nested cages. Some combinations report LIMITED. |
 | [Soft path](temperature-b2.md) and [Surface](effects-travel-surface.md) | Adjust flexibility along a line. Draw and fill closed Ink on a relief, then control both tilt axes without lighting. | Projection has geometric limits. No true 3D surfaces, folds or back-face culling. |
@@ -40,7 +40,7 @@ Marquee and lasso motion now redraw the selection overlay separately. On four Lo
 
 Ветка **development/edit** содержит новый рабочий вариант. Архивы опубликованной Beta 2 остались прежними.
 
-- **Рисование.** Инструменты доступны при смене режимов. Добавлены карандаш, ластик целого свободного контура, заливка замкнутой формы, пипетка и привязка противоположной ручки при изменении размера.
+- **Рисование.** Инструменты доступны при смене режимов. Добавлены карандаш, круглая кисть с заливкой, ластик участка или целого контура, заливка замкнутой формы, пипетка и привязка противоположной ручки при изменении размера.
 - **Риг и деформации.** Для жёсткой привязки можно выбрать несколько рисунков. Для общей сетки Mesh поместите их в одну папку. Есть автоматические веса и кисть. Точный численный ввод веса каждой вершины здесь не подтверждён.
 - **Warp и Surface.** У Bézier Warp четыре опоры и восемь независимых ручек в одной области. Ключ управляет общей силой. Замкнутый рисунок на рельефе можно залить цветом и управлять двумя наклонами. Складок и отсечения обратной стороны пока нет.
 - **Motion и игра.** Есть запись XY, рамка выбора, групповая правка ключей, копирование и сдвиг последующих ключей. Диапазон A–B действует в просмотре. В игре идёт весь клип. Пресеты Live Actor позволяют переиспользовать действие с разными настройками. В нативную AnimationLibrary попадают поддерживаемые временные дорожки параметров.

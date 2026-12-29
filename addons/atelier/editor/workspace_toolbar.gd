@@ -122,6 +122,10 @@ var row := HBoxContainer.new()
 var fields := HBoxContainer.new()
 var target := Label.new()
 var more := Button.new()
+var erase_row:=HBoxContainer.new()
+var erase_size:=SpinBox.new()
+var erase_label:=Label.new()
+var erase_whole:=Button.new()
 var ink_kind:=OptionButton.new()
 var ink_fit:=OptionButton.new()
 var pencil_options := Button.new()
@@ -178,6 +182,29 @@ func setup(owner):
 	scroll = screen.scroll_wrap(fields, row)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_RESERVE
 	screen.toolbar_rows.append(scroll)
+	fields.add_child(erase_row)
+	erase_row.hide()
+	var section=Label.new()
+	section.text=L.pair("Участок · радиус","Section · radius")
+	erase_row.add_child(section)
+	erase_row.add_child(erase_size)
+	erase_size.min_value=2
+	erase_size.max_value=150
+	erase_size.value=16
+	erase_size.suffix="px"
+	erase_size.tooltip_text=L.pair("Экранный радиус по оси выбранного штриха","Screen radius on the selected stroke centerline")
+	erase_size.value_changed.connect(func(v):screen.host.workspace.layers.erase_radius=v)
+	erase_row.add_child(erase_label)
+	erase_label.custom_minimum_size.x=140*scale
+	erase_label.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	erase_row.add_child(erase_whole)
+	erase_whole.text=L.pair("Удалить целый контур","Delete whole path")
+	erase_whole.pressed.connect(func():
+		var layers=screen.host.workspace.layers
+		if layers.primitive_mode!="erase_path" or layers.primitive_drag:return
+		layers.erase_path()
+		layers.cancel_primitive()
+		screen.refresh())
 	fields.add_child(modifiers)
 	modifiers.hide()
 	modifiers.about_to_popup.connect(_modifier_menu)
@@ -591,6 +618,14 @@ func sync():
 	magnet.visible = snap.visible
 	advanced.visible = mode == "nodes" and not host.nodes.in_pose()
 	_modifier_label()
+	erase_row.visible=mode=="erase_path"
+	if erase_row.visible:
+		var layers=host.workspace.layers
+		var s=layers.erase_target()
+		erase_label.text=host.pen.contour_caption(s) if s else L.pair("Выберите контур","Select a path")
+		erase_label.tooltip_text=erase_label.text
+		erase_whole.disabled=screen.locked or layers.primitive_drag or layers.erase_reason()!=""
+		erase_size.editable=not screen.locked and not layers.primitive_drag
 	pencil_options.visible = mode == "pencil"
 	pencil_options.disabled = host.workspace.layers.primitive_drag or screen.locked
 	var ink=host.workspace.layers.pencil_options

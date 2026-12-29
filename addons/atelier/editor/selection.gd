@@ -248,6 +248,10 @@ func clear_path_targets():
 
 func path_selection_changed():
 	if not is_instance_valid(host):return
+	# Moving from a compound fill to a stroke on the same layer does not
+	# emit a Godot node selection change. Refresh the tool guards as well.
+	if host.edit_screen.active and host.edit_screen.mode in ["pick","erase_path"]:
+		host.edit_screen.refresh.call_deferred()
 	host.pen.style_sync()
 	host.context_inspector.schedule()
 	host.workspace.layers.schedule()

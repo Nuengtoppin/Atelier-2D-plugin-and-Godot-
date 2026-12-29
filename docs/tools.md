@@ -16,10 +16,10 @@ Focus the canvas before pressing a shortcut. Hover over the left toolbar for too
 | Nodes | Nodes and shape | Move anchors and Bézier handles, bend segments, insert points, adjust local width | Topology changes can be blocked by shape keys or links. |
 | Width and opacity, Taper | Nodes and shape | Adjust local width and alpha or set node width to 0% | Taper needs a selected node. |
 | Pen | Drawing | Enter ends an open stroke. Click the first anchor to close a path. | Choose an open path in the list to resume it. |
-| Pencil, Line, Outline, Shape | Drawing | Draw freehand, drag a straight segment, or place Bézier anchors for unfilled or filled paths | Check the destination above the canvas before starting a stroke. |
+| Pencil, Line, Outline, Shape | Drawing | Choose Stroke or Brush · fill, drag a straight segment, or place Bézier anchors for unfilled or filled paths | Check the destination above the canvas before starting a stroke. |
 | Rectangle, Ellipse | Shapes | Drag out an editable path | Tiny drag boxes are rejected. |
 | Bucket, Eyedropper, Fill, Stroke, Gradient | Color and paint | Sample a color, fill a region, or choose the target channel and style | Check the [area fill limits](artwork-layers.md) for boundaries made of multiple paths. |
-| Eraser | Eraser | Delete the selected path as a whole | Some linked paths are protected. Undo restores the path. |
+| Eraser | Eraser | Sweep a section of one selected open stroke or explicitly delete the whole path | Radius measures screen pixels to the centerline. Bound paths are protected. |
 | Snap and Result | Connections → Magnet or Nodes | Snap a base point or compare the final edge | Snap creates no persistent binding. |
 | In pose · Base / Key | Nodes and shape → Nodes | Adjust all poses or a single corrective key | A key needs a nonzero source value and a solvable edit. |
 | Layers | Layers dock or More | Filter, hide, lock and reorder art | A change that disturbs other drawing order can be rejected. |

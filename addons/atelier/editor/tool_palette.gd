@@ -153,7 +153,7 @@ func _drawing():
 	_add(group, "gradient", "color-swatch", L.pair("Градиент · тип заливки или штриха", "Gradient · fill or stroke type"),
 		Role.ACTION, actions.open_gradient)
 	group = _group("erase", L.pair("Ластик", "Eraser"), "draw")
-	_add(group, "erase_path", "eraser", L.pair("Ластик · удалить выбранный контур целиком", "Eraser · delete entire selected path"), Role.ACTION)
+	_add(group, "erase_path", "eraser", L.pair("Ластик · участок или целый контур", "Eraser · section or whole path"), Role.ACTION)
 
 
 func _rigging():

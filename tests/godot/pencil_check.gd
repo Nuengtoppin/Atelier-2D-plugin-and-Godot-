@@ -105,6 +105,8 @@ static func check(h):
 	await UI.frames(tree)
 	print("PASS Pencil appends a separate path through wheel and middle pan without displacing endpoints")
 	await Buttons.click_button(tree,w.draw_buttons.erase_path,w.palette_scroll)
+	assert(w.mode=="erase_path" and art.document.shapes.size()==2)
+	await Buttons.click_button(tree,w.toolbar_view.erase_whole,w.toolbar_view.scroll)
 	assert(art.document.shapes.size()==1 and art.document.shapes[0]==first and first.point_ids==ids)
 	assert(History.native(w) and art.document.shapes[1]==second)
 	assert(History.native(w,true) and art.document.shapes.size()==1)
@@ -134,6 +136,8 @@ static func check(h):
 	await UI.frames(tree)
 	assert(h.pen.style_target()==first)
 	await Buttons.click_button(tree,w.draw_buttons.erase_path,w.palette_scroll)
+	assert(w.mode=="erase_path" and art.document.shapes.size()==2)
+	await Buttons.click_button(tree,w.toolbar_view.erase_whole,w.toolbar_view.scroll)
 	assert(art.document.shapes.size()==1 and art.document.shapes[0]==second)
 	assert(History.native(w) and art.document.shapes[0]==first)
 	await UI.frames(tree)
@@ -148,6 +152,7 @@ static func check(h):
 	print("PASS Pencil saved paths reopen with original IDs and material")
 	await fitted_stroke(tree,h,w,c,art,history)
 	await brush_proof(tree,h,w,c,art,history)
+	await erase_proof(tree,h,w,c,art,history)
 	tree.quit()
 
 static func fitted_stroke(tree,h,w,c,art,history):
@@ -341,3 +346,96 @@ static func brush_proof(tree,h,w,c,art,history):
 	assert(saved.point_ids==fill.point_ids and saved.compound_closed==PackedByteArray([1]) and saved.fill==fill.fill)
 	loaded.free()
 	print("PASS round Brush union with hole, same preview, independent color, Undo, Redo and saved IDs")
+
+static func erase_proof(tree,h,w,c,art,history):
+	var layers=h.workspace.layers
+	var bar=w.toolbar_view
+	var before=art.document
+	var first=before.shapes[0]
+	var ids=first.point_ids.duplicate()
+	await Buttons.click_button(tree,w.modes.pick,w.palette_scroll)
+	await Buttons.click_button(tree,h.pen.style_path,bar.scroll)
+	await Buttons.select_item(tree,h.pen.style_path.get_popup(),1)
+	assert(layers.erase_target()==first,layers.erase_reason())
+	assert(h.picking.select_path_targets([{"art":art,"id":before.shapes[-1].svg_id}]))
+	await UI.frames(tree,6)
+	assert(w.draw_buttons.erase_path.disabled)
+	assert(h.picking.select_path_targets([{"art":art,"id":first.svg_id}]))
+	await UI.frames(tree,8)
+	await Buttons.click_button(tree,w.draw_buttons.erase_path,w.palette_scroll)
+	assert(w.mode=="erase_path" and layers.erase_target()==first and bar.erase_size.is_visible_in_tree())
+	bar.erase_size.value=8
+	var pivot=first.curve.get_point_position(1)
+	var stamp=history.get_version()
+	for zoom in [0.5,1.0,4.0]:
+		c.zoom_at(c.camera()*art.global_transform*pivot,zoom/c.zoom)
+		await UI.frames(tree,4)
+		var xf=c.camera()*art.global_transform
+		var center=c.global_position+xf*pivot
+		var top=center+Vector2(0,-45)
+		var bottom=center+Vector2(0,45)
+		UI.mouse(tree,top,true)
+		UI.mouse(tree,top+Vector2(10,0),false)
+		assert(history.get_version()==stamp and art.document.shapes[0]==first)
+		UI.mouse(tree,top,true)
+		Drawing.move(tree,bottom)
+		await UI.frames(tree,4)
+		assert(layers.primitive_drag)
+		if zoom==1.0:await preload("artist_region_check.gd").shot(tree,"eraser")
+		await Buttons.menu_key(tree,KEY_ESCAPE)
+		UI.mouse(tree,bottom,false)
+		assert(not layers.primitive_drag and history.get_version()==stamp)
+		UI.mouse(tree,top,true)
+		UI.mouse(tree,bottom,false)
+		await UI.frames(tree,6)
+		assert(history.get_version()==stamp+1 and art.document.shapes.size()==before.shapes.size()+1,layers.status.text)
+		var left=art.document.shapes[0]
+		var right=art.document.shapes[1]
+		assert(left.svg_id==first.svg_id and left.point_ids[0]==ids[0] and right.point_ids[-1]==ids[-1])
+		assert(right.svg_id!=first.svg_id and left.point_ids[-1]!=right.point_ids[0] and art.document.shapes.slice(2)==before.shapes.slice(1))
+		if zoom==1.0:await preload("artist_region_check.gd").shot(tree,"cut")
+		var cut=xf*left.curve.get_point_position(left.curve.point_count-1)
+		assert(absf(cut.distance_to(xf*pivot)-8.0)<0.03,str(cut))
+		assert(History.native(w) and art.document.shapes==before.shapes)
+		assert(History.native(w,true) and art.document.shapes[1]==right)
+		assert(History.native(w) and first.point_ids==ids)
+		await UI.frames(tree,6)
+		print("PASS swept Eraser across corner, miss, Esc, exact screen radius, Undo/Redo at ",zoom)
+	assert(History.native(w,true))
+	var saved_parts=art.document.shapes.slice(0,2)
+	var file="res://tests/proof/Erased.tscn"
+	EditorInterface.save_scene_as(file,false)
+	await UI.frames(tree,10)
+	var copy=ResourceLoader.load(file,"PackedScene",ResourceLoader.CACHE_MODE_IGNORE).instantiate()
+	var loaded=copy.get_node(EditorInterface.get_edited_scene_root().get_path_to(art)).document.shapes
+	for i in 2:
+		assert(loaded[i].svg_id==saved_parts[i].svg_id and loaded[i].point_ids==saved_parts[i].point_ids)
+		for j in loaded[i].curve.point_count:assert(loaded[i].curve.get_point_position(j).is_equal_approx(saved_parts[i].curve.get_point_position(j)))
+	copy.free()
+	assert(History.native(w))
+	print("PASS both erased pieces keep geometry and IDs on uncached reload")
+	var ops=preload("res://addons/atelier/editor/path_ops.gd")
+	var arc=before.shapes[2]
+	assert(ops.gap_reason(h,art,before.shapes[3])!="" and ops.gap_reason(h,art,before.shapes[4])!="")
+	var xf=c.camera()*art.global_transform
+	var a=xf*arc.curve.get_point_position(0)
+	var b=xf*arc.curve.get_point_position(arc.curve.point_count-1)
+	var trail=PackedVector2Array([a])
+	assert(ops.swept_parts(before,arc,xf,trail,5000) is String)
+	assert(ops.swept_parts(before,arc,xf,trail,NAN) is String)
+	var tip=ops.swept_parts(before,arc,xf,trail,10)
+	assert(tip is Array and tip.size()==1 and tip[0].point_ids[0]!=arc.point_ids[0] and tip[0].point_ids.slice(1)==arc.point_ids.slice(1))
+	assert(absf(a.distance_to(xf*tip[0].curve.get_point_position(0))-10)<0.03)
+	for i in 30:
+		var t=i/29.0
+		var p=tip[0].curve.sample(0,t)
+		var nearest=INF
+		for j in 1001:nearest=minf(nearest,p.distance_to(arc.curve.sample(0,j/1000.0)))
+		assert(nearest<0.12)
+	var up=Vector2(0,600)
+	var x=a.lerp(b,0.2)
+	var y=a.lerp(b,0.65)
+	var pieces=ops.swept_parts(before,arc,xf,PackedVector2Array([x-up,x+up,y+up,y-up]),10)
+	assert(pieces is Array and pieces.size()==3,str(pieces))
+	assert(pieces[0].svg_id==arc.svg_id and pieces[1].svg_id!=pieces[2].svg_id)
+	print("PASS Eraser on fitted cubic endpoint and two crossings, unchanged source and guarded profile/fill")

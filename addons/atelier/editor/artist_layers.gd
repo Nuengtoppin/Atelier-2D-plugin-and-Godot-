@@ -1747,6 +1747,7 @@ func begin_primitive(id):
 	host.update_overlays()
 
 func cancel_primitive():
+	erase_source=null
 	samples.clear()
 	ink_owner=null
 	host.snap.clear()
@@ -1772,6 +1773,7 @@ func primitive_input(e):
 	if EditorInterface.get_edited_scene_root()!=primitive_scene or not guard(primitive_mode):
 		cancel_primitive()
 		return false
+	if primitive_mode=="erase_path":return erase_input(e)
 	# A newly created primitive already shows the standard frame. Send
 	# presses on its actual handles through Frame, not into the next shape.
 	# Preserve free drawing everywhere else, including inside a rectangle.
@@ -1857,6 +1859,9 @@ func _preview_ink(overlay,frame,shape):
 	overlay.draw_set_transform_matrix(Transform2D.IDENTITY)
 
 func draw_primitive(overlay):
+	if primitive_mode=="erase_path":
+		draw_eraser(overlay)
+		return true
 	# An idle brush must not paint selection outlines over the just-finished ink.
 	if not primitive_drag and primitive_mode=="pencil" and pencil_options and pencil_options.draw_fill:return true
 	if not primitive_drag or primitive_mode=="":return false
@@ -1974,6 +1979,90 @@ func finish_pencil():
 	_select_created_path(ink_owner,shape,appended,true)
 	status.text=title+" · "+shape.svg_id
 
+const EraseOps=preload("path_ops.gd")
+var erase_radius:=16.0
+var erase_cursor:=Vector2.INF
+var erase_source
+var erase_world:Transform2D
+
+func begin_eraser():
+	var s=erase_target()
+	var owner=host.pen.style_owner()
+	var why=erase_reason()
+	if why=="":why=EraseOps.blocker(owner,s)
+	if why!="":
+		status.text=why
+		return
+	host.edit_screen._leave_for_tool()
+	host.workspace.run("pick")
+	primitive_mode="erase_path"
+	primitive_drawn=true # Existing ink, never a new Pen draft.
+	primitive_scene=scene
+	host.pen.path_owner=owner
+	host.pen.path_id=s.svg_id
+	erase_cursor=Vector2.INF
+	status.text=L10n.pair("ЛКМ — участок выбранной линии. Esc — отмена.","Drag across the selected centerline. Esc cancels.")
+	host.edit_screen.canvas.grab_focus()
+
+func erase_input(e):
+	if e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE:
+		if not primitive_drag:cancel_primitive()
+		else:end_erase()
+		status.text=""
+		return true
+	if e is InputEventMouseMotion:
+		erase_cursor=e.position
+		if primitive_drag and samples[-1].distance_squared_to(e.position)>=0.25:
+			if samples.size()>=1023:
+				end_erase()
+				status.text=L10n.pair("Сократите жест ластика.","Shorten the eraser gesture.")
+			else:samples.append(e.position)
+		host.update_overlays()
+		return true
+	if not e is InputEventMouseButton or e.button_index!=MOUSE_BUTTON_LEFT:return false
+	erase_cursor=e.position
+	var why=erase_reason()
+	var art=host.pen.style_owner()
+	var s=erase_target()
+	if why=="":why=EraseOps.gap_reason(host,art,s)
+	if why!="":
+		end_erase()
+		status.text=why
+		return true
+	if e.pressed:
+		ink_owner=art
+		erase_source=s
+		status.text=L10n.pair("Отпустите для разреза · Esc — отмена","Release to cut · Esc cancels")
+		erase_world=art.global_transform*s.matrix
+		ink_frame=host.canvas_for(art)*s.matrix
+		samples=PackedVector2Array([e.position])
+		primitive_drag=true
+		host.update_overlays()
+	elif primitive_drag:
+		if ink_owner!=art or s!=erase_source or erase_world!=art.global_transform*s.matrix:
+			status.text=L10n.pair("Изменился выбранный контур.","Selected path changed.")
+		else:
+			if samples[-1]!=e.position:samples.append(e.position)
+			var result=EraseOps.sweep_erase(host,art,s,ink_frame,samples,erase_radius)
+			status.text=result if result!="" else L10n.pair("Участок стёрт","Section erased")
+		end_erase()
+	return true
+
+func end_erase():
+	primitive_drag=false
+	samples.clear()
+	ink_owner=null
+	erase_source=null
+	host.update_overlays()
+
+func draw_eraser(overlay):
+	if not erase_cursor.is_finite():return
+	var view=overlay.gesture_view() if overlay.has_method("gesture_view") else Transform2D.IDENTITY
+	var radius=erase_radius*view.x.length()
+	if samples.size()>1:overlay.draw_polyline(view*samples,Color(0.9,0.35,0.2,0.25),2*radius,true)
+	overlay.draw_arc(view*erase_cursor,radius,0,TAU,64,Color.WHITE,3,true)
+	overlay.draw_arc(view*erase_cursor,radius,0,TAU,64,Color.BLACK,1,true)
+
 func erase_target():
 	var art=host.pen.style_owner()
 	if not is_instance_valid(art) or host.pen.selected_path_count()>1:return null
@@ -1998,9 +2087,11 @@ func erase_reason():
 	return ""
 
 func erase_path():
-	if not guard("erase_path") or erase_reason()!="":return
+	if primitive_drag or not guard("erase_path") or erase_reason()!="":return
 	var art=host.pen.style_owner()
 	var shape=erase_target()
+	status.text=EraseOps.blocker(art,shape)
+	if status.text!="":return
 	for node in scene.find_children("*","Node2D",true,false):
 		if node is Art and (node.slide_guide==art or node.patch_mask==art or art in node.patch_masks or node.surface_target==art or art in node.seam_guides):
 			status.text=L10n.pair("Рисунок служит опорой","Another drawing uses this guide")
