@@ -279,6 +279,13 @@ static func node_modifier(h, id: int):
 	var w = h.edit_screen
 	var button = w.toolbar_view.modifiers
 	var actions = w.tool_palette.actions
+	# The Pen last authored path 3. A history or geometry refresh in Nodes
+	# must keep path 1's own paint, including while the tip editor is open.
+	var path = h.nodes.art.document.shapes[h.nodes.active]
+	var pen = h.pen
+	assert(pen.style_target() == path)
+	assert(pen.fill.color == path.fill and pen.stroke.color == path.stroke and is_equal_approx(pen.width.value, path.width),
+		str([id, pen.active, path.svg_id, pen.fill.color, path.fill, pen.stroke.color, path.stroke, pen.width.value, path.width]))
 	await UI.click_button(tree, button, w.toolbar_view.scroll)
 	var menu = button.get_popup()
 	assert(menu.visible and menu.get_item_index(id) >= 0)
@@ -356,6 +363,20 @@ static func edit_nodes(h, art, history: UndoRedo):
 	assert(art.document.shapes[0].point_ids == split.point_ids)
 	print("PASS real segment bend, double-click insert and symmetric tangent retain all original anchor identities")
 	await node_handles(h, art, history)
+
+	var paint := paths(art)
+	var brush_before = h.pen.brush.duplicate(true)
+	var field: Rect2 = h.pen.width.get_global_rect()
+	assert(h.pen.width.editable and w.toolbar_view.scroll.get_global_rect().encloses(field), str(field))
+	click(Vector2(field.end.x - 7, field.position.y + field.size.y * 0.25))
+	await UI.frames(tree, 6)
+	var changed := paths(art)
+	assert(changed[0][4] > paint[0][4] and history.get_current_action() == action + 4, str(changed))
+	assert(changed[0].slice(0, 4) == paint[0].slice(0, 4) and changed.slice(1) == paint.slice(1))
+	assert(h.pen.brush == brush_before)
+	await UI.click_button(tree, w.undo_button, w.category_scroll)
+	assert(paths(art) == paint and history.get_current_action() == action + 3)
+	print("PASS width spinner after a split keeps the active path paint, sibling paths and next stroke defaults")
 
 	var before_tip = Events.snapshot(art)
 	var style_before = art.document.shapes[0].line_style.duplicate(true)

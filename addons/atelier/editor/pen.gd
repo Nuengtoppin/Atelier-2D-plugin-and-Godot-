@@ -314,7 +314,9 @@ func _refresh() -> void:
 				if s.svg_id == active:
 					list.select(list.item_count-1)
 	var s := _shape()
-	if s and creation_kind=="":
+	# History also refreshes this list while Nodes owns the shared paint
+	# fields. The last Pen path can belong to another contour of this Art.
+	if s and enabled.button_pressed and creation_kind=="":
 		load_style(s)
 	close_btn.disabled = not s or s.closed or s.curve.point_count < 2
 	_message()
