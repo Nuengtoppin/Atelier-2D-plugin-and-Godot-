@@ -154,6 +154,7 @@ static func check(h):
 	await fitted_stroke(tree,h,w,c,art,history)
 	await brush_proof(tree,h,w,c,art,history)
 	await erase_proof(tree,h,w,c,art,history)
+	await brush_taps(tree,h,w,c,art,history)
 	tree.quit()
 
 static func fitted_stroke(tree,h,w,c,art,history):
@@ -361,6 +362,15 @@ static func erase_proof(tree,h,w,c,art,history):
 	assert(h.picking.select_path_targets([{"art":art,"id":before.shapes[-1].svg_id}]))
 	await UI.frames(tree,6)
 	assert(w.draw_buttons.erase_path.disabled)
+	var profile=before.shapes[3]
+	assert(h.picking.select_path_targets([{"art":art,"id":profile.svg_id}]))
+	await UI.frames(tree,5)
+	await Buttons.click_button(tree,w.draw_buttons.erase_path,w.palette_scroll)
+	assert(layers.erase_target()==profile and not bar.erase_size.editable and not bar.erase_whole.disabled)
+	assert(not layers.erase_section_warning.is_empty() and layers.status.text==layers.erase_section_warning)
+	await Buttons.click_button(tree,w.modes.pick,w.palette_scroll)
+	assert(art.document.shapes==before.shapes)
+	print("PASS Eraser rejects profile section before mouse-down without touching its pins")
 	assert(h.picking.select_path_targets([{"art":art,"id":first.svg_id}]))
 	await UI.frames(tree,8)
 	await Buttons.click_button(tree,w.draw_buttons.erase_path,w.palette_scroll)
@@ -453,7 +463,125 @@ static func check_brush_labels(h,w,history):
 		assert(h.pen.stroke_switch.text==expected and w.strip.channel.get_item_text(1)==expected)
 		assert(w.strip.channel.selected==1 and color==h.pen.stroke.color and history.get_version()==stamp)
 		assert(bar.modifiers.visible==(i==0))
+		await Buttons.click_button(tree,bar.more)
+		assert(bar.popup.visible and bar.stroke_code_label.is_visible_in_tree())
+		assert(bar.stroke_code_label.text==expected)
+		await Buttons.menu_key(tree,KEY_ESCAPE)
+		await UI.frames(tree,4)
 		for control in [bar.ink_kind,bar.ink_fit,bar.pencil_options,h.pen.stroke_switch,h.pen.width]:
 			assert(control.is_visible_in_tree() and bar.scroll.get_global_rect().encloses(control.get_global_rect()),control.name)
 		if i==1:await preload("artist_region_check.gd").shot(tree,"brush-color")
 	print("PASS freehand stroke and brush labels, visible modifiers, unchanged color and history")
+	var options=h.workspace.layers.pencil_options
+	var settings=EditorInterface.get_editor_settings()
+	var prior=settings.get_project_metadata("atelier_pen","pencil_options",{})
+	await Buttons.click_button(tree,bar.pencil_options,bar.scroll)
+	options.tolerance.value=1.25
+	options.amount.value=83
+	await Buttons.click_button(tree,options.dialog.get_ok_button())
+	for index in [0,2,1]:
+		await Buttons.click_button(tree,bar.ink_fit,bar.scroll)
+		await Buttons.select_item(tree,bar.ink_fit.get_popup(),index)
+		assert(options.preset==index)
+	assert(options.smoothing==83 and options.simplicity==1.25 and history.get_version()==stamp)
+	await Buttons.click_button(tree,bar.pencil_options,bar.scroll)
+	assert(options.tolerance.value==1.25 and options.amount.value==83)
+	options.amount.value=55
+	options.tolerance.value=0.75
+	await Buttons.click_button(tree,options.dialog.get_ok_button())
+	settings.set_project_metadata("atelier_pen","pencil_options",prior)
+	print("PASS Smooth 83 percent and 1.25 px restored after Precise and Straight, no art Undo")
+
+static func brush_taps(tree,h,w,c,art,history):
+	var bar=w.toolbar_view
+	var layers=h.workspace.layers
+	await Buttons.click_button(tree,w.modes.pick,w.palette_scroll)
+	h.focus(art)
+	await Buttons.click_button(tree,w.draw_buttons.pencil,w.palette_scroll)
+	assert(layers.pencil_options.draw_fill and layers.primitive_target==art)
+	h.pen.width.value=24
+	h.pen.stroke.color=Color(0.9,0.05,0.05,0.5)
+	var gpu=DisplayServer.get_name()!="headless"
+	var p=c.get_global_rect().get_center().round()
+	var at=p-c.global_position
+	var count=art.document.shapes.size()
+	var before_tap=history.get_version()
+	UI.mouse(tree,p,true)
+	await Buttons.menu_key(tree,KEY_ESCAPE)
+	UI.mouse(tree,p,false)
+	assert(art.document.shapes.size()==count and history.get_version()==before_tap)
+	if w.mode!="pencil":await Buttons.click_button(tree,w.draw_buttons.pencil,w.palette_scroll)
+	h.pen.width.value=24
+	h.pen.stroke.color=Color(0.9,0.05,0.05,0.5)
+	for zoom in [0.5,1.0,4.0]:
+		c.zoom=zoom
+		c.offset=at-Vector2(1800,1200)*zoom
+		c.queue_redraw()
+		await UI.frames(tree,3)
+		var stamp=history.get_version()
+		UI.mouse(tree,p,true)
+		await UI.frames(tree,3)
+		assert(layers.samples.size()==1 and history.get_version()==stamp)
+		if gpu:
+			var image=tree.root.get_texture().get_image()
+			var span=0
+			for dx in range(-60,61):
+				var col=image.get_pixelv(Vector2i(p)+Vector2i(dx,0))
+				if col.r-col.g>0.2:span+=1
+			print("GPU tap ",zoom," preview diameter ",span)
+			assert(absf(span-24*zoom)<=1)
+		UI.mouse(tree,p,false)
+		await UI.frames(tree,4)
+		assert(art.document.shapes.size()==count+1 and history.get_version()==stamp+1)
+		var dot=art.document.shapes[-1]
+		assert(dot.closed and dot.fill.a==0.5 and dot.stroke.a==0 and dot.curve.point_count==5)
+		assert(dot.svg_id!=art.document.shapes[-2].svg_id and dot.point_ids.size()==5)
+		assert(dot.curve.get_point_position(0).is_equal_approx(Vector2(1812,1200)))
+		assert(dot.curve.get_point_position(2).is_equal_approx(Vector2(1788,1200)))
+		if gpu:
+			var color=tree.root.get_texture().get_image().get_pixelv(Vector2i(p))
+			assert(absf(color.g-0.525)<0.02)
+		assert(History.native(w) and art.document.shapes.size()==count)
+		assert(History.native(w,true) and art.document.shapes[-1]==dot)
+		assert(History.native(w) and art.document.shapes.size()==count)
+		await UI.frames(tree,5)
+	print("PASS Brush taps use a local 24 px nib at 50/100/400%, new IDs and one Undo")
+	var events=preload("rotation_ux_check.gd")
+	for delta in [Vector2(285,105),Vector2(105,285)]:
+		var axis=Vector2.RIGHT if delta.x>delta.y else Vector2.DOWN
+		var a=p-Vector2(140,140)
+		events.send(tree,a,"press",true)
+		events.send(tree,a+Vector2(0,1),"motion",true)
+		events.send(tree,a+delta*0.5,"motion",true)
+		events.send(tree,a+delta,"motion",true)
+		assert(layers.samples[-1]==a+285*axis-c.global_position)
+		events.send(tree,a+delta,"release")
+		await UI.frames(tree,5)
+		var shape=art.document.shapes[-1]
+		var xf=c.camera()*art.global_transform
+		var line_start=a-c.global_position
+		var line_end=line_start+285*axis
+		assert(shape.closed and shape.curve.point_count>20)
+		var error=0.0
+		for i in range(1,shape.curve.point_count):
+			var mid=xf*shape.curve.sample(i-1,0.5)
+			var rim=mid.distance_to(Geometry2D.get_closest_point_to_segment(mid,line_start,line_end))
+			error=maxf(error,absf(rim-48))
+		assert(error<0.27,str(error))
+		print("PASS Shift Brush axis ",axis," retained through release. 400% cap error ",error)
+		if axis==Vector2.RIGHT:await preload("artist_region_check.gd").shot(tree,"round-cap")
+	var target=art.document.shapes[-1]
+	await Buttons.click_button(tree,w.draw_buttons.erase_path,w.palette_scroll)
+	assert(w.mode=="erase_path" and layers.erase_target()==target)
+	assert(not bar.erase_size.editable and not bar.erase_whole.disabled)
+	assert(not layers.erase_section_warning.is_empty() and layers.status.text==layers.erase_section_warning)
+	var stamp=history.get_version()
+	UI.mouse(tree,p,true)
+	Drawing.move(tree,p+Vector2(75,0))
+	UI.mouse(tree,p+Vector2(75,0),false)
+	assert(history.get_version()==stamp and art.document.shapes[-1]==target and not layers.primitive_drag)
+	await preload("artist_region_check.gd").shot(tree,"erase-blocked")
+	await Buttons.click_button(tree,bar.erase_whole,bar.scroll)
+	assert(history.get_version()==stamp+1 and target not in art.document.shapes)
+	assert(History.native(w) and art.document.shapes[-1]==target)
+	print("PASS Eraser rejects filled sections before press, permits only explicit whole-path removal")

@@ -76,6 +76,8 @@ var primitive_target:Art
 var samples=PackedVector2Array()
 var ink_owner
 var ink_color:Color
+var ink_axis := Vector2.ZERO
+var constrain_ink := false
 var ink_width:float
 var ink_frame:Transform2D
 
@@ -1741,7 +1743,7 @@ func begin_primitive(id):
 	host.pen.style_sync()
 	if id=="pencil":
 		if not pencil_options:pencil_options=FreehandOptions.new()
-		status.text=L10n.pair("Рисуйте ЛКМ · ПКМ — настройки карандаша · Esc отменяет","Drag to draw · Right-click for Pencil options · Esc cancels")
+		status.text=L10n.pair("Рисуйте ЛКМ · Shift — по горизонтали или вертикали · ПКМ — настройки · Esc отменяет","Draw with LMB · Shift for horizontal or vertical · Right-click for options · Esc cancels")
 		return
 	status.text=(L10n.t("Прямоугольник") if id=="rectangle" else L10n.t("Эллипс"))+L10n.pair(" · протяните рамку · Shift — равные стороны · Esc — отменить"," · Drag a box · Shift for equal sides · Esc to cancel")
 	host.update_overlays()
@@ -1867,8 +1869,10 @@ func draw_primitive(overlay):
 	if not primitive_drag or primitive_mode=="":return false
 	var view=overlay.gesture_view() if overlay.has_method("gesture_view") else Transform2D.IDENTITY
 	if primitive_mode=="pencil":
-		if samples.size()<2:
-			overlay.draw_circle(view*samples[0],ink_width*0.5,ink_color)
+		if samples.size() == 1 and not pencil_options.draw_fill:
+			overlay.draw_set_transform_matrix(view * ink_frame)
+			overlay.draw_circle(ink_frame.affine_inverse() * samples[0], ink_width * 0.5, ink_color, true, -1.0, true)
+			overlay.draw_set_transform_matrix(Transform2D.IDENTITY)
 			return true
 		if samples.size()>512 and not pencil_options.draw_fill:
 			# Bound fit work during long gestures. The full fit and pressure
@@ -1897,6 +1901,19 @@ func draw_primitive(overlay):
 	_preview_ink(overlay,view*frame,shape)
 	return true
 
+# Lock the first deliberate movement in press coordinates. Keep the same
+# axis through mouse-up even when Shift comes up a little earlier.
+func _ink_position(e) -> Vector2:
+	constrain_ink = constrain_ink or e.shift_pressed
+	if not constrain_ink:
+		return e.position
+	var delta: Vector2 = e.position - samples[-1]
+	if ink_axis == Vector2.ZERO:
+		if delta.length_squared() < 9.0 and e is InputEventMouseMotion:
+			return samples[-1]
+		ink_axis = Vector2.RIGHT if absf(delta.x) >= absf(delta.y) else Vector2.DOWN
+	return samples[-1] + ink_axis * delta.dot(ink_axis)
+
 func pencil_input(e):
 	if e is InputEventMouseButton and e.pressed:
 		var problem=primitive_target_reason()
@@ -1914,19 +1931,24 @@ func pencil_input(e):
 			return true
 		if not pencil_options:pencil_options=FreehandOptions.new()
 		preview_samples=-1
+		ink_axis = Vector2.ZERO
+		constrain_ink = e.shift_pressed
 		pencil_options.begin_pressure()
 		samples=PackedVector2Array([e.position])
 		primitive_drag=true
 		return true
 	if not primitive_drag:return false
+	var point := _ink_position(e)
+	var distance: float = samples[-1].distance_squared_to(point)
 	if e is InputEventMouseMotion:
-		if samples[-1].distance_squared_to(e.position)>=1.0:
-			samples.append(e.position)
+		if distance >= 1.0:
+			samples.append(point)
 			pencil_options.record_pressure(e.pressure)
 		return true
-	primitive_drag=false
-	if samples[-1]!=e.position:samples.append(e.position)
-	if samples.size()>1 and (samples.size()>2 or samples[0].distance_to(samples[-1])>=1):
+	primitive_drag = false
+	if distance > 0 and (samples.size() > 1 or distance >= 1.0):
+		samples.append(point)
+	if samples.size() > 1 or pencil_options.draw_fill:
 		finish_pencil()
 	samples.clear()
 	ink_owner=null
@@ -1939,6 +1961,17 @@ func simplify_ink() -> PackedVector2Array:
 
 func _pencil_shape(doc):
 	if pencil_options.draw_fill and samples.size()>2048:return null
+	if pencil_options.draw_fill and samples.size() == 1:
+		# A tap uses the same local nib, owner and single transaction as a sweep.
+		var center: Vector2 = ink_frame.affine_inverse() * samples[0]
+		if not center.is_finite() or not is_finite(ink_width) or ink_width < 0.25 or ink_width > 1024:
+			return null
+		var diameter := Vector2.ONE * ink_width
+		var dot := Contour.primitive(Rect2(center - diameter * 0.5, diameter), Transform2D.IDENTITY, true, doc)
+		dot.fill = ink_color
+		dot.stroke = Color.TRANSPARENT
+		dot.width = 0
+		return dot
 	var shape=Contour.fresh(doc)
 	shape.line_style=host.pen.new_stroke_style()
 	shape.fill=Color.TRANSPARENT
@@ -1984,6 +2017,22 @@ var erase_radius:=16.0
 var erase_cursor:=Vector2.INF
 var erase_source
 var erase_world:Transform2D
+var erase_section_warning := ""
+
+func erase_section_reason() -> String:
+	var reason: String = erase_reason()
+	if not reason.is_empty():
+		return reason
+	return EraseOps.gap_reason(host, host.pen.style_owner(), erase_target())
+
+func sync_erase_access(force := false):
+	var reason := erase_section_reason()
+	if force or reason != erase_section_warning:
+		erase_section_warning = reason
+		if not reason.is_empty():
+			erase_cursor = Vector2.INF
+		status.text = reason if not reason.is_empty() else L10n.pair(
+			"ЛКМ — участок выбранной линии. Esc — отмена.", "Drag across the selected centerline. Esc cancels.")
 
 func begin_eraser():
 	var s=erase_target()
@@ -2001,7 +2050,7 @@ func begin_eraser():
 	host.pen.path_owner=owner
 	host.pen.path_id=s.svg_id
 	erase_cursor=Vector2.INF
-	status.text=L10n.pair("ЛКМ — участок выбранной линии. Esc — отмена.","Drag across the selected centerline. Esc cancels.")
+	sync_erase_access(true)
 	host.edit_screen.canvas.grab_focus()
 
 func erase_input(e):
@@ -2011,6 +2060,8 @@ func erase_input(e):
 		status.text=""
 		return true
 	if e is InputEventMouseMotion:
+		if not primitive_drag and not erase_section_warning.is_empty():
+			return true
 		erase_cursor=e.position
 		if primitive_drag and samples[-1].distance_squared_to(e.position)>=0.25:
 			if samples.size()>=1023:
@@ -2020,15 +2071,15 @@ func erase_input(e):
 		host.update_overlays()
 		return true
 	if not e is InputEventMouseButton or e.button_index!=MOUSE_BUTTON_LEFT:return false
+	# Revalidate at both ends of a gesture, even if the toolbar is stale.
+	sync_erase_access()
+	if not erase_section_warning.is_empty():
+		if primitive_drag:end_erase()
+		status.text = erase_section_warning
+		return true
 	erase_cursor=e.position
-	var why=erase_reason()
 	var art=host.pen.style_owner()
 	var s=erase_target()
-	if why=="":why=EraseOps.gap_reason(host,art,s)
-	if why!="":
-		end_erase()
-		status.text=why
-		return true
 	if e.pressed:
 		ink_owner=art
 		erase_source=s
@@ -2086,16 +2137,23 @@ func erase_reason():
 		return L10n.pair("Сначала снимите привязки рисунка","Remove drawing bindings first")
 	return ""
 
-func erase_path():
-	if primitive_drag or not guard("erase_path") or erase_reason()!="":return
-	var art=host.pen.style_owner()
-	var shape=erase_target()
-	status.text=EraseOps.blocker(art,shape)
-	if status.text!="":return
+func whole_erase_reason() -> String:
+	var error: String = erase_reason()
+	if not error.is_empty():return error
+	var art = host.pen.style_owner()
+	error = EraseOps.blocker(art, erase_target())
+	if not error.is_empty():return error
 	for node in scene.find_children("*","Node2D",true,false):
 		if node is Art and (node.slide_guide==art or node.patch_mask==art or art in node.patch_masks or node.surface_target==art or art in node.seam_guides):
-			status.text=L10n.pair("Рисунок служит опорой","Another drawing uses this guide")
-			return
+			return L10n.pair("Рисунок служит опорой","Another drawing uses this guide")
+	return ""
+
+func erase_path():
+	if primitive_drag or not guard("erase_path"):return
+	status.text = whole_erase_reason()
+	if status.text != "":return
+	var art=host.pen.style_owner()
+	var shape=erase_target()
 	# Keep the drawing layer, including when its last contour is erased.
 	var next=art.document.duplicate()
 	next.shapes=art.document.shapes.duplicate()
