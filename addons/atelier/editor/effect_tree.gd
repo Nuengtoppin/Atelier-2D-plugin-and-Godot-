@@ -232,7 +232,7 @@ func erase():
 	var why=refusal(c,token)
 	if why!="":report(why);return
 	var w=c.host.edit_screen
-	if w.gesture_active() or c.host.rig.has_preview() or c.host.joins.preview:
+	if w.gesture_active() or c.host.rig.has_preview() or c.host.joins.has_preview():
 		report(L.pair("Завершите жест или предпросмотр.","Finish the gesture or preview first."))
 		return
 	var a=c.art
@@ -281,7 +281,7 @@ func finish(discard:bool)->bool:
 	if not discard and (h.surface.drag or h.influences.scrub):
 		report(L.pair("Завершите правку или нажмите «Отмена».","Finish editing or press Cancel."))
 		return false
-	if not discard and w.mode=="joins" and h.joins.preview and not w.gesture_active() and not h.rig.has_preview():
+	if not discard and w.mode=="joins" and (h.joins.preview or h.joins.has_ready_link()) and not w.gesture_active() and not h.rig.has_preview():
 		if not h.joins.save():
 			report(h.joins.status.text)
 			return false

@@ -304,6 +304,8 @@ static func fork(h,w,c,fig,root):
 	h.change(a,"document",a.document,doc,"QA fork widths")
 	var axes=doc.shapes.map(func(s):return s.curve.get_point_position(0))
 	var j=h.joins
+	w.choose("pick")
+	assert(h.picking.select_path_targets([{"art":a,"id":doc.shapes[1].svg_id},{"art":a,"id":doc.shapes[0].svg_id}]))
 	w.modes.joins.pressed.emit()
 	await frames(tree,5)
 	c.fit_rect(Rect2(45,50,460,315))
@@ -315,6 +317,10 @@ static func fork(h,w,c,fig,root):
 	assert(a.branch_preview.size()==1 and a.branch_preview[0].get("clean_contact",false))
 	j.cancel_preview()
 	assert(a.branch_rules.is_empty() and a.branch_preview.is_empty())
+	# Return to layer selection before the unrestricted, successive A picks.
+	w.choose("pick")
+	h.focus(a)
+	w.modes.joins.pressed.emit()
 	for k in [1,2]:
 		if k==1:await preload("edit13_links_check.gd").modifier(tree,c,j,j.FORK)
 		else:j.branch_pick.button_pressed=true

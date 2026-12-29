@@ -1042,7 +1042,7 @@ func _rig_gesture() -> bool:
 		or fx.scrub or fx.dragging or not fx.heat.drag.is_empty() or is_instance_valid(fx.soft.held_art)
 		or not host.patch_tool.drag.is_empty() or not host.surface.drag.is_empty()
 		or host.surface.pick_decal.button_pressed
-		or joins.pick.button_pressed or joins.edge_pick.button_pressed or joins.branch_pick.button_pressed
+		or joins.pick.button_pressed or joins.edge_pick.button_pressed or joins.branch_pick.button_pressed or joins.link_picking()
 		or (is_instance_valid(joins.art) and not joins.art.branch_preview.is_empty()))
 
 func _motion_gesture() -> bool:
@@ -1309,7 +1309,7 @@ func _sync_modes(state: ToolAvailability):
 		if not host.workspace.path_scope_reason(id).is_empty():
 			modes[id].disabled = true
 	for id in FX_MODES:
-		var subject = host.influences.target_art() if id == "fx" else chosen
+		var subject = host.influences.target_art() if id == "fx" else host.joins.target_art() if id == "joins" else chosen
 		var protected_art = state.protected_layer if subject == chosen else layers.protected(subject)
 		modes[id].disabled = locked or preview or not subject is Art or protected_art or subject.has_meta("atelier_image")
 	# AutoPatch can use two independent layer roots. The original picker

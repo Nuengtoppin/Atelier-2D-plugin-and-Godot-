@@ -26,18 +26,21 @@ func current(node,s):
 	return is_instance_valid(node) and node is Art and node.is_inside_tree() and node.owner==EditorInterface.get_edited_scene_root() and is_instance_valid(node.figure) and node.figure==host.rig.root and is_instance_valid(s) and node.document.get("shapes",[]).has(s) and s.curve and s.point_ids.size()==s.curve.point_count and not host.workspace.layers.protected(node) and node.is_visible_in_tree()
 
 func source_ok():
-	if pending.is_empty() or not host.workspace.enabled.button_pressed or not nodes.usable() or not host.workspace.layers.pose_lock_reason().is_empty():return false
+	if pending.is_empty() or not host.workspace.enabled.button_pressed or not host.workspace.layers.pose_lock_reason().is_empty():return false
 	var a=pending.art
 	var s=pending.shape
-	return current(a,s) and nodes.art==a and a==host.chosen and nodes.active>=0 and a.document.shapes[nodes.active]==s and s.point_ids.find(pending.id)==pending.index and not a.effects.has("slide")
+	if not current(a,s) or s.point_ids.find(pending.id)!=pending.index or a.effects.has("slide"):return false
+	if pending.get("staged",false):return host.joins.writable() and host.joins.art==a and host.joins.role_path(a,s,0)
+	return nodes.usable() and nodes.art==a and a==host.chosen and nodes.active>=0 and a.document.shapes[nodes.active]==s
 
-func valid_targets(mode,a):
+func valid_targets(mode,a,filter={}):
 	var result=[]
 	var seen_meshes={}
 	for n in a.figure.find_children("*","Node2D",true,false):
 		if not n is Art or n==a or not FX.safe(a,n):continue
 		for s in n.document.get("shapes",[]):
-			if not current(n,s) or s.curve.point_count<2:continue
+			if not current(n,s) or s.curve.point_count<2 or not s.ink_visible or (n.preview_layer!="" and not n.preview_layer in s.layers):continue
+			if not filter.is_empty() and (n!=filter.art or s!=filter.shape):continue
 			if mode==FX.MESH:
 				var mesh=FX.MeshAnchor.mesh_for(a,n)
 				if mesh and not seen_meshes.has(mesh) and not host.workspace.layers.protected(mesh,true):
@@ -80,9 +83,11 @@ func valid_targets(mode,a):
 			result.append(data)
 	return result
 
-func start(a,s,i,mode):
+func start(a,s,i,mode,staged=false,filter={}):
 	cancel()
-	if not current(a,s) or not nodes.usable() or not host.workspace.layers.pose_lock_reason().is_empty() or i<0 or i>=s.point_ids.size() or s.point_ids.count(s.point_ids[i])!=1 or absf(nodes.matrix().determinant())<0.000001:return
+	if not current(a,s) or (not staged and not nodes.usable()) or not host.workspace.layers.pose_lock_reason().is_empty() or i<0 or i>=s.point_ids.size() or s.point_ids.count(s.point_ids[i])!=1:return
+	var matrix=host.canvas_for(a)*s.matrix if staged else nodes.matrix()
+	if absf(matrix.determinant())<0.000001:return
 	for r in a.branch_rules:
 		if r.limb==s.svg_id and r.end==s.point_ids[i]:
 			nodes.info.text=L10n.pair("Этим концом управляет развилка T/Y. Сначала снимите её.","This endpoint is attached to a T/Y fork. Detach it first.")
@@ -94,9 +99,9 @@ func start(a,s,i,mode):
 		if a.parameters[token].get("channels",{}).has("slide"):
 			nodes.info.text=L10n.t("Ход уже управляется параметром. Сначала снимите его назначение.")
 			return
-	pending={"art":a,"shape":s,"index":i,"id":s.point_ids[i],"mode":mode}
-	candidates=valid_targets(mode,a)
-	pointer=nodes.matrix()*s.curve.get_point_position(i)
+	pending={"art":a,"shape":s,"index":i,"id":s.point_ids[i],"mode":mode,"staged":staged,"filter":filter}
+	candidates=valid_targets(mode,a,filter)
+	pointer=matrix*s.curve.get_point_position(i)
 	if candidates.is_empty():
 		cancel(L10n.t("Нет подходящей направляющей в этой Figure."))
 		return
@@ -113,7 +118,7 @@ func cancel(message=""):
 	if is_instance_valid(host):host.redraw_atelier()
 
 func target_at(pos):
-	var best=12.0
+	var best=12.0*Giz.scale_ui()
 	var result={}
 	for candidate in candidates:
 		var n=candidate.node
@@ -220,7 +225,7 @@ func input(e):
 			var prior_hover=hover
 			var stationary=pointer.distance_to(e.position)<1.0
 			pointer=e.position
-			candidates=valid_targets(pending.mode,pending.art)
+			candidates=valid_targets(pending.mode,pending.art,pending.get("filter",{}))
 			hover=target_at(pointer)
 			# Never silently retarget to an overlapping object if the preview
 			# at this exact cursor position became hidden, locked or stale.
@@ -247,12 +252,12 @@ func draw(overlay,shape,transform):
 				var pts=host.viewport_for(mesh)*mesh.global_transform*mesh.field.posed
 				for e in mesh.field.edges:overlay.draw_line(pts[e.x],pts[e.y],DIM,1.0,true)
 			elif pending.mode==FX.POINT:
-				for mark in c.points:overlay.draw_arc(mark.point,6,0,TAU,20,DIM,1.3,true)
-			else:overlay.draw_polyline(c.path,DIM,1.4,true)
+				for mark in c.points:overlay.draw_arc(mark.point,6,0,TAU,20,Color(Giz.B,0.65) if pending.get("staged",false) else DIM,1.3,true)
+			else:overlay.draw_polyline(c.path,Color(Giz.B,0.65) if pending.get("staged",false) else DIM,1.4,true)
 		var dest=hover.get("point",pointer)
 		overlay.draw_dashed_line(a,dest,MINT,1.5,7.0)
-		overlay.draw_arc(a,10,0,TAU,24,GOLD,2.0,true)
-		if not hover.is_empty():overlay.draw_arc(dest,9,0,TAU,24,MINT,2.2,true)
+		overlay.draw_arc(a,10,0,TAU,24,Giz.A,2.0,true)
+		if not hover.is_empty():overlay.draw_arc(dest,9,0,TAU,24,Giz.B,2.2,true)
 		return
 	var r=nodes.art.effects.get("slide",{})
 	if r.get("source")!=shape.svg_id or r.get("count")!=shape.curve.point_count or r.get("index",-1)<0 or r.index>=shape.point_ids.size() or r.get("anchor_id")!=shape.point_ids[r.index]:return

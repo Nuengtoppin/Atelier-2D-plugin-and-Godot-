@@ -181,11 +181,12 @@ func sync(state):
 	for id in ["soft", "heat", "slide"]:
 		commands[id].disabled = commands.fx.disabled
 	var joins = host.joins
+	var stitch_art=joins.target_art()
 	var pending: bool = screen.mode == "joins" and joins.has_preview()
 	var blocked: bool = commands.joins.disabled or pending
-	commands.stitch_fork.disabled = blocked or not joins.has_fork_pair(art)
-	commands.stitch_edges.disabled = blocked or not joins.has_stitch_sides(art)
-	commands.stitch_points.disabled = commands.stitch_edges.disabled or (host.picking.path_intent() and not joins.selected_source(art))
+	commands.stitch_fork.disabled = blocked or not joins.has_fork_pair(stitch_art)
+	commands.stitch_edges.disabled = blocked or not joins.has_stitch_sides(stitch_art)
+	commands.stitch_points.disabled = commands.stitch_edges.disabled or (host.picking.path_intent() and not joins.selected_source(stitch_art))
 	var selected := EditorInterface.get_selection().get_selected_nodes()
 	var ancestors: Array = host.picking.ancestry(selected[0]) if selected.size() == 1 else []
 	commands.parent.disabled = busy or ancestors.is_empty() or not host.picking.allowed(ancestors[0])
