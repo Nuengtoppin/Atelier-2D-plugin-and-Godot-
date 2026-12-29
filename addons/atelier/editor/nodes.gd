@@ -518,6 +518,12 @@ func point_menu(shape,transform,p):
 		node_menu.add_separator()
 		node_menu.add_item(L10n.t("Вставить узел в сегмент"),3)
 		node_menu.add_item(L10n.pair("Разрезать здесь","Cut here"),17)
+		if host.edit_screen.active and not shape.closed and edges.size()==1:
+			node_menu.add_item(L10n.pair("Стереть под курсором · 24 px…","Erase here · 24 px…"),22)
+			var why=Ops.gap_reason(host,art,shape)
+			if why!="":
+				node_menu.set_item_disabled(node_menu.get_item_index(22),true)
+				node_menu.set_item_tooltip(node_menu.get_item_index(22),why)
 		node_menu.add_item(L10n.pair("Вырезать сегменты…","Erase segments…")+" × "+str(edges.size()),21)
 		node_menu.add_item(L10n.pair("Развернуть путь","Reverse path"),18)
 		update_overlays()
@@ -538,6 +544,9 @@ func perform_confirmed():
 			if selection and selection[0]==data.index:erase_node(true)
 		"cut":cut_current()
 		"erase":done(Ops.remove_edges(host,art,data.shape,data.edges))
+		"gap":
+			if host.edit_screen.active and data.gap_view==matrix():
+				done(Ops.erase_gap(host,art,data.shape,data.segment,data.t,data.gap_view,12.0))
 
 func confirm(title,message,operation):
 	confirmation={"operation":operation,"data":context_data}
@@ -653,6 +662,11 @@ func point_command(id):
 	elif id==17:request_cut()
 	elif id==18:done(Ops.reverse(host,art,context_data.shape))
 	elif id in [19,20]:done(Ops.bend(host,art,context_data.shape,context_data.edges,id==19))
+	elif id==22 and host.edit_screen.active and context_data.has("segment"):
+		var problem=Ops.gap_reason(host,art,context_data.shape)
+		if problem!="":done(problem);return
+		context_data.gap_view=matrix()
+		confirm(L10n.pair("Стереть часть штриха?","Erase part of stroke?"),L10n.pair("Вырезать участок в радиусе 12 экранных пикселей и оставить два отдельных пути?","Remove a 12 screen-pixel radius here and leave two separate paths?"),"gap")
 	elif id==21:
 		var data=context_data
 		var problem=Ops.blocker(art,data.shape)

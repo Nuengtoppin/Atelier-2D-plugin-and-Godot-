@@ -208,6 +208,46 @@ static func cut(host,art,s,at,t=-1.0):
 	else:return L.pair("Выберите внутренний узел или участок.","Select an interior anchor or segment.")
 	return save(host,art,s,parts,L.pair("Разрезать путь","Cut path"))
 
+# The cursor picks one existing edge, not every stroke beneath it.
+# Find the two circle crossings, then certify that the entire removed
+# cubic stays inside the brush disk using its control hull.
+static func _rim(c: Array, center: Vector2, radius: float, inside: float, outside: float) -> float:
+	if c[0 if outside==0 else 3].distance_to(center)<=radius:return -1.0
+	for iteration in 30:
+		var t:float=(inside+outside)*0.5
+		var q:Vector2=c[0].bezier_interpolate(c[1],c[2],c[3],t)
+		if q.distance_to(center)<=radius:inside=t
+		else:outside=t
+	return inside
+
+static func gap_reason(host,art,s):
+	var error=blocker(art,s)
+	if error!="":return error
+	if s.closed or s.stroke.a<=0 or s.width<=0 or s.width_profile or s.line_style or s.stroke_gradient or s.curve_smoothing:
+		return L.pair("Нужен открытый штрих без профиля, градиента и поправок.","Choose a plain open stroke without a profile, gradient or corrections.")
+	return host.edit_screen.color_tools.region_subject_reason(host.edit_screen,art)
+
+static func erase_gap(host,art,s,edge,t,xf,radius):
+	var reason=gap_reason(host,art,s)
+	if reason!="":return reason
+	var giz=preload("gizmos.gd")
+	var controls=giz.segment_controls(s,xf,edge)
+	var center=xf*s.curve.sample(edge,t)
+	var lo=_rim(controls,center,radius,t,0.0)
+	var hi=_rim(controls,center,radius,t,1.0)
+	if lo<=0.001 or hi>=0.999 or hi<=lo:
+		return L.pair("Увеличьте масштаб или отступите от узла.","Zoom in or move farther from the anchor.")
+	var first=T.new().subdivide(s,edge,hi)
+	if first is String:return first
+	var divided=T.new().subdivide(first,edge,lo/hi)
+	if divided is String:return divided
+	for q in giz.segment_controls(divided,xf,edge+1):
+		if q.distance_to(center)>radius+0.01:
+			return L.pair("Слишком крутой изгиб. Увеличьте масштаб.","Tight bend. Zoom in to erase here.")
+	var left=piece(divided,0,edge+1)
+	var right=piece(divided,edge+2,T.Heat.count(divided),C.fresh(art.document).svg_id)
+	return save(host,art,s,[left,right],L.pair("Стереть часть штриха","Erase part of stroke"))
+
 static func remove_edges(host,art,s,edges):
 	var error=blocker(art,s)
 	if error!="":return error
