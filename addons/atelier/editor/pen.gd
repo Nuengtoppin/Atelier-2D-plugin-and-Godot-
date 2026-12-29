@@ -308,7 +308,7 @@ func _message() -> void:
 		var mode := L10n.pair("Enter — новый путь · щелчок по концу — продолжить · Alt — отдельный путь","Enter starts a new path · Click an endpoint to resume · Alt starts separately")
 		if s and extending and not s.closed:mode=L10n.pair("Продолжение от начала","Continuing from the start") if at_start else L10n.pair("Продолжение от конца","Continuing from the end")
 		if s and (s.closed or not extending):mode=L10n.pair("Клик вне узла — новый путь","Click away from a node to start a new path")
-		elif creation_kind=="line":mode=L10n.pair("Протяните прямую · Shift — шаг 45° · затем тяните сегмент для изгиба","Drag a line · Shift snaps to 45° · Then drag the segment to bend")
+		elif creation_kind=="line":mode=L10n.pair("Протяните прямую · Shift — шаг 45° · изгиб в режиме «Узлы»","Drag a line · Shift snaps to 45° · Use Nodes to bend")
 		elif creation_kind=="outline":mode=L10n.t("Замкнутый контур: первая точка или Enter замкнуть, без заливки")
 		elif creation_kind=="form":mode=L10n.t("Форма: первая точка или Enter замкнуть и залить")
 		hint.text = mode + L10n.pair(". Двойной щелчок по последней точке — завершить. Backspace — последний новый узел. ПКМ по концу — шов. Esc — отменить жест.",". Double-click the last point to finish. Backspace removes the last new point. Right-click endpoint to stitch. Esc cancels the gesture.")
@@ -909,14 +909,14 @@ func _press(event: InputEventMouseButton) -> void:
 				draft.set_meta("_atelier_pen_close",style)
 				draft.fill.a=0
 		index = draft.curve.point_count
-		var placement=host.snap.point(start,target,s.svg_id if s else "")
+		var placement=host.snap.point(start,target,s.svg_id if s else "",m)
 		if s and at_start:
 			index=0
-			draft.curve.add_point(m.affine_inverse()*placement,Vector2.ZERO,Vector2.ZERO,0)
+			draft.curve.add_point(placement,Vector2.ZERO,Vector2.ZERO,0)
 			draft.point_ids.insert(0,draft.new_point_id())
 			kind="prepend"
 		else:
-			draft.curve.add_point(m.affine_inverse()*placement)
+			draft.curve.add_point(placement)
 			kind="append"
 	if draft:
 		draft.ensure_ids()
@@ -941,16 +941,18 @@ func _move(cursor: Vector2, paired: bool) -> void:
 		return
 	if creation_kind=="line" and kind=="append" and index==0:
 		var origin:Vector2=m*draft.curve.get_point_position(0)
-		var endpoint:Vector2=host.snap.point(cursor,target)
+		var local_end:Vector2=host.snap.point(cursor,target,"",m)
+		var endpoint:Vector2=m*local_end
 		if paired:
 			host.snap.clear()
 			var offset:=cursor-origin
 			endpoint=origin+Vector2.from_angle(snappedf(offset.angle(),PI/4))*offset.length()
+			local_end=m.affine_inverse()*endpoint
 		if cursor.distance_to(start)>=3.0 and endpoint.distance_to(origin)>=3.0:
 			if draft.curve.point_count==1:
-				draft.curve.add_point(m.affine_inverse()*endpoint)
+				draft.curve.add_point(local_end)
 				draft.ensure_ids()
-			else:draft.curve.set_point_position(1,m.affine_inverse()*endpoint)
+			else:draft.curve.set_point_position(1,local_end)
 		elif draft.curve.point_count>1:
 			draft.curve.remove_point(1)
 			draft.ensure_ids()
@@ -1027,8 +1029,15 @@ func _forward_canvas_gui_input(event: InputEvent) -> bool:
 						var id=draft.svg_id
 						_commit(draft,L10n.t("Линия"))
 						if _shape() and _shape().svg_id==id:
-							_finish()
-							if host.edit_screen.active:host.edit_screen.choose("nodes")
+							# Keep the preset and its live paint. The next press must
+							# start a fresh path even on the last snapped endpoint.
+							active=""
+							appended_ids.clear()
+							extending=true
+							at_start=false
+							list.select(0)
+							close_btn.disabled=true
+							_message()
 					elif draft:
 						_commit(draft,L10n.t("Добавить точку") if kind in ["append","prepend"] else L10n.t("Изменить кривую"))
 			return true

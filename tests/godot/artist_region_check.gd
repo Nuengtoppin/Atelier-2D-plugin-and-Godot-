@@ -81,34 +81,44 @@ static func check(h):
 	# points inside the drawable area and away from any rulers or borders.
 	var origin: Vector2 = w.canvas.global_position + Vector2(148,106)
 	var points := [origin+Vector2(165,24),origin+Vector2(322,130),origin+Vector2(207,271),origin+Vector2(29,154)]
+	await Actions.tool(h,"line")
+	if not h.snap.magnet.button_pressed:await Actions.tool(h,"magnet")
+	assert(h.snap.magnet.button_pressed and h.snap.anchors)
+	var start_version=history.get_version()
 	for i in 4:
-		await Actions.tool(h,"line")
-		assert(w.mode == "pen" and h.pen.target == art)
-		Actions.drag(points[i],points[(i+1)%4])
+		assert(w.mode=="pen" and h.pen.creation_kind=="line" and h.pen.target==art)
+		# Deliberately miss the previous endpoint and the closing corner.
+		var from=points[i]+(Vector2(2,1) if i>0 else Vector2.ZERO)
+		var to=points[(i+1)%4]+(Vector2(-2,1) if i==3 else Vector2.ZERO)
+		Actions.drag(from,to)
 		await UI.frames(tree,5)
-		assert(w.mode=="nodes" and h.nodes.active==i)
-		var curve=art.document.shapes.back().curve
-		assert(curve.get_point_out(0)==Vector2.ZERO and curve.get_point_in(1)==Vector2.ZERO)
-		if i==0:
-			var middle=points[0].lerp(points[1],0.5)
-			var ids=art.document.shapes[0].point_ids.duplicate()
-			Actions.drag(middle,middle+Vector2(-12,31))
-			await UI.frames(tree,6)
-			var bent=art.document.shapes[0]
-			assert(bent.point_ids==ids and bent.curve.get_point_out(0)!=Vector2.ZERO)
-			await UI.click_button(tree,w.undo_button,w.category_scroll)
-			await UI.frames(tree,6)
-			assert(art.document.shapes[0].curve.get_point_out(0)==Vector2.ZERO)
-			print("PASS Line release enters segment bend, preserving IDs and independent Undo")
-		await Actions.tool(h,"pick")
-		assert(w.mode == "pick" and h.chosen == art and art.document.shapes.size() == i+1)
-		var s = art.document.shapes.back()
-		assert(not s.closed and C.count(s) == 2 and s.stroke.a > 0)
+		assert(w.mode=="pen" and h.pen.creation_kind=="line" and h.chosen==art)
+		assert(history.get_version()==start_version+i+1 and art.document.shapes.size()==i+1)
+		var s=art.document.shapes.back()
+		assert(not s.closed and C.count(s)==2 and s.stroke.a>0)
+		assert(s.curve.get_point_out(0)==Vector2.ZERO and s.curve.get_point_in(1)==Vector2.ZERO)
+		assert(Actions.point(h,art,i,0).distance_to(points[i])<0.01)
+		assert(Actions.point(h,art,i,1).distance_to(points[(i+1)%4])<0.01)
+	for i in 4:
+		assert(art.document.shapes[i].curve.get_point_position(1)==art.document.shapes[(i+1)%4].curve.get_point_position(0))
+	await Actions.tool(h,"nodes")
+	assert(w.mode=="nodes" and h.nodes.active==3)
+	var middle=points[3].lerp(points[0],0.5)
+	var ids=art.document.shapes[3].point_ids.duplicate()
+	Actions.drag(middle,middle+Vector2(-12,31))
+	await UI.frames(tree,6)
+	var bent=art.document.shapes[3]
+	assert(bent.point_ids==ids and bent.curve.get_point_out(0)!=Vector2.ZERO)
+	await UI.click_button(tree,w.undo_button,w.category_scroll)
+	await UI.frames(tree,6)
+	assert(art.document.shapes[3].curve.get_point_out(0)==Vector2.ZERO)
+	print("PASS explicit Nodes bends the last Line, preserving IDs and independent Undo")
+	await Actions.tool(h,"pick")
 	assert(figure.get_child_count() == children)
 	var boundary := Events.snapshot(art)
 	var paint := Actions.paths(art)
 	var inside: Vector2 = (points[0]+points[1]+points[2]+points[3])/4.0
-	print("PASS four separate visible Line commands produce one layer with exact distinct open boundaries")
+	print("PASS one Line activation draws four consecutive snapped strokes with one Undo each")
 	await shot(tree,"01-boundary")
 	# The last authored curve remains selected. Explicitly choose its layer.
 	if w.targets.selected!=0:
@@ -134,7 +144,12 @@ static func check(h):
 	assert(history.get_version()==version and Events.snapshot(art)==boundary and Actions.paths(art)==paint)
 	print("PASS bucket creates an independent fill behind four unchanged paths, and one visible Undo removes it")
 	# Introduce a real gap with Nodes on just one of the selected paths.
-	await Actions.tool(h,"pick")
+	if DisplayServer.get_name()=="headless":
+		Events.key(KEY_V,false,false,true)
+		await UI.frames(tree,10)
+	else:
+		await Actions.tool(h,"pick")
+	assert(w.mode=="pick" and w.targets.is_visible_in_tree() and w.color_tools.active=="")
 	await Actions.option(h,w.targets,1,w.toolbar_view.scroll)
 	Actions.click(points[0].lerp(points[1],0.5))
 	await UI.frames(tree,8)
@@ -259,7 +274,7 @@ static func check(h):
 	Events.motion(start,end)
 	Events.button(end,false,MOUSE_BUTTON_LEFT,0,true)
 	await UI.frames(tree,6)
-	assert(history.get_version()==before_line+1 and art.document.shapes.size()==6)
+	assert(h.pen.creation_kind=="line" and history.get_version()==before_line+1 and art.document.shapes.size()==6)
 	var delta=Actions.point(h,art,5,1)-Actions.point(h,art,5,0)
 	assert(absf(delta.angle()-PI/4)<0.001)
 	await UI.click_button(tree,w.undo_button,w.category_scroll)
