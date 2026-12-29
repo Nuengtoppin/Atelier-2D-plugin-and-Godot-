@@ -224,9 +224,9 @@ func _modifier_label():
 	modifiers.visible = screen.mode in ["pen", "pencil", "rectangle", "ellipse"] and screen.color_tools.active == ""
 	modifiers.disabled = screen.locked or pen.draft != null or screen.host.workspace.layers.primitive_drag
 	var draw_pen: bool = screen.mode == "pen" and pen.creation_kind != "line"
-	modifiers.text = L.pair("Штрих", "Stroke")
+	modifiers.text = L.pair("Стыки ▾", "Joins ▾") if screen.mode in ["rectangle","ellipse"] else L.pair("Концы и стыки ▾", "Caps and joins ▾")
 	if draw_pen:
-		modifiers.text = L.pair("Далее плавно", "Next smooth") if pen.smooth_next else L.pair("Далее прямо", "Next straight")
+		modifiers.text = L.pair("Далее плавно ▾", "Next smooth ▾") if pen.smooth_next else L.pair("Далее прямо ▾", "Next straight ▾")
 	modifiers.tooltip_text = L.pair("Концы и стыки нового штриха. Для выбранной линии — W.", "Caps and joins for new strokes. Use W for a selected stroke.")
 	if draw_pen: modifiers.tooltip_text += "\n" + L.pair("После изгиба следующая линия идёт прямо или сохраняет касательную. Клик по концу убирает касательную. ПКМ — шаг назад.", "After a bend, continue straight or keep the tangent. Click the endpoint to clear its tangent. Right-click to step back.")
 

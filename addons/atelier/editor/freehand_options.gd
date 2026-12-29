@@ -7,8 +7,6 @@ var simplicity=0.75
 var smoothing=PRESETS[1][1]
 var preserve=true
 var preset=1
-var preview_count := 0
-var preview_points := PackedVector2Array()
 var dialog:ConfirmationDialog
 var modes:OptionButton
 var tolerance:SpinBox
@@ -199,17 +197,6 @@ static func _split(p: PackedVector2Array, a: int, b: int, times: PackedFloat64Ar
 		q=end
 		slope=tangent
 	return cut
-
-# Keep long gestures responsive. Show measured samples past the live
-# budget, then apply the same bounded fit to the full stroke on release.
-func preview(p: PackedVector2Array) -> PackedVector2Array:
-	if preset!=1 or smoothing<=0 or simplicity<=0 or p.size()<3 or p.size()>512:return p
-	if preview_count!=p.size():
-		var c:=Curve2D.new()
-		fit(c,p,Transform2D.IDENTITY)
-		preview_points=c.tessellate_even_length(7,0.25)
-		preview_count=p.size()
-	return preview_points
 
 func fit(c: Curve2D, p: PackedVector2Array, inverse: Transform2D):
 	var times := PackedFloat64Array()

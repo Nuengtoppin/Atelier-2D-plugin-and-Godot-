@@ -1636,6 +1636,17 @@ func primitive_input(e):
 	if EditorInterface.get_edited_scene_root()!=primitive_scene or not guard(primitive_mode):
 		cancel_primitive()
 		return false
+	# A newly created primitive already shows the standard frame. Send
+	# presses on its actual handles through Frame, not into the next shape.
+	# Preserve free drawing everywhere else, including inside a rectangle.
+	var pick=host.picking
+	if primitive_drawn and not primitive_drag and primitive_mode in ["rectangle","ellipse"]:
+		if pick.dragging_frame:
+			return pick.explicit_frame(e)
+		if e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_LEFT and pick.roots.size()==1 and pick.frame_allowed():
+			var f=pick.active_frame()
+			if f.hit(f.layout(pick.subject()),e.position)!=f.MOVE:
+				return pick.explicit_frame(e)
 	if e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE:
 		var clear_frame=primitive_drawn and not primitive_drag and primitive_mode in ["rectangle","ellipse"]
 		cancel_primitive()
@@ -1682,6 +1693,11 @@ func primitive_input(e):
 			host.snap.clear()
 			if rect.size.x>=4 and rect.size.y>=4:
 				create_primitive(mode,rect)
+			elif primitive_drawn and rect.size.length()<4 and host.picking.detail(e.position).is_empty():
+				cancel_primitive()
+				host.workspace.run("pick")
+				host.picking.select_nodes([])
+				status.text=""
 			else:status.text=L10n.pair("Слишком маленькая рамка. Протяните снова.", "Too small. Drag again.")
 		host.update_overlays()
 		return true
