@@ -27,6 +27,16 @@ static func check(h):
 	await UI.frames(tree)
 	var popup=d.shared_widgets[axis][3].get_popup()
 	var layout=d.xy_layout(fig)
+	if "--mixed-cards-reopen" in OS.get_cmdline_user_args():
+		assert(layout.get("opacity",100)==30 and layout.pins==[HEAD,GAZE] and d.pin_widgets.is_empty())
+		assert(d.pin_opacity.is_visible_in_tree() and d.pin_opacity.get_selected_id()==30)
+		for pin in d.xy_pins.values():assert(is_equal_approx(pin.panel.bg_color.a,249.0/255.0*0.3) and pin.modulate.a==1)
+		print("PASS mixed reopen preserves XY-only pin placement and frame opacity")
+		tree.quit()
+		return
+	if "--mixed-cards" in OS.get_cmdline_user_args():
+		await mixed(h,fig,d,canvas,tree,layout)
+		return
 	if "--reopen" in OS.get_cmdline_user_args():
 		var free=d.xy_pins[HEAD]
 		assert(layout.loose.has("xy:"+HEAD))
@@ -226,3 +236,201 @@ static func check(h):
 	assert(layout.left.has("xy:"+GAZE) and b.position.x<30*d.scale)
 	print("PASS dock hide, restore, close and re-pin keep the other cards and synchronize Pin")
 	tree.quit()
+
+# Supplemental acceptance: mixed canvas cards, including the XY-only opacity entry point.
+# Run on a disposable Look scene; the generated parameter sources are not saved.
+static func mixed(h,fig,d,canvas,tree,layout):
+	tree.root.size=Vector2i(1920,1080)
+	await UI.frames(tree,12)
+	for id in layout.pins.duplicate():d.unpin_field(id)
+	d.set_pins(fig,[])
+	layout.stack.clear()
+	layout.left.clear()
+	layout.loose.clear()
+	layout.positions.clear()
+	for id in [HEAD,GAZE]:d.pin_field(id)
+	await UI.frames(tree,10)
+	assert(d.pin_widgets.is_empty() and d.xy_pins.size()==2)
+	var p=d.xy_pins[HEAD]
+	var q=d.xy_pins[GAZE]
+	assert(p.position.y==q.position.y and p.get_rect().end.x<q.position.x)
+	d.set_pin_opacity(fig,100)
+	var opacity=d.pin_opacity
+	assert(opacity.visible and opacity.is_visible_in_tree() and opacity.get_selected_id()==layout.get("opacity",100))
+	var Buttons=preload("edit20_palette_check.gd")
+	await Buttons.click_button(tree,opacity)
+	await Buttons.select_item(tree,opacity.get_popup(),3)
+	await UI.frames(tree,4)
+	assert(layout.opacity==30 and is_equal_approx(p.panel.bg_color.a,249.0/255.0*0.3))
+	assert(p.modulate.a==1 and p.editable and q.modulate.a==1)
+	var saved=EditorInterface.get_editor_settings().get_project_metadata("atelier_pinned_xy",d.pin_key(fig),{})
+	assert(saved.opacity==30 and saved.pins==[HEAD,GAZE])
+	print("PASS XY-only canvas pin opacity changes frame only and persists through the existing setting")
+	await mixed_shot(tree,"Workspace-XY-only-opacity")
+	var defs=fig.get_meta(d.pairs.META).duplicate(true)
+	var xy_ids=[HEAD,GAZE]
+	var one_d=[]
+	for i in 10:
+		var id="@xy/workspace_"+str(i)
+		var ids=[]
+		for j in 2:
+			var n=d.pairs.new_axis("Probe XY %d %d"%[i,j],[-100.0,0.0,100.0])
+			fig.add_child(n)
+			n.owner=fig
+			ids.append(str(n.get_meta(d.Param.ID)))
+		defs[id]={"order":i+2,"title":"Probe XY "+str(i),"x":ids[0],"y":ids[1]}
+		xy_ids.append(id)
+	for i in 12:
+		var n=d.pairs.new_axis("Probe 1D "+str(i),[-100.0,0.0,100.0])
+		fig.add_child(n)
+		n.owner=fig
+		one_d.append(str(n.get_meta(d.Param.ID)))
+	fig.set_meta(d.pairs.META,defs)
+	d.schedule()
+	await UI.frames(tree,10)
+	for id in xy_ids:d.pin_field(id)
+	d.set_pins(fig,one_d)
+	await UI.frames(tree,10)
+	assert(d.pin_widgets.size()==12 and d.xy_pins.size()==12)
+	var order=[]
+	for row in 6:
+		order.append("1d:"+one_d[row*2])
+		order.append("1d:"+one_d[row*2+1])
+		order.append("xy:"+xy_ids[row*2])
+		order.append("xy:"+xy_ids[row*2+1])
+	layout.stack=order.duplicate()
+	layout.left.clear()
+	d.refresh_pins()
+	await UI.frames(tree)
+	var a=d.pin_layout.cards[order[0]]
+	var b=d.pin_layout.cards[order[2]]
+	var c=d.pin_layout.cards[order[3]]
+	assert(b.position.y==c.position.y and a.get_rect().end.x==c.get_rect().end.x)
+	assert(a.position.x<=b.position.x and b.get_rect().end.x<c.position.x)
+	var menu=a.get_child(0).get_child(0).get_child(0).get_popup().get_child(0)
+	menu.id_pressed.emit(100)
+	assert(d.pin_opacity.get_selected_id()==100 and b.panel.bg_color.a>0.95 and a.get_theme_stylebox("panel").bg_color.a>0.95)
+	await mixed_shot(tree,"Workspace-mixed-paired")
+	# Inner XY in a paired row stays magnetic when reordered straight vertically.
+	var from=b.global_position+Vector2(42,10)*b.sc
+	UI.drag(tree,from,Vector2(from.x,canvas.global_position.y+15))
+	await UI.frames(tree)
+	assert(not layout.loose.has(order[2]) and layout.stack!=order,str(layout.stack))
+	layout.stack=order.duplicate()
+	d.refresh_pins()
+	await UI.frames(tree)
+	from=b.global_position+Vector2(42,10)*b.sc
+	UI.drag(tree,from,Vector2(canvas.global_position.x+canvas.size.x*0.5,from.y))
+	await UI.frames(tree)
+	assert(layout.loose.has(order[2]) and b.point==Vector2.ZERO)
+	from=b.global_position+Vector2(42,10)*b.sc
+	UI.drag(tree,from,Vector2(canvas.global_position.x+canvas.size.x-90,canvas.global_position.y+85))
+	await UI.frames(tree)
+	assert(not layout.loose.has(order[2]) and b.point==Vector2.ZERO)
+	layout.stack=order.duplicate()
+	d.refresh_pins()
+	await UI.frames(tree)
+	# A real drag changes sides, but neither parameter has received a value edit.
+	from=b.global_position+Vector2(42,10)*b.sc
+	UI.drag(tree,from,canvas.global_position+Vector2(15,35))
+	await UI.frames(tree,8)
+	assert(layout.left.has(order[2]) and b.position.x<30*d.scale and b.point==Vector2.ZERO)
+	print("PASS 12 XY and 12 1D cards: paired row, inner slot reorder, deliberate float/redock, both opacity entries")
+	layout.stack=order.duplicate()
+	layout.left=order.slice(0,12)
+	d.refresh_pins()
+	await UI.frames(tree)
+	# The second card is the inner slot for a left-docked pair.
+	from=c.global_position+Vector2(42,10)*c.sc
+	UI.drag(tree,from,Vector2(from.x,canvas.global_position.y+15))
+	await UI.frames(tree)
+	assert(layout.left.has(order[3]) and not layout.loose.has(order[3]) and layout.stack!=order)
+	layout.stack=order.duplicate()
+	layout.left=order.slice(0,12)
+	d.refresh_pins()
+	await UI.frames(tree)
+	d.pairs.widgets[HEAD].key.pressed.emit()
+	await UI.frames(tree,15)
+	assert(h.edit_screen.motion_visible())
+	tree.root.size=Vector2i(1240,620)
+	await UI.frames(tree,25)
+	var right=d.pin_layout.scroll
+	var left=d.pin_layout.left_scroll
+	assert(right.visible and left.visible)
+	right.value=right.max_value
+	left.value=left.max_value
+	await UI.frames(tree)
+	var bottom_right=d.pin_layout.cards[order[-1]]
+	var bottom_left=d.pin_layout.cards[order[11]]
+	for card in [bottom_left,bottom_right]:
+		assert(card.visible and card.get_rect().end.y<=canvas.size.y-11*d.scale,str([card.get_rect(),canvas.size]))
+	assert(bottom_left.get_rect().end.x<bottom_right.position.x)
+	# Exercise the wheel over the actual XY field, not just a 1D title.
+	var zoom=canvas.zoom
+	var r0=right.value
+	var l0=left.value
+	UI.mouse(tree,bottom_right.global_position+bottom_right.square.get_center(),true,MOUSE_BUTTON_WHEEL_UP)
+	await tree.create_timer(0.25).timeout
+	assert(right.value<r0 and left.value==l0 and canvas.zoom==zoom,str([right.value,r0,left.value,l0,canvas.zoom,zoom]))
+	UI.mouse(tree,bottom_left.global_position+bottom_left.square.get_center(),true,MOUSE_BUTTON_WHEEL_UP)
+	await tree.create_timer(0.25).timeout
+	assert(left.value<l0 and canvas.zoom==zoom)
+	print("PASS actual XY wheel scrolls only its side with Timeline open; final rows accessible and zoom unchanged")
+	right.value=right.max_value
+	left.value=left.max_value
+	await UI.frames(tree)
+	await mixed_shot(tree,"Workspace-mixed-overflow")
+	# Reduce the editor to a narrow portrait-like workspace without reopening the project.
+	tree.root.size=Vector2i(960,1000)
+	await UI.frames(tree,25)
+	assert(d.pin_layout.combined and right.visible and not left.visible,str(canvas.size))
+	right.value=right.max_value
+	await UI.frames(tree)
+	assert(bottom_right.visible and bottom_right.get_rect().end.y<=canvas.size.y-11*d.scale)
+	var rects=[]
+	for card in d.pin_layout.cards.values():
+		if not card.visible:continue
+		var r=card.get_rect()
+		assert(r.position.x>=0 and r.end.x<=canvas.size.x+1,str([r,canvas.size]))
+		for previous in rects:assert(not r.intersects(previous),str([r,previous,canvas.size]))
+		rects.append(r)
+	assert(not rects.is_empty())
+	await mixed_shot(tree,"Workspace-mixed-portrait")
+	right.value=0
+	await UI.frames(tree)
+	assert(b.visible and layout.left.has(order[2]))
+	UI.mouse(tree,b.global_position+b.square.get_center(),true,MOUSE_BUTTON_WHEEL_DOWN)
+	await tree.create_timer(0.25).timeout
+	assert(right.value>0 and left.value==0 and canvas.zoom==zoom)
+	# Reorder in the temporary column without overwriting the original side.
+	right.value=0
+	await UI.frames(tree)
+	from=b.global_position+Vector2(42,10)*b.sc
+	UI.drag(tree,from,Vector2(from.x,canvas.global_position.y+15))
+	await UI.frames(tree)
+	assert(layout.left.has(order[2]) and not layout.loose.has(order[2]) and layout.stack!=order,str([layout.stack,layout.left,layout.loose]))
+	layout.stack=order.duplicate()
+	layout.left=order.slice(0,12)
+	d.refresh_pins()
+	tree.root.size=Vector2i(1640,960)
+	h.edit_screen.leave_motion()
+	await UI.frames(tree,25)
+	assert(not d.pin_layout.combined and layout.stack==order and layout.left==order.slice(0,12))
+	assert(d.pin_layout.cards[order[0]].position.x<d.pin_layout.cards[order[12]].position.x)
+	print("PASS compact portrait fallback, scroll/reorder and restoration preserve mixed side membership")
+	# Leave an authentic small valid editor-metadata fixture for a fresh process.
+	d.set_pins(fig,[])
+	for id in layout.pins.duplicate():
+		if id not in [HEAD,GAZE]:d.unpin_field(id)
+	layout.stack=["xy:"+HEAD,"xy:"+GAZE]
+	layout.left.clear()
+	layout.loose.clear()
+	layout.positions.clear()
+	d.set_pin_opacity(fig,30)
+	assert(layout.pins==[HEAD,GAZE])
+	tree.quit()
+
+static func mixed_shot(tree,label):
+	if "--capture" not in OS.get_cmdline_user_args() or DisplayServer.get_name()=="headless":return
+	await UI.frames(tree,6)
+	tree.root.get_texture().get_image().save_png("res://tests/proof/"+label+".png")

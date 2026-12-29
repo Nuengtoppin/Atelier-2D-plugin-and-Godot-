@@ -143,6 +143,8 @@ Editor 'AuthoringWorkspace' '--authoring-workspace-check' 6 1100 0 'res://exampl
 Runtime 'AuthoringRuntime' 'authoring_runtime.gd' 1
 Editor 'CanvasDock' '--canvas-dock-check' 7 1100 0 'res://examples/Look/Studio.tscn' $false
 Check 'CanvasDockReopen' @('--editor','res://examples/Look/Studio.tscn','--quit-after','820','--','--canvas-dock-check','--reopen') 1
+Check 'CanvasDockMixed' @('--editor','res://examples/Look/Studio.tscn','--quit-after','2000','--','--canvas-dock-check','--mixed-cards') 4
+Check 'CanvasDockMixedReopen' @('--editor','res://examples/Look/Studio.tscn','--quit-after','820','--','--canvas-dock-check','--mixed-cards-reopen') 1
 Editor 'XYMulti' '--xy-multi-check' 5 650 0 'res://examples/ParameterStudio.tscn' $false
 # Preserve project metadata for this second editor process.
 Check 'XYMultiReopen' @('--editor','res://examples/ParameterStudio.tscn','--quit-after','650','--','--xy-multi-check','--reopen') 1

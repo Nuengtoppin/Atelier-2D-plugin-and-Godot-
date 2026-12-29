@@ -13,9 +13,14 @@ var origin=Vector2.ZERO
 var sc=1.0
 var right=0.0
 var left=0.0
+var right_span=0.0
+var left_span=0.0
 var left_scroll=VScrollBar.new()
 var scroll=VScrollBar.new()
 var wheels={}
+# Temporary one-column projection when both lanes cannot fit their controls.
+# The stored left/right memberships are kept for the next wider viewport.
+var combined=false
 var marker=ColorRect.new()
 
 func setup(canvas):
@@ -60,9 +65,10 @@ func title_input(e,id,handle):
 				card.position=origin
 				return
 			var side=snap_side(card)
+			var keep_left=combined and layout.left.has(id)
 			layout.left.erase(id)
 			if side!="":
-				if side=="left":layout.left.append(id)
+				if side=="left" or keep_left:layout.left.append(id)
 				layout.loose.erase(id)
 				layout.stack.erase(id)
 				var before=next_card(card)
@@ -83,7 +89,7 @@ func title_input(e,id,handle):
 			var before=next_card(card)
 			var y=12*sc
 			for other in layout.stack:
-				if layout.left.has(other)!=(side=="left"):continue
+				if uses_left(other)!=(side=="left"):continue
 				if not cards.has(other) or layout.loose.has(other) or cards[other]==card:continue
 				if other==before:
 					y=cards[other].position.y
@@ -92,16 +98,26 @@ func title_input(e,id,handle):
 			marker.size=Vector2(card.size.x,3*sc)
 			marker.position=Vector2(left if side=="left" else right-card.size.x,clampf(y-5*sc,0,card.get_parent().size.y-marker.size.y))
 
+func uses_left(id):
+	return not combined and layout.left.has(id)
+
 func snap_side(card):
 	var l=card.position.x-left
 	var r=right-card.get_rect().end.x
+	# The inner card of an XY pair is still in the dock column. Reordering it
+	# vertically must not detach it merely because its outer edge is not at
+	# the rail. Recognize the opposite slot edge using the current column span.
+	if not card is PanelContainer:
+		if left_span>card.size.x:l=minf(l,absf(card.get_rect().end.x-(left+left_span)))
+		if right_span>card.size.x:r=minf(r,absf(card.position.x-(right-right_span)))
+	if combined:return "right" if r<=30*sc else ""
 	if minf(l,r)>30*sc:return ""
 	return "left" if l<r else "right"
 
 func next_card(card):
 	var on_left=snap_side(card)=="left"
 	for id in layout.stack:
-		if layout.left.has(id)!=on_left:continue
+		if uses_left(id)!=on_left:continue
 		if not cards.has(id) or layout.loose.has(id) or cards[id]==card:continue
 		var row=cards[id].get_rect()
 		if card.position.y+grip.y<row.get_center().y:return id
@@ -118,7 +134,7 @@ func wheel(event,card):
 	if id==null:return
 	if not event is InputEventMouseButton or not event.pressed or moving!="" or layout.loose.has(id):return
 	if event.button_index not in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:return
-	var bar=left_scroll if layout.left.has(id) else scroll
+	var bar=left_scroll if uses_left(id) else scroll
 	if not bar.visible:return
 	var direction=1 if event.button_index==MOUSE_BUTTON_WHEEL_DOWN else -1
 	var old=wheels.get(bar,{})
@@ -169,12 +185,34 @@ func arrange(canvas,data,active,factor,pad):
 	for id in data.stack:
 		if cards.has(id) and not data.loose.has(id):lanes[int(data.left.has(id))].append(id)
 	var split=not lanes[0].is_empty() and not lanes[1].is_empty()
+	# Native slider controls have a hard minimum width. Two equal half lanes
+	# used to overlap when the canvas narrowed (e.g. portrait editor + docks).
+	# Fit unequal widths if possible, otherwise use one scrollable lane.
+	var minimum=[0.0,0.0]
+	for i in 2:
+		var bar=left_scroll if i else scroll
+		for id in lanes[i]:
+			var card=cards[id]
+			var card_min=card.get_combined_minimum_size().x if card is PanelContainer else minf(card.size.x,ceilf(card.CARD.x*0.58)+8)
+			minimum[i]=maxf(minimum[i],card_min)
+		minimum[i]+=maxf(inset,bar.get_combined_minimum_size().x+roundf(4*sc))
+	var next_combined=split and minimum[0]+minimum[1]+gap>canvas.x
+	if next_combined!=combined:
+		for item in wheels.values():item.tween.kill()
+		wheels.clear()
+		for bar in [scroll,left_scroll]:bar.set_value_no_signal(0)
+	combined=next_combined
+	if combined:
+		lanes=[data.stack.filter(func(id):return cards.has(id) and not data.loose.has(id)),[]]
+		split=false
+	var left_width=floorf((canvas.x-gap)/2)
+	if split:left_width=clampf(left_width,minimum[1],canvas.x-gap-minimum[0])
 	var safe=canvas-Vector2(0,inset)
 	for i in 2:
 		var bar=left_scroll if i else scroll
 		var area=Rect2(Vector2(0,inset),canvas-Vector2(0,2*inset))
 		if split:
-			area.size.x=floorf((area.size.x-gap)/2)
+			area.size.x=left_width if i else area.size.x-gap-left_width
 			if not i:area.position.x=canvas.x-area.size.x
 		var height=-gap
 		var width=0.0
@@ -213,15 +251,22 @@ func arrange(canvas,data,active,factor,pad):
 			bar.set_block_signals(false)
 			occupied.append(bar.get_rect())
 		elif width+rail>area.size.x:rail=0
-		if i:left=area.position.x+rail
-		else:right=area.end.x-rail
+		if i:
+			left=area.position.x+rail
+			left_span=minf(width,maxf(0,area.size.x-rail))
+		else:
+			right=area.end.x-rail
+			right_span=minf(width,maxf(0,area.size.x-rail))
 		var y=area.position.y-(bar.value if bar.visible else 0.0)
 		for row in rows:
 			var x=left if i else right-row.width
 			for id in row.ids:
 				var card=cards[id]
 				if moving!=id:
-					if card is PanelContainer:card.size.x=minf(card.size.x,maxf(0,area.size.x-rail))
+					if card is PanelContainer:
+						var available=maxf(0,area.size.x-rail)
+						card.size.x=minf(card.size.x,available)
+						if card.get_combined_minimum_size().x>available:card.hide()
 					elif card.size.x>area.size.x-rail or card.size.y>area.size.y:
 						if not card.fit_card(Vector2(area.size.x-rail,area.size.y),sc):card.hide()
 					card.position=Vector2(x if row.ids.size()==2 else (left if i else right-card.size.x),y).round()
