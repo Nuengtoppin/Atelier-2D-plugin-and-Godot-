@@ -125,6 +125,7 @@ PREREQUISITES = {
     "WindowArtistRuntime": ("WindowArtistReopen",),
     "PlayArtist": ("WindowArtistReopen",),
     "PlayWorkspace": ("WorkspaceActions",),
+    "PlayBrush": ("Pencil",),
     "PlayRegionArtist": ("ArtistRegion",),
     "DrawingPrefs": ("DrawingHierarchy",),
     "PencilRuntime": ("Pencil",),
@@ -186,6 +187,7 @@ PLAY_SCENES = {
     "PlayWave": "res://examples/Wave/Pair.tscn",
     "PlayArtist": "res://tests/proof/WindowArtist.tscn",
     "PlayWorkspace": "res://tests/proof/WorkspaceActions.tscn",
+    "PlayBrush": "res://tests/proof/Brush.tscn",
     "PlayRegionArtist": "res://tests/proof/ArtistRegion.tscn",
 }
 

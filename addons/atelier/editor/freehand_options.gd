@@ -52,6 +52,7 @@ func open(parent):
 	amount.value=smoothing
 	corners.button_pressed=preserve
 	pressure.button_pressed=pressure_enabled
+	pressure.disabled=draw_fill
 	dialog.popup_centered()
 
 func field(parent,title,limit,step,suffix):
@@ -282,3 +283,73 @@ func apply_pressure(shape, samples: PackedVector2Array, inverse: Transform2D):
 		pins.append(Profile.new_pin(shape,t,Vector3(factor,factor,1)))
 	shape.line_style["profile"]=pins
 	shape.line_style["smooth"]=false
+
+# Uniform circular nib. Offset the fitted centerline in layer coordinates
+# with Godot's polygon union. Commit only one exterior and strictly nested
+# holes. The drawing preview renders this same Shape, including even-odd ink.
+const DisplayCurve=preload("../runtime/render_curve.gd")
+var draw_fill:=false
+
+func quick_preset(index):
+	if index==preset:return
+	preset=index
+	simplicity=PRESETS[index][0]
+	smoothing=PRESETS[index][1]
+
+func footprint(shape,frame):
+	var radius=shape.width*0.5
+	var c=shape.curve
+	if not is_finite(radius) or radius<0.125 or radius>512 or c.point_count<2 or c.point_count>512:return null
+	var path=PackedVector2Array([c.get_point_position(0)])
+	var detail=clampf(maxf(frame.x.length(),frame.y.length()),4,32)
+	var metric=Transform2D.IDENTITY.scaled(Vector2.ONE*detail)
+	for i in c.point_count-1:
+		var a=c.get_point_position(i)
+		var b=c.get_point_position(i+1)
+		var p=a+c.get_point_out(i)
+		var q=b+c.get_point_in(i+1)
+		for v in [a,b,p,q]:
+			if not v.is_finite() or v.length_squared()>1e12:return null
+		var segment=DisplayCurve.segment(a,p,q,b,metric)
+		for j in range(1,segment.size()):
+			if segment[j].distance_squared_to(path[-1])>0.00000001:path.append(segment[j])
+		if path.size()>512:return null
+	if path.size()<2:return null
+	var rings=Geometry2D.offset_polyline(path,radius,Geometry2D.JOIN_ROUND,Geometry2D.END_ROUND)
+	if rings.is_empty() or rings.size()>9:return null
+	var outer=-1
+	var count=0
+	var seen={}
+	for i in rings.size():
+		var ring=rings[i]
+		count+=ring.size()
+		if ring.size()<3 or count>1024:return null
+		for p in ring:
+			if not p.is_finite() or seen.has(p):return null
+			seen[p]=true
+		if not Geometry2D.is_polygon_clockwise(ring):
+			if outer!=-1:return null
+			outer=i
+	if outer<0:return null
+	if rings.size()>1:
+		if preload("../runtime/svg_fill.gd").tessellate(rings,true).is_empty():return null
+	elif Geometry2D.triangulate_polygon(rings[outer]).is_empty():return null
+	for i in rings.size():
+		var ring=rings[i]
+		if i!=outer and not Geometry2D.is_point_in_polygon(ring[0],rings[outer]):return null
+		var curve=Curve2D.new()
+		for p in ring:curve.add_point(p)
+		curve.add_point(ring[0])
+		if i==outer:shape.curve=curve
+		else:
+			shape.compound_curves.append(curve)
+			shape.compound_closed.append(1)
+	shape.closed=true
+	shape.even_odd=rings.size()>1
+	shape.fill=shape.stroke
+	shape.stroke=Color.TRANSPARENT
+	shape.width=0
+	shape.line_style={}
+	shape.point_ids=PackedStringArray()
+	shape.ensure_ids()
+	return shape

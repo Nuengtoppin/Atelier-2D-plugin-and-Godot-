@@ -10,7 +10,7 @@ static func check(h):
 	for i in 300:
 		await tree.process_frame
 		if EditorInterface.get_edited_scene_root():break
-	tree.root.size=Vector2i(2050,1400)
+	tree.root.size=Vector2i(1920,1080)
 	await UI.frames(tree,45)
 	EditorInterface.set_main_screen_editor("Edit")
 	await UI.frames(tree,20)
@@ -147,6 +147,7 @@ static func check(h):
 	copy.free()
 	print("PASS Pencil saved paths reopen with original IDs and material")
 	await fitted_stroke(tree,h,w,c,art,history)
+	await brush_proof(tree,h,w,c,art,history)
 	tree.quit()
 
 static func fitted_stroke(tree,h,w,c,art,history):
@@ -280,3 +281,63 @@ static func verify_error(curve,xf,raw,limit):
 		for i in range(1,outline.size()):
 			d=minf(d,p.distance_to(Geometry2D.get_closest_point_to_segment(p,outline[i-1],outline[i])))
 		assert(d<=limit+0.01,str(d))
+
+static func brush_proof(tree,h,w,c,art,history):
+	var bar=w.toolbar_view
+	await Buttons.click_button(tree,bar.ink_kind,bar.scroll)
+	await Buttons.select_item(tree,bar.ink_kind.get_popup(),1)
+	await Buttons.click_button(tree,bar.ink_fit,bar.scroll)
+	await Buttons.select_item(tree,bar.ink_fit.get_popup(),0)
+	var layers=h.workspace.layers
+	assert(layers.pencil_options.draw_fill and layers.pencil_options.preset==0)
+	h.pen.width.value=24
+	h.pen.stroke.color=Color(0.1,0.25,0.8,0.5)
+	var start=c.get_global_rect().get_center().round()+Vector2(-145,165)
+	var raw=[start,start+Vector2(260,0),start+Vector2(130,110),start+Vector2(0,-25)]
+	var stamp=history.get_version()
+	var count=art.document.shapes.size()
+	var gpu=DisplayServer.get_name()!="headless"
+	var prior
+	await UI.frames(tree,5)
+	if gpu:prior=tree.root.get_texture().get_image()
+	UI.mouse(tree,start,true)
+	for p in raw.slice(1):Drawing.move(tree,p)
+	await UI.frames(tree,6)
+	var preview=layers.ink_preview.document.shapes[0] if gpu else layers._pencil_shape({})
+	assert(preview and preview.closed and preview.compound_curves.size()==1,layers.status.text)
+	var draft
+	if gpu:draft=tree.root.get_texture().get_image()
+	UI.mouse(tree,raw[-1],false)
+	await UI.frames(tree,10)
+	assert(art.document.shapes.size()==count+1 and history.get_version()==stamp+1,layers.status.text)
+	var fill=art.document.shapes[-1]
+	assert(fill.fill.is_equal_approx(Color(0.1,0.25,0.8,0.5)) and fill.width==0 and fill.stroke.a==0)
+	assert(fill.even_odd and fill.curve.tessellate()==preview.curve.tessellate())
+	assert(fill.compound_curves[0].tessellate()==preview.compound_curves[0].tessellate())
+	if gpu:
+		var final=tree.root.get_texture().get_image()
+		var inside=Vector2i(start+Vector2(110,0))
+		var crossing=Vector2i(start+Vector2(24,0))
+		var hole=Vector2i(start+Vector2(130,45))
+		var color=final.get_pixelv(inside)
+		print("GPU Brush ",color," crossing ",final.get_pixelv(crossing)," background ",prior.get_pixelv(inside))
+		assert(absf(color.r-final.get_pixelv(crossing).r)<0.02 and absf(color.r-prior.get_pixelv(inside).blend(fill.fill).r)<0.02)
+		assert(final.get_pixelv(hole)==prior.get_pixelv(hole))
+		var changed=0
+		for y in range(-40,128):
+			for x in range(-20,280):
+				var pixel=Vector2i(start)+Vector2i(x,y)
+				if absf(final.get_pixelv(pixel).r-draft.get_pixelv(pixel).r)>0.04:changed+=1
+		print("GPU Brush preview delta ",changed)
+		await preload("artist_region_check.gd").shot(tree,"brush")
+		assert(changed<100)
+	assert(History.native(w) and art.document.shapes.size()==count)
+	assert(History.native(w,true) and art.document.shapes[-1]==fill)
+	var file="res://tests/proof/Brush.tscn"
+	EditorInterface.save_scene_as(file,false)
+	await UI.frames(tree,10)
+	var loaded=ResourceLoader.load(file,"PackedScene",ResourceLoader.CACHE_MODE_IGNORE).instantiate()
+	var saved=loaded.get_node(EditorInterface.get_edited_scene_root().get_path_to(art)).document.shapes[-1]
+	assert(saved.point_ids==fill.point_ids and saved.compound_closed==PackedByteArray([1]) and saved.fill==fill.fill)
+	loaded.free()
+	print("PASS round Brush union with hole, same preview, independent color, Undo, Redo and saved IDs")

@@ -122,6 +122,8 @@ var row := HBoxContainer.new()
 var fields := HBoxContainer.new()
 var target := Label.new()
 var more := Button.new()
+var ink_kind:=OptionButton.new()
+var ink_fit:=OptionButton.new()
 var pencil_options := Button.new()
 var modifiers := MenuButton.new()
 var fill_controls: Array[Control] = []
@@ -180,8 +182,23 @@ func setup(owner):
 	modifiers.hide()
 	modifiers.about_to_popup.connect(_modifier_menu)
 	modifiers.get_popup().id_pressed.connect(_modifier_choice)
+	for option in [ink_kind,ink_fit]:
+		fields.add_child(option)
+		option.hide()
+	ink_kind.add_item(L.pair("Штрих","Stroke"))
+	ink_kind.add_item(L.pair("Кисть · заливка","Brush · fill"))
+	ink_kind.tooltip_text=L.pair("Кисть создаёт отдельную заливку цветом штриха. Круглый наконечник, постоянная ширина. Нажим доступен для штриха.","Brush creates an independent fill in the stroke color. Round tip, constant width. Pressure applies to strokes.")
+	ink_kind.item_selected.connect(func(i):
+		screen.host.workspace.layers.pencil_options.draw_fill=i==1
+		screen.canvas.grab_focus()
+		screen.refresh())
+	for title in [L.pair("Точно","Precise"),L.pair("Плавно","Smooth"),L.pair("Прямо","Straight")]:ink_fit.add_item(title)
+	ink_fit.tooltip_text=L.pair("Форма следующего штриха","Next stroke shape")
+	ink_fit.item_selected.connect(func(i):
+		screen.host.workspace.layers.pencil_options.quick_preset(i)
+		screen.canvas.grab_focus())
 	fields.add_child(pencil_options)
-	pencil_options.text = L.pair("Сглаживание…", "Smoothing…")
+	pencil_options.text = L.pair("Параметры…", "Options…")
 	pencil_options.tooltip_text = L.pair("Точность, сглаживание и углы следующего штриха. ПКМ на холсте.", "Precision, smoothing and corners for the next stroke. Also on canvas right-click.")
 	pencil_options.pressed.connect(_open_pencil_options)
 	pencil_options.hide()
@@ -576,6 +593,15 @@ func sync():
 	_modifier_label()
 	pencil_options.visible = mode == "pencil"
 	pencil_options.disabled = host.workspace.layers.primitive_drag or screen.locked
+	var ink=host.workspace.layers.pencil_options
+	for option in [ink_kind,ink_fit]:
+		option.visible=pencil_options.visible
+		option.disabled=pencil_options.disabled
+	if pencil_options.visible and ink:
+		ink_kind.select(int(ink.draw_fill))
+		ink_fit.select(ink.preset)
+		modifiers.visible=not ink.draw_fill
+		modifiers.text=L.pair("Стыки ▾","Ends ▾")
 	var pen = host.pen
 	var stroke_only: bool = mode == "pencil" or (mode == "pen" and pen.creation_kind in ["line","outline"])
 	var fill_only: bool = screen.color_tools.active == "bucket"

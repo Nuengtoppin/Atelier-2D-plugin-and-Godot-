@@ -1857,13 +1857,15 @@ func _preview_ink(overlay,frame,shape):
 	overlay.draw_set_transform_matrix(Transform2D.IDENTITY)
 
 func draw_primitive(overlay):
+	# An idle brush must not paint selection outlines over the just-finished ink.
+	if not primitive_drag and primitive_mode=="pencil" and pencil_options and pencil_options.draw_fill:return true
 	if not primitive_drag or primitive_mode=="":return false
 	var view=overlay.gesture_view() if overlay.has_method("gesture_view") else Transform2D.IDENTITY
 	if primitive_mode=="pencil":
 		if samples.size()<2:
 			overlay.draw_circle(view*samples[0],ink_width*0.5,ink_color)
 			return true
-		if samples.size()>512:
+		if samples.size()>512 and not pencil_options.draw_fill:
 			# Bound fit work during long gestures. The full fit and pressure
 			# profile are still committed once on release.
 			overlay.draw_set_transform_matrix(view*ink_frame)
@@ -1873,7 +1875,9 @@ func draw_primitive(overlay):
 		var draft=null
 		if preview_samples!=samples.size():
 			draft=_pencil_shape({})
-			if not draft:return true
+			if not draft:
+				status.text=L10n.pair("Кисть: упростите штрих или измените ширину.","Brush: simplify the path or change the width.")
+				return true
 			preview_samples=samples.size()
 		_preview_ink(overlay,view*ink_frame,draft)
 		return true
@@ -1929,6 +1933,7 @@ func simplify_ink() -> PackedVector2Array:
 	return pencil_options.simplify(samples)
 
 func _pencil_shape(doc):
+	if pencil_options.draw_fill and samples.size()>2048:return null
 	var shape=Contour.fresh(doc)
 	shape.line_style=host.pen.new_stroke_style()
 	shape.fill=Color.TRANSPARENT
@@ -1938,6 +1943,7 @@ func _pencil_shape(doc):
 	var points=simplify_ink()
 	if points.size()==2 and points[0]==points[1]:return null
 	pencil_options.build(shape.curve,points,inverse)
+	if pencil_options.draw_fill:return pencil_options.footprint(shape,ink_frame)
 	shape.ensure_ids()
 	pencil_options.apply_pressure(shape,samples,inverse)
 	return shape
@@ -1948,8 +1954,10 @@ func finish_pencil():
 		status.text=problem if problem!="" else L10n.pair("Целевой слой изменился.","The target layer changed.")
 		return
 	var shape=_pencil_shape(ink_owner.document if ink_owner else {})
-	if not shape:return
-	var title=L10n.pair("Нарисовать штрих","Draw stroke")
+	if not shape:
+		if pencil_options.draw_fill:status.text=L10n.pair("Кисть: упростите штрих или измените ширину.","Brush: simplify the path or change the width.")
+		return
+	var title=L10n.pair("Кисть · заливка","Brush fill") if pencil_options.draw_fill else L10n.pair("Нарисовать штрих","Draw stroke")
 	var appended=ink_owner!=null
 	if ink_owner:
 		var error=preload("topology.gd").new().commit(host,ink_owner,shape,title)
@@ -1964,7 +1972,7 @@ func finish_pencil():
 			primitive_append=true
 			primitive_target=ink_owner
 	_select_created_path(ink_owner,shape,appended,true)
-	status.text=L10n.pair("Штрих · ","Stroke · ")+shape.svg_id
+	status.text=title+" · "+shape.svg_id
 
 func erase_target():
 	var art=host.pen.style_owner()

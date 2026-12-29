@@ -128,7 +128,7 @@ func _selection():
 func _drawing():
 	var group := _group("pen", L.pair("Рисование", "Drawing"), "draw")
 	_add(group, "pen", "feather", L.pair("Перо · точки и ручки", "Pen · anchors and handles"))
-	_add(group, "pencil", "pencil", L.pair("Карандаш · свободный штрих", "Pencil · freehand stroke"), Role.DRAW)
+	_add(group, "pencil", "pencil", L.pair("Карандаш и кисть · штрих или заливка", "Pencil and brush · stroke or fill"), Role.DRAW)
 	_add(group, "line", "line", L.pair("Линия · открытый путь", "Line · open path"), Role.DRAW)
 	_add(group, "outline", "vector-bezier-circle", L.pair("Контур · без заливки", "Outline · no fill"), Role.DRAW)
 	_add(group, "form", "shape", L.pair("Форма · с заливкой", "Shape · filled path"), Role.DRAW)
