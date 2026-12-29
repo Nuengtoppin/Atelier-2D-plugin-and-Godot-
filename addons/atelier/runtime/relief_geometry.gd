@@ -47,10 +47,19 @@ func clip_fill(loop:PackedVector2Array)->Dictionary:
 	return {"points":points,"indices":indices}
 
 func positive()->bool:
+	for point in field.posed:
+		if not point.is_finite():return false
 	for k in range(0,field.triangles.size(),3):
 		var a=field.posed[field.triangles[k]]
 		if (field.posed[field.triangles[k+1]]-a).cross(field.posed[field.triangles[k+2]]-a)<0.04:return false
-	return true
+	# Positive local areas do not exclude distant boundary crossings.
+	var rim=PackedVector2Array()
+	var stride=field.cells.x+1
+	for x in field.cells.x:rim.append(field.posed[x])
+	for y in field.cells.y:rim.append(field.posed[field.cells.x+y*stride])
+	for x in field.cells.x:rim.append(field.posed[-1-x])
+	for y in field.cells.y:rim.append(field.posed[(field.cells.y-y)*stride])
+	return simple(rim)
 
 static func simple(loop):
 	var boxes:Array[Rect2]=[]

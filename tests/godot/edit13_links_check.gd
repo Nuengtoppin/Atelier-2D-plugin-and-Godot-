@@ -472,11 +472,19 @@ static func check(h):
 	w.choose("joins")
 	assert(j.art==left and not j.edge_pick.disabled)
 	var unstitched=left.contour(left.document.shapes[0])
+	I.mouse(c,Vector2(180,142),1,true,true,true)
+	I.mouse(c,Vector2(180,142),1,false,true,true)
+	assert(j.stage==1 and j.nums[0].value==j.nums[1].value)
+	I.click(c,Vector2(200,142))
+	assert(j.preview_ready() and j.pair(1)[0]==right)
+	j.cancel_button.pressed.emit()
+	assert(left.seam_rules.is_empty() and left.contour(left.document.shapes[0])==unstitched)
 	for pass_index in 2:
-		j.edge_pick.button_pressed=true
-		I.motion(c,Vector2(180,142),0)
-		assert(not j.hover.is_empty())
-		I.click(c,Vector2(180,142))
+		if pass_index==0:
+			j.edge_pick.button_pressed=true
+			I.motion(c,Vector2(180,142),0)
+			assert(not j.hover.is_empty())
+		I.click(c,Vector2(180,142),pass_index==1)
 		assert(j.stage==1)
 		I.click(c,Vector2(200,142))
 		assert(j.preview_ready() and j.pair(1)[0]==right)

@@ -141,6 +141,16 @@ static func check(h):
 	assert(ink.contour(line_shape)!=line_before)
 	surf.view.value=35
 	assert(ink.contour(line_shape)==line_before)
+	for rotation in [-100,100]:
+		for tilt in [-100,100]:
+			surf.view.value=rotation
+			surf.pitch.value=tilt
+			assert(surface.prepare(art) and surface.positive())
+			for point in ink.contour(line_shape):assert(point.is_finite())
+	surf.view.value=35
+	surf.pitch.value=0
+	assert(ink.contour(line_shape)==line_before)
+	print("PASS Surface rotation and tilt extremes preserve a finite, non-folded field without Light")
 	surf.lighting.button_pressed=true
 	UI.choose(surf.decals,find_decal(surf,decal))
 	print("PASS open Ink attached to relief follows rotation with lighting disabled")

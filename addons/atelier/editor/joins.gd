@@ -589,7 +589,7 @@ func choose(idx):
 		_label_sides()
 		pick.disabled=not valid()
 		if not valid():
-			status.text=L10n.pair("Выберите два края на холсте или укажите путь для четырёх точек.","Pick two edges on canvas or choose a guide for four-point mode.")
+			status.text=L10n.pair("Shift+щелчок по краю → цель. Ctrl — точка.","Shift-click an edge → target. Ctrl for a point.")
 			return
 		limits()
 		status.text=L10n.t("Сначала начало и конец участка формы, затем начало и конец пути. Одинаковые номера формы дают точечный шов.")
@@ -656,16 +656,26 @@ func draft():
 
 # Never commit the solver's fallback as a successful stitch. Recheck
 # the draft here because Reverse and Done can arrive in the same frame.
+static func signed_area(path:PackedVector2Array)->float:
+	var sum:=0.0
+	for i in range(2,path.size()):
+		sum+=(path[i-1]-path[0]).cross(path[i]-path[0])
+	return sum*0.5
+
 func preview_error(data):
 	if not data or not valid():return L10n.pair("Укажите обе стороны стыка.","Choose both sides of the stitch.")
 	var old=art.seam_preview
 	var previous=art.seam_warning
 	art.seam_preview=data
 	art.seam_warning=""
-	art.contour(pair(0)[1])
+	var result=art.contour(pair(0)[1])
 	var failed=art.seam_warning!=""
 	art.seam_preview=old
 	art.seam_warning=previous
+	if not failed:
+		var before=signed_area(art.free_contour(pair(0)[1]))
+		if absf(before)>0.000001 and signed_area(result)/before<0.05:
+			return L10n.pair("Форма схлопнется или вывернется. Сократите участок или выберите точку Ctrl+щелчком.","This would collapse or invert the shape. Shorten the span or Ctrl-click a point.")
 	if failed:return L10n.pair("Края не совмещаются. Проверьте направление и выбранные участки.","The edges do not match. Check Reverse and the selected spans.")
 	return ""
 
@@ -775,6 +785,11 @@ func draw(overlay):
 				var axis=(sample_at(region,0.56)-sample_at(region,0.44)).normalized()*u
 				Giz.path(overlay,PackedVector2Array([pos-axis*5+axis.orthogonal()*5,pos+axis*2,pos-axis*5-axis.orthogonal()*5]),color,2)
 		var pts=points(side)
+		# Keep both material indices for picking. Draw the closing node once,
+		# with the label of the selected end if it wraps around.
+		var end=Heat.count(item[1])
+		if item[1].closed and pts.has(0) and pts.has(end) and pts[0].is_equal_approx(pts[end]):
+			pts.erase(0 if hi==end and lo!=0 else end)
 		for i in pts:
 			var chosen=i in [lo,hi]
 			var near=pts[i].distance_to(overlay.get_local_mouse_position())<12*u
@@ -784,7 +799,7 @@ func draw(overlay):
 			var text=("A" if side==0 else "B")+str(i+1)
 			overlay.draw_string_outline(get_theme_default_font(),pts[i]+label*u,text,HORIZONTAL_ALIGNMENT_LEFT,-1,int(14*u),4,Giz.INK)
 			overlay.draw_string(get_theme_default_font(),pts[i]+label*u,text,HORIZONTAL_ALIGNMENT_LEFT,-1,int(14*u),color)
-	if not host.edit_screen.active and spans[0].size() and spans[1].size():
+	if (preview or not host.edit_screen.active) and spans[0].size() and spans[1].size():
 		for f in [0.0,0.5,1.0]:
 			var a=sample_at(spans[0],f)
 			var b=sample_at(spans[1],f)
@@ -814,6 +829,12 @@ func input(e):
 		if (e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE) or (e is InputEventMouseButton and e.pressed and e.button_index==2):
 			cancel_preview()
 			return true
+	if e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT and e.pressed and e.shift_pressed and not edge_pick.button_pressed and not preview and not pick.button_pressed and not edge_pick.disabled and writable():
+		# Start a new seam without replacing an inspected saved rule.
+		if not closest_edge(e.position):return false
+		rules.select(0)
+		choose(0)
+		edge_pick.button_pressed=true
 	if edge_pick.button_pressed:return edge_input(e)
 	if not writable() or not valid() or not pick.button_pressed:return false
 	if e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE:
@@ -926,6 +947,9 @@ func edge_input(e):
 		field.value=hit.segment+j+1
 	hover={}
 	if stage==0:
+		if e.ctrl_pressed and hit.path.size()>1:
+			var anchor=hit.segment+int(hit.path[-1].distance_squared_to(e.position)<hit.path[0].distance_squared_to(e.position))
+			for j in 2:nums[j].value=1+anchor%Heat.count(pair(0)[1])
 		stage=1
 		status.text=L10n.pair("2/2 · Нажмите на край другого рисунка. Esc — отмена.","2/2 · Click an edge on another drawing. Esc cancels.")
 	else:
