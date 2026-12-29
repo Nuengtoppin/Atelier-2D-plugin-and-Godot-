@@ -234,6 +234,71 @@ static func repick_tangent(tree,w,wt,warp,undo,n,points,k):
 	assert(wt.cubic_hit(Vector2.ZERO,tied,PackedInt32Array([1,1]))==1)
 	print("PASS Bezier ",n," collapsed grip and anchor hover, independent repick, Escape and native Undo")
 
+static func check_anchor_history(w, wt, warp, history):
+	var c = w.canvas
+	var base = warp.grid.duplicate(true)
+	var version = history.get_version()
+	var sample = base.box.position + base.box.size * Vector2(0.25, 0.5)
+	var step = wt.matrix().basis_xform(Vector2(0, 24))
+	var center = wt.cubic_points()[4]
+	D.drag(c, center, center + step)
+	assert((warp.map(sample) - sample).distance_to(Vector2(0, 15)) < 0.01)
+	var direct = warp.field.posed.duplicate()
+	var direct_grips = wt.cubic_points()
+	assert(NativeHistory.native(w) and warp.grid == base)
+
+	# Two releases leave an authored net even when the tangent is back at rest.
+	var k = wt.Bezier.edge_index(2, 1, 0, false)
+	var start = wt.cubic_grips(wt.cubic_points(), wt.cubic_owners())[k]
+	var end = start - wt.matrix().basis_xform(Vector2(0, 8))
+	D.drag(c, start, end)
+	assert(warp.grid[wt.Bezier.NET][k].distance_to(Vector2(0, -8)) < 0.01)
+	D.drag(c, end, start)
+	assert(warp.grid[wt.Bezier.NET][k].length() < 0.01)
+	var restored = warp.grid.duplicate(true)
+	# A base move must still use the nonlinear fold guard with a net present.
+	D.mouse(c, center, true)
+	I.motion(c, center + step * 12, MOUSE_BUTTON_MASK_LEFT)
+	assert(wt.index == 4 and not warp.limited and warp.grid != restored)
+	assert(warp.grid.delta[4].length() < 24 * 12 and warp.grid[wt.Bezier.NET][4] == Vector2.ZERO)
+	R.key(c, KEY_ESCAPE)
+	D.mouse(c, center, false)
+	assert(warp.grid == restored and history.get_version() == version + 2)
+	D.drag(c, center, center + step)
+	assert(not warp.limited and history.get_version() == version + 3)
+	assert((warp.map(sample) - sample).distance_to(Vector2(0, 15)) < 0.01)
+	var grips = wt.cubic_points()
+	for i in direct_grips.size(): assert(direct_grips[i].distance_to(grips[i]) < 0.02)
+	for i in direct.size(): assert(direct[i].distance_to(warp.field.posed[i]) < 0.02)
+	var edited = warp.grid.duplicate(true)
+	assert(NativeHistory.native(w) and warp.grid == restored)
+	assert(NativeHistory.native(w, true) and warp.grid == edited)
+	for i in 3: assert(NativeHistory.native(w))
+	assert(warp.grid == base and history.get_version() == version)
+
+	# A saved 2x2 net with a nonzero anchor uses the original Coons offset.
+	var legacy = wt.Warp.new()
+	var data = base.duplicate(true)
+	var net = PackedVector2Array()
+	net.resize(wt.Bezier.net_size(2))
+	net[4] = Vector2(0, 24)
+	data[wt.Bezier.KEY] = wt.Bezier.offsets(base)
+	data[wt.Bezier.NET] = net
+	legacy.grid = data
+	var path = "res://tests/proof/LegacyWarpAnchor.tres"
+	assert(ResourceSaver.save(legacy, path) == OK)
+	var loaded = ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE)
+	assert(loaded.grid == data and loaded.field.posed == legacy.field.posed)
+	assert((loaded.map(sample) - sample).distance_to(Vector2(0, 12)) < 0.01)
+	wt.apply(loaded.grid, "QA legacy Warp")
+	var old_center = wt.cubic_points()[4]
+	D.drag(c, old_center, old_center - wt.matrix().basis_xform(Vector2(0, 8)))
+	assert(warp.grid.delta == base.delta and warp.grid[wt.Bezier.NET][4].distance_to(Vector2(0, 16)) < 0.01)
+	assert(NativeHistory.native(w) and warp.grid == data and warp.field.posed == loaded.field.posed)
+	assert(NativeHistory.native(w) and warp.grid == base and history.get_version() == version)
+	print("PASS Warp 2x2 anchor independent of tangent history, dense field, grips, legacy reload and Undo")
+
+
 static func paths_for_frame(h, wt):
 	var paths = []
 	for art in wt.members:
@@ -258,6 +323,7 @@ static func check_frame(h, warp, history, n, bend):
 	for p in wt.points(): bounds = bounds.expand(p)
 	c.offset += view.get_center() - bounds.get_center()
 	c.zoom_at(view.get_center(), minf(1.0, 0.58 * minf(view.size.x, view.size.y) / bounds.size.length()))
+	if n == 2: check_anchor_history(w, wt, warp, history)
 	if bend != Vector2.ZERO:
 		var start = wt.points()[4]
 		D.drag(c, start, start + wt.matrix().basis_xform(bend))
@@ -271,7 +337,11 @@ static func check_frame(h, warp, history, n, bend):
 		var at = c.global_position + point
 		var shift = Vector2(0, -20) if k == tangent else Vector2(5, 3)
 		mouse.drag(tree, at, at + wt.matrix().basis_xform(shift))
-		assert(warp.grid[wt.Bezier.NET][k].distance_to(shift) < 0.01)
+		if n == 2 and k == 4:
+			assert(warp.grid.delta[k].distance_to(bend + shift) < 0.01)
+			assert(warp.grid[wt.Bezier.NET][k] == Vector2.ZERO)
+		else:
+			assert(warp.grid[wt.Bezier.NET][k].distance_to(shift) < 0.01)
 	assert(history.get_version() == version + 2 and warp.grid.has(wt.Bezier.NET))
 	await pick_mode(tree, w, wt, wt.handles.FRAME)
 	wt.prepare_handles()

@@ -658,14 +658,16 @@ func numeric_move():
 	if next!=warp.grid:apply(next,L10n.t("Изгиб общей решётки"))
 
 func moves_base_node() -> bool:
-	return divisions==2 and index<9 and prior.x.size()==3 and prior.y.size()==3 and not prior.has(Bezier.NET)
+	if divisions != 2 or index < 0 or index >= 9 or prior.x.size() != 3 or prior.y.size() != 3:
+		return false
+	# A tangent must not change how the matching 3x3 knot interpolates.
+	# Keep an authored legacy anchor in its own channel until it reaches zero.
+	return not prior.has(Bezier.NET) or prior[Bezier.NET][index] == Vector2.ZERO
 
 func trial(change:PackedVector2Array,amount:float,frame:=Transform2D.IDENTITY):
 	var g=prior.duplicate()
 	if cubic.button_pressed:
 		if divisions>1:
-			# The default nine anchors coincide with the original 3×3 knots.
-			# Keep them editable in Nodes/Frame until a tangent is authored.
 			if moves_base_node():
 				g.delta=prior.delta.duplicate()
 				g.delta[index]+=change[0]*amount
