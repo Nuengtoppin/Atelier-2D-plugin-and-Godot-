@@ -15,16 +15,16 @@ The left tool groups stay available across Draw, Rig, Deform and Motion. Open a 
 
 ## 2. Draw and style a line
 
-1. In a blank Workshop, create a Figure using **Edit → Bones → Create Figure with skeleton** (hover the toolbar for the label). Then choose **Drawing → Pen**, click two or more points, and drag while placing a point for Bézier handles.
-2. **Enter**, **Done**, or double-click the final node to finish an open path. **Backspace** removes the last new node. Click the first node to close instead.
+1. In a blank Workshop, create a Figure using **Edit → Bones → Create Figure with skeleton** (hover the toolbar for the label). Then choose **Drawing → Pen**, click two or more points, and drag at least 7 screen pixels while placing a point for Bézier handles. Use the top-bar continuation modifier when the next segment should also be smooth.
+2. **Enter**, **Done**, or double-click the final node to finish an open path. **Right-click** or **Backspace** removes the last node added in the current drawing session. Click the first node to close instead.
 3. Choose **Nodes (N)**, select the path and drag anchors or handles. Double-click a segment to insert a node.
-4. Select **Nodes and shape → Width and opacity** on the left tool strip. Hover the line and drag its width handles or alpha handle. Right-click a cap or corner for its shape and taper/rounding settings. **W** opens the detailed line style panel. Alt allows independent width changes.
+4. In **Nodes**, select the contour and click **Width** in the top bar. Hover anywhere on the stroke and drag a width or alpha handle to add a profile point. Alt changes only one side; Shift changes opacity. Right-click a profile point to remove it, or a cap/corner without a profile point to open its settings. **W** opens detailed line style, and **Profiles** accesses presets. See [direct width editing](width-direct.md).
 
 ![Acute line join during a held node edit at 696% zoom](screenshots/willow-acute.png)
 
 ## 3. Sew two lines without adding a node to the support
 
-1. Draw two open paths in one layer. In **Pen** or **Nodes**, right-click an available endpoint on the branch, choose **Stitch to curve…**, then click the support curve.
+1. Draw two open paths in one layer. In **Pen**, Shift+right-click an available endpoint on the branch (ordinary right-click steps back during drawing). In **Nodes**, right-click the endpoint. Choose **Stitch to curve…**, then click the support curve.
 2. Open **Connections → Stitches** to adjust the fork, including matched or following widths and clean contact. The branch follows the support's deformation.
 3. For an endpoint attached to a separate closed contour, use the node menu's sliding link, then **Link · properties… → Seam → Travel**. Move Travel and check the solved line, not merely its original node.
 
