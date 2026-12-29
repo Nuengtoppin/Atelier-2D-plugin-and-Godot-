@@ -821,6 +821,7 @@ func enabled_changed(on):
 		dock.close()
 
 func close():
+	if is_instance_valid(ink_preview):ink_preview.free()
 	clipboard.clear()
 	opacity.cancel()
 	files=null
@@ -1690,41 +1691,51 @@ func primitive_input(e):
 		return true
 	return false
 
+# Detached preview shares the final Art pipeline, including one coverage
+# mesh for pressure and translucent joins. Never append preview resources
+# to a user's scene or document.
+var ink_preview:Art
+var preview_samples:=-1
+
+func _preview_ink(overlay,frame,shape):
+	if not is_instance_valid(ink_preview):ink_preview=Art.new()
+	if shape:ink_preview.document={"shapes":[shape]}
+	var sink=preload("../runtime/screen_renderer.gd").new(overlay,frame,Color.WHITE,ink_preview.smoothing_enabled())
+	ink_preview.render_to(sink)
+	overlay.draw_set_transform_matrix(Transform2D.IDENTITY)
+
 func draw_primitive(overlay):
 	if not primitive_drag or primitive_mode=="":return false
+	var view=overlay.gesture_view() if overlay.has_method("gesture_view") else Transform2D.IDENTITY
 	if primitive_mode=="pencil":
-		var view=overlay.gesture_view() if overlay.has_method("gesture_view") else Transform2D.IDENTITY
-		var frame=ink_frame
-		if is_instance_valid(ink_owner) and ink_owner.preserve_stroke_width:
-			frame=ink_frame*ink_owner.global_transform.affine_inverse()
-		var preview=samples
-		if pencil_options and not pencil_options.varying:preview=pencil_options.preview(samples)
-		var local=frame.affine_inverse()*preview
-		overlay.draw_set_transform_matrix(view*frame)
-		if local.size()>1 and pencil_options and pencil_options.preset==2:
-			overlay.draw_line(local[0],local[-1],ink_color,ink_width,true)
-		elif pencil_options and pencil_options.varying and local.size()==pencil_options.pressures.size():
-			for i in range(1,local.size()):
-				var factor=lerpf(0.1,1.0,pencil_options.pressures[i])
-				overlay.draw_line(local[i-1],local[i],ink_color,ink_width*factor,true)
-				overlay.draw_circle(local[i],ink_width*factor*0.5,ink_color)
-		elif local.size()>1:overlay.draw_polyline(local,ink_color,ink_width,true)
-		else:overlay.draw_circle(local[0],ink_width*0.5,ink_color)
-		overlay.draw_set_transform_matrix(Transform2D.IDENTITY)
+		if samples.size()<2:
+			overlay.draw_circle(view*samples[0],ink_width*0.5,ink_color)
+			return true
+		if samples.size()>512:
+			# Bound fit work during long gestures. The full fit and pressure
+			# profile are still committed once on release.
+			overlay.draw_set_transform_matrix(view*ink_frame)
+			overlay.draw_polyline(ink_frame.affine_inverse()*samples,ink_color,ink_width,true)
+			overlay.draw_set_transform_matrix(Transform2D.IDENTITY)
+			return true
+		var draft=null
+		if preview_samples!=samples.size():
+			draft=_pencil_shape({})
+			if not draft:return true
+			preview_samples=samples.size()
+		_preview_ink(overlay,view*ink_frame,draft)
 		return true
 	var rect=Rect2(primitive_start,primitive_end-primitive_start).abs()
-	if overlay.has_method("gesture_view"):rect=overlay.gesture_view()*rect
-	if primitive_mode=="rectangle":
-		overlay.draw_rect(rect,Color("69dfc4"),false,1.5)
-	else:
-		var pts=PackedVector2Array()
-		for i in range(49):
-			var t=TAU*float(i)/48.0
-			pts.append(rect.get_center()+Vector2(cos(t),sin(t))*rect.size*0.5)
-		overlay.draw_polyline(pts,Color("69dfc4"),1.5,true)
+	var space=primitive_target if primitive_append else (primitive_parent if is_instance_valid(primitive_parent) else primitive_scene)
+	if not is_instance_valid(space) or rect.size.x<4 or rect.size.y<4:return true
+	var frame=host.canvas_for(space)
+	if is_zero_approx(frame.determinant()):return true
+	var shape=Contour.primitive(rect,frame.affine_inverse(),primitive_mode=="ellipse")
+	host.pen.apply_creation_style(shape,primitive_drawn)
+	shape.line_style=host.pen.new_stroke_style(true)
+	_preview_ink(overlay,view*frame,shape)
 	return true
 
-# Gesture coordinates stay in the press camera while the shared canvas pans or zooms.
 func pencil_input(e):
 	if e is InputEventMouseButton and e.pressed:
 		var problem=primitive_target_reason()
@@ -1741,7 +1752,7 @@ func pencil_input(e):
 			status.text=L10n.pair("Проверьте цвет, толщину штриха и масштаб","Check stroke color, width and scale")
 			return true
 		if not pencil_options:pencil_options=FreehandOptions.new()
-		pencil_options.preview_count=0
+		preview_samples=-1
 		pencil_options.begin_pressure()
 		samples=PackedVector2Array([e.position])
 		primitive_drag=true
@@ -1765,22 +1776,27 @@ func simplify_ink() -> PackedVector2Array:
 		pencil_options = FreehandOptions.new()
 	return pencil_options.simplify(samples)
 
-func finish_pencil():
-	var problem=primitive_target_reason()
-	if problem!="" or (primitive_append and ink_owner!=primitive_target):
-		status.text=problem if problem!="" else L10n.pair("Целевой слой изменился.","The target layer changed.")
-		return
-	var contour=preload("contour.gd")
-	var shape=contour.fresh(ink_owner.document if ink_owner else {})
+func _pencil_shape(doc):
+	var shape=Contour.fresh(doc)
+	shape.line_style=host.pen.new_stroke_style()
 	shape.fill=Color.TRANSPARENT
 	shape.stroke=ink_color
 	shape.width=ink_width
 	var inverse=ink_frame.affine_inverse()
 	var points=simplify_ink()
-	if points.size()==2 and points[0]==points[1]:return
+	if points.size()==2 and points[0]==points[1]:return null
 	pencil_options.build(shape.curve,points,inverse)
 	shape.ensure_ids()
 	pencil_options.apply_pressure(shape,samples,inverse)
+	return shape
+
+func finish_pencil():
+	var problem=primitive_target_reason()
+	if problem!="" or (primitive_append and ink_owner!=primitive_target):
+		status.text=problem if problem!="" else L10n.pair("Целевой слой изменился.","The target layer changed.")
+		return
+	var shape=_pencil_shape(ink_owner.document if ink_owner else {})
+	if not shape:return
 	var title=L10n.pair("Нарисовать штрих","Draw stroke")
 	var appended=ink_owner!=null
 	if ink_owner:
@@ -1790,7 +1806,7 @@ func finish_pencil():
 			return
 	else:
 		ink_owner=host.item("Ink",null,true)
-		ink_owner.document=contour.replace({},shape)
+		ink_owner.document=Contour.replace({},shape)
 		_insert_drawing(ink_owner, title)
 		if not primitive_append_explicit:
 			primitive_append=true
@@ -1878,6 +1894,7 @@ func create_primitive(mode: String, rect: Rect2):
 	# brush defaults because the fields now belong to the selected drawing.
 	var pen = host.pen
 	pen.apply_creation_style(shape,primitive_drawn)
+	shape.line_style=pen.new_stroke_style(true)
 	var art:Art
 	if primitive_append:
 		art=primitive_target

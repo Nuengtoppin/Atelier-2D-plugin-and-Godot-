@@ -3,6 +3,19 @@ extends RefCounted
 
 const Shape = preload("../runtime/shape.gd")
 
+# Cap and join choices are constant-width presentation, not a custom
+# material profile. Reject every additional field (including a taper).
+static func simple_stroke(s:Shape)->bool:
+	if not s.width_profile.is_empty():return false
+	for key in s.line_style:
+		var value=s.line_style[key]
+		if key=="join":
+			if value not in ["round","miter","bevel"]:return false
+		elif key in ["start","end"]:
+			if not value is Dictionary or value.size()!=1 or value.get("cap") not in ["round","butt","square"]:return false
+		else:return false
+	return true
+
 static func fresh(doc: Dictionary) -> Shape:
 	var s := Shape.new()
 	var id := 1

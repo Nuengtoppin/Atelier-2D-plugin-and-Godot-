@@ -188,7 +188,7 @@ func fill_region(w,point,intersections=false)->String:
 		if not h.pen.vector_style_path(shape) or shape.svg_id=="" or ids.has(shape.svg_id) or shape.curve.point_count<2 or shape.compound_owner!="" or not shape.compound_curves.is_empty():
 			return L.pair("Нужны видимые, независимые векторные контуры с однозначными ID.","Use visible, independent vector paths with unambiguous IDs.")
 		ids[shape.svg_id]=true
-		if not shape.line_style.is_empty() or not shape.width_profile.is_empty():
+		if not Contour.simple_stroke(shape):
 			return L.pair("Заливка области пока не поддерживает изменённый профиль линии.","Region fill currently does not support custom line profiles.")
 		var kind=h.workspace.layers.layer_icons.shape_kind(shape)
 		if not shape.closed and kind!="line":

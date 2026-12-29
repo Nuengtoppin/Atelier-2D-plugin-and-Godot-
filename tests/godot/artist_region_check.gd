@@ -96,6 +96,7 @@ static func check(h):
 		assert(history.get_version()==start_version+i+1 and art.document.shapes.size()==i+1)
 		var s=art.document.shapes.back()
 		assert(not s.closed and C.count(s)==2 and s.stroke.a>0)
+		assert(s.line_style=={"join":"round","start":{"cap":"round"},"end":{"cap":"round"}})
 		assert(s.curve.get_point_out(0)==Vector2.ZERO and s.curve.get_point_in(1)==Vector2.ZERO)
 		assert(Actions.point(h,art,i,0).distance_to(points[i])<0.01)
 		assert(Actions.point(h,art,i,1).distance_to(points[(i+1)%4])<0.01)
@@ -243,6 +244,7 @@ static func check(h):
 	await UI.frames(tree,8)
 	var swatch=h.chosen
 	assert(swatch!=art and swatch.document.shapes[0].closed)
+	assert(swatch.document.shapes[0].line_style=={"join":"round"})
 	await Actions.tool(h,"pick")
 	if w.strip.channel.selected!=0:await Actions.option(h,w.strip.channel,0,w.toolbar_view.palette)
 	await UI.click_button(tree,w.strip.colors[5],w.toolbar_view.palette)
@@ -398,6 +400,7 @@ static func curved_bucket(h,history):
 	await UI.frames(tree,6)
 	assert(h.chosen==art and art.document.shapes.size()==2)
 	assert(art.document.shapes[1].curve.get_point_out(0)!=Vector2.ZERO)
+	for s in art.document.shapes:assert(s.line_style=={"join":"round","start":{"cap":"round"},"end":{"cap":"round"}})
 	await Actions.tool(h,"pick")
 	if w.targets.selected!=0:await Actions.option(h,w.targets,0,w.toolbar_view.scroll)
 	Actions.click(a.lerp(b,0.5)+Vector2(0,165))

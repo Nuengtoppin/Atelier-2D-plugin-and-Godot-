@@ -64,6 +64,20 @@ var canvas: Control
 # Only endpoints created in this active drawing session can be stepped back.
 var appended_ids:Array[String]=[]
 var smooth_next:=false
+var brush_cap:="round"
+var brush_join:="round"
+
+# Session defaults only. Existing material, imports and style keys are
+# always read from their own shape by the regular W editor.
+func new_stroke_style(closed:=false)->Dictionary:
+	var style:={}
+	if brush_join!="miter":style.join=brush_join
+	if not closed and brush_cap!="butt":
+		style.start={"cap":brush_cap}
+		style.end={"cap":brush_cap}
+	return style
+
+
 const HANDLE_DRAG_PX:=7.0
 var end_menu=PopupMenu.new()
 
@@ -945,6 +959,7 @@ func _press(event: InputEventMouseButton) -> void:
 			s=null
 			m=_matrix(null)
 		draft = Contour.copy_shape(s) if s else Contour.fresh(target.document)
+		if not s:draft.line_style=new_stroke_style(creation_kind in ["outline","form"])
 		if not s or creation_kind!="":
 			_set_style(draft)
 			# Only a fresh ordinary Pen path defers its fill until explicit close.

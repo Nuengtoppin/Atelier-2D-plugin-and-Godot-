@@ -221,26 +221,46 @@ func section(id: String) -> HBoxContainer:
 
 func _modifier_label():
 	var pen = screen.host.pen
-	modifiers.visible = screen.mode == "pen" and pen.creation_kind != "line" and screen.color_tools.active == ""
-	modifiers.disabled = screen.locked or pen.draft != null
-	modifiers.text = L.pair("Далее плавно", "Next smooth") if pen.smooth_next else L.pair("Далее прямо", "Next straight")
-	modifiers.tooltip_text = L.pair("После изгиба следующая линия идёт прямо или сохраняет касательную. Клик по концу убирает касательную. ПКМ — шаг назад.", "After a bend, continue straight or keep the tangent. Click the endpoint to clear its tangent. Right-click to step back.")
+	modifiers.visible = screen.mode in ["pen", "pencil", "rectangle", "ellipse"] and screen.color_tools.active == ""
+	modifiers.disabled = screen.locked or pen.draft != null or screen.host.workspace.layers.primitive_drag
+	var draw_pen: bool = screen.mode == "pen" and pen.creation_kind != "line"
+	modifiers.text = L.pair("Штрих", "Stroke")
+	if draw_pen:
+		modifiers.text = L.pair("Далее плавно", "Next smooth") if pen.smooth_next else L.pair("Далее прямо", "Next straight")
+	modifiers.tooltip_text = L.pair("Концы и стыки нового штриха. Для выбранной линии — W.", "Caps and joins for new strokes. Use W for a selected stroke.")
+	if draw_pen: modifiers.tooltip_text += "\n" + L.pair("После изгиба следующая линия идёт прямо или сохраняет касательную. Клик по концу убирает касательную. ПКМ — шаг назад.", "After a bend, continue straight or keep the tangent. Click the endpoint to clear its tangent. Right-click to step back.")
 
 
 func _modifier_menu():
 	var menu := modifiers.get_popup()
 	menu.clear()
 	var pen = screen.host.pen
-	menu.add_separator(L.pair("Продолжение после изгиба", "After a bend"))
-	menu.add_radio_check_item(L.pair("Прямое", "Straight"), 10)
-	menu.add_radio_check_item(L.pair("Плавное", "Smooth"), 11)
-	menu.set_item_checked(menu.get_item_index(11 if pen.smooth_next else 10), true)
+	if screen.mode == "pen" and pen.creation_kind != "line":
+		menu.add_separator(L.pair("Продолжение после изгиба", "After a bend"))
+		menu.add_radio_check_item(L.pair("Прямое", "Straight"), 10)
+		menu.add_radio_check_item(L.pair("Плавное", "Smooth"), 11)
+		menu.set_item_checked(menu.get_item_index(11 if pen.smooth_next else 10), true)
+	if screen.mode == "pencil" or (screen.mode == "pen" and pen.creation_kind in ["", "line"]):
+		menu.add_separator(L.pair("Концы нового штриха", "New stroke caps"))
+		menu.add_radio_check_item(L.pair("Плоские", "Butt"), 20)
+		menu.add_radio_check_item(L.pair("Квадратные", "Square"), 21)
+		menu.add_radio_check_item(L.pair("Круглые", "Round"), 22)
+		menu.set_item_checked(menu.get_item_index(20 + screen.host.line_style.CAPS.find(pen.brush_cap)), true)
+	menu.add_separator(L.pair("Стыки нового штриха", "New stroke joins"))
+	menu.add_radio_check_item(L.pair("Острые", "Miter"), 30)
+	menu.add_radio_check_item(L.pair("Со скосом", "Bevel"), 31)
+	menu.add_radio_check_item(L.pair("Скруглённые", "Round"), 32)
+	menu.set_item_checked(menu.get_item_index(30 + screen.host.line_style.JOINS.find(pen.brush_join)), true)
 
 
 func _modifier_choice(id: int):
 	var pen = screen.host.pen
 	if id in [10, 11]:
 		pen.smooth_next = id == 11
+	elif id in [20, 21, 22]:
+		pen.brush_cap = screen.host.line_style.CAPS[id - 20]
+	elif id in [30, 31, 32]:
+		pen.brush_join = screen.host.line_style.JOINS[id - 30]
 	_modifier_label()
 	screen.canvas.grab_focus()
 
@@ -557,7 +577,7 @@ func sync():
 	pencil_options.visible = mode == "pencil"
 	pencil_options.disabled = host.workspace.layers.primitive_drag or screen.locked
 	var pen = host.pen
-	var stroke_only: bool = mode == "pencil" or (mode == "pen" and pen.creation_kind == "line")
+	var stroke_only: bool = mode == "pencil" or (mode == "pen" and pen.creation_kind in ["line","outline"])
 	var fill_only: bool = screen.color_tools.active == "bucket"
 	for control in fill_controls:
 		control.visible = not stroke_only

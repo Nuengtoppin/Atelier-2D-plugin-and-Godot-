@@ -223,7 +223,7 @@ static func _rim(c: Array, center: Vector2, radius: float, inside: float, outsid
 static func gap_reason(host,art,s):
 	var error=blocker(art,s)
 	if error!="":return error
-	if s.closed or s.stroke.a<=0 or s.width<=0 or s.width_profile or s.line_style or s.stroke_gradient or s.curve_smoothing:
+	if s.closed or s.stroke.a<=0 or s.width<=0 or not C.simple_stroke(s) or s.stroke_gradient or s.curve_smoothing:
 		return L.pair("Нужен открытый штрих без профиля, градиента и поправок.","Choose a plain open stroke without a profile, gradient or corrections.")
 	return host.edit_screen.color_tools.region_subject_reason(host.edit_screen,art)
 

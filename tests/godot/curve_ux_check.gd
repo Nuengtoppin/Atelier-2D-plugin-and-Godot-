@@ -31,6 +31,11 @@ static func check(h):
 	assert(w.mode=="pen" and h.pen.target==line and h.pen.creation_kind=="")
 	await UI.frames(tree)
 	assert(not h.pen.smooth_next)
+	# This scenario measures the original unstyled miter strip. Choose
+	# those exact controls explicitly, leaving fresh defaults covered below.
+	await modifier(tree,w,20)
+	await modifier(tree,w,30)
+	assert(h.pen.new_stroke_style().is_empty())
 	await continuation(tree,w,true)
 	c.offset=Vector2(120,100)
 	c.zoom=2
@@ -169,6 +174,13 @@ static func check(h):
 	await pen_gestures(h,tree,w,c,history)
 	await steady_pen(h,tree,w,c)
 	tree.quit()
+
+static func modifier(tree,w,id):
+	var buttons=preload("edit20_palette_check.gd")
+	var menu=w.toolbar_view.modifiers
+	await buttons.click_button(tree,menu,w.toolbar_view.scroll)
+	await buttons.select_item(tree,menu.get_popup(),menu.get_popup().get_item_index(id))
+	await UI.frames(tree,4)
 
 static func continuation(tree,w,smooth:bool):
 	var buttons=preload("edit20_palette_check.gd")
