@@ -213,6 +213,8 @@ Runtime 'RevisionMixedImportRuntime' 'revision_c_import_runtime_check.gd' 1 300
 Editor 'RevisionWorkspace' '--revision-qa-workspace-check' 3 1200 0 'res://Workshop.tscn' $false
 Editor 'ButlerCanvas' '--butler-canvas-check' 6 1200
 Editor 'CanvasNavigation' '--canvas-navigation-check' 5 1200 0 'res://Workshop.tscn' $false
+Editor 'RulerMode' '--ruler-mode-check' 10 1000 0 'res://Workshop.tscn' $false
+Check 'RulerPins' @('--editor','res://examples/Look/Studio.tscn','--quit-after','1000','--','--ruler-mode-check','--ruler-pin-case') 2
 Editor 'WindowGestures' '--window-gesture-check' 17 1900 0 'res://Workshop.tscn' $false
 Editor 'WindowManual' '--window-parameter-check' 3 900 0 'res://examples/Studies/Petals.tscn' $false
 Editor 'WindowBone' '--window-parameter-check' 3 900 0 'res://examples/Studies/Keys.tscn' $false

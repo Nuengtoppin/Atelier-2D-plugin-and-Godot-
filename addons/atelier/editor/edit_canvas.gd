@@ -33,6 +33,11 @@ var show_grid=false
 var spacing=32
 var guides={"frame":true,"rulers":true,"axes":false,"safe":false,"shade":false,"camera":false}
 var view_menu=MenuButton.new()
+var ruler_button := Button.new()
+var ruler_origin := Vector2.ZERO
+var ruler_cursor := CURSOR_ARROW
+var ruler_px := 11
+var ruler_gutter := 22.0
 const FRAME_KEY=&"atelier_document_frame"
 var frame_options=ConfirmationDialog.new()
 var frame_fields=[]
@@ -94,6 +99,21 @@ func camera_outline():
 
 func setup_view(parent):
 	parent.add_child(view_menu)
+	ruler_button.text = L10n.pair("Линейка", "Ruler")
+	ruler_button.accessibility_name = L10n.pair("Режим линейки", "Ruler Mode")
+	ruler_button.tooltip_text = L10n.pair(
+		"Линейка (R) · тяните ЛКМ для измерения\nОтпустите ЛКМ или нажмите ПКМ, чтобы убрать замер. Esc — выйти.",
+		"Ruler Mode (R) · drag with LMB to measure\nRelease LMB or right-click to clear. Esc to exit.")
+	ruler_button.toggle_mode = true
+	ruler_button.focus_mode = FOCUS_NONE
+	ruler_button.toggled.connect(_ruler_toggled)
+	parent.add_child(ruler_button)
+	var base := EditorInterface.get_base_control()
+	if base.has_theme_icon("Ruler", "EditorIcons"):
+		ruler_button.icon = base.get_theme_icon("Ruler", "EditorIcons")
+		ruler_button.text = ""
+	_sync_ruler_size()
+	EditorInterface.get_editor_settings().settings_changed.connect(_sync_ruler_size)
 	view_menu.text=L10n.pair("Вид","View")
 	var menu=view_menu.get_popup()
 	menu.hide_on_checkable_item_selection=false
@@ -190,41 +210,127 @@ func draw_guides(contrast):
 		if outline.size()>0:draw_polyline(camera()*outline,Color("f79029"),1.5,true)
 		else:draw_string(font,Vector2(52,65),L10n.pair("Нет однозначной Camera2D","No unambiguous Camera2D"),HORIZONTAL_ALIGNMENT_LEFT,-1,px,contrast)
 
-# Rulers are a foreground child rather than part of the background paint.
-# Every tool (including Surface, Mesh, Warp and selection traces) now goes
-# underneath them. Hidden rulers leave the entire canvas available.
-func drawable_rect()->Rect2:
-	var px=roundi(11*EditorInterface.get_editor_scale())
-	var start=Vector2(px*4,px*2) if guides.rulers else Vector2.ZERO
-	return Rect2(start,(size-start).max(Vector2.ZERO))
+# The same inset bounds every ruler, pointer hit and mirrored camera.
+# Reference: Godot 4.7.2, CanvasItemEditor::_draw_rulers / _draw_ruler_tool.
+func _sync_ruler_size():
+	var width := float(EditorInterface.get_editor_settings().get_setting("editors/2d/ruler_width"))
+	var base := EditorInterface.get_base_control()
+	ruler_px = maxi(8, int(base.get_theme_font_size("rulers_size", "EditorFonts") * width / 15.0))
+	ruler_gutter = maxf(ceilf(width * EditorInterface.get_editor_scale()), 2.0 * ruler_px)
+	queue_redraw()
+
+func drawable_rect() -> Rect2:
+	var start := Vector2.ONE * ruler_gutter if guides.rulers else Vector2.ZERO
+	return Rect2(start, (size - start).max(Vector2.ZERO))
 
 func draw_rulers():
-	if not screen or not screen.active or not guides.rulers:return
-	var contrast=Color.BLACK if paper.get_luminance()>0.45 else Color.WHITE
-	var ink=Color(contrast,0.55)
-	var font=get_theme_default_font()
-	var px=roundi(11*EditorInterface.get_editor_scale())
-	var unit=1
-	while unit*zoom<px*6:
-		if unit*2*zoom>=px*6:unit*=2;break
-		if unit*5*zoom>=px*6:unit*=5;break
-		unit*=10
+	if not screen or not screen.active:
+		return
+	if ruler_button.button_pressed and held:
+		_draw_measurement()
+	if not guides.rulers:
+		return
+	var base := EditorInterface.get_base_control()
+	var bg := base.get_theme_color("ruler_color", "Editor")
+	var color := base.get_theme_color("font_color", "Editor")
+	var ink := color.lerp(bg, 0.5)
+	var font := base.get_theme_font("rulers", "EditorFonts")
+	var line := maxf(1.0, roundf(EditorInterface.get_editor_scale()))
+	var baseline := font.get_ascent(ruler_px) + line
+	var inset := drawable_rect().position.x
+	var view := camera()
+	var unit := 100.0
+	if show_grid and spacing > 0:
+		unit = spacing
+		while unit * zoom < inset * 50.0 / 15.0:
+			unit *= 2.0
+	else:
+		var factor := 2.0
+		while unit * zoom > inset * 100.0 / 15.0:
+			unit /= factor
+			factor = 10.0 / factor
+		factor = 5.0
+		while unit * zoom < inset * 60.0 / 15.0:
+			unit *= factor
+			factor = 10.0 / factor
 	for axis in 2:
-		var thick=px*2 if axis==0 else px*4
-		ruler_overlay.draw_rect(Rect2(Vector2.ZERO,Vector2(size.x,thick) if axis==0 else Vector2(thick,size.y)),paper.lerp(contrast,0.09))
-		var origin=camera().origin[axis]
-		var step=camera()[axis][axis]*unit
-		var first=floori(minf(-origin/step,(size[axis]-origin)/step))
-		var last=ceili(maxf(-origin/step,(size[axis]-origin)/step))
-		for i in range(first,last+1):
-			var at=roundf(origin+i*step)
-			for j in 4:
-				var pos=at+roundf(j*step/4)
-				var mark=Vector2(pos,thick) if axis==0 else Vector2(thick,pos)
-				ruler_overlay.draw_line(mark,mark-(Vector2.DOWN if axis==0 else Vector2.RIGHT)*px*(0.62 if j==0 else 0.3),ink,1)
-			if at>=px*(4 if axis==0 else 2):
-				ruler_overlay.draw_string(font,Vector2(at+2,px+2) if axis==0 else Vector2(2,at-2),str(i*unit),HORIZONTAL_ALIGNMENT_LEFT,-1,px,contrast)
+		var strip := Vector2(size.x, inset) if axis == 0 else Vector2(inset, size.y)
+		ruler_overlay.draw_rect(Rect2(Vector2.ZERO, strip), bg)
+		var origin := view.origin[axis]
+		var step := view[axis][axis] * unit / 10.0
+		var a := (inset - origin) / step
+		var b := (size[axis] - origin) / step
+		for i in range(ceili(minf(a, b)), floori(maxf(a, b)) + 1):
+			var at := roundf(origin + i * step)
+			var mark := Vector2(at, inset) if axis == 0 else Vector2(inset, at)
+			var depth := 1.0 if i % 10 == 0 else (0.67 if i % 5 == 0 else 0.25)
+			var direction := Vector2.DOWN if axis == 0 else Vector2.RIGHT
+			ruler_overlay.draw_line(mark, mark - direction * inset * depth, ink, line)
+			if i % 10 != 0:
+				continue
+			var label := str(roundi(i * unit / 10.0))
+			var anchor := Vector2(at + 2, baseline) if axis == 0 else Vector2(baseline, at - 2)
+			# Reflect tick positions, never glyphs. Text runs bottom to top at the left.
+			ruler_overlay.draw_set_transform(anchor, 0.0 if axis == 0 else -PI / 2.0)
+			ruler_overlay.draw_string(font, Vector2.ZERO, label, HORIZONTAL_ALIGNMENT_LEFT, -1, ruler_px, color)
+			ruler_overlay.draw_set_transform_matrix(Transform2D.IDENTITY)
+	ruler_overlay.draw_rect(Rect2(Vector2.ZERO, Vector2.ONE * inset), ink)
 
+func _measure_label(text: String, center: Vector2, px: int, color: Color):
+	var font := EditorInterface.get_base_control().get_theme_font("bold", "EditorFonts")
+	var extent := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, px)
+	var area := drawable_rect().grow(-4.0)
+	var pos := (center - extent / 2.0).clamp(area.position, (area.end - extent).max(area.position))
+	var origin := (pos + Vector2(0, font.get_ascent(px))).round()
+	ruler_overlay.draw_string_outline(font, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1, px, maxi(3, roundi(px * 0.25)), Color.BLACK)
+	ruler_overlay.draw_string(font, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1, px, color)
+
+func _measure_delta() -> Vector2:
+	return camera().affine_inverse() * last_pointer - ruler_origin
+
+func _draw_measurement():
+	var scale_ui := EditorInterface.get_editor_scale()
+	var px := roundi(15 * scale_ui)
+	var accent := EditorInterface.get_base_control().get_theme_color("accent_color", "Editor")
+	var a := camera() * ruler_origin
+	var b: Vector2 = last_pointer
+	var delta := _measure_delta()
+	var d := b - a
+	var middle := (a + b) / 2.0
+	var pad := 1.5 * px
+	ruler_overlay.draw_circle(a, 4 * scale_ui, accent, true, -1.0, true)
+	if delta.is_zero_approx():
+		_measure_label("X %.1f   Y %.1f" % [ruler_origin.x, ruler_origin.y], a - Vector2(0, pad), px, Color.WHITE)
+		return
+	var angle := rad_to_deg(delta.abs().angle())
+	var corner := Vector2(a.x, b.y)
+	if absf(d.x) > 0.5 and absf(d.y) > 0.5:
+		var legs := PackedVector2Array([a, corner, b])
+		ruler_overlay.draw_polyline(legs, Color(accent, 0.65), scale_ui, true)
+		for point in [a, b]:
+			var side: Vector2 = corner - point
+			var diagonal: Vector2 = middle - point
+			var radius := minf(50 * scale_ui, minf(d.length() * 0.1, side.length()))
+			var start := side.angle()
+			ruler_overlay.draw_arc(point, radius, start, start + side.angle_to(diagonal), 12, accent, 2 * scale_ui, true)
+	ruler_overlay.draw_line(a, b, accent, 3 * scale_ui, true)
+	# Keep short and axis-aligned measurements readable at any zoom.
+	if absf(d.x) < 12 * px or absf(d.y) < 7 * px:
+		var pos := Vector2(middle.x, minf(a.y, b.y) - 2 * pad)
+		if pos.y < drawable_rect().position.y + px:
+			pos.y = maxf(a.y, b.y) + pad
+			if pos.y + pad + px > size.y:
+				pos = middle + Vector2(7 * px if middle.x < size.x / 2.0 else -7 * px, -0.5 * pad)
+		pos.y = minf(pos.y, size.y - 2.5 * px)
+		_measure_label("%.1f px   %.1f°" % [delta.length(), angle], pos, px, Color.WHITE)
+		_measure_label("ΔX %.1f   ΔY %.1f" % [delta.x, delta.y], pos + Vector2(0, pad), px, Color.WHITE)
+		return
+	var side := d.sign() * pad
+	_measure_label("%.1f px" % delta.length(), middle - Vector2(0, side.y), px, Color.WHITE)
+	_measure_label("ΔX %.1f px" % delta.x, Vector2(middle.x, b.y + side.y), px, Color.WHITE)
+	_measure_label("ΔY %.1f px" % delta.y, Vector2(a.x - 3 * side.x, middle.y), px, Color.WHITE)
+	_measure_label("%.1f°" % (90.0 - angle), a - Vector2(0, side.y), px, Color.WHITE)
+	_measure_label("%.1f°" % angle, b + Vector2(0, side.y), px, Color.WHITE)
 
 var last_pan=Vector2.ZERO
 var last_stamp=[]
@@ -268,7 +374,7 @@ func camera()->Transform2D:
 	return view
 
 func gesture_view():
-	return camera()*press_camera.affine_inverse() if held else Transform2D.IDENTITY
+	return camera()*press_camera.affine_inverse() if held and not ruler_button.button_pressed else Transform2D.IDENTITY
 
 func visible_art():
 	var list=[]
@@ -511,13 +617,52 @@ func draw_fill_issue(issue):
 	draw_rect(Rect2(pos,extent).grow(6*u),Color(Giz.INK,0.94))
 	draw_multiline_string(font,pos+Vector2(0,font.get_ascent(px)),issue.message,HORIZONTAL_ALIGNMENT_LEFT,width,px,-1,Giz.ACTIVE)
 
+# Ruler Mode temporarily owns pointer events, never the artwork or its history.
+func _ruler_toggled(on: bool):
+	if on:
+		if held or panning or space_down or screen.gesture_active():
+			ruler_button.set_pressed_no_signal(false)
+			screen.report_unavailable(L10n.pair("Завершите текущий жест", "Finish the current gesture"))
+			return
+		ruler_cursor = mouse_default_cursor_shape
+		grab_focus()
+		_update_cursor()
+	else:
+		held = false
+		ruler_origin = Vector2.ZERO
+		pan_button = MOUSE_BUTTON_NONE
+		space_down = false
+		mouse_default_cursor_shape = ruler_cursor
+	ruler_overlay.queue_redraw()
+
+func _ruler_mouse(event: InputEventMouse):
+	if not held:
+		return
+	if event is InputEventMouseButton:
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			if event.pressed:
+				ruler_origin = camera().affine_inverse() * event.position
+			else:
+				held = false
+		elif event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
+			held = false
+	elif event is InputEventMouseMotion and not event.button_mask & MOUSE_BUTTON_MASK_LEFT:
+		held = false
+	if not held:
+		ruler_origin = Vector2.ZERO
+	ruler_overlay.queue_redraw()
+
 func reset_pointer():
+	ruler_button.button_pressed = false
 	held = false
 	space_down = false
 	pan_button = MOUSE_BUTTON_NONE
 	_update_cursor()
 
 func cancel_interaction():
+	if ruler_button.button_pressed:
+		ruler_button.button_pressed = false
+		return
 	if is_instance_valid(host) and is_instance_valid(screen) and screen.active:
 		screen.cancel_gestures()
 	else:
@@ -554,7 +699,10 @@ func hand(on: bool):
 
 func _update_cursor():
 	var hand_selected := is_instance_valid(screen) and is_instance_valid(screen.hand_tool) and bool(screen.hand_tool.button_pressed)
-	mouse_default_cursor_shape = CURSOR_DRAG if space_down or panning or hand_selected else CURSOR_ARROW
+	if ruler_button.button_pressed:
+		mouse_default_cursor_shape = CURSOR_DRAG if space_down or panning else CURSOR_CROSS
+	else:
+		mouse_default_cursor_shape = CURSOR_DRAG if space_down or panning or hand_selected else CURSOR_ARROW
 
 func _space_input(event: InputEventKey, on_canvas: bool) -> bool:
 	if event.keycode != KEY_SPACE:
@@ -579,7 +727,17 @@ func _input(event):
 		get_viewport().set_input_as_handled()
 
 func _navigation_key(event: InputEventKey) -> bool:
-	if host.workspace.layers.clipboard_key(event):return true
+	if has_focus() and event.get_modifiers_mask() == 0 and (event.keycode == KEY_R or event.physical_keycode == KEY_R):
+		if event.pressed and not event.echo:
+			ruler_button.button_pressed = not ruler_button.button_pressed
+		return true
+	if ruler_button.button_pressed and event.pressed and not event.echo:
+		if event.keycode == KEY_ESCAPE:
+			ruler_button.button_pressed = false
+			return true
+		if event.get_modifiers_mask() == KEY_MASK_ALT and event.keycode == KEY_R and not held:
+			ruler_button.button_pressed = false # Continue to the existing Alt+R marquee command.
+	if not ruler_button.button_pressed and host.workspace.layers.clipboard_key(event):return true
 	if _space_input(event, true):
 		return true
 	if not event.pressed or event.echo:
@@ -664,7 +822,8 @@ func _navigation_button(event: InputEventMouseButton) -> bool:
 			for window: Window in get_viewport().get_embedded_subwindows():
 				if window.popup_window and window.visible:
 					return true
-		var pan: bool = button == MOUSE_BUTTON_MIDDLE or (button == MOUSE_BUTTON_LEFT and (space_down or screen.hand_tool.button_pressed))
+		var hand_selected: bool = screen.hand_tool.button_pressed and not ruler_button.button_pressed
+		var pan := button == MOUSE_BUTTON_MIDDLE or (button == MOUSE_BUTTON_LEFT and (space_down or hand_selected))
 		if not held and not pan and not drawable_rect().has_point(event.position):
 			return true # Rulers cannot create points or paint weights.
 		grab_focus()
@@ -724,6 +883,12 @@ func _gui_input(event: InputEvent):
 			or event is InputEventMouseButton and _navigation_button(event)
 			or event is InputEventMouseMotion and _navigation_motion(event)):
 		accept_event()
+		return
+
+	if ruler_button.button_pressed:
+		if event is InputEventMouse:
+			_ruler_mouse(event)
+			accept_event()
 		return
 
 	var input := event

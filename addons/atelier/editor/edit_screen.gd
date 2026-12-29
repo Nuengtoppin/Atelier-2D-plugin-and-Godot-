@@ -885,6 +885,7 @@ func invoke(id: String, from_button := false) -> bool:
 	if not reason.is_empty():
 		report_unavailable(reason)
 		return false
+	canvas.ruler_button.button_pressed = false
 	if not from_button and command.toggle_mode:
 		command.set_pressed_no_signal(not command.button_pressed)
 	tool_palette.remember(id)

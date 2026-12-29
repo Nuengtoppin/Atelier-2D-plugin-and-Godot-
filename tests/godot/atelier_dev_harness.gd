@@ -49,6 +49,7 @@ const CHECKS={
 	"--rig-workflow-check":"res://tests/godot/rig_workflow_check.gd",
 	"--window-gesture-check":"res://tests/godot/window_gesture_check.gd",
 	"--canvas-navigation-check":"res://tests/godot/canvas_navigation_check.gd",
+	"--ruler-mode-check":"res://tests/godot/ruler_mode_check.gd",
 	"--drawing-hierarchy-check":"res://tests/godot/drawing_hierarchy_check.gd",
 	"--curve-ux-check":"res://tests/godot/curve_ux_check.gd",
 	"--rotation-ux-check":"res://tests/godot/rotation_ux_check.gd",
