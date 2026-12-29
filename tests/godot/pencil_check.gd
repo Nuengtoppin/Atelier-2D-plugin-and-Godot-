@@ -23,6 +23,7 @@ static func check(h):
 	await Buttons.click_button(tree,w.draw_buttons.pencil,w.palette_scroll)
 	assert(w.mode=="pencil" and w.strip.channel.selected==1 and not h.pen.stroke.disabled)
 	assert(not h.pen.fill.visible and not h.pen.fill_switch.visible and h.pen.width.visible)
+	await check_brush_labels(h,w,history)
 	var preset: String = w.category
 	for kind in ["pencil", "rectangle", "ellipse"]:
 		if w.mode != kind:
@@ -439,3 +440,20 @@ static func erase_proof(tree,h,w,c,art,history):
 	assert(pieces is Array and pieces.size()==3,str(pieces))
 	assert(pieces[0].svg_id==arc.svg_id and pieces[1].svg_id!=pieces[2].svg_id)
 	print("PASS Eraser on fitted cubic endpoint and two crossings, unchanged source and guarded profile/fill")
+
+static func check_brush_labels(h,w,history):
+	var tree=h.get_tree()
+	var bar=w.toolbar_view
+	var stamp=history.get_version()
+	var color=h.pen.stroke.color
+	for i in [1,0]:
+		await Buttons.click_button(tree,bar.ink_kind,bar.scroll)
+		await Buttons.select_item(tree,bar.ink_kind.get_popup(),i)
+		var expected=Buttons.LocaleText.pair("Цвет кисти","Brush color") if i else Buttons.LocaleText.t("Штрих")
+		assert(h.pen.stroke_switch.text==expected and w.strip.channel.get_item_text(1)==expected)
+		assert(w.strip.channel.selected==1 and color==h.pen.stroke.color and history.get_version()==stamp)
+		assert(bar.modifiers.visible==(i==0))
+		for control in [bar.ink_kind,bar.ink_fit,bar.pencil_options,h.pen.stroke_switch,h.pen.width]:
+			assert(control.is_visible_in_tree() and bar.scroll.get_global_rect().encloses(control.get_global_rect()),control.name)
+		if i==1:await preload("artist_region_check.gd").shot(tree,"brush-color")
+	print("PASS freehand stroke and brush labels, visible modifiers, unchanged color and history")

@@ -429,6 +429,12 @@ func _close() -> void:
 		creation_kind=""
 		host.workspace.run("pick")
 
+func stroke_caption()->String:
+	var layers=host.workspace.layers
+	if layers.primitive_mode=="pencil" and layers.pencil_options and layers.pencil_options.draw_fill:
+		return L10n.pair("Цвет кисти","Brush color")
+	return L10n.t("Штрих")
+
 func stroke_only(s)->bool:
 	return host.workspace.layers.primitive_mode=="pencil" or creation_kind in ["line","outline"] or (s!=null and not s.closed)
 
@@ -663,7 +669,7 @@ func style_sync():
 	copy_defaults.visible=s!=null
 	copy_defaults.disabled=protected or not s or s.fill_gradient!=null or s.stroke_gradient!=null
 	fill_switch.text=L10n.pair("Тон заливки","Fill tint") if s and s.fill_gradient else L10n.t("Заливка")
-	stroke_switch.text=L10n.pair("Тон обводки","Stroke tint") if s and s.stroke_gradient else L10n.t("Штрих")
+	stroke_switch.text=L10n.pair("Тон обводки","Stroke tint") if s and s.stroke_gradient else stroke_caption()
 	fill_switch.disabled=protected or stroke_only(s)
 	fill.disabled=fill_switch.disabled
 	stroke_switch.disabled=protected or bucket

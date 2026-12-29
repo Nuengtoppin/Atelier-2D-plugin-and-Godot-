@@ -230,6 +230,8 @@ func sync():
 	if forced_channel<0 or channel.selected!=forced_channel:channel_intent=channel.selected
 	var bucket=screen.color_tools.active=="bucket"
 	var stroke_only=pen.stroke_only(shape)
+	var caption=pen.stroke_caption()
+	if channel.get_item_text(1)!=caption:channel.set_item_text(1,caption)
 	forced_channel=0 if bucket else (1 if stroke_only else -1)
 	channel.disabled=screen.mode=="pencil" or bucket
 	channel.set_item_disabled(0,not bucket and stroke_only)
