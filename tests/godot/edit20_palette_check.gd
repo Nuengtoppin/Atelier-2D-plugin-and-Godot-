@@ -35,6 +35,18 @@ static func select_item(tree, popup: PopupMenu, index: int):
 static func open_command(tree, b: Button, clip: Control):
 	var group = b.get_parent()
 	assert(group.arrow and group.arrow.is_visible_in_tree() and not group.arrow.disabled)
+	# Move onto the menu button before pressing it. A tool change can
+	# reflow the palette while the pointer is still over the canvas.
+	if clip is ScrollContainer and clip.is_ancestor_of(group.arrow):
+		clip.ensure_control_visible(group.arrow)
+		await frames(tree, 5)
+	var motion := InputEventMouseMotion.new()
+	motion.position = group.arrow.get_global_rect().get_center()
+	motion.global_position = motion.position
+	motion.relative = motion.position - tree.root.get_mouse_position()
+	tree.root.push_input(motion, true)
+	await frames(tree, 3)
+	assert(tree.root.gui_get_hovered_control() == group.arrow, str([b.id, motion.position, group.arrow.get_global_rect(), tree.root.gui_get_hovered_control()]))
 	await click_button(tree, group.arrow, clip)
 	var menu: PopupMenu = group.arrow.get_popup()
 	var index: int = group.items.find(b)
