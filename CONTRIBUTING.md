@@ -4,6 +4,29 @@
 
 Atelier is a GDScript plugin and an example Godot project. Use Godot 4.7.2 Standard or .NET. For source checks, use Python 3.10+ and the standard library. Git is only needed for history and comparisons. A local Inkscape installation enables the complex SVG raster path. Without it, the raster suite exercises the explicit fallback message.
 
+## Feedback, QA and first contributions
+
+Atelier is an alpha. Artists and testers are welcome even if they do not write code. Use [the feedback form](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/issues/new?template=feedback.yml) for public, actionable reports. The Issues list is the shared work queue; please search it first and add your evidence to an existing issue rather than filing a duplicate. No separate QA spreadsheet is required.
+
+| Category | What it means | Example |
+| --- | --- | --- |
+| Bug | An existing or documented operation behaves incorrectly. | A Bézier handle jumps, Undo fails, an independent layer moves. |
+| Incomplete | A known or expected capability is not implemented or is only partial. | One contour can be selected but cannot yet be moved with its own transform frame. |
+| Usability | A task is possible and correct, but unnecessarily difficult, slow or unclear. | Too many clicks to select the two sides of a seam. |
+| Observation | A suggestion, duplicate tool, layout concern or behavior whose intended semantics are not yet clear. | Two modifiers seem to do the same thing; reorganize the tool strip. |
+
+Treat the category and impact separately. **Blocking** means data loss, damaged links or no usable route through a core workflow; **Major** means an important operation is impaired or requires a substantial workaround; **Minor** means local friction or presentation. If you are unsure, say so. Alpha does not make every inconvenience a bug, and a passing test does not make a workflow comfortable.
+
+### A useful QA report
+
+- Give the version or commit, operating system, Godot version, language, display scale and input device when relevant. Work on a copy.
+- State the task, selected scope (layer, contour, group, bones), tool, exact clicks/keys, what happened, and the expected outcome. For performance, note zoom, scene size, and what was measured.
+- Attach a minimal shareable scene, screenshot or short recording if possible. Remove personal data and avoid publishing third-party assets without permission. A text report is welcome if you cannot attach a file.
+- Say whether you reproduced it, found a workaround, or are making a design suggestion. A test report can also say what worked. Do not invent a successful check or hide a failure.
+- If a session reveals several independent issues, file one issue per distinct actionable problem. A cross-cutting `[META]` issue may link related issues and summarize the shared problem or design decision; do not copy all their contents into a parallel checklist.
+
+Maintainers classify and prioritize the report, record reproduction or a clear reason it is not yet reproducible, and link a fix/PR and its test evidence. Close a confirmed fix after retest on an identified revision; ask for more information or keep uncertain observations open. Use the existing GitHub labels (`bug`, `enhancement`, `documentation`, `question`, `duplicate`) as appropriate; `help wanted` and `good first issue` are invitations, not severity levels. Contributors can claim a focused task by commenting on its issue, then make one reviewable PR. Do not implement the same task in parallel unless coordinated.
+
 ## Make one change
 
 1. Open `project.godot` and try **Edit**. Use **Save Scene As…** before altering examples. For a blank drawing use [Workshop](Workshop.tscn). **F5** runs Mole. **F6** runs the open scene. **F8** returns to the editor.
@@ -79,6 +102,14 @@ Record CPU, GPU, editor and driver versions, resolution, zoom, actors, warmup an
 ## Коротко по-русски
 
 Начните с [карты кода](docs/architecture.md) и [небольшой задачи](docs/contributor-tasks.md). Для работы с редактором достаточно Godot 4.7.2 Standard. Проверкам нужен Python 3.10+. Запускайте команды из корня проекта, указывая для `--out` новый каталог вне репозитория. Сцены тестов и временный профиль редактора создаются там. Для воспроизведения ошибки запишите выбранный слой, инструмент, клавиши и точный результат после отмены. Отдельно укажите, какие проверки прошли в окне редактора и какие остались непроверенными.
+
+### Как отправлять замечания
+
+[Оставить отчёт или предложение](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/issues/new?template=feedback.yml) может любой тестировщик, даже без знания кода. Различаем четыре категории: **Bug / Баг** — нарушено рабочее или заявленное поведение; **Incomplete / Недоработка** — функция ещё отсутствует или реализована частично; **Usability / Неудобство** — результат достижим, но процесс слишком сложный или непонятный; **Observation / Замечание** — предложение, дублирующийся жест, компоновка или пока неясное поведение. Например, невозможность двигать отдельный выбранный контур общей рамкой — недоработка, а скачущая ручка кривой — баг, если действие должно работать.
+
+Влияние указывайте отдельно: блокирует основной процесс или портит данные; мешает важному действию; косметика/локальная шероховатость. Приложите версию/коммит, ОС, язык и масштаб интерфейса, слои и инструмент, последовательность жестов, фактический и ожидаемый результат. Сцена или скрин полезны, но не обязательны. Не публикуйте личные данные и чужие неразрешённые материалы.
+
+Ищите существующий Issue перед созданием нового. Один самостоятельный дефект — один Issue; `[META]` может объединять ссылки на связанные задачи, а не дублировать отчёты. Обсуждать решения, подтверждать воспроизведение и тестировать исправления можно без программирования. Если хотите помочь с кодом, отметьтесь в задаче, согласуйте направление и откройте небольшой PR с проверками. Результаты автоматических прогонов и инструкции остаются в существующих документах Engineering checks и Workspace checks.
 
 ### Проверка мышью или пером
 
