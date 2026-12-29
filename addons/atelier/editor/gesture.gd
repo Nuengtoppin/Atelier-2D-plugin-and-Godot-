@@ -95,19 +95,10 @@ func move(mouse: Vector2):
 var grab:Vector2
 var parameter:float
 
-func begin_segment(document,index,xf,edge,mouse,samples):
+func begin_segment(document,index,xf,edge,mouse,t:float):
 	begin(document,index,xf,[edge,Part.SEGMENT,mouse],mouse,0)
 	grab=mouse
-	var best=INF
-	for k in range(1,samples.size()):
-		var a=samples[k-1]
-		var b=samples[k]
-		var p=Geometry2D.get_closest_point_to_segment(mouse,a,b)
-		if p.distance_squared_to(mouse)<best:
-			best=p.distance_squared_to(mouse)
-			var u=a.distance_to(p)/maxf(0.00001,a.distance_to(b))
-			parameter=(k-1+u)/(samples.size()-1)
-	parameter=clampf(parameter,0.05,0.95)
+	parameter=clampf(t,0.05,0.95)
 
 func bend(mouse,index):
 	var s=preview.shapes[index]

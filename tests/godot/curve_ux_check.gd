@@ -258,9 +258,30 @@ static func pen_gestures(h,tree,w,c,history):
 		assert(owner.document.shapes[0].closed and (owner.document.shapes[0].fill.a>0)==(preset=="form"))
 		assert(w.mode=="pick")
 	print("PASS Outline and Shape constrain both Shift angles, tolerate click jitter and close with original fill rules")
+	h.focus(art)
+	w.modes.nodes.pressed.emit()
+	await UI.frames(tree,5)
+	assert(h.nodes.art==art and h.nodes.active==0)
+	var path=art.document.shapes[0]
+	var old_ids=path.point_ids.duplicate()
+	var u=0.373
+	var hit=c.global_position+h.nodes.matrix()*path.curve.sample(0,u)
+	var handle=hit+Vector2(16,-22)
+	UI.drag(tree,hit,handle)
+	var result=art.document.shapes[0]
+	assert(result.point_ids==old_ids and (c.global_position+h.nodes.matrix()*result.curve.sample(0,u)).distance_to(handle)<0.005)
+	assert(History.native(w))
+	await UI.frames(tree,4)
+	preload("workspace_actions_check.gd").double_click(hit)
+	await UI.frames(tree,6)
+	var divided=art.document.shapes[0]
+	assert(divided.curve.point_count==4 and divided.point_ids[0]==old_ids[0] and divided.point_ids[2]==old_ids[1])
+	assert((c.global_position+h.nodes.matrix()*divided.curve.get_point_position(1)).distance_to(hit)<0.005)
+	assert(History.native(w) and art.document.shapes[0].point_ids==old_ids)
+	print("PASS affine bend and double-click split use the exact same cubic parameter as the magnet")
 
 static func test_projection():
-	var magnet=preload("res://addons/atelier/editor/snap.gd")
+	var magnet=preload("res://addons/atelier/editor/gizmos.gd")
 	var arc=[Vector2.ZERO,Vector2(0,16000),Vector2(16000,16000),Vector2(16000,0)]
 	for t in [0.0,0.113,0.5,0.937,1.0]:
 		var q=arc[0].bezier_interpolate(arc[1],arc[2],arc[3],t)

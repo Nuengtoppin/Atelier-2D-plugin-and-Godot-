@@ -376,23 +376,15 @@ func insert_node(s,xf,p,check_only=false):
 	var best=11.0
 	var t=0.0
 	var segment=-1
-	var c=s.curve
 	for j in Topology.Heat.count(s):
 		var controls=Giz.segment_controls(s,xf,j)
 		if not Giz.hull_intersects(controls,Rect2(p-Vector2.ONE*best,Vector2.ONE*best*2)):continue
-		var a=controls[0]
-		var b=controls[1]
-		var z=controls[2]
-		var d=controls[3]
-		var prev=a
-		for i in range(1,65):
-			var q=a.bezier_interpolate(b,z,d,i/64.0)
-			var hit=Geometry2D.get_closest_point_to_segment(p,prev,q)
-			if hit.distance_to(p)<best:
-				best=hit.distance_to(p)
-				segment=j
-				t=(i-1+prev.distance_to(hit)/maxf(0.000001,prev.distance_to(q)))/64.0
-			prev=q
+		var parameter=Giz.nearest_parameter(controls,p)
+		var hit=controls[0].bezier_interpolate(controls[1],controls[2],controls[3],parameter)
+		if hit.distance_to(p)<best:
+			best=hit.distance_to(p)
+			segment=j
+			t=parameter
 	if segment<0:return false
 	if check_only:
 		context_data.segment=segment
@@ -870,7 +862,8 @@ func _forward_canvas_gui_input(event: InputEvent) -> bool:
 		select_detail(false,edge,event)
 		if not (event.ctrl_pressed or event.shift_pressed or event.alt_pressed):
 			drag=Gesture.new()
-			drag.begin_segment(art.document,active,transform,edge,event.position,Giz.segment(shape,transform,edge))
+			var t=Giz.nearest_parameter(Giz.segment_controls(shape,transform,edge),event.position)
+			drag.begin_segment(art.document,active,transform,edge,event.position,t)
 		return true
 	if hit[1]==Part.ANCHOR and not event.alt_pressed and (event.shift_pressed or event.ctrl_pressed):
 		select_detail(true,hit[0],event)

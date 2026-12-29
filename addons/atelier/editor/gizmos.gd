@@ -86,18 +86,67 @@ static func sample_controls(c):
 	for k in range(1,steps+1):pts.append(a.bezier_interpolate(x,y,b,float(k)/steps))
 	return pts
 
+# Stationary points of squared distance satisfy (B-p) dot B' = 0.
+# Multiply the cubic and quadratic in Bernstein form. Sign variation
+# bounds roots on each half, even on loops where one Newton seed fails.
+static func _isolate(coef: PackedFloat64Array, lo: float, hi: float, roots: Array) -> void:
+	var positive := false
+	var negative := false
+	for x in coef:
+		positive = positive or x>0
+		negative = negative or x<0
+	if not positive or not negative:return
+	var mid := (lo+hi)*0.5
+	if hi-lo<1.0e-8:
+		roots.append(mid)
+		return
+	var row := coef.duplicate()
+	var left := coef.duplicate()
+	var right := coef.duplicate()
+	for level in range(1,6):
+		for i in 6-level:row[i]=(row[i]+row[i+1])*0.5
+		left[level]=row[0]
+		right[5-level]=row[5-level]
+	if row[0]==0.0:roots.append(mid)
+	_isolate(left,lo,mid,roots)
+	_isolate(right,mid,hi,roots)
+
+static func nearest_parameter(c: Array, p: Vector2) -> float:
+	var coef := PackedFloat64Array()
+	coef.resize(6)
+	const BINOM3 = [1,3,3,1]
+	const BINOM2 = [1,2,1]
+	const BINOM5 = [1,5,10,10,5,1]
+	for i in 4:
+		var r: Vector2 = c[i]-p
+		for j in 3:
+			var d: Vector2 = c[j+1]-c[j]
+			coef[i+j]+=(r.x*d.x+r.y*d.y)*BINOM3[i]*BINOM2[j]/BINOM5[i+j]
+	var roots := [1.0]
+	_isolate(coef,0.0,1.0,roots)
+	var parameter := 0.0
+	var best := p.distance_squared_to(c[0])
+	for t in roots:
+		var q: Vector2 = c[0].bezier_interpolate(c[1],c[2],c[3],t)
+		var d:=p.distance_squared_to(q)
+		if d<best:
+			best=d
+			parameter=t
+	return parameter
+
+static func nearest_cubic(c: Array, p: Vector2) -> Vector2:
+	return c[0].bezier_interpolate(c[1],c[2],c[3],nearest_parameter(c,p))
+
 static func edge_at(s,xf,pos):
 	var best=7.0*scale_ui()
 	var index=-1
 	for i in Heat.count(s):
 		var controls=segment_controls(s,xf,i)
 		if not hull_intersects(controls,Rect2(pos-Vector2.ONE*best,Vector2.ONE*best*2)):continue
-		var pts=sample_controls(controls)
-		for j in range(1,pts.size()):
-			var d=Geometry2D.get_closest_point_to_segment(pos,pts[j-1],pts[j]).distance_to(pos)
-			if d<best:
-				best=d
-				index=i
+		var d=nearest_cubic(controls,pos).distance_to(pos)
+		if d<best:
+			best=d
+			index=i
 	return index
 
 static func draw_curve(o,s,xf,items,active,others,hot,dragging,edges,hover_edge):
