@@ -125,8 +125,16 @@ static func check(h):
 	var painted_doc=region.document
 	w.refresh()
 	assert(w.color_tools.active=="bucket")
+	# A signal alone misses the canvas focus change on the first toolbar click.
+	var ui=preload("edit20_palette_check.gd")
+	assert(w.canvas.has_focus())
+	await ui.click_button(tree,p.fill,w.toolbar_view.scroll)
+	assert(p.fill.get_popup().visible and w.color_tools.active=="bucket")
 	p.fill.color=Color.ORANGE_RED
 	p.fill.color_changed.emit(p.fill.color)
+	p.fill.get_popup().hide()
+	await frames(tree)
+	assert(w.color_tools.active=="bucket" and p.fill.color==Color.ORANGE_RED)
 	w.refresh()
 	assert(is_same(region.document,painted_doc) and region.document.shapes[0].fill==Color.CORNFLOWER_BLUE)
 	for i in 4:assert(region.document.shapes[i+1]==before.shapes[i] and before.shapes[i].stroke==Color.BLACK and before.shapes[i].width==2)

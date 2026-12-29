@@ -15,8 +15,13 @@ var active=""
 var sampling=false
 var consume_release=false
 var feedback=""
+var fill_focus_mode=Control.FOCUS_ALL
 
 func clear(w):
+	if active=="bucket" and is_instance_valid(w.host) and is_instance_valid(w.host.pen.fill):
+		w.host.pen.fill.focus_mode=fill_focus_mode
+		# Focus loss can clear Bucket without a subsequent screen refresh.
+		w.host.pen.style_sync.call_deferred()
 	active=""
 	sampling=false
 	feedback=""
@@ -40,6 +45,9 @@ func toggle(w,id):
 		clear(w)
 		if id=="bucket":
 			w.choose("pick")
+			# Keep the canvas focused when clicking the top brush color.
+			fill_focus_mode=w.host.pen.fill.focus_mode
+			w.host.pen.fill.focus_mode=Control.FOCUS_NONE
 		active=id
 	w.canvas.grab_focus()
 	w.refresh()

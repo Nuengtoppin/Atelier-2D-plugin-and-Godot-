@@ -83,3 +83,9 @@ Additional checks covered hidden path snapping and visibility Undo/Redo, Alt+M a
 Godot 4.7.2 on Windows recorded 89 PASS across curves, selection, seams, Bucket and repeated EN/RU input checks, including single-window GPU. The separate-window GPU run failed at Delete then Esc. In 3/3 isolated repeats, synthetic Esc targeted the main window while the confirmation dialog had focus. Addressing both key events to the dialog closed it with selection and Undo history unchanged. Physical keyboard input was not tested.
 
 After the test fix, headless EN passed 11/11. Separate-window GPU RU passed the initial Delete/Esc check but recorded only 6 PASS and three assertion failures, starting with hover over More > Inspector and followed by Inspector visibility and the next Delete confirmation. Multi-window coverage remains incomplete.
+
+## MAN-20 toolbar color regression on 6b51c75
+
+With brush stroke disabled, fill one of two unfilled contours using Bucket and change the top toolbar color. Previously the toolbar click canceled Bucket, so the color edit applied the brush style to the selected path and made its stroke transparent.
+
+With the fix, Godot 4.7.2 GPU RU single-window kept Bucket active, the same document, stroke RGBA 18121b68, width 9 and Undo version 13. The next fill used ce9b77d0, preserved the first fill c37843d0 and advanced Undo to 14. Esc exited Bucket. Headless EN passed drawing target 5/5 and common tools 11/11. Input was synthetic. Separate windows and physical mouse input were not tested in this run.
