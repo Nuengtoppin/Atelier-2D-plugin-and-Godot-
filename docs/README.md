@@ -4,7 +4,7 @@
 
 **Earlier Edit preview** · [Sprout from a blank Workshop to playback](../examples/Sprout/README.md) · [Changes and known issues / Что работает и что осталось](edit-preview.md)
 
-**Public alpha (0.27.0-alpha.1)** · Open the test project directly in Godot 4.7.2 Standard or .NET. The plugin is enabled. No Python installation is needed. [Scene locations and upgrades](structure.md)
+**Public alpha (0.27.0-alpha.2)** · Open the test project directly in Godot 4.7.2 Standard or .NET. The plugin is enabled. No Python installation is needed. [Scene locations and upgrades](structure.md)
 
 [Overview](../README.md) · [Tools and keys](tools.md) · [Beta tests](beta-tests.md) · [Troubleshooting](limitations.md)
 

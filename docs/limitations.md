@@ -13,15 +13,15 @@
 | Dock labels are clipped | Widen the dock, scroll the toolbar or hover over the icon. |
 | English controls appear beside Cyrillic names | The test project preserves scene names, source IDs and track labels. The game language can differ from the editor language. |
 
-## Boundaries for this beta
+## Boundaries for this alpha
 
 - **Animation.** One writer should drive each animated component. Use a parent node for an external game offset. A rename within the scene tree and moving a node to another parent exercise different paths. Recheck tracks after reparenting, replacing nodes or editing scene files outside Godot.
 - **Rig.** The tools use native bones and forward kinematics. Keep `Figure/AtelierMotion` intact in the sample actor. Multiple skeletons with ambiguous ownership need manual review.
 - **Baking.** Use the live runtime for XY, drawing swaps and ordinary property, event or audio tracks. The current time-based baker supports a narrower deformation workflow.
 - **Import.** See the [format table](open-artwork.md). SVG supports editable linear and radial gradients. Filters, masks, embedded images, text and overlapping translucent groups can require a PNG. Animate supports ZIP-based FLA and unpacked XFL, including a subset of symbols and held frames. Check the report for tweening, scripts and effects.
 - **Templates.** External scene dependencies, custom scripts, audio and some custom curve resources can block independent template copying.
-- **Compatibility.** This candidate was checked on Windows 11 with Godot 4.7.2 .NET and the Compatibility renderer. Other operating systems, export targets and engine versions need separate testing.
+- **Compatibility.** This candidate was checked on Windows 11 with Godot 4.7.2 and the Compatibility renderer. Other operating systems, export targets and engine versions need separate testing.
 
 ## Report a problem
 
-Use [GitHub Issues](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/issues). Include the beta tag, Godot build, OS, renderer and editor language. Give the starting scene, node, mode, frame or angle, exact steps, expected result and actual result. Say whether it still happens after reopening a copy. Remove personal file paths from logs. Attach only artwork you can share.
+Use [GitHub Issues](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/issues). Include the alpha version or commit, Godot build, OS, renderer and editor language. Give the starting scene, node, mode, frame or angle, exact steps, expected result and actual result. Say whether it still happens after reopening a copy. Remove personal file paths from logs. Attach only artwork you can share.

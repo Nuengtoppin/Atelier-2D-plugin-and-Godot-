@@ -1,3 +1,20 @@
+# Atelier 2D 0.27.0-alpha.2
+
+**Public development alpha, 29 December 2026.** The source integrates drawing, rig, deformer, seam and workspace refinement. Godot 4.7.2; GDScript; Compatibility renderer. This is not a beta or a promise of production readiness.
+
+- Draw: common Shape settings, direct curve and segment editing, adjustable width/opacity, region fill, brush/eraser improvements, artist layer scope and transform frame.
+- Rig: explicit binding targets, bone-angle handling, corrective rest/pose visibility, clearer detach/refusal messages.
+- Deform: Bézier Warp grips, cancellation/release handling and Surface projection/raster boundaries.
+- Seams: ordered A/B targets, preview and explicit completion; AutoPatch remains a different operation.
+- Workspace: Godot-style rulers and measurement, canvas mirror, 1D/XY docking, independent scrolling/opacity and narrow-layout handling.
+
+Verification: integrated source code candidate 0dc1f568 passed 506 assertions across final joint and targeted reruns (298 EN, 208 RU), counting successful checks rather than claiming every initial run was green. Additional final EN rig check: 9 PASS. At 150% scaling the workspace smoke test showed pins within the drawable area; long Russian labels may elide. A real user confirmed magnet, basic curve editing and basic Warp. Several remaining issues were observed; seams, Surface and parameter keys were not manually accepted. Complex linked Warp cases had frame/input costs above simpler cases; no 60 FPS guarantee.
+
+[Manual QA and unresolved work](manual-qa.md) · [Artist guide](README.md) · [Contributing](../CONTRIBUTING.md).
+
+**По-русски:** альфа.2 объединяет доработки рисовалки, рига, деформеров, швов и рабочего пространства. Автотесты не заменяют ручную проверку. Приоритеты следующего патча и результаты ручной проверки приведены в [QA](manual-qa.md).
+
+---
 # Atelier 2D 0.27.0-alpha.1
 
 **Public alpha.** The current source targets Godot 4.7.2 Standard or .NET. The development status is deliberately alpha: workflows, editing gestures and scene behavior are still being refined. Older beta releases remain available as historical snapshots; their stability labels do not imply that this development version is complete.
