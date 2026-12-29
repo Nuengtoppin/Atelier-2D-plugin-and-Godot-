@@ -928,7 +928,7 @@ func _hold_line(hit)->bool:
 	if preload("path_ops.gd").blocker(row.art,row.shape)!="":return false
 	var bend=Giz.Gesture.new()
 	bend.begin_segment(row.art.document,row.index,row.xf,0,start,Giz.nearest_parameter(row.controls,start))
-	pending_frame={"art":row.art,"bend":bend,"next":bend.preview.shapes[row.index],"index":row.index}
+	pending_frame={"art":row.art,"bend":bend,"next":bend.preview.shapes[row.index],"index":row.index,"controls":row.controls}
 	return true
 
 func _bend_line(e,release):
@@ -937,7 +937,7 @@ func _bend_line(e,release):
 	if row.is_empty() or not is_same(row.art.document,held.bend.original) or row.shape.curve!=held.bend.source or (row.art.pen_preview and row.art.pen_preview!=held.next):
 		pending_frame={}
 		return
-	held.bend.bend(e.position,held.index)
+	held.bend.bend_line(e.position,held.index,held.controls)
 	if not release:
 		row.art.pen_preview=held.next if held.bend.changed else null
 		row.art.queue_redraw()

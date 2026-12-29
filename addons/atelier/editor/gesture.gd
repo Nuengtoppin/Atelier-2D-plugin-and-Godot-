@@ -104,6 +104,32 @@ func begin_segment(document,index,xf,edge,mouse,t:float):
 	begin(document,index,xf,[edge,Part.SEGMENT,mouse],mouse,0)
 	parameter=clampf(t,0.05,0.95)
 
+# V starts an independent, handle-free line as a quadratic. N and later
+# edits keep the authored cubic and its existing point-drag behavior.
+func bend_line(mouse: Vector2, index: int, controls: Array):
+	var chord: Vector2 = controls[3] - controls[0]
+	if source.get_point_out(0) != Vector2.ZERO or source.get_point_in(1) != Vector2.ZERO or chord.is_zero_approx():
+		bend(mouse, index)
+		return
+	var delta := mouse - grab
+	# Test the angle so rounding a long parallel drag cannot create handles.
+	changed = delta.length() >= HANDLE_DRAG_PX and not is_zero_approx(chord.normalized().cross(delta.normalized()))
+	if not changed:
+		curve.set_point_out(0, Vector2.ZERO)
+		curve.set_point_in(1, Vector2.ZERO)
+		return
+	# Measure the grip on the visible chord. The midpoint follows the full
+	# drag at center, tapering linearly to half at either end.
+	var u := clampf((grab - controls[0]).dot(chord) / chord.length_squared(), 0.0, 1.0)
+	var gain := 1.0 - absf(u - 0.5)
+	# Q is relative to A in screen space. Limit its projection to the chord
+	# so the curve cannot turn back on a long diagonal pull.
+	var along := delta.dot(chord) / chord.length_squared()
+	var normal := delta - chord * along
+	var q := chord * clampf(0.5 + 2.0 * gain * along, 0.0, 1.0) + normal * (2.0 * gain)
+	curve.set_point_out(0, inverse.basis_xform(q) * (2.0 / 3.0))
+	curve.set_point_in(1, inverse.basis_xform(q - chord) * (2.0 / 3.0))
+
 func bend(mouse,index):
 	var s=preview.shapes[index]
 	var next=(point+1)%curve.point_count

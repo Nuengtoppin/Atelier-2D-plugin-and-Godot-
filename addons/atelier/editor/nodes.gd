@@ -311,6 +311,15 @@ func sync_document():
 		refresh_shapes()
 	elif _stale_drag():
 		cancel_drag()
+	# Handle-only edits and cancellation leave the ID snapshot unchanged.
+	# Keep the tool preference for untagged paths and a live drag's preview.
+	if not drag and selection and not picked and active >= 0 and is_instance_valid(art) and not in_pose():
+		var shape = art.document.shapes[active]
+		var mode = Topology.Contour.node_mode(shape, selection[0] % Topology.Contour.count(shape))
+		if mode >= 0:
+			if mode != tangents.selected: tangents.select(mode)
+			var screen = host.edit_screen
+			if screen.active and mode != screen.tangent.selected: screen.tangent.select(mode)
 
 func usable() -> bool:
 	if host.group_keys.active:return false

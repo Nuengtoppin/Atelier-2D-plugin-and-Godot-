@@ -121,6 +121,26 @@ func run():
 				await coverage(a,b,art,edit,zoom,opacity,join)
 	for zoom in [0.5,1.0,4.0]:
 		await world_caps(a,b,art,edit,zoom)
+	art.transform = Transform2D.IDENTITY
+	for row in [[48, 64], [96, 64], [48, 16]]:
+		# A 336 px line pulled 72 px along and 48 or 12 px across. Test a
+		# near-coincident cap sample and a bend tighter than the half-width.
+		var arc = path([Vector2(118, 103), Vector2(454, 103)], row[0])
+		var lift = row[1]
+		arc.curve.set_point_out(0, Vector2(208, lift))
+		arc.curve.set_point_in(1, Vector2(-16, lift))
+		arc.line_style = {"join":"round", "start":{"cap":"round"}, "end":{"cap":"round"}}
+		art.document = {"shapes":[arc]}
+		art.queue_redraw()
+		edit.queue_redraw()
+		await settle()
+		image = a.get_texture().get_image()
+		other = b.get_texture().get_image()
+		peak = 0.0
+		for y in range(45, 205):
+			for x in range(60, 512): peak = maxf(peak, image.get_pixel(x, y).a)
+		verify(image.get_data() == other.get_data() and absf(peak - 0.5) < 0.011,
+				"Diagonal bend at width %s and control height %s blends once. Peak %s" % [row[0], lift, peak])
 	quit(1 if bad else 0)
 
 # Keep a real 24-unit pen width at every zoom. Pixel centers more than

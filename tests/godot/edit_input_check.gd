@@ -91,6 +91,7 @@ static func check(h):
 	var start: Vector2 = w.canvas.global_position + Vector2(230, 260)
 	Actions.drag(start, start + Vector2(420, 0))
 	await check_line(h, art, history)
+	await check_line_bends(h, art, history)
 	await Actions.tool(h, "line")
 	await key(tree, KEY_V, false, true)
 	assert(w.mode == "pick" and h.chosen == art and w.canvas.has_focus())
@@ -160,6 +161,71 @@ static func check_line(h, art, history: UndoRedo):
 	await key(tree, KEY_Z, true)
 	assert(art.global_transform.is_equal_approx(xf) and history.get_version() == version)
 	print("PASS Line to V bends once at the pivot, keeping endpoints and IDs. Esc cancels and the move handle still moves the layer")
+
+
+static func check_line_bends(h, art, history: UndoRedo):
+	var tree = h.get_tree()
+	var doc = art.document
+	var version := history.get_version()
+	var a := Actions.point(h, art, 0, 0)
+	var b := Actions.point(h, art, 0, 1)
+	var axis := b - a
+	var view: Transform2D = h.canvas_for(art) * doc.shapes[0].matrix
+	# On a straight path the chord fraction differs from the cubic parameter.
+	# Each row gives a grip, a pointer delta and the expected midpoint change.
+	for row in [
+		[0.5, Vector2(0, 7), Vector2(0, 7)],
+		[0.125, Vector2(0, 56), Vector2(0, 35)],
+		[0.875, Vector2(0, -56), Vector2(0, -35)],
+		[0.25, Vector2(48, 64), Vector2(36, 48)],
+		[0.5, Vector2(-160, 48), Vector2(-axis.x / 4, 48)],
+		[0.5, Vector2(0, 84), Vector2(0, 84)],
+	]:
+		var at := a.lerp(b, row[0])
+		Actions.drag(at, at + row[1])
+		await UI.frames(tree, 3)
+		var shape = art.document.shapes[0]
+		assert(history.get_version() == version + 1 and shape.point_ids == doc.shapes[0].point_ids)
+		assert(Actions.point(h, art, 0, 0) == a and Actions.point(h, art, 0, 1) == b)
+		for t in [0.125, 0.5, 0.875]:
+			var expected: Vector2 = a.lerp(b, t) + row[2] * (4 * t * (1 - t))
+			var actual: Vector2 = h.edit_screen.canvas.global_position + view * shape.curve.sample(0, t)
+			assert(actual.distance_to(expected) < 0.01, str([row, t, expected, actual]))
+		await key(tree, KEY_Z, true)
+		assert(is_same(art.document, doc))
+	var center := a.lerp(b, 0.5)
+	Actions.drag(center, center + Vector2(80, 0))
+	assert(is_same(art.document, doc) and history.has_redo())
+	Events.key(KEY_Z, true, true)
+	await UI.frames(tree, 5)
+	var first = art.document
+	assert(history.get_version() == version + 1)
+	# Re-gripping a curve still edits the picked point on its existing cubic.
+	var grab := a.lerp(b, 0.25) + Vector2(0, 63)
+	var target := grab + Vector2(0, 12)
+	Actions.drag(grab, target)
+	await UI.frames(tree, 4)
+	var edited = art.document.shapes[0]
+	assert(history.get_version() == version + 2 and edited.point_ids == doc.shapes[0].point_ids)
+	assert((h.edit_screen.canvas.global_position + view * edited.curve.sample(0, 0.25)).distance_to(target) < 0.1)
+	var root := EditorInterface.get_edited_scene_root()
+	var scene := PackedScene.new()
+	assert(scene.pack(root) == OK)
+	var file := "res://tests/proof/LineBend.tscn"
+	assert(ResourceSaver.save(scene, file) == OK)
+	var copy = ResourceLoader.load(file, "PackedScene", ResourceLoader.CACHE_MODE_IGNORE).instantiate()
+	var restored = copy.get_node(root.get_path_to(art))
+	var saved = restored.document.shapes[0]
+	assert(saved.point_ids == edited.point_ids and saved.svg_id == edited.svg_id)
+	assert(restored.transform.is_equal_approx(art.transform) and saved.matrix.is_equal_approx(edited.matrix))
+	assert(saved.curve.get_point_out(0).distance_to(edited.curve.get_point_out(0)) < 0.001)
+	assert(saved.curve.get_point_in(1).distance_to(edited.curve.get_point_in(1)) < 0.001)
+	copy.free()
+	await key(tree, KEY_Z, true)
+	assert(is_same(art.document, first))
+	await key(tree, KEY_Z, true)
+	assert(is_same(art.document, doc))
+	print("PASS V first bend, off-center grip, diagonal limit, parallel pull, Redo, cubic re-grip and reload")
 
 
 static func check_style(h, art, history: UndoRedo):
@@ -281,6 +347,38 @@ static func check_pending(h, art, history: UndoRedo):
 	assert(Profile.pins(doc.shapes[0]).is_empty() and art.pen_preview == null)
 
 
+static func check_node_labels(h, art):
+	var tree = h.get_tree()
+	var w = h.edit_screen
+	var at := Actions.point(h, art, 0, 1)
+	for command in [4, 5]:
+		Events.button(at, true, MOUSE_BUTTON_RIGHT)
+		Events.button(at, false, MOUSE_BUTTON_RIGHT)
+		await UI.frames(tree, 4)
+		var menu = h.nodes.node_menu
+		await UI.select_item(tree, menu, menu.get_item_index(command))
+		var mode := 1 if command == 4 else 0
+		assert(Actions.Contour.node_mode(art.document.shapes[0], 1) == mode)
+		assert(h.nodes.tangents.selected == mode and w.tangent.selected == mode)
+	await key(tree, KEY_Z, true)
+	assert(w.tangent.selected == 1)
+	await Actions.option(h, w.tangent, 3, w.context_rows[w.node_tools])
+	var handle: Vector2 = at + h.nodes.matrix().basis_xform(art.document.shapes[0].curve.get_point_out(1))
+	Actions.drag(handle, handle + Vector2(0, 20))
+	await UI.frames(tree, 5)
+	assert(Actions.Contour.node_mode(art.document.shapes[0], 1) == 1 and w.tangent.selected == 1)
+	var doc = art.document
+	Events.button(handle + Vector2(0, 20), true)
+	preload("rotation_ux_check.gd").send(tree, handle + Vector2(0, 40), "motion", true)
+	assert(h.nodes.tangents.selected == 0)
+	await key(tree, KEY_ESCAPE)
+	Events.button(handle + Vector2(0, 40), false)
+	await UI.frames(tree, 5)
+	assert(is_same(art.document, doc) and w.tangent.selected == 1 and h.nodes.tangents.selected == 1)
+	for i in 3: await key(tree, KEY_Z, true)
+	print("PASS Both Nodes selectors follow Smooth, Corner, Undo, manual Auto edit and Esc after Shift")
+
+
 static func check_nodes(h, art, history: UndoRedo):
 	var tree = h.get_tree()
 	var w = h.edit_screen
@@ -289,6 +387,7 @@ static func check_nodes(h, art, history: UndoRedo):
 	Actions.double_click(midpoint(h, art))
 	await UI.frames(tree, 8)
 	assert(art.document.shapes[0].curve.point_count == 3)
+	await check_node_labels(h, art)
 	Actions.click(Actions.point(h, art, 0, 0), true)
 	assert(h.nodes.points_selected().size() == 2)
 	await key(tree, KEY_DELETE)

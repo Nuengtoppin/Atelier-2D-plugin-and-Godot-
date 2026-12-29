@@ -88,7 +88,10 @@ func build(s,path,material,cut:Dictionary) -> Dictionary:
 	# knots, even when both geometric endpoints happen to have zero width.
 	stops=Array(distances)
 	_profile_stops()
-	if not loop:
+	# Plain round caps have no transition. A redundant 12 px stop can fall
+	# right next to a curve sample and fold the inside edge of a smooth arc.
+	var plain := not cut.has("start") and not cut.has("end") and _plain_round_line()
+	if not loop and not plain:
 		if at_start and at_end and at_start.get("length",12.0)+at_end.get("length",12.0)>distance:
 			# Short strokes with opposing fades can have zero width or zero
 			# opacity at both ends. Retain the interior product of the ramps.
@@ -135,6 +138,12 @@ func build(s,path,material,cut:Dictionary) -> Dictionary:
 	# Union the positively oriented triangles only for this exceptional case.
 	if overlap and indices.size()<=1536:return _union_fold(ink)
 	return ink
+
+func _plain_round_line() -> bool:
+	const ROUND_CAP = {"cap":"round"}
+	return (segments == 1 and not has_profile and not fork_width and source.width_profile.is_empty()
+			and not source.stroke_gradient and style.get("dash", 0.0) <= EPS
+			and at_start == ROUND_CAP and at_end == ROUND_CAP)
 
 func _profile_stops():
 	if not has_profile: return
@@ -355,35 +364,63 @@ func _cap(v: Sample, direction: Vector2, end: Dictionary, at_front: bool) -> Vec
 static var _rejected_frame: int = -1
 static var _rejected_points := PackedVector2Array()
 static var _rejected_indices := PackedInt32Array()
+static var _rejected_compact := false
+
+func _winding_paths() -> Array:
+	# Opposite edges cancel in the nonzero winding sum. Preserve repeated
+	# edges with the same direction along an inverted piece of the strip.
+	var edges := {}
+	for i in range(0, indices.size(), 3):
+		for j in 3:
+			var a := indices[i + j]
+			var b := indices[i + (j + 1) % 3]
+			if edges.has(b) and edges[b].has(a):
+				edges[b].erase(a)
+			else:
+				if not edges.has(a): edges[a] = []
+				edges[a].append(b)
+	# Every remaining vertex has equal in- and out-degree.
+	var paths := []
+	for start in edges:
+		while not edges[start].is_empty():
+			var path := PackedVector2Array()
+			var index = start
+			while true:
+				path.append(points[index])
+				index = edges[index].pop_back()
+				if index == start: break
+			paths.append(path)
+	return paths
 
 func _union_fold(ink:Dictionary) -> Dictionary:
+	var base: Color = source.stroke
+	var flat := colors.count(base) == colors.size()
+	var compact := flat and _plain_round_line()
 	var frame=-1
 	if not Engine.is_editor_hint() and OS.get_thread_caller_id()==OS.get_main_thread_id() and points.size()<=4096:
 		frame=Engine.get_process_frames()
-		if frame==_rejected_frame and indices==_rejected_indices and points==_rejected_points:
+		if frame==_rejected_frame and compact==_rejected_compact and indices==_rejected_indices and points==_rejected_points:
 			return ink
 	# Positive winding union, retaining exact per-vertex fade by barycentric
 	# interpolation. Keep this rare fallback bounded on extremely dense paths.
-	var paths=[]
-	for i in range(0,indices.size(),3):
-		paths.append(PackedVector2Array([points[indices[i]],points[indices[i+1]],points[indices[i+2]]]))
-	# Alpha reconstruction costs one triangle pass per emitted vertex.
-	# Stop at that same budget during the sweep, before building discarded slabs.
-	var merged=preload("svg_fill.gd").tessellate(paths,false,floori(240000.0/paths.size()))
+	var paths = _winding_paths() if compact else []
+	if not compact:
+		for i in range(0,indices.size(),3):
+			paths.append(PackedVector2Array([points[indices[i]],points[indices[i+1]],points[indices[i+2]]]))
+	# Keep the original triangle budget even when internal edges cancel.
+	var limit := floori(240000.0 / (indices.size() / 3.0))
+	var merged=preload("svg_fill.gd").tessellate(paths,false,limit)
 	if merged.is_empty():
 		if frame>=0:
 			_rejected_frame=frame
+			_rejected_compact=compact
 			_rejected_points=points.duplicate()
 			_rejected_indices=indices.duplicate()
 		return ink
-	var base:Color=source.stroke
 	var result=PackedColorArray()
-	var opaque=true
-	for c in colors:
-		if c!=base:opaque=false;break
 	for p in merged.points:
 		var c=base
-		if not opaque:
+		if not flat:
 			c.a=0.0
 			for i in paths.size():
 				var tri=paths[i]
