@@ -607,7 +607,10 @@ func inspect_data():
 	if art.warp:
 		var grid=art.warp.grid
 		var text=L10n.t("Опора: ")+(str(art.warp_space.name) if is_instance_valid(art.warp_space) else L10n.t("потеряна"))
-		if grid.has("bezier_v1"):text+=" · Bézier 4 + 8 → 64 × 64"
+		if grid.has("bezier_net_v1"):
+			var divisions=preload("../runtime/bezier_cage.gd").divisions(grid)
+			text+=" · Bézier %d × %d → 64 × 64"%[divisions,divisions]
+		elif grid.has("bezier_v1"):text+=" · Bézier 4 + 8 → 64 × 64"
 		elif not grid.is_empty():text+=" · %d × %d"%[grid.x.size(),grid.y.size()]
 		var amount=channel_value("warp",100.0)
 		var state=ACTIVE
