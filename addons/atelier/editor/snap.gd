@@ -95,14 +95,12 @@ func point(p,skip_art=null,skip_id="",local_to_screen=null):
 				for edge in Giz.Heat.count(s):
 					var controls=Giz.segment_controls(s,xf,edge)
 					if not Giz.hull_intersects(controls,Rect2(p-Vector2.ONE*best,Vector2.ONE*best*2)):continue
-					var pts=Giz.sample_controls(controls)
-					for i in range(1,pts.size()):
-						var q=Geometry2D.get_closest_point_to_segment(p,pts[i-1],pts[i])
-						var d=p.distance_to(q)
-						if d<best and (kind!=L10n.t("Узел") or d<best-3.0):
-							best=d
-							result=q
-							kind=L10n.t("Кривая")
+					var q=nearest_cubic(controls,p)
+					var d=p.distance_to(q)
+					if d<best and (kind!=L10n.t("Узел") or d<best-3.0):
+						best=d
+						result=q
+						kind=L10n.t("Кривая")
 	if grid and scene is Node2D:
 		var x=host.viewport_for(scene)
 		if absf(x.determinant())>0.000001:
@@ -114,6 +112,50 @@ func point(p,skip_art=null,skip_id="",local_to_screen=null):
 	if local_to_screen!=null:
 		if exact.is_finite() and kind==L10n.t("Узел"):return exact
 		return local_to_screen.affine_inverse()*result
+	return result
+
+# Stationary points of squared distance satisfy (B-p) dot B' = 0.
+# Multiply the cubic and quadratic in Bernstein form. Sign variation
+# bounds roots on each half, even on loops where one Newton seed fails.
+static func _isolate(coef: PackedFloat64Array, lo: float, hi: float, roots: Array) -> void:
+	var positive := false
+	var negative := false
+	for x in coef:
+		positive = positive or x>0
+		negative = negative or x<0
+	if not positive or not negative:return
+	var mid := (lo+hi)*0.5
+	if hi-lo<1.0e-8:
+		roots.append(mid)
+		return
+	var row := coef.duplicate()
+	var left := coef.duplicate()
+	var right := coef.duplicate()
+	for level in range(1,6):
+		for i in 6-level:row[i]=(row[i]+row[i+1])*0.5
+		left[level]=row[0]
+		right[5-level]=row[5-level]
+	if row[0]==0.0:roots.append(mid)
+	_isolate(left,lo,mid,roots)
+	_isolate(right,mid,hi,roots)
+
+static func nearest_cubic(c: Array, p: Vector2) -> Vector2:
+	var coef := PackedFloat64Array()
+	coef.resize(6)
+	const BINOM3 = [1,3,3,1]
+	const BINOM2 = [1,2,1]
+	const BINOM5 = [1,5,10,10,5,1]
+	for i in 4:
+		var r: Vector2 = c[i]-p
+		for j in 3:
+			var d: Vector2 = c[j+1]-c[j]
+			coef[i+j]+=(r.x*d.x+r.y*d.y)*BINOM3[i]*BINOM2[j]/BINOM5[i+j]
+	var roots := [1.0]
+	_isolate(coef,0.0,1.0,roots)
+	var result: Vector2 = c[0]
+	for t in roots:
+		var q: Vector2 = c[0].bezier_interpolate(c[1],c[2],c[3],t)
+		if p.distance_squared_to(q)<p.distance_squared_to(result):result=q
 	return result
 
 func paint(overlay):

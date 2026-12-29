@@ -204,6 +204,41 @@ static func pen_gestures(h,tree,w,c,history):
 	assert(not art.document.shapes[0].closed and art.document.shapes.size()==1)
 	print("PASS Pen Shift at affine 400%, corner keeps incoming tangent, Undo/Redo, Ctrl-click finish")
 
+	test_projection()
+	var snap=h.snap
+	if not snap.magnet.button_pressed:
+		input.key(KEY_M,false,false,true)
+		await UI.frames(tree,5)
+	assert(snap.magnet.button_pressed and snap.segments)
+	var curve=changed.curve
+	var near=c.global_position+m*curve.sample(0,0.43)
+	var normal=m.basis_xform(curve.get_point_position(0).bezier_derivative(
+		curve.get_point_position(0)+curve.get_point_out(0),
+		curve.get_point_position(1)+curve.get_point_in(1),curve.get_point_position(1),0.43)).orthogonal().normalized()
+	var dest=near+normal*3.0
+	input.motion(tip,dest,0)
+	await UI.frames(tree,4)
+	assert(snap.marker.distance_to(near-c.global_position)<0.01,str([snap.marker,near-c.global_position]))
+	art.set_meta("_edit_lock_",true)
+	assert(snap.point(dest-c.global_position)==dest-c.global_position)
+	art.remove_meta("_edit_lock_")
+	print("PASS magnet projects on affine cubic at 400% and skips locked artwork")
+
+static func test_projection():
+	var magnet=preload("res://addons/atelier/editor/snap.gd")
+	var arc=[Vector2.ZERO,Vector2(0,16000),Vector2(16000,16000),Vector2(16000,0)]
+	for t in [0.0,0.113,0.5,0.937,1.0]:
+		var q=arc[0].bezier_interpolate(arc[1],arc[2],arc[3],t)
+		var n=arc[0].bezier_derivative(arc[1],arc[2],arc[3],t).orthogonal().normalized()
+		assert(magnet.nearest_cubic(arc,q+n*5.0).distance_to(q)<0.01)
+	var loop=[Vector2.ZERO,Vector2(640,580),Vector2(-670,580),Vector2.ZERO]
+	for t in [0.003,0.15,0.63,0.995]:
+		var q=loop[0].bezier_interpolate(loop[1],loop[2],loop[3],t)
+		assert(magnet.nearest_cubic(loop,q).distance_to(q)<0.001)
+	var flat=[Vector2.ONE,Vector2.ONE,Vector2.ONE,Vector2.ONE]
+	assert(magnet.nearest_cubic(flat,Vector2.ZERO)==Vector2.ONE)
+	print("PASS nearest cubic tests endpoints, interior normals, loop and collapsed control hull")
+
 static func open_joins(h,tree,w,c):
 	for zoom in [0.5,1.0,2.0]:
 		c.zoom=zoom
