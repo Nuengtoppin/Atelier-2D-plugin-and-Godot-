@@ -333,7 +333,7 @@ func _message() -> void:
 		var mode := L10n.pair("Enter или Ctrl+щелчок вне узлов — завершить · Shift — шаг 45° · Alt — отдельный путь","Enter or Ctrl-click away to finish · Shift snaps to 45° · Alt starts separately")
 		if s and extending and not s.closed:mode=L10n.pair("Конец — угол, повтор — завершить · Ctrl+щелчок вне узлов — завершить · Shift — шаг 45°","Click end to corner, again to finish · Ctrl-click away to finish · Shift snaps to 45°")
 		if s and (s.closed or not extending):mode=L10n.pair("Клик вне узла — новый путь","Click away from a node to start a new path")
-		elif creation_kind=="line":mode=L10n.pair("Протяните прямую · Shift — шаг 45° · изгиб в режиме «Узлы»","Drag a line · Shift snaps to 45° · Use Nodes to bend")
+		elif creation_kind=="line":mode=L10n.pair("V — тяните середину для изгиба · Shift — 45° · N — узлы","V · Drag the middle to bend · Shift snaps to 45° · N for Nodes")
 		elif creation_kind in ["outline","form"]:
 			mode=L10n.pair("Первая точка или Enter — замкнуть · заливка на панели · Shift — шаг 45° · текущий конец — угол","First point or Enter to close · Set fill above · Shift snaps to 45° · Click end for a corner")
 		if creation_kind!="line":
@@ -430,17 +430,21 @@ func _finish() -> void:
 		_refresh()
 		style_sync()
 
-func _close() -> void:
+func _closing_shape() -> Shape:
 	var s := _shape()
-	if not s or s.closed or s.curve.point_count < 2:
-		return
-	var next := Contour.copy_shape(s)
+	if not s or s.closed or s.curve.point_count < 2:return null
 	if creation_kind in ["outline","form"] and Contour.count(s)<3:
 		hint.text=L10n.t("Для замкнутого контура нужны три точки.")
-		return
+		return null
+	var next := Contour.copy_shape(s)
 	Contour.connect_ends(next)
 	if creation_kind in ["outline","form"]:next.fill=fill.color
 	else:Contour.restore_fill(next)
+	return next
+
+func _close() -> void:
+	var next := draft if kind=="close" else _closing_shape()
+	if not next:return
 	_commit(next,L10n.t("Замкнуть контур"))
 	if creation_kind=="" and host.edit_screen.active and _shape() and _shape().closed:
 		finished_path=true
@@ -668,6 +672,7 @@ func style_sync():
 	var path_count=selected_path_count()
 	var mixed=EditorInterface.get_selection().get_selected_nodes().size()>1
 	var bucket=host.edit_screen.color_tools.active=="bucket"
+	var stroke_bucket=host.edit_screen.color_tools.stroke_bucket
 	var reason=""
 	# Bucket uses a separate explicit hit under the pointer; its brush does
 	# not edit the previous selection. Other paint controls require one target.
@@ -685,16 +690,16 @@ func style_sync():
 	if not protected and s and w.layers.primitive_mode in ["rectangle","ellipse"] and w.layers.primitive_drawn:
 		style_title.tooltip_text+="\n"+L10n.pair("Оформление выбранного контура. Следующая фигура использует цвета кисти.","Selected contour paint. The next shape uses the brush colors.")+"\n"+creation_caption()
 	if bucket and not protected:
-		style_title.text=L10n.pair("Заливка · под курсором","Bucket · under pointer")
-		style_title.tooltip_text=L10n.pair("Цвет для закрытого контура под курсором","Fill color for the closed path under the pointer")
+		style_title.text=L10n.pair("Обводка · под курсором","Stroke · under pointer") if stroke_bucket else L10n.pair("Заливка · под курсором","Bucket · under pointer")
+		style_title.tooltip_text=style_title.text if stroke_bucket else L10n.pair("Цвет для закрытого контура под курсором","Fill color for the closed path under the pointer")
 	style_path.disabled=mixed or path_count>1 or host.workspace.layers.protected(owner) or (owner!=null and owner.symbol!=null and not owner.symbol_master)
 	copy_defaults.visible=s!=null
 	copy_defaults.disabled=protected or not s or s.fill_gradient!=null or s.stroke_gradient!=null
 	fill_switch.text=L10n.pair("Тон заливки","Fill tint") if s and s.fill_gradient else L10n.t("Заливка")
 	stroke_switch.text=L10n.pair("Тон обводки","Stroke tint") if s and s.stroke_gradient else stroke_caption()
-	fill_switch.disabled=protected or stroke_only(s)
+	fill_switch.disabled=protected or stroke_only(s) or stroke_bucket
 	fill.disabled=fill_switch.disabled
-	stroke_switch.disabled=protected or bucket
+	stroke_switch.disabled=protected or (bucket and not stroke_bucket)
 	stroke.disabled=stroke_switch.disabled
 	fill_hex.editable=not fill.disabled
 	stroke_hex.editable=not stroke.disabled
@@ -988,11 +993,14 @@ func _press(event: InputEventMouseButton) -> void:
 		return
 	if not hit.is_empty():
 		if hit[0] == (s.curve.point_count-1 if at_start else 0) and hit[1] == "anchor" and not event.shift_pressed and extending and not s.closed and Contour.count(s) >= 2:
-			_close()
-			return
-		draft = Contour.copy_shape(s)
-		index = hit[0]
-		kind = "pair" if event.shift_pressed and hit[1] == "anchor" else hit[1]
+			draft = _closing_shape()
+			if not draft:return
+			index = hit[0]
+			kind = "close"
+		else:
+			draft = Contour.copy_shape(s)
+			index = hit[0]
+			kind = "pair" if event.shift_pressed and hit[1] == "anchor" else hit[1]
 	else:
 		# Only an explicit path choice or an in-progress stroke extends a path.
 		if s and (s.closed or not extending):
@@ -1040,6 +1048,23 @@ func _move(cursor: Vector2, paired: bool) -> void:
 	var m := _matrix(draft)
 	if is_zero_approx(m.determinant()):
 		_cancel()
+		return
+	# Pull only the arriving side of the seam. A tap, or returning to the
+	# anchor, restores its original tangent, including a dragged first point.
+	if kind=="close":
+		var source := _shape()
+		if not source:
+			_cancel()
+			return
+		var v := source.curve.get_point_out(index) if at_start else source.curve.get_point_in(index)
+		if creation_kind!="line" and cursor.distance_to(start)>=HANDLE_DRAG_PX:
+			var end := _angle45(start,cursor) if paired else cursor
+			v = m.affine_inverse().basis_xform(start-end)
+		if at_start:draft.curve.set_point_out(index,v)
+		else:draft.curve.set_point_in(Contour.incoming_index(draft,index),v)
+		target.queue_redraw()
+		host.redraw_atelier()
+		update_overlays()
 		return
 	# Keep legacy click-built polylines straight too. Only Pen draws tangents.
 	if creation_kind=="line" and kind=="append" and index>0:
@@ -1163,7 +1188,10 @@ func _forward_canvas_gui_input(event: InputEvent) -> bool:
 			if event.pressed:
 				_press(event)
 			elif draft:
-				if dismiss_on_click and event.position.distance_to(start)<HANDLE_DRAG_PX:
+				if kind=="close":
+					_move(event.position,event.shift_pressed)
+					if draft:_close()
+				elif dismiss_on_click and event.position.distance_to(start)<HANDLE_DRAG_PX:
 					_cancel()
 					host.picking.deselect()
 				elif kind == "pair" and event.position.distance_to(start) < HANDLE_DRAG_PX:

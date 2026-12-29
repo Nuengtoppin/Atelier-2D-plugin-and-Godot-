@@ -1708,10 +1708,16 @@ func _tool_shortcut(event: InputEventKey) -> bool:
 		if mode in ["pick", "marquee", "lasso"] and host.workspace.layers.group_shortcut(event):
 			refresh()
 			return true
-		# Alt+N belongs to Godot's Animation dock.
-		if event.get_modifiers_mask() == 0 and (event.keycode == KEY_N or event.physical_keycode == KEY_N):
-			invoke("nodes")
-			return true
+		# Keep unmodified drawing shortcuts on the focused canvas. Alt+N
+		# belongs to Godot's Animation dock and Ctrl+V still pastes.
+		if event.get_modifiers_mask() == 0:
+			var code := event.physical_keycode if event.physical_keycode else event.keycode
+			if event.keycode == KEY_N or code == KEY_N:
+				invoke("nodes")
+				return true
+			if mode in ["pick", "frame", "lasso", "marquee", "pen", "nodes", "pencil", "rectangle", "ellipse"]:
+				if code == KEY_V or event.keycode == KEY_V: return invoke("pick")
+				if code == KEY_I or event.keycode == KEY_I: return invoke("dropper")
 	if not event.alt_pressed or event.is_command_or_control_pressed() or event.shift_pressed:
 		return false
 	if ALT_TOOLS.has(event.keycode):

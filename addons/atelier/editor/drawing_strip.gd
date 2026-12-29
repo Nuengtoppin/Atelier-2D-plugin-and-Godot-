@@ -89,7 +89,7 @@ func setup(w):
 	channel.add_item(L.t("Заливка"))
 	channel.add_item(L.t("Штрих"))
 	channel.allow_reselect=true
-	channel.tooltip_text=L.pair("Куда применить цвет палитры или пипетки: заливка или штрих.","Destination for palette or eyedropper color: fill or stroke.")
+	channel.tooltip_text=L.pair("Канал палитры и пипетки с Shift. Обычная пипетка берёт заливку или штрих по месту щелчка.","Palette and Shift-eyedropper channel. A plain sample follows the clicked fill or stroke.")
 	channel.item_selected.connect(_choose_channel)
 	add_child(kind)
 	width_policy.add_item(L.pair("Масштабировать штрих","Scale stroke"))
@@ -232,7 +232,7 @@ func sync():
 	var stroke_only=pen.stroke_only(shape)
 	var caption=pen.stroke_caption()
 	if channel.get_item_text(1)!=caption:channel.set_item_text(1,caption)
-	forced_channel=0 if bucket else (1 if stroke_only else -1)
+	forced_channel=int(screen.color_tools.stroke_bucket) if bucket else (1 if stroke_only else -1)
 	channel.disabled=screen.mode=="pencil" or bucket
 	channel.set_item_disabled(0,not bucket and stroke_only)
 	channel.select(forced_channel if forced_channel>=0 else channel_intent)

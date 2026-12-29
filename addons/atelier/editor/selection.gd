@@ -32,7 +32,16 @@ var start=Vector2.ZERO
 var changing=false
 var canvas_scene
 var dragging_frame=false
-var pending_frame={}
+var pending_frame={}:
+	set(value):
+		# Cancel, lost release, scene switch and Undo all drop the same preview.
+		if pending_frame.has("bend"):
+			var art=pending_frame.art
+			if is_instance_valid(art) and art.pen_preview==pending_frame.next:
+				art.pen_preview=null
+				art.queue_redraw()
+				host.redraw_atelier()
+		pending_frame=value
 var swallow_release=false
 var watched_drawings=[]
 var repaint_queued=false
@@ -565,7 +574,17 @@ func detail(p,kind=0):
 func hover_detail(p,kind,rendered:Dictionary):
 	return _detail(p,kind,rendered)
 
-func _detail(p,kind,rendered:Dictionary):
+# Round caps use a mesh with an exact outline. Give a plain two-point stroke
+# the same six-pixel reach as regular lines only when no paint was hit.
+func near_line(art,path,p)->bool:
+	if path.size()<5 or path[1] or path[3]<0 or not art is Art:return false
+	var s=art.document.shapes[path[3]]
+	if s.closed or not s.curve or s.curve.point_count!=2 or not s.compound_curves.is_empty():return false
+	if not s.width_profile.is_empty() or s.line_style.has("preset") or not s.line_style.get("profile",[]).is_empty():return false
+	return touches([path[0],false,6.0],p,[])
+
+func _detail(p,kind,rendered:Dictionary,allow_line=false):
+	var nearby=[]
 	for art in hit_artwork():
 		var linked=SceneLink.root(art,canvas_scene)
 		if not inside(linked if linked else art):continue
@@ -575,7 +594,10 @@ func _detail(p,kind,rendered:Dictionary):
 			if path[3]<0 and kind in [1,2,3]:continue
 			if kind==2 and not path[1] or kind==3 and path[1]:continue
 			if touches(path,p,[]):return [linked if linked else art,path[3],path[1]]
-	return []
+			if allow_line and nearby.is_empty() and not linked and near_line(art,path,p):
+				var candidate=[art,path[3],false]
+				if not _line_hit(candidate,p).is_empty():nearby=candidate
+	return nearby
 
 # Same fresh deformed paths and visual ordering as detail(). Art/folder
 # choices collapse duplicate hits from fill+stroke and multiple contours.
@@ -797,12 +819,15 @@ func paint(overlay,include_area_trace=true,rendered_hover:Dictionary={}):
 		watch_drawings(watched)
 		return
 	var combined=is_combined()
+	var bend_hint=Vector2.INF
 	var paths=selected_paths()
 	if host.edit_screen.active and mode=="pick" and (not combined or not paths.is_empty()) and not dragging_frame and not trace:
 		var mouse=overlay.get_local_mouse_position()
 		if Rect2(Vector2.ZERO,overlay.size).has_point(mouse):
-			var hover=hover_detail(mouse,target_kind,rendered_hover)
+			var hover=_detail(mouse,target_kind,rendered_hover,true)
 			var ref=path_ref(hover)
+			if pending_frame.is_empty() and host.edit_screen.color_tools.active=="" and not host.edit_screen.color_tools.sampling and not host.edit_screen.hand_tool.button_pressed and not _line_hit(hover,mouse).is_empty():
+				bend_hint=mouse
 			if hover and hover[0] is Art and (not roots.has(hover[0]) or (path_kind() and not ref.is_empty() and not has_selected_path(ref.art,ref.id))):
 				for run in visible_geometry(hover[0]):
 					if run[3]==hover[1] and run[1]==hover[2]:outline(overlay,run,Giz.HOT)
@@ -837,6 +862,11 @@ func paint(overlay,include_area_trace=true,rendered_hover:Dictionary={}):
 		var pointer_available=not host.edit_screen.active or (host.edit_screen.color_tools.active=="" and not host.edit_screen.color_tools.sampling and not host.edit_screen.hand_tool.button_pressed)
 		var handles=not area_mode() and frame_allowed() and pointer_available
 		if handles or combined:active_frame().paint(overlay,subject(),handles,selection_color())
+	if bend_hint.is_finite():
+		var unit=Giz.scale_ui()
+		var center=bend_hint+Vector2(14,8)*unit
+		overlay.draw_arc(center,9*unit,0.15*PI,0.85*PI,16,Giz.INK,4*unit,true)
+		overlay.draw_arc(center,9*unit,0.15*PI,0.85*PI,16,Giz.ACTIVE,2*unit,true)
 	paint_overlap(overlay,watched)
 	watch_drawings(watched)
 	if include_area_trace or not area_mode():
@@ -871,6 +901,57 @@ func apply_click(items,e,area=false):
 	select_nodes(chosen)
 	if not area and items.size()==1 and items[0] in chosen:
 		host.workspace.layers.reveal(items[0])
+
+# Only an unmodified press on the visible interior of an independent Line
+# can bend. Endpoints, groups, gaps and explicit Transform keep their gizmos.
+func _line_hit(hit,p)->Dictionary:
+	if not host.edit_screen.active or mode!="pick" or target_kind not in [0,1,3] or hit.is_empty() or hit[2]:return {}
+	if is_combined() or path_targets.size()>1:return {}
+	var row=resolve_path(path_ref(hit))
+	if row.is_empty() or row.shape.closed or row.shape.curve.point_count!=2:return {}
+	if row.art.pen_preview or host.workspace.layers.protected(row.art) or not host.workspace.layers.pose_lock_reason().is_empty():return {}
+	if not roots.is_empty() and roots[0]!=row.art and frame_allowed():return {}
+	if path_intent() and not has_selected_path(row.art,row.id):return {}
+	var xf=art_canvas(row.art)*row.shape.matrix
+	if not xf.is_finite() or is_zero_approx(xf.determinant()):return {}
+	var controls=Giz.segment_controls(row.shape,xf,0)
+	if minf(p.distance_to(controls[0]),p.distance_to(controls[3]))<=10*Giz.scale_ui():return {}
+	if Giz.edge_at(row.shape,xf,p)!=0:return {}
+	row.xf=xf
+	row.controls=controls
+	return row
+
+func _hold_line(hit)->bool:
+	var row=_line_hit(hit,start)
+	if row.is_empty():return false
+	if frame_allowed() and active_frame().move_handle(active_frame().layout(subject()),start):return hold_frame()
+	if preload("path_ops.gd").blocker(row.art,row.shape)!="":return false
+	var bend=Giz.Gesture.new()
+	bend.begin_segment(row.art.document,row.index,row.xf,0,start,Giz.nearest_parameter(row.controls,start))
+	pending_frame={"art":row.art,"bend":bend,"next":bend.preview.shapes[row.index],"index":row.index}
+	return true
+
+func _bend_line(e,release):
+	var held=pending_frame
+	var row=resolve_path(picked_path)
+	if row.is_empty() or not is_same(row.art.document,held.bend.original) or row.shape.curve!=held.bend.source or (row.art.pen_preview and row.art.pen_preview!=held.next):
+		pending_frame={}
+		return
+	held.bend.bend(e.position,held.index)
+	if not release:
+		row.art.pen_preview=held.next if held.bend.changed else null
+		row.art.queue_redraw()
+		host.redraw_atelier()
+		return
+	pending_frame={}
+	if not held.bend.changed:
+		if path_kind():apply_path_click([picked_path],click_press)
+		else:apply_click([clicked],click_press)
+		return
+	if not host.workspace.layers.guard("nodes"):return
+	var problem=preload("path_ops.gd").blocker(row.art,row.shape)
+	if problem=="":problem=preload("topology.gd").new().commit(host,row.art,held.next,L10n.pair("Изгиб линии","Bend line"))
+	if problem!="":host.workspace.layers.status.text=problem
 
 func hold_frame():
 	pending_frame={"press":click_press,"roots":roots.duplicate()}
@@ -969,9 +1050,13 @@ func handle(e):
 			if (e.button_mask&MOUSE_BUTTON_MASK_LEFT)==0:
 				pending_frame={}
 				return false
-			if e.position.distance_to(start)>=DRAG_THRESHOLD:start_pending_frame(e)
+			if pending_frame.has("bend"):_bend_line(e,false)
+			elif e.position.distance_to(start)>=DRAG_THRESHOLD:start_pending_frame(e)
 			return true
 		if e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT and not e.pressed:
+			if pending_frame.has("bend"):
+				_bend_line(e,true)
+				return true
 			# A fast drag may arrive as press + release with no intermediate motion.
 			if e.position.distance_to(start)>=DRAG_THRESHOLD:
 				start_pending_frame(e)
@@ -1018,7 +1103,8 @@ func handle(e):
 		start=e.position
 		click_press=e.duplicate()
 		trace.clear()
-		var picked_detail=detail(start,target_kind)
+		var unmodified=not e.double_click and e.get_modifiers_mask()==0
+		var picked_detail=_detail(start,target_kind,{},unmodified and mode=="pick" and host.edit_screen.active)
 		picked_path=path_ref(picked_detail)
 		clicked=picked_detail[0] if not picked_detail.is_empty() else null
 		if clicked and (e.alt_pressed or target_kind==4):
@@ -1035,6 +1121,9 @@ func handle(e):
 			elif clicked:enter(clicked,picked_path)
 			elif scope:leave()
 			return true
+		# A flat line's midpoint can coincide with the default frame pivot.
+		# Direct ink wins there. The dedicated move handle still always wins.
+		if unmodified and _hold_line(picked_detail):return true
 		# The pick-depth preset is independent of the actual selection. A layer
 		# selected in the tree can show a frame even while depth is Curve/Fill/Stroke.
 		# Once a path is selected, frame_allowed() rejects layer transforms.

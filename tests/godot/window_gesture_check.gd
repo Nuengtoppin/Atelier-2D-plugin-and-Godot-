@@ -257,7 +257,7 @@ static func check(host):
 	assert(history.get_current_action() == action and snapshot(art) == original)
 	print("PASS native Redo replays exact geometry and Undo restores the original")
 	var version := history.get_version()
-	host.picking.select_shape([art, 0])
+	assert(host.picking.select_path_targets([host.picking.path_ref([art, 0])]))
 	screen.refresh()
 	assert(host.picking.path_intent() and host.picking.selected_paths().size() == 1)
 	at = drag_with_zoom(host)

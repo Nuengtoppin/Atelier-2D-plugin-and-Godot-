@@ -90,6 +90,8 @@ static func check(h):
 	await type_value(tree, h.pen.width.get_line_edit(), "1.25", w.toolbar_view.scroll)
 	var start: Vector2 = w.canvas.global_position + Vector2(230, 260)
 	Actions.drag(start, start + Vector2(420, 0))
+	await check_line(h, art, history)
+	await Actions.tool(h, "line")
 	await key(tree, KEY_V, false, true)
 	assert(w.mode == "pick" and h.chosen == art and w.canvas.has_focus())
 	assert(not h.picking.path_intent() and h.picking.frame_allowed())
@@ -104,6 +106,60 @@ static func check(h):
 	await check_nodes(h, art, history)
 	await check_pen(h, history)
 	tree.quit()
+
+
+static func check_line(h, art, history: UndoRedo):
+	var tree = h.get_tree()
+	var w = h.edit_screen
+	var doc = art.document
+	var version := history.get_version()
+	var xf: Transform2D = art.global_transform
+	var at := midpoint(h, art)
+	var to := at + Vector2(0, 62)
+	# No frame wait or preliminary click between the shortcut and the drag.
+	Events.key(KEY_V)
+	Actions.drag(at, to)
+	await UI.frames(tree, 6)
+	assert(w.mode == "pick" and art.document.shapes.size() == 1)
+	var bent = art.document.shapes[0]
+	assert(bent.point_ids == doc.shapes[0].point_ids and bent.curve.point_count == 2)
+	for i in 2: assert(bent.curve.get_point_position(i) == doc.shapes[0].curve.get_point_position(i))
+	var view = h.canvas_for(art) * bent.matrix
+	assert((view * bent.curve.sample(0, 0.5) + w.canvas.global_position).distance_to(to) < 1)
+	assert(history.get_version() == version + 1 and art.global_transform == xf and not art.has_meta("atelier_pivot"))
+	await key(tree, KEY_Z, true)
+	assert(history.get_version() == version and is_same(art.document, doc))
+	# At 1.25 px a near miss used to scale the whole frame or miss the sample.
+	var near := at + Vector2(0, 3)
+	Actions.drag(near, near + Vector2(0, 62))
+	await UI.frames(tree, 4)
+	assert(art.global_transform == xf and not art.document.shapes[0].curve.get_point_out(0).is_zero_approx())
+	await key(tree, KEY_Z, true)
+	assert(history.get_version() == version and is_same(art.document, doc))
+	Events.key(KEY_I)
+	Actions.click(near)
+	await UI.frames(tree, 4)
+	assert(w.color_tools.stroke_bucket and h.pen.stroke.color == doc.shapes[0].stroke)
+	await key(tree, KEY_V)
+	Actions.drag(at, at + Vector2(0, 5))
+	await UI.frames(tree, 4)
+	assert(history.get_version() == version and is_same(art.document, doc))
+	Events.button(at, true)
+	Events.motion(at, to)
+	await UI.frames(tree, 3)
+	assert(art.pen_preview and w.gesture_active())
+	await key(tree, KEY_ESCAPE)
+	Events.button(to, false)
+	await UI.frames(tree, 4)
+	assert(not art.pen_preview and not w.gesture_active() and art.global_transform == xf)
+	assert(history.get_version() == version and is_same(art.document, doc))
+	var grip: Vector2 = w.canvas.global_position + h.frame.layout(art).pts[h.frame.MOVE_HANDLE]
+	Actions.drag(grip, grip + Vector2(30, 20))
+	await UI.frames(tree, 6)
+	assert(art.global_transform != xf and history.get_version() == version + 1 and is_same(art.document, doc))
+	await key(tree, KEY_Z, true)
+	assert(art.global_transform.is_equal_approx(xf) and history.get_version() == version)
+	print("PASS Line to V bends once at the pivot, keeping endpoints and IDs. Esc cancels and the move handle still moves the layer")
 
 
 static func check_style(h, art, history: UndoRedo):
@@ -212,7 +268,8 @@ static func check_pending(h, art, history: UndoRedo):
 	var doc = art.document
 	assert(h.nodes.connection_pending() and w.gesture_active())
 	assert(w.commands.width.disabled and line.width_button.disabled and line.button.disabled)
-	await key(tree, KEY_W)
+	for code in [KEY_W, KEY_V, KEY_I]: await key(tree, code)
+	assert(w.mode == "nodes" and not w.color_tools.sampling)
 	assert(h.nodes.connection_pending() and not line.panel.visible and not line.enabled())
 	var at := midpoint(h, art)
 	Actions.drag(at, at - Vector2(0, 20))
@@ -319,3 +376,32 @@ static func check_pen(h, history: UndoRedo):
 	await UI.frames(tree, 4)
 	assert(not h.pen.draft and is_same(art.document, doc) and history.get_version() == version)
 	print("PASS A held Alt stroke after Finish cannot delete the layer or leave a draft")
+	await UI.click_button(tree, w.pen_new, w.toolbar_view.scroll)
+	# Keep the first press away from the endpoints of the preceding path.
+	start += Vector2(0, 92)
+	Actions.drag(start, start + Vector2(35, 0))
+	Actions.click(start + Vector2(150, 0))
+	Actions.click(start + Vector2(150, 100))
+	await UI.frames(tree, 5)
+	doc = art.document
+	version = history.get_version()
+	var open = doc.shapes.back()
+	assert(open.curve.point_count == 3 and not open.curve.get_point_out(0).is_zero_approx(), str(Events.snapshot(art)))
+	for dy in [0, 3, 64]:
+		Events.button(start, true)
+		assert(not open.closed and h.pen.draft and is_same(art.document, doc))
+		var end := start + Vector2(0, dy)
+		if dy: Events.motion(start, end)
+		Events.button(end, false)
+		await UI.frames(tree, 5)
+		var closed = art.document.shapes.back()
+		assert(closed.closed and closed.curve.point_count == 4 and closed.point_ids.slice(0, 3) == open.point_ids)
+		assert(closed.curve.get_point_position(3) == open.curve.get_point_position(0))
+		assert(closed.curve.get_point_out(0) == open.curve.get_point_out(0))
+		var tangent: Vector2 = closed.curve.get_point_in(3)
+		if dy < 7: assert(tangent == open.curve.get_point_in(0))
+		else: assert((h.canvas_for(art) * closed.matrix).basis_xform(tangent).is_equal_approx(start - end))
+		assert(history.get_version() == version + 1)
+		await key(tree, KEY_Z, true)
+		assert(history.get_version() == version and is_same(art.document, doc))
+	print("PASS Pen closes on release, preserving the first tangent on taps and pulling only the incoming side on a drag")

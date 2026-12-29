@@ -674,12 +674,12 @@ func sync():
 		ink_fit.select(ink.preset)
 		modifiers.visible=not ink.draw_fill
 	var pen = host.pen
-	var stroke_only: bool = mode == "pencil" or (mode == "pen" and pen.creation_kind == "line")
-	var fill_only: bool = screen.color_tools.active == "bucket"
+	var stroke_only: bool = screen.color_tools.stroke_bucket or mode == "pencil" or (mode == "pen" and pen.creation_kind == "line")
+	var fill_only: bool = screen.color_tools.active == "bucket" and not stroke_only
 	for control in fill_controls:
 		control.visible = not stroke_only
 	for control in stroke_controls:
-		control.visible = not fill_only
+		control.visible = not fill_only and not (control == pen.width and screen.color_tools.stroke_bucket)
 	colors.visible = screen.style_slot.visible
 	codes.visible = colors.visible
 	if is_instance_valid(stroke_code_label):
@@ -701,7 +701,7 @@ func sync():
 		screen.cancel_button.hide()
 	screen.rig_hint.visible = screen.rig_tools.visible
 	screen.info.visible = mode == "nodes"
-	screen.notice.visible = screen.locked or host.rig.has_preview() or not (screen.info.visible or screen.pen_hint.visible or screen.rig_hint.visible)
+	screen.notice.visible = screen.color_tools.sampling or screen.locked or host.rig.has_preview() or not (screen.info.visible or screen.pen_hint.visible or screen.rig_hint.visible)
 	for label in [screen.info, screen.pen_hint, screen.rig_hint]:
 		if screen.notice.visible:
 			label.hide()

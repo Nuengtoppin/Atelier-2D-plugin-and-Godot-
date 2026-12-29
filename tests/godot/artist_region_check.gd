@@ -262,10 +262,16 @@ static func check(h):
 	await UI.click_button(tree,w.strip.colors[5],w.toolbar_view.palette)
 	await UI.frames(tree,5)
 	assert(swatch.document.shapes[0].fill!=color)
+	var original_swatch=swatch.document.shapes[0]
+	var sample_version=history.get_version()
 	await Actions.tool(h,"dropper")
 	Actions.click(inside)
 	await UI.frames(tree,6)
-	assert(swatch.document.shapes[0].fill==color and h.chosen==swatch)
+	assert(w.bucket.button_pressed and h.pen.fill.color==color and history.get_version()==sample_version)
+	assert(swatch.document.shapes[0]==original_swatch)
+	Actions.click(sample_at+Vector2(18,14))
+	await UI.frames(tree,6)
+	assert(swatch.document.shapes[0].fill==color and h.chosen==swatch and history.get_version()==sample_version+1)
 	await Actions.tool(h,"pick")
 	var before_move=swatch.global_position
 	Actions.drag(sample_at+Vector2(18,14),sample_at+Vector2(42,28))

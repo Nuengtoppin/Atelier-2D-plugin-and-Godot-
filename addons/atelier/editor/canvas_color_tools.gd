@@ -16,13 +16,20 @@ var sampling=false
 var consume_release=false
 var feedback=""
 var fill_focus_mode=Control.FOCUS_ALL
+var stroke_focus_mode=Control.FOCUS_ALL
+# Reuse Bucket's pointer, cancellation and Undo contracts for sampled ink.
+var stroke_bucket=false
+var sampled_width:=0.0
 
 func clear(w):
 	if active=="bucket" and is_instance_valid(w.host) and is_instance_valid(w.host.pen.fill):
 		w.host.pen.fill.focus_mode=fill_focus_mode
+		w.host.pen.stroke.focus_mode=stroke_focus_mode
 		# Focus loss can clear Bucket without a subsequent screen refresh.
 		w.host.pen.style_sync.call_deferred()
 	active=""
+	stroke_bucket=false
+	sampled_width=0.0
 	sampling=false
 	feedback=""
 	if not is_instance_valid(w.bucket):return
@@ -40,6 +47,9 @@ func toggle(w,id):
 	if id=="dropper":
 		sampling=not sampling
 		if not sampling:w.canvas.mouse_default_cursor_shape=Control.CURSOR_ARROW
+	elif id=="bucket" and stroke_bucket:
+		stroke_bucket=false
+		sampling=false
 	elif active==id:clear(w)
 	else:
 		clear(w)
@@ -47,7 +57,9 @@ func toggle(w,id):
 			w.choose("pick")
 			# Keep the canvas focused when clicking the top brush color.
 			fill_focus_mode=w.host.pen.fill.focus_mode
+			stroke_focus_mode=w.host.pen.stroke.focus_mode
 			w.host.pen.fill.focus_mode=Control.FOCUS_NONE
+			w.host.pen.stroke.focus_mode=Control.FOCUS_NONE
 		active=id
 	w.canvas.grab_focus()
 	w.refresh()
@@ -72,13 +84,16 @@ func sync(w,preview,base_locked):
 	w.mode_caption.text=tool.accessibility_name.get_slice(" · ",0)
 	w.mode_caption.tooltip_text=tool.accessibility_name
 	if sampling:
-		# Show the destination *before* clicking a source, independently of
-		# whether the source will be a stroke, fill, gradient or image pixel.
 		var destination=w.strip.channel.get_item_text(w.strip.channel.selected)
-		var label=L.pair("Пипетка → ","Eyedropper → ")+destination
-		w.notice.text=label+(" · "+feedback if feedback!="" else L.pair(" · Укажите цвет"," · Pick color"))
+		var label=L.pair("Взять цвет · Shift — сразу в ","Pick color · Shift to set ")+destination
+		w.notice.text=feedback if feedback!="" else label
+	elif active=="bucket":
+		var action=L.pair("Нанести обводку","Apply stroke") if stroke_bucket else L.pair("Нанести заливку","Apply fill")
+		var hint=L.pair("щёлкните по цели","click target")
+		if feedback!="" and not feedback.begins_with("#"):hint=feedback
+		w.notice.text=action+" · "+hint
 	else:w.notice.text=feedback if feedback!="" else tool.accessibility_name
-	if active=="bucket" and not sampling and feedback=="":
+	if active=="bucket" and not sampling and not stroke_bucket and feedback=="":
 		w.notice.text+=L.pair(" · Shift — область между пересекающимися штрихами"," · Shift for a region between crossing strokes")
 	w.notice.tooltip_text=w.notice.text
 
@@ -100,49 +115,66 @@ func input(w,event):
 	if active=="zoom" and not sampling:
 		w.canvas.zoom_at(event.position,0.8 if event.shift_pressed else 1.25)
 		return true
-	feedback=fill_region(w,event.position,true) if active=="bucket" and not sampling and event.shift_pressed else paint_at(w,event.position)
-	if feedback!="":w.host.workspace.layers.status.text=feedback
+	feedback=fill_region(w,event.position,true) if active=="bucket" and not sampling and not stroke_bucket and event.shift_pressed else paint_at(w,event.position,event.shift_pressed)
+	if feedback!="":w.host.workspace.layers.status.text=L.pair("Образец ","Sample ")+feedback if feedback.begins_with("#") else feedback
 	w.refresh()
 	return true
 
-func paint_at(w,point):
+func paint_at(w,point,direct=false):
 	var picking=w.host.picking
 	var artworks=w.canvas.visible_art()
 	artworks.reverse()
+	var nearby=[]
 	for art in artworks:
 		if w.canvas.tint_for(art).a<=0:continue
 		var paths=picking.geometry(art,not sampling)
 		paths.reverse()
 		for path in paths:
-			if not picking.touches(path,point,[]):continue
+			if not picking.touches(path,point,[]):
+				if nearby.is_empty() and (sampling or stroke_bucket) and picking.near_line(art,path,point):
+					nearby=[art,path]
+				continue
 			if path[3]<0:
 				if not sampling or not art is ImageLayer:return L.pair("Нужен векторный контур","Choose a vector path")
 				if art.has_warp() or art.skin_owner():return L.pair("Снимите деформацию изображения","Choose an undeformed image")
 				var xf=picking.art_canvas(art)
 				if is_zero_approx(xf.determinant()):continue
 				var pixel=pixel_at(art.source.texture,art.source.rect,xf.affine_inverse()*point)
-				if pixel.a>0:return apply_color(w,pixel)
+				if pixel.a>0:return pick_color(w,pixel,w.strip.channel.selected,direct)
 				break
-			var s=art.document.shapes[path[3]]
-			if sampling:return sample(w,art,s,path[1],point)
-			if not s.closed:return L.pair("Щёлкните внутри области, а не по открытой линии.","Click inside the region, not on an open stroke.")
-			if w.host.pen.paintable_shape(art,s.svg_id)!=s:
-				return L.pair("Контур скрыт или его ID неоднозначен.","Path hidden or its ID is ambiguous.")
-			if w.host.workspace.layers.protected(art) or not picking.inside(art):
-				return L.pair("Слой защищён или вне группы","Locked layer or outside group")
-			var color=w.host.pen.fill.color
-			if color.a<=0:return L.pair("Выберите непрозрачный цвет","Choose a visible color")
-			if s.fill==color and not s.fill_gradient:return ""
-			var next=Contour.copy_shape(s)
-			next.fill=color
-			next.fill_gradient=null
-			return Topology.new().commit(w.host,art,next,L.pair("Залить контур","Fill path"))
+			return _paint_path(w,art,path,point,direct)
 	var ref=w.reference
 	if sampling and ref.shown.button_pressed and ref.texture and ref.opacity.value>0:
 		var pixel=pixel_at(ref.texture,ref._rect(w.canvas),point)
-		if pixel.a>0:return apply_color(w,pixel)
+		if pixel.a>0:return pick_color(w,pixel,w.strip.channel.selected,direct)
+	if not nearby.is_empty():return _paint_path(w,nearby[0],nearby[1],point,direct)
 	if sampling:return L.pair("Укажите цвет на рисунке","Click a painted path")
+	if stroke_bucket:return L.pair("Укажите векторный контур","Click a vector path")
 	return fill_region(w,point)
+
+func _paint_path(w,art,path,point,direct):
+	var s=art.document.shapes[path[3]]
+	if sampling:return sample(w,art,s,path[1],point,direct)
+	if not stroke_bucket and not s.closed:return L.pair("Щёлкните внутри области, а не по открытой линии.","Click inside the region, not on an open stroke.")
+	if w.host.pen.paintable_shape(art,s.svg_id)!=s:
+		return L.pair("Контур скрыт или его ID неоднозначен.","Path hidden or its ID is ambiguous.")
+	if w.host.workspace.layers.protected(art) or not w.host.picking.inside(art):
+		return L.pair("Слой защищён или вне группы","Locked layer or outside group")
+	var color=w.host.pen.stroke.color if stroke_bucket else w.host.pen.fill.color
+	if color.a<=0:return L.pair("Выберите непрозрачный цвет","Choose a visible color")
+	if stroke_bucket:
+		if s.stroke==color and not s.stroke_gradient and s.width>0:return ""
+		var ink=Contour.copy_shape(s)
+		ink.stroke=color
+		ink.stroke_gradient=null
+		if ink.width<=0:ink.width=sampled_width if sampled_width>0 else w.host.pen.width.value
+		if ink.width<=0:ink.width=EditorInterface.get_editor_settings().get_project_metadata("atelier_pen","last_width",4.0)
+		return Topology.new().commit(w.host,art,ink,L.pair("Обвести контур","Stroke path"))
+	if s.fill==color and not s.fill_gradient:return ""
+	var next=Contour.copy_shape(s)
+	next.fill=color
+	next.fill_gradient=null
+	return Topology.new().commit(w.host,art,next,L.pair("Залить контур","Fill path"))
 
 # Region discovery is deliberately scoped to one explicitly selected neutral
 # Art. It is not a flood fill of the entire canvas. Existing closed-path
@@ -273,7 +305,7 @@ func pixel_at(texture,rect,point):
 	var pixel=Vector2i((point-rect.position)/rect.size*Vector2(image.get_size()))
 	return image.get_pixelv(pixel.min(image.get_size()-Vector2i.ONE))
 
-func sample(w,art,s,fill,point):
+func sample(w,art,s,fill,point,direct=false):
 	var color=s.fill if fill else s.stroke
 	var gradient=s.fill_gradient if fill else s.stroke_gradient
 	if gradient and gradient.stops:
@@ -287,7 +319,28 @@ func sample(w,art,s,fill,point):
 		if gradient.spread==Paint.Spread.REPEAT:t=fposmod(t,1.0)
 		elif gradient.spread==Paint.Spread.REFLECT:t=pingpong(t,1.0)
 		color*=gradient.stops.sample(clampf(t,0,1))
-	return apply_color(w,color)
+	return pick_color(w,color,0 if fill else 1,direct,s.width if not fill else 0.0)
+
+# Ordinary Pick never edits the previous selection. Shift explicitly transfers
+# a sample to the current channel, including the existing key/style guards.
+func pick_color(w,color,channel,direct,width=0.0):
+	var pen=w.host.pen
+	if direct:return apply_color(w,color)
+	if active!="bucket" and pen.creating() and (w.mode!="pen" or (not pen.finished_path and not pen._shape())):
+		# A fresh drawing tool keeps its nib and its forced paint channel.
+		return apply_color(w,color)
+	pen.remember(channel,color)
+	sampling=false
+	var plain_nodes=w.mode=="nodes" and not pen.editing_line_key() and not w.host.nodes.in_pose()
+	if plain_nodes or w.mode in ["pick","marquee","lasso","frame","rectangle","ellipse"] or (w.mode=="pen" and pen.finished_path):
+		if active!="bucket":toggle(w,"bucket")
+		if active=="bucket":
+			stroke_bucket=channel==1
+			sampled_width=width
+			pen.use_brush()
+	else:
+		w.canvas.mouse_default_cursor_shape=Control.CURSOR_ARROW
+	return "#"+color.to_html(true)
 
 func apply_color(w,color):
 	var pen=w.host.pen

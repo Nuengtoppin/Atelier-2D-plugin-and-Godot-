@@ -115,7 +115,7 @@ func _add(group: Family, id: String, glyph: String, label: String, role := Role.
 
 func _selection():
 	var group := _group("select", L.pair("Выделение и трансформация", "Select and transform"))
-	_add(group, "pick", "pointer", L.pair("Выбор", "Select"), Role.MODE, Callable(), "Alt+V")
+	_add(group, "pick", "pointer", L.pair("Выбор", "Select"), Role.MODE, Callable(), "V / Alt+V")
 	_add(group, "frame", "transform-point", L.pair("Трансформация", "Transform"), Role.MODE, Callable(), "Alt+G")
 	_add(group, "marquee", "marquee-2", L.pair("Рамка выбора", "Box select"), Role.MODE, Callable(), "Alt+R")
 	_add(group, "lasso", "lasso", L.pair("Лассо", "Lasso"), Role.MODE, Callable(), "Alt+L")
@@ -153,7 +153,7 @@ func _drawing():
 	screen.bucket = _add(group, "bucket", "bucket-droplet", L.pair("Заливка · под курсором", "Bucket · under pointer"),
 		Role.TOGGLE, screen.color_tools.toggle.bind(screen, "bucket"))
 	screen.dropper = _add(group, "dropper", "color-picker", L.pair("Пипетка · слой или подложка", "Eyedropper · layer or reference"),
-		Role.TOGGLE, screen.color_tools.toggle.bind(screen, "dropper"))
+		Role.TOGGLE, screen.color_tools.toggle.bind(screen, "dropper"), "I")
 	screen.fill_button = _add(group, "fill", "paint", L.pair("Заливка · вкл/выкл у выбранной фигуры", "Toggle fill on selected shape"),
 		Role.ACTION, screen.host.workspace.layers.toggle_fill)
 	_add(group, "stroke", "brush", L.pair("Штрих · выбрать канал", "Stroke · select channel"),
@@ -297,6 +297,8 @@ func remember(id: String):
 
 func _describe(item: Command, reason: String) -> String:
 	var hint := item.accessibility_description if item.id == "fill" else item.hint
+	if item.id == "pick":
+		hint += L.pair("\nТяните середину линии для изгиба · Alt+G — трансформация", "\nDrag the middle of a line to bend · Alt+G to transform")
 	if item.id == "erase_path" and reason.is_empty():
 		var target = screen.host.workspace.layers.erase_target()
 		if target:
@@ -319,8 +321,11 @@ func sync(state):
 		if shown:
 			shown.tooltip_text = _describe(shown, screen.unavailable(shown.id, state))
 	if tool:
-		screen.mode_caption.tooltip_text = tool.accessibility_name
-		screen.mode_caption.text = groups.shapes.title if tool.family == "shapes" else tool.accessibility_name.get_slice(" · ", 0).get_slice(" (", 0)
+		var title: String = tool.accessibility_name
+		if tool == screen.bucket and screen.color_tools.stroke_bucket:
+			title = screen.host.pen.stroke_caption() + L.pair(" · под курсором", " · under pointer")
+		screen.mode_caption.tooltip_text = title
+		screen.mode_caption.text = groups.shapes.title if tool.family == "shapes" else title.get_slice(" · ", 0).get_slice(" (", 0)
 
 
 func show_view(id: String, reveal: bool):

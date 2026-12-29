@@ -215,7 +215,7 @@ Editor 'RevisionImportReport' '--revision-c-import-report-check' 5 1400 0 'res:/
 Runtime 'RevisionMixedImportRuntime' 'revision_c_import_runtime_check.gd' 1 300
 Editor 'RevisionWorkspace' '--revision-qa-workspace-check' 3 1200 0 'res://Workshop.tscn' $false
 Editor 'ButlerCanvas' '--butler-canvas-check' 7 1200
-Editor 'EditInput' '--edit-input-check' 11 1500 0 'res://Workshop.tscn' $false
+Editor 'EditInput' '--edit-input-check' 13 1500 0 'res://Workshop.tscn' $false
 Editor 'CanvasNavigation' '--canvas-navigation-check' 5 1200 0 'res://Workshop.tscn' $false
 Editor 'RulerMode' '--ruler-mode-check' 10 1000 0 'res://Workshop.tscn' $false
 Check 'RulerPins' @('--editor','res://examples/Look/Studio.tscn','--quit-after','1000','--','--ruler-mode-check','--ruler-pin-case') 3
@@ -230,7 +230,7 @@ Editor 'WindowArtistReopen' '--atelier-window-artist-check' 1 800 0 'res://tests
 Runtime 'WindowArtistRuntime' 'window_artist_runtime.gd' 2 900
 Editor 'DrawingHierarchy' '--drawing-hierarchy-check' 6 1200 0 'res://Workshop.tscn' $false
 Check 'DrawingPrefs' @('--editor','res://Workshop.tscn','--quit-after','650','--','--drawing-hierarchy-check','--reopen') 1
-Editor 'CommonTools' '--common-tools-check' 11 2000 0 'res://Workshop.tscn' $false
+Editor 'CommonTools' '--common-tools-check' 13 2000 0 'res://Workshop.tscn' $false
 Editor 'Pencil' '--pencil-check' 7 1200 0 'res://Workshop.tscn' $false
 Runtime 'PencilRuntime' 'pencil_runtime.gd' 1
 Editor 'CurveUX' '--curve-ux-check' 8 1000 0 'res://Workshop.tscn' $false
