@@ -289,10 +289,19 @@ func _build_file_commands(row: HBoxContainer, files: MenuButton):
 		elif i==9:add_file.svg_output.choose()
 		elif i in [7,8]:add_file.output.choose(i==8))
 
+func _show_inspector():
+	if not is_instance_valid(host.chosen):return
+	toolbar_view.popup.hide()
+	EditorInterface.inspect_object(host.chosen)
+	# Inspecting an already selected Art does not activate its dock tab.
+	var dock: Node = EditorInterface.get_inspector()
+	while dock and not dock is EditorDock:
+		dock = dock.get_parent()
+	if dock is EditorDock:dock.make_visible()
+
 func _build_workspace_commands(row: HBoxContainer):
 	row.add_child(VSeparator.new())
-	add_icon(button(row,L10n.t("Инспектор"),func():
-		if is_instance_valid(host.chosen):EditorInterface.inspect_object(host.chosen)),"Inspector",true)
+	add_icon(button(row,L10n.t("Инспектор"),_show_inspector),"Inspector",true)
 	actions_button=button(row,L10n.t("Действия…"),func():host.workspace.layers.show_selection_context())
 	add_icon(actions_button,"GuiTabMenuHl",true)
 	document_button=button(row,L10n.t("Документ…"),choose.bind("document"))
@@ -461,7 +470,7 @@ func _build_pen_tools(pen):
 	pen_tools.add_child(pen_paths)
 	pen_paths.item_selected.connect(func(i):
 		if not locked and not updating:pen._choose(i);refresh())
-	pen_new=button(pen_tools,L10n.t("+ Путь"),func():pen._new();refresh())
+	pen_new=button(pen_tools,L10n.t("+ Путь"),func():pen._new(true);refresh())
 	pen_close = button(pen_tools, L10n.t("Замкнуть"), func(): pen._close(); refresh())
 	pen_tools.move_child(pen_close, 0)
 	pen_finish = button(view.exits, L10n.t("Готово"), func(): pen._finish(); refresh())
@@ -1030,7 +1039,7 @@ func _drawing_gesture() -> bool:
 	var nodes = host.nodes
 	return (layers.primitive_drag or not layers.opacity.drag.is_empty()
 		or host.pen.draft != null or not strip.drag.is_empty()
-		or nodes.drag != null or not nodes.pending_join.is_empty() or not nodes.links.pending.is_empty()
+		or nodes.drag != null or nodes.connection_pending()
 		or host.line_style.drag != null or host.picking.gesture_active())
 
 func _rig_gesture() -> bool:
@@ -1268,10 +1277,11 @@ func refresh():
 	refresh_rig(host.rig, state.rigged, state)
 	_sync_pose_controls(host.nodes)
 	_sync_paint_controls(host.pen, state)
-	_sync_feedback(state)
 	host.brush_quick.refresh()
 	host.line_keys.refresh()
 	host.line_style.refresh()
+	# Resolve the width target before the palette picks its active tool.
+	_sync_feedback(state)
 	toolbar_view.sync()
 	sync_context_rows()
 	updating = false
@@ -1411,7 +1421,8 @@ func _sync_node_controls(node, state: ToolAvailability):
 	paths.disabled=not state.can_edit or mode!="nodes"
 	tangent.select(node.tangents.selected)
 	tangent.disabled=paths.disabled
-	snap_button.disabled = not state.can_edit or mode not in ["nodes", "pen"]
+	snap_button.disabled = (not supports_magnet() or state.preview or state.linked or locked
+		or (not state.can_edit and mode not in ["rectangle", "ellipse"]))
 	var closed=host.workspace.layers.closed_shape(host.chosen) if state.can_edit else null
 	fill_button.disabled=closed==null
 	if closed:
@@ -1601,6 +1612,9 @@ func refresh_rig(rig, rigged, state: ToolAvailability = null):
 	rig_reset.disabled=not rig.has_preview()
 	rig_hint.text=rig.hint.text
 
+func supports_magnet() -> bool:
+	return mode in ["pen", "rectangle", "ellipse"] or (mode == "nodes" and not host.nodes.in_pose())
+
 func preview_blocked_for_magnet():
 	return not host.workspace.layers.pose_lock_reason().is_empty() or host.rig.has_preview()
 
@@ -1703,7 +1717,7 @@ func _tool_shortcut(event: InputEventKey) -> bool:
 	if ALT_TOOLS.has(event.keycode):
 		invoke(ALT_TOOLS[event.keycode])
 		return true
-	if event.keycode == KEY_M and mode in ["nodes", "pen"] and not preview_blocked_for_magnet():
+	if event.keycode == KEY_M and supports_magnet() and not preview_blocked_for_magnet():
 		return invoke("magnet")
 	if event.keycode == KEY_UP:
 		return invoke("parent")
@@ -1763,8 +1777,41 @@ func _route_rig(event: InputEvent, motion: bool) -> bool:
 		_sync_rig_coordinates(rig)
 	return true
 
+# Capture detail shortcuts before the ruler suppresses canvas input. Godot
+# still owns Delete on a whole layer and in a focused text field.
+func detail_delete(event: InputEventKey) -> bool:
+	if not canvas.has_focus() or not is_instance_valid(current_scene):return false
+	var nodes = host.nodes
+	var line = host.line_style
+	if mode == "pen":
+		if not host.pen.enabled.button_pressed or (host.pen.finished_path and not host.pen.draft):return false
+	elif mode == "nodes":
+		if (not line.handles_active() and not gesture_active() and not host.picking.path_intent()
+				and nodes.selection.is_empty() and nodes.picked.is_empty() and nodes.edges.is_empty()):
+			return false
+	else:
+		return false
+
+	# An ambiguous, suspended or protected detail must never fall through
+	# to the scene tree. Reuse the same guarded actions as the tool menus.
+	if (event.echo or event.get_modifiers_mask() or locked or gesture_active() or canvas.held
+			or canvas.ruler_button.button_pressed or canvas.panning or hand_tool.button_pressed):
+		return true
+	if mode == "pen":
+		if host.workspace.layers.guard("pen"):host.pen.step_back()
+	elif line.handles_active():
+		if line.enabled():line.remove_marker()
+	elif (not nodes.in_pose() and not host.pen.editing_line_key() and nodes.picked.is_empty()
+			and nodes.edges.is_empty() and nodes.selection.size() == 2 and nodes.selection[1] == nodes.Part.ANCHOR
+			and host.workspace.layers.guard("nodes")):
+		nodes.erase_node()
+	refresh()
+	return true
+
 func _route_nodes(event: InputEvent, motion: bool) -> bool:
 	if host.line_style.input(event):
+		# Esc can change the canvas owner without going through choose().
+		if event is InputEventKey and event.keycode == KEY_ESCAPE:refresh()
 		return true
 	if not host.line_style.canvas_mode and host.nodes._forward_canvas_gui_input(event):
 		if not motion:

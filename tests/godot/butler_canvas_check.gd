@@ -4,6 +4,7 @@ const G=preload("res://addons/atelier/editor/gizmos.gd")
 const C=preload("res://addons/atelier/editor/contour.gd")
 const I=preload("edit09_check.gd")
 const UI=preload("xy_pin_check.gd")
+const Buttons=preload("edit20_palette_check.gd")
 const H=preload("native_history_check_helper.gd")
 
 static func old_edge(s,xf,p):
@@ -181,8 +182,12 @@ static func check(h):
 	I.mouse(canvas,stem_start,MOUSE_BUTTON_RIGHT,true)
 	assert(h.pen.end_menu.visible)
 	h.pen.end_menu.hide()
-	w.pen_finish.pressed.emit()
+	await Buttons.click_button(tree,w.pen_finish,w.exit_scroll)
+	assert(h.pen.finished_path and not h.pen.extending and art.document.shapes.size()==1)
 	print("PASS Pen right-click cancels draft or removes one new endpoint, reverse resume protects old IDs, native Undo/Redo")
+	# After Finish an empty click outside the frame deselects the drawing.
+	await Buttons.click_button(tree,w.pen_new,w.toolbar_view.scroll)
+	assert(h.chosen==art and h.pen.extending and not h.pen.finished_path and h.pen.active=="")
 	I.click(canvas,limb_start)
 	I.click(canvas,limb_end)
 	assert(art.document.shapes.size()==2)

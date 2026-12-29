@@ -78,7 +78,7 @@ func point(p,skip_art=null,skip_id="",local_to_screen=null):
 	for a in host.picking.artwork():
 		if not a is Art or a.has_warp() or a.skin_owner()!=null or not a.parameters.is_empty() or not a.effects.is_empty() or not a.seam_rules.is_empty() or a.has_surface():continue
 		for s in a.document.get("shapes",[]):
-			if not s.curve or s.curve.point_count<1 or (a==skip_art and s.svg_id==skip_id):continue
+			if not s.ink_visible or not s.curve or s.curve.point_count<1 or (a==skip_art and s.svg_id==skip_id):continue
 			if a.preview_layer!="" and (s.layers.is_empty() or s.layers[0]!=a.preview_layer):continue
 			if s.fill.a<=0.0 and (s.stroke.a<=0.0 or s.width<=0):continue
 			var xf=host.canvas_for(a)*s.matrix

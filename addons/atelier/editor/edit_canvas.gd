@@ -732,6 +732,8 @@ func _input(event):
 		get_viewport().set_input_as_handled()
 
 func _navigation_key(event: InputEventKey) -> bool:
+	if event.pressed and event.keycode == KEY_DELETE:
+		return screen.detail_delete(event)
 	if has_focus() and event.get_modifiers_mask() == 0 and (event.keycode == KEY_R or event.physical_keycode == KEY_R):
 		if event.pressed and not event.echo:
 			ruler_button.button_pressed = not ruler_button.button_pressed

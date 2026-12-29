@@ -127,6 +127,7 @@ func setup(plugin):
 	width_button.toggle_mode=true
 	width_button.add_theme_color_override("font_pressed_color",Graph.Left)
 	width_button.tooltip_text=L.pair("Тяни от линии · Alt — одна сторона · Shift — непрозрачность · ПКМ — удалить точку · W — свойства","Drag from stroke · Alt for one side · Shift for opacity · RMB to delete a point · W for properties")
+	width_button.tooltip_text+="\n"+L.pair("Ширина и непрозрачность меняются до соседних точек профиля или концов пути.", "Width and opacity vary up to the adjacent profile points or path ends.")
 	screen.node_tools.move_child(width_button,1)
 	profiles_button=action(screen.node_tools,L.pair("Профили","Profiles"),func():
 		open()
@@ -166,7 +167,7 @@ func setup(plugin):
 			change("contour_name",identity.text.strip_edges())
 		name_target=null)
 	content.add_child(identity)
-	field(content,"width",L.pair("Толщина","Width"),0.0,1024.0,0.1)
+	field(content,"width",L.pair("Толщина","Width"),0.0,C.STROKE_WIDTH_MAX,C.STROKE_WIDTH_STEP)
 	section=choices(content,"",[L.pair("Профиль и прозрачность","Width and opacity"),L.pair("Концы и углы","Caps and corners"),L.pair("Обводка и заливка","Stroke and fill"),L.pair("Ключи стиля","Style keys"),L.pair("Библиотека профилей","Profile library")])
 	section.item_selected.connect(show_page)
 	message=text(content,"",true)
@@ -291,7 +292,8 @@ func source():
 	return s if s.curve and s.curve.point_count>=2 and s.point_ids.size()==s.curve.point_count else null
 
 func open(node_index=-1):
-	if not is_instance_valid(host) or not source():return
+	if not is_instance_valid(host) or not source() or host.nodes.connection_pending():return
+	var was_canvas: bool = canvas_mode
 	canvas_mode=false
 	direct_hover={}
 	button.set_pressed_no_signal(true)
@@ -301,6 +303,7 @@ func open(node_index=-1):
 	if node_index<0:
 		mode.set_pressed_no_signal(true)
 		host.edit_screen.strip.handles.button_pressed=false
+	if was_canvas:host.edit_screen.refresh()
 	host.edit_screen.canvas.grab_focus()
 	host.redraw_atelier()
 
@@ -309,7 +312,7 @@ func open(node_index=-1):
 # Compact authoring mode for the common toolbar. The numeric inspector stays
 # available through W; both modes edit the same saved profile and key system.
 func open_canvas():
-	if not source() or host.edit_screen.mode!="nodes":return false
+	if not source() or host.edit_screen.mode!="nodes" or host.nodes.connection_pending():return false
 	cancel()
 	canvas_mode=true
 	button.set_pressed_no_signal(false)
@@ -418,7 +421,9 @@ func editable(key,on):
 func refresh():
 	if not is_instance_valid(host) or not is_instance_valid(panel) or updating:return
 	var s=source()
-	button.disabled=not s or host.nodes.in_pose()
+	# Leaving Nodes must not silently re-arm profile handles on return.
+	if host.edit_screen.mode!="nodes" or not s:button.set_pressed_no_signal(false)
+	button.disabled=not s or host.nodes.in_pose() or host.nodes.connection_pending()
 	panel.visible=button.button_pressed and not button.disabled and host.edit_screen.mode=="nodes" and not host.edit_screen.locked
 	if canvas_mode and (button.disabled or host.edit_screen.mode!="nodes" or host.edit_screen.locked):
 		canvas_mode=false
@@ -554,7 +559,7 @@ func refresh_paint(a,s,style):
 	for key in ["dash","gap","phase"]:show_value(key,style.get(key,0.0))
 
 func editable_shape():
-	if updating or drag or (not panel.visible and not canvas_mode):return null
+	if updating or drag or host.nodes.connection_pending() or (not panel.visible and not canvas_mode):return null
 	var s=source()
 	if not s or s!=target:
 		refresh()
@@ -622,6 +627,8 @@ func change(key: String, value: Variant):
 			_change_corners(shape, key, value)
 		"cap", "tip", "fade", "length", "curve", "bias":
 			if shape.closed:
+				return
+			if key == "cap" and shape.line_style.get(endpoint, {}).get("cap", "butt") == CAPS[value]:
 				return
 			_change_end(shape.line_style, key, value)
 		_:
@@ -916,8 +923,11 @@ func detach():
 	s.line_style.erase("preset")
 	save(s)
 
+func handles_active() -> bool:
+	return is_instance_valid(panel) and (canvas_mode or (panel.visible and section.selected==0)) and mode.button_pressed
+
 func enabled():
-	return is_instance_valid(panel) and (canvas_mode or (panel.visible and section.selected==0)) and mode.button_pressed and not mode.disabled and source()!=null and not host.nodes.links.pending and not host.edit_screen.strip.handles.button_pressed
+	return handles_active() and not mode.disabled and source()!=null and not host.nodes.connection_pending() and not host.edit_screen.strip.handles.button_pressed
 
 func geometry(s):
 	var art=host.nodes.art
@@ -1077,6 +1087,7 @@ func edge_command(id):
 		var side=edge_context.side
 		var end=s.line_style.get(side,{})
 		if id in [0,1,2,3]:
+			if end.get("cap","butt")==CAPS[id]:return
 			end.cap=CAPS[id]
 			end.erase("tip")
 		elif id==4:end.alpha=not end.get("alpha",false)
@@ -1213,10 +1224,12 @@ func input(e):
 		if drag and (e.keycode==KEY_ESCAPE or (e.is_command_or_control_pressed() and e.keycode in [KEY_Z,KEY_Y])):
 			cancel()
 			return true
-		if canvas_mode and not drag and e.keycode==KEY_ESCAPE:
-			close_canvas()
+		if e.keycode==KEY_ESCAPE and handles_active():
+			if canvas_mode:close_canvas()
+			else:hide()
 			return true
 		if not drag and e.get_modifiers_mask()==0 and (e.keycode==KEY_W or e.physical_keycode==KEY_W):
+			if host.edit_screen.gesture_active():return true
 			if panel.visible:hide()
 			else:open()
 			return true

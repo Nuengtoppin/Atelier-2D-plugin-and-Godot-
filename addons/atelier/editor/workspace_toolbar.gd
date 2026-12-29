@@ -291,7 +291,7 @@ func _modifier_label():
 	modifiers.text = L.pair("Стыки ▾", "Joins ▾") if screen.mode in ["rectangle","ellipse"] else L.pair("Концы и стыки ▾", "Caps and joins ▾")
 	if draw_pen:
 		modifiers.text = L.pair("Далее плавно ▾", "Next smooth ▾") if pen.smooth_next else L.pair("Далее прямо ▾", "Next straight ▾")
-	modifiers.tooltip_text = L.pair("Концы и стыки нового штриха. Для выбранной линии — W.", "Caps and joins for new strokes. Use W for a selected stroke.")
+	modifiers.tooltip_text = L.pair("Концы и стыки нового штриха. Для выбранной линии — N, затем W.", "Caps and joins for new strokes. For a selected stroke, press N then W.")
 	if draw_pen: modifiers.tooltip_text += "\n" + L.pair("После изгиба следующая линия идёт прямо или сохраняет касательную. Клик по концу убирает касательную. ПКМ — шаг назад.", "After a bend, continue straight or keep the tangent. Click the endpoint to clear its tangent. Right-click to step back.")
 
 
@@ -643,7 +643,7 @@ func sync():
 	sections.keys.visible = mode == "keys" and host.keys.panel.is_visible_in_tree() and not host.workspace.key_held()
 	select.visible = mode in ["pick", "frame", "marquee", "lasso"] and screen.color_tools.active != "bucket"
 	restore_pick.visible = select.visible and host.picking.can_restore()
-	snap.visible = mode == "pen" or (mode == "nodes" and not host.nodes.in_pose())
+	snap.visible = screen.supports_magnet()
 	magnet.visible = snap.visible
 	advanced.visible = mode == "nodes" and not host.nodes.in_pose()
 	_modifier_label()
@@ -673,7 +673,6 @@ func sync():
 		ink_kind.select(int(ink.draw_fill))
 		ink_fit.select(ink.preset)
 		modifiers.visible=not ink.draw_fill
-		modifiers.text=L.pair("Стыки ▾","Ends ▾")
 	var pen = host.pen
 	var stroke_only: bool = mode == "pencil" or (mode == "pen" and pen.creation_kind == "line")
 	var fill_only: bool = screen.color_tools.active == "bucket"
@@ -750,7 +749,10 @@ func _sync_target(host, mode: String):
 		target.tooltip_text = L.pair("Общие свойства в Инспекторе", "Shared properties in the Inspector")
 	elif screen.style_slot.visible:
 		target.tooltip_text = pen.style_title.tooltip_text
-		if pen.creating():
+		if mode == "pen" and pen.creation_kind != "" and pen._shape():
+			target.text = L.pair("Путь и кисть", "Path and brush")
+			target.tooltip_text = L.pair("Цвет и толщина штриха меняют этот путь и настройки кисти. Концы и стыки действуют со следующего штриха.", "Stroke color and width change this path and the brush defaults. Caps and joins apply to the next stroke.")
+		elif pen.creating():
 			target.text = L.pair("Новый", "New")
 		elif pen.style_target():
 			target.text = L.pair("Выбор", "Selected")

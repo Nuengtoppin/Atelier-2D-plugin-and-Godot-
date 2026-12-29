@@ -241,11 +241,11 @@ func sync(state):
 	var open: bool = path != null and not path.closed
 	commands.taper.disabled = busy or not open or path.stroke.a <= 0 or path.width <= 0
 	commands.join.disabled = busy or not open or host.nodes.selection[0] not in [0, path.curve.point_count - 1]
-	commands.magnet.disabled = drawing_blocked or screen.snap_button.disabled or (screen.mode == "nodes" and host.nodes.in_pose())
+	commands.magnet.disabled = screen.snap_button.disabled
 	commands.stroke.disabled = busy or not screen.style_slot.visible or host.pen.stroke.disabled
 	commands.gradient.disabled = busy or screen.strip.kind.disabled
 	commands.fill.disabled = busy or commands.fill.disabled
-	commands.width.disabled = busy or not state.can_edit
+	commands.width.disabled = busy or not state.can_edit or host.line_style.button.disabled
 	commands.fit.disabled = state.gesture
 	commands.hand.disabled = state.gesture and not screen.hand_tool.button_pressed
 	commands.create_figure.disabled = busy
@@ -274,8 +274,10 @@ func disabled_hint(id: String) -> String:
 			return L.pair("В Узлах выберите конец открытого контура", "Select an open endpoint in Nodes")
 		"taper":
 			return L.pair("Выберите узел открытого штриха", "Select a node on an open stroke")
+		"width":
+			if host.line_style.button.disabled:return L.pair("Выберите видимый контур в основе", "Choose a visible path in Base")
 		"magnet":
-			return L.pair("Включите Перо или Узлы в основе", "Use Pen or Nodes in Base")
+			return L.pair("Включите Перо, Фигуру или Узлы в основе", "Use Pen, Shape or Nodes in Base")
 		"branch":
 			return L.pair("Сначала создайте кость", "Create a bone first")
 		"stroke", "gradient", "fill":

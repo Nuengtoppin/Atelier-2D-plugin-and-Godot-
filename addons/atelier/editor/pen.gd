@@ -174,8 +174,8 @@ func setup(plugin):
 	fill_switch.toggled.connect(func(on):style_toggle(true,on))
 	stroke_switch.toggled.connect(func(on):style_toggle(false,on))
 	width.min_value = 0
-	width.max_value = 256
-	width.step = 0.01
+	width.max_value = Contour.STROKE_WIDTH_MAX
+	width.step = Contour.STROKE_WIDTH_STEP
 	width.value = brush[2]
 	width.value_changed.connect(func(value):
 		if style_busy or not width.editable:return
@@ -387,9 +387,12 @@ func continue_near(cursor):
 				choice=[s,i==0]
 	return choice
 
-func _new() -> void:
+func _new(keep_preset := false) -> void:
 	if is_instance_valid(target):
+		var preset: String = creation_kind
 		_choose(0)
+		if keep_preset and preset != "":
+			begin_creation(preset if preset == "line" else closed_preset())
 
 func closed_preset() -> String:
 	return "form" if brush[0].a>0 else "outline"
@@ -774,7 +777,7 @@ func apply_fields(s,next):
 	_set_style(next)
 	if creation_kind=="" and not s.closed:next.fill=s.fill
 	# Do not round imported stroke widths during a color-only edit.
-	if is_equal_approx(width.value,clampf(snappedf(s.width,width.step),width.min_value,width.max_value)):next.width=s.width
+	if is_zero_approx(width.value-clampf(snappedf(s.width,width.step),width.min_value,width.max_value)):next.width=s.width
 
 func _style() -> void:
 	if host.edit_screen.color_tools.active=="bucket" or preview or not host.workspace.layers.guard("fill"):return
@@ -783,7 +786,7 @@ func _style() -> void:
 	if s:
 		var next:=Contour.copy_shape(s)
 		apply_fields(s,next)
-		if next.fill==s.fill and next.stroke==s.stroke and is_equal_approx(next.width,s.width):return
+		if next.fill==s.fill and next.stroke==s.stroke and next.width==s.width:return
 		_save_style(s,next)
 	else:
 		hint.text=L10n.t("Эти цвета и ширина будут использованы при создании контура.")
@@ -801,7 +804,7 @@ func apply_sample(is_fill:bool,color:Color)->String:
 		if not brush_only:
 			var other_changed=stroke.color!=s.stroke if is_fill else fill.color!=s.fill
 			var shown_width=clampf(snappedf(s.width,width.step),width.min_value,width.max_value)
-			if other_changed or not is_equal_approx(width.value,shown_width):
+			if other_changed or not is_zero_approx(width.value-shown_width):
 				return L10n.pair("Сначала примените другие изменения стиля.", "Apply the other pending style edits first.")
 		var next=Contour.copy_shape(s)
 		if is_fill:next.fill=color

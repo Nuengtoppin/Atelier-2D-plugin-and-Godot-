@@ -3,6 +3,10 @@ extends RefCounted
 
 const Shape = preload("../runtime/shape.gd")
 
+# Shared authoring range. Imported strokes may have finer precision.
+const STROKE_WIDTH_MAX := 1024.0
+const STROKE_WIDTH_STEP := 0.01
+
 # Cap and join choices are constant-width presentation, not a custom
 # material profile. Reject every additional field (including a taper).
 static func simple_stroke(s:Shape)->bool:

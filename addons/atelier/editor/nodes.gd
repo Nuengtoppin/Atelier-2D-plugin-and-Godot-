@@ -582,6 +582,9 @@ func request_cut():
 		confirm(L10n.pair("Открыть контур?","Open path?"),L10n.pair("Заливка станет невидимой до повторного замыкания.","The fill will be hidden until the path is closed again."),"cut")
 	else:cut_current()
 
+func connection_pending() -> bool:
+	return not pending_join.is_empty() or not links.pending.is_empty()
+
 func _cancel_join():
 	if pending_join.is_empty():
 		return
@@ -682,6 +685,7 @@ func point_command(id):
 		if context_data.shape.point_ids.find(context_data.get("anchor_id",""))!=context_data.index or not links.current(art,context_data.shape) or not host.workspace.layers.pose_lock_reason().is_empty():return
 		if id in [30,31,32,35]:
 			links.start(art,context_data.shape,context_data.index,{30:3,31:1,32:4,35:5}[id])
+			if host.edit_screen.active:host.edit_screen.refresh()
 		elif id in [33,36]:
 			var slide=art.effects.get("slide",{})
 			if slide.get("source")!=context_data.shape.svg_id or slide.get("index")!=context_data.index:return

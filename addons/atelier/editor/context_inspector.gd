@@ -186,7 +186,8 @@ func commit(art,expected,values,kind):
 		var fill:Color=values[0]
 		var stroke:Color=values[1]
 		var width:float=values[2]
-		if not is_finite(width) or width<0 or width>256:return L10n.t("Недопустимая ширина.")
+		if not is_finite(width) or width<0 or (width>Contour.STROKE_WIDTH_MAX and width!=next.width):
+			return L10n.t("Недопустимая ширина.")
 		if not next.closed:fill=next.fill
 		if [fill,stroke,width]==c.values.slice(0,3):return ""
 		if fill.a==0:next.set_meta("_atelier_fill_alpha",clampf(next.fill.a if next.fill.a>0 else float(next.get_meta("_atelier_fill_alpha",1.0)),0.01,1.0))

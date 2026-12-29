@@ -56,8 +56,10 @@ Focus the canvas before pressing a shortcut. Hover over the left toolbar for too
 | **Alt+V**, **Alt+R**, **Alt+L** | Select, rectangular selection, lasso |
 | **Alt+↑** | Select the parent |
 | **Alt+G**, **N** | Transform, Nodes |
-| **Alt+M** | Toggle snapping in Pen or Nodes |
-| **Enter**, **Esc** | Finish a path or bone chain, cancel a gesture |
+| **Alt+M** | Toggle snapping in Pen, Nodes in Base, Rectangle or Ellipse |
+| **W** in Nodes | Open or hide Line & shape. A pending join or point link keeps control until it completes or is cancelled. |
+| **Delete** on the canvas | Remove the active width marker or a single selected anchor, or step back in Pen. A whole-layer selection keeps Godot’s confirmation. |
+| **Enter**, **Esc** | Finish a path or bone chain, cancel a gesture. After cancelling a width drag, press Esc again to return to Nodes. |
 | **Ctrl+Z**, **Ctrl+Shift+Z** or **Ctrl+Y** | Undo, redo in the scene history |
 | **Shift** / **Ctrl** with box select | Add to / subtract from the selection |
 | **Alt** / **Ctrl+Alt** and drag from an anchor | Create the outgoing / incoming handle |

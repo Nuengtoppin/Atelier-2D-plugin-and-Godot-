@@ -129,6 +129,7 @@ func activate(layers,row,command=0):
 		var copy=Contour.copy_shape(s)
 		copy.ink_visible=not s.ink_visible
 		layers.status.text=Topology.new().commit(h,a,copy,L.pair("Видимость контура","Path visibility"))
+		h.edit_screen.refresh()
 		layers.schedule()
 		return
 	if layers.protected(a):return

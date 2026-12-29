@@ -4,6 +4,7 @@ const L10n = preload("localization.gd")
 const Param=preload("../runtime/parameter.gd")
 const Art=preload("../runtime/art.gd")
 const Giz=preload("gizmos.gd")
+const Contour=preload("contour.gd")
 
 var controller
 var art
@@ -22,6 +23,7 @@ var stroke_hex = HexField.new()
 var fill:=ColorPickerButton.new()
 var stroke:=ColorPickerButton.new()
 var width:SpinBox
+var displayed_width := 0.0
 var style_apply:=Button.new()
 var effects_button:=Button.new()
 var scope_button:=MenuButton.new()
@@ -69,7 +71,7 @@ func setup(owner,object):
 	stroke.get_parent().add_child(stroke_hex)
 	fill_hex.setup(fill, L10n.t("Заливка"), apply_style)
 	stroke_hex.setup(stroke, L10n.t("Штрих"), apply_style)
-	width=number_field(style_box,L10n.t("Толщина"),0,256,0.1)
+	width=number_field(style_box,L10n.t("Толщина"),0,Contour.STROKE_WIDTH_MAX,Contour.STROKE_WIDTH_STEP)
 	width.allow_greater=false
 	for button in [fill,stroke]:
 		button.get_popup().about_to_popup.connect(begin_color)
@@ -181,6 +183,7 @@ func refresh(c):
 			fill_hex.sync_color()
 			stroke_hex.sync_color()
 			width.set_value_no_signal(shape.width)
+			displayed_width = width.value
 			if c.point>=0:
 				for i in 3:
 					var v:Vector2=c.values[i+4]
@@ -312,7 +315,10 @@ func end_color():
 	color_session={}
 
 func apply_style():
-	if is_instance_valid(controller):message.text=controller.commit(art,state,[fill.color,stroke.color,width.value],"style")
+	if not is_instance_valid(controller) or style_apply.disabled:return
+	# A color commit must not write back a rounded or clamped SpinBox value.
+	var value: float = state.values[2] if width.value == displayed_width else width.value
+	message.text=controller.commit(art,state,[fill.color,stroke.color,value],"style")
 
 func refresh_links(c):
 	var n=controller.host.nodes
