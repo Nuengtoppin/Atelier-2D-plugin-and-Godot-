@@ -14,6 +14,8 @@ var modes:OptionButton
 var tolerance:SpinBox
 var amount:SpinBox
 var corners:CheckBox
+var pressure:CheckBox
+var pressure_enabled:=false
 
 func _init():
 	var config=EditorInterface.get_editor_settings().get_project_metadata("atelier_pen","pencil_options",{})
@@ -21,6 +23,7 @@ func _init():
 	simplicity=clampf(config.get("tolerance",simplicity),0,12)
 	smoothing=clampf(config.get("amount",smoothing),0,100)
 	preserve=config.get("corners",preserve)
+	pressure_enabled=config.get("pressure",false)
 
 func open(parent):
 	if not is_instance_valid(dialog):
@@ -39,6 +42,10 @@ func open(parent):
 		corners=CheckBox.new()
 		corners.text=L.pair("Сохранить резкие углы","Keep sharp corners")
 		pane.add_child(corners)
+		pressure=CheckBox.new()
+		pressure.text=L.pair("Толщина по нажиму пера","Pen pressure controls width")
+		pressure.tooltip_text=L.pair("При изменении нажима — от 10 до 100% толщины. Изменить профиль можно инструментом «Ширина».","Varying pressure uses 10–100% of the stroke width. Edit it with the Width tool.")
+		pane.add_child(pressure)
 		dialog.confirmed.connect(accept)
 		parent.add_child(dialog)
 	modes.select(preset)
@@ -46,6 +53,7 @@ func open(parent):
 	tolerance.value=simplicity
 	amount.value=smoothing
 	corners.button_pressed=preserve
+	pressure.button_pressed=pressure_enabled
 	dialog.popup_centered()
 
 func field(parent,title,limit,step,suffix):
@@ -75,8 +83,9 @@ func accept():
 	simplicity=tolerance.value
 	smoothing=amount.value
 	preserve=corners.button_pressed
+	pressure_enabled=pressure.button_pressed
 	EditorInterface.get_editor_settings().set_project_metadata("atelier_pen","pencil_options",{
-		"preset":preset,"tolerance":simplicity,"amount":smoothing,"corners":preserve})
+		"preset":preset,"tolerance":simplicity,"amount":smoothing,"corners":preserve,"pressure":pressure_enabled})
 
 # Iterative Douglas-Peucker in the original press view. A later zoom does
 # not change the distance threshold or either endpoint.
@@ -231,3 +240,58 @@ func fit(c: Curve2D, p: PackedVector2Array, inverse: Transform2D):
 		else:
 			c.set_point_out(c.point_count-1,inverse.basis_xform(handles[0]))
 			c.add_point(inverse*p[b],inverse.basis_xform(handles[1]))
+
+# Tablet pressure is sampled separately from geometry. A long straight
+# segment can carry interior width controls without extra curve anchors.
+const Profile=preload("../runtime/ink_profile.gd")
+var pressures:=PackedFloat32Array()
+var varying:=false
+
+func begin_pressure():
+	pressures.clear()
+	varying=false
+
+func record_pressure(value: float):
+	if not pressure_enabled:return
+	# Godot can report constant 0 or 1 for a mouse. Neither should
+	# manufacture a variable-width profile.
+	var p:=clampf(value,0.0,1.0) if is_finite(value) else 0.0
+	if pressures.is_empty():pressures.append(p)
+	pressures.append(p)
+	if absf(pressures[0]-p)>0.01:varying=true
+
+func apply_pressure(shape, samples: PackedVector2Array, inverse: Transform2D):
+	if not pressure_enabled or not varying or pressures.size()<3:return
+	var distances:=PackedFloat64Array()
+	distances.resize(samples.size())
+	for i in range(1,samples.size()):
+		distances[i]=distances[i-1]+inverse.basis_xform(samples[i]-samples[i-1]).length()
+	if distances[-1]<=0:return
+	var lengths=Profile.lengths(shape)
+	var last:=samples.size()-1
+	var keep: Array[int]=[0,last]
+	# Add the strongest remaining change first, up to 64 editable pins.
+	while keep.size()<64:
+		var worst:=0.025
+		var index:=-1
+		for j in range(1,keep.size()):
+			var a:=keep[j-1]
+			var b:=keep[j]
+			var span:=distances[b]-distances[a]
+			if span<=0:continue
+			for i in range(a+1,b):
+				var t:=(distances[i]-distances[a])/span
+				var guess:=lerpf(pressures[a],pressures[mini(b,pressures.size()-1)],t)
+				var error:=absf(pressures[i]-guess)
+				if error>worst:
+					worst=error
+					index=i
+		if index<0:break
+		keep.insert(keep.bsearch(index),index)
+	var pins: Array=[]
+	for i in keep:
+		var factor:=lerpf(0.1,1.0,pressures[mini(i,pressures.size()-1)])
+		var t:=Profile.at_arc(lengths,lengths[-1]*distances[i]/distances[-1])
+		pins.append(Profile.new_pin(shape,t,Vector3(factor,factor,1)))
+	shape.line_style["profile"]=pins
+	shape.line_style["smooth"]=false

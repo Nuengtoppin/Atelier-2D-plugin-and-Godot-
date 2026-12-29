@@ -1698,11 +1698,16 @@ func draw_primitive(overlay):
 		if is_instance_valid(ink_owner) and ink_owner.preserve_stroke_width:
 			frame=ink_frame*ink_owner.global_transform.affine_inverse()
 		var preview=samples
-		if pencil_options:preview=pencil_options.preview(samples)
+		if pencil_options and not pencil_options.varying:preview=pencil_options.preview(samples)
 		var local=frame.affine_inverse()*preview
 		overlay.draw_set_transform_matrix(view*frame)
 		if local.size()>1 and pencil_options and pencil_options.preset==2:
 			overlay.draw_line(local[0],local[-1],ink_color,ink_width,true)
+		elif pencil_options and pencil_options.varying and local.size()==pencil_options.pressures.size():
+			for i in range(1,local.size()):
+				var factor=lerpf(0.1,1.0,pencil_options.pressures[i])
+				overlay.draw_line(local[i-1],local[i],ink_color,ink_width*factor,true)
+				overlay.draw_circle(local[i],ink_width*factor*0.5,ink_color)
 		elif local.size()>1:overlay.draw_polyline(local,ink_color,ink_width,true)
 		else:overlay.draw_circle(local[0],ink_width*0.5,ink_color)
 		overlay.draw_set_transform_matrix(Transform2D.IDENTITY)
@@ -1737,12 +1742,15 @@ func pencil_input(e):
 			return true
 		if not pencil_options:pencil_options=FreehandOptions.new()
 		pencil_options.preview_count=0
+		pencil_options.begin_pressure()
 		samples=PackedVector2Array([e.position])
 		primitive_drag=true
 		return true
 	if not primitive_drag:return false
 	if e is InputEventMouseMotion:
-		if samples[-1].distance_squared_to(e.position)>=1.0:samples.append(e.position)
+		if samples[-1].distance_squared_to(e.position)>=1.0:
+			samples.append(e.position)
+			pencil_options.record_pressure(e.pressure)
 		return true
 	primitive_drag=false
 	if samples[-1]!=e.position:samples.append(e.position)
@@ -1772,6 +1780,7 @@ func finish_pencil():
 	if points.size()==2 and points[0]==points[1]:return
 	pencil_options.build(shape.curve,points,inverse)
 	shape.ensure_ids()
+	pencil_options.apply_pressure(shape,samples,inverse)
 	var title=L10n.pair("Нарисовать штрих","Draw stroke")
 	var appended=ink_owner!=null
 	if ink_owner:

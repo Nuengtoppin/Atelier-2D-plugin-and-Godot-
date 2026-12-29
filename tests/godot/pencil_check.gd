@@ -162,6 +162,7 @@ static func fitted_stroke(tree,h,w,c,art,history):
 	options.tolerance.value=1.25
 	options.amount.value=90
 	options.corners.button_pressed=true
+	if not options.pressure.button_pressed:await Buttons.click_button(tree,options.pressure)
 	await Buttons.click_button(tree,options.dialog.get_ok_button())
 	await UI.frames(tree,8)
 	settings.set_project_metadata("atelier_pen","pencil_options",prior)
@@ -184,6 +185,7 @@ static func fitted_stroke(tree,h,w,c,art,history):
 	var curve=shape.curve
 	var xf=c.camera()*art.global_transform
 	xf.origin+=c.global_position
+	assert(options.pressure_enabled and not shape.line_style.has("profile"))
 	assert(curve.point_count<16 and curve.point_count>=3,str(curve.point_count))
 	assert(curve.get_point_out(0)!=Vector2.ZERO)
 	assert((xf*curve.get_point_position(curve.point_count-2)).distance_to(arc[120])<0.01)
@@ -216,6 +218,42 @@ static func fitted_stroke(tree,h,w,c,art,history):
 	options.build(straight,options.simplify(arc),Transform2D.IDENTITY)
 	assert(straight.point_count==2 and straight.get_point_position(0)==arc[0] and straight.get_point_position(1)==arc[-1])
 	print("PASS fitted Pencil mirrored affine error, Precise samples and Straight endpoints")
+	options.preset=1
+	var origin=start+Vector2(0,75)
+	var old=history.get_version()
+	UI.mouse(tree,origin,true)
+	for i in range(1,61):
+		var motion=InputEventMouseMotion.new()
+		motion.button_mask=MOUSE_BUTTON_MASK_LEFT
+		motion.position=origin+Vector2(i*3,0)
+		motion.global_position=motion.position
+		motion.relative=Vector2(3,0)
+		motion.pressure=1.0-absf(i-30.0)/30.0
+		tree.root.push_input(motion,true)
+	await UI.frames(tree,4)
+	assert(options.varying and history.get_version()==old)
+	UI.mouse(tree,origin+Vector2(180,0),false)
+	await UI.frames(tree,5)
+	var pen=art.document.shapes[3]
+	var P=preload("res://addons/atelier/runtime/ink_profile.gd")
+	var map=P.prepare(pen)
+	assert(pen.curve.point_count==2 and pen.point_ids.size()==2 and pen.line_style.profile.size()<=6)
+	assert(P.sample(map,0.0).x<0.15 and P.sample(map,0.5).x>0.98 and P.sample(map,1.0).x<0.15)
+	assert(history.get_version()==old+1 and History.native(w) and art.document.shapes.size()==3)
+	assert(History.native(w,true))
+	packed=PackedScene.new()
+	assert(packed.pack(root)==OK and ResourceSaver.save(packed,file)==OK)
+	copy=ResourceLoader.load(file,"PackedScene",ResourceLoader.CACHE_MODE_IGNORE).instantiate()
+	restored=copy.get_node(root.get_path_to(art)).document.shapes[3]
+	assert(restored.point_ids==pen.point_ids and restored.line_style.profile.size()==pen.line_style.profile.size())
+	for i in pen.line_style.profile.size():
+		var pin=pen.line_style.profile[i]
+		var saved=restored.line_style.profile[i]
+		assert(pin.id==saved.id and pin.anchor==saved.anchor)
+		for field in ["left","right","alpha","u"]:assert(is_equal_approx(pin[field],saved[field]))
+	assert(P.sample(P.prepare(restored),0.5).x>0.98)
+	copy.free()
+	print("PASS simulated pressure peak preserved on two anchors via editable Ink profile, Undo, Redo and reload")
 
 static func verify_error(curve,xf,raw,limit):
 	# Independent dense polyline oracle in original screen coordinates.
