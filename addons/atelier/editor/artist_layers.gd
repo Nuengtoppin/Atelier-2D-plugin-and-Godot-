@@ -1299,6 +1299,13 @@ func context_group(title,key):
 	context.add_submenu_item(title,key)
 	return sub
 
+func add_clipboard_commands(menu,one):
+	if edit_controls and one:
+		menu.add_item(L10n.pair("Копировать  Ctrl+C","Copy  Ctrl+C"),COPY)
+		menu.add_item(L10n.pair("Вставить  Ctrl+V","Paste  Ctrl+V"),PASTE)
+		menu.set_item_disabled(menu.get_item_index(PASTE),not clipboard.branch and not clipboard.path)
+		if not is_image(one):menu.add_item(L10n.pair("Дублировать  Ctrl+D","Duplicate  Ctrl+D"),COPY_DRAWING)
+
 func show_selection_context():
 	if not alive or host.workspace.native_selection or host.group_keys.active or pose_drag() or not host.picking.mode in ["pick","lasso","marquee"] or host.picking.dragging_frame or not host.picking.trace.is_empty() or not host.picking.pending_frame.is_empty():return false
 	if host.picking.roots.is_empty() or not host.picking.roots.all(func(n):return host.picking.allowed(n)):return false
@@ -1327,11 +1334,7 @@ func show_context(overlap=[],overlap_pos=Vector2.ZERO,overlap_alt=false,from_lay
 		command(L10n.t("Сделать независимым"),"linked_unique")
 		context.popup(Rect2i(Vector2i(host.get_tree().root.get_mouse_position()),Vector2i.ZERO))
 		return
-	if edit_controls and one:
-		context.add_item(L10n.pair("Копировать  Ctrl+C","Copy  Ctrl+C"),COPY)
-		context.add_item(L10n.pair("Вставить  Ctrl+V","Paste  Ctrl+V"),PASTE)
-		context.set_item_disabled(context.get_item_index(PASTE),not clipboard.branch and not clipboard.path)
-		if not is_image(one):context.add_item(L10n.pair("Дублировать  Ctrl+D","Duplicate  Ctrl+D"),COPY_DRAWING)
+	if from_layers:add_clipboard_commands(context,one)
 	if from_layers:
 		add_file_commands(context)
 		context.add_item(L10n.pair("Вписать выделение","Fit Selection"),FIT_SELECTION)
@@ -1351,15 +1354,17 @@ func show_context(overlap=[],overlap_pos=Vector2.ZERO,overlap_alt=false,from_lay
 		command(L10n.t("Родитель: ")+str(ancestors[0].name),"parent")
 		if ancestors.size()>1:command(L10n.t("Верхняя группа: ")+str(ancestors[-1].name),"outer")
 	command(L10n.t("Править узлы"),"nodes",lock if not lock.is_empty() else ("" if has_curve else need_curve))
-	command(L10n.t("Перо"),"pen",lock if not lock.is_empty() else ("" if usable else one_reason))
 	var create=context_group(L10n.t("Создать / оформление"),"ArtistCreate")
+	command(L10n.t("Перо"),"pen",lock if not lock.is_empty() else ("" if usable else one_reason),create)
 	command(L10n.t("Новая линия · открытая"),"line",lock,create)
 	command(L10n.t("Новый контур · замкнутый без заливки"),"outline",lock,create)
 	command(L10n.t("Новая фигура · заливка"),"form",lock,create)
 	command(L10n.t("Прямоугольник"),"rectangle",lock,create)
 	command(L10n.t("Эллипс"),"ellipse",lock,create)
 	command(L10n.t("Переключить заливку"),"fill",lock if not lock.is_empty() else ("" if is_instance_valid(closed_shape(art)) and usable else L10n.t("Выберите замкнутый контур.")),create)
-	context.add_separator(L10n.t("Воздействия"))
+	if not from_layers and edit_controls and one:
+		create.add_separator()
+		add_clipboard_commands(create,one)
 	command(L10n.t("Воздействия… · назначения и порядок"), "effects_context")
 	command(L10n.t("Назначить / открыть общий Warp"),"warp",lock if not lock.is_empty() else ("" if not host.warp_tool.drawings().is_empty() else L10n.t("Выберите рисунки с кривыми или их папку.")))
 	var rig_menu=context_group(L10n.t("Сетка / связи / поверхность"),"ArtistRig")
