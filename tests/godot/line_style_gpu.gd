@@ -119,7 +119,62 @@ func run():
 		for opacity in [0.1,0.5,1.0]:
 			for join in ["round","miter"]:
 				await coverage(a,b,art,edit,zoom,opacity,join)
+	for zoom in [0.5,1.0,4.0]:
+		await world_caps(a,b,art,edit,zoom)
 	quit(1 if bad else 0)
+
+# Keep a real 24-unit pen width at every zoom. Pixel centers more than
+# one AA pixel away from its analytical capsule must be fully in or out.
+func world_caps(a,b,art,edit,zoom:float):
+	var shapes=[]
+	var start=Vector2(140,80)
+	var end=Vector2(490,80)
+	for points in [[start,end],[Vector2(76,218),Vector2(156,312),Vector2(236,218)],
+			[Vector2(364,222),Vector2(551,246),Vector2(367,263)]]:
+		var pts=PackedVector2Array()
+		for p in points:pts.append(p/zoom)
+		var s=path(pts,24.0)
+		s.line_style={"join":"round","start":{"cap":"round"},"end":{"cap":"round"}}
+		shapes.append(s)
+	art.transform=Transform2D.IDENTITY.scaled(Vector2.ONE*zoom)
+	art.document={"shapes":shapes}
+	art.queue_redraw()
+	edit.queue_redraw()
+	await settle()
+	var image=a.get_texture().get_image()
+	var other=b.get_texture().get_image()
+	var radius=12.0*zoom
+	var peak:=0.0
+	var inside:=1.0
+	var outside:=0.0
+	var diameter:=0
+	var edge_samples:=0
+	var edge_error:=0.0
+	for y in Size.y:
+		for x in Size.x:
+			var alpha:float=image.get_pixel(x,y).a
+			peak=maxf(peak,alpha)
+			if y>=154:continue
+			# The two exterior AA samples are half-coverage, quantized to
+			# 64/255 for this opacity. Count the solid body independently.
+			if x==310:
+				if absf(alpha-0.5)<0.011:diameter+=1
+				elif absf(alpha-0.25)<0.011:edge_samples+=1
+			var p:=Vector2(x+0.5,y+0.5)
+			var distance:=p.distance_to(Geometry2D.get_closest_point_to_segment(p,start,end))
+			var expected:=clampf(radius+1.0-distance,0.0,1.0)
+			edge_error=maxf(edge_error,absf(expected-2.0*alpha))
+			if distance <= radius-1.0:inside=minf(inside,alpha)
+			if distance >= radius+1.0:outside=maxf(outside,alpha)
+	var joint:float=image.get_pixel(156,310).a
+	var turn:float=image.get_pixel(550,246).a
+	verify(image.get_data()==other.get_data() and absf(peak-0.5)<0.011 and absf(inside-0.5)<0.011 and outside<0.011 and diameter==roundi(2*radius) and edge_samples==2 and edge_error<0.26 and absf(joint-0.5)<0.011 and absf(turn-0.5)<0.011,
+		"world cap x%s diameter=%d fringe=%d error=%s min=%s max=%s outside=%s V=%s turn=%s"%[zoom,diameter,edge_samples,edge_error,inside,peak,outside,joint,turn])
+	if zoom==4.0:
+		var file="user://stroke-24px-400.png"
+		assert(image.save_png(file)==OK)
+		print("SHOT ",ProjectSettings.globalize_path(file))
+
 
 # Transparent render targets expose double coverage even when the same
 # RGB would mask it on a white background. Keep two independent strokes
