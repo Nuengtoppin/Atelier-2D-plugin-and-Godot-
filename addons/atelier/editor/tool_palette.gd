@@ -166,7 +166,7 @@ func _rigging():
 	_add(group, "pose", "rotate", L.pair("FK · поза", "FK · pose"))
 	screen.bones_button = _add(group, "bones", "eye", L.pair("Показывать кости при выборе", "Show bones during selection"),
 		Role.TOGGLE, actions.toggle_bones)
-	screen.create_figure = _add(group, "create_figure", "user-plus", L.pair("Создать Figure со скелетом", "Create Figure with skeleton"),
+	screen.create_figure = _add(group, "create_figure", "shape", L.pair("Новая Figure · группа рисунков", "New Figure · artwork group"),
 		Role.ACTION, screen.host.new_group)
 	group = _group("deform", L.pair("Деформация", "Deform"), "deform")
 	_add(group, "warp", "mesh", L.pair("Warp · решётка", "Warp · lattice"))

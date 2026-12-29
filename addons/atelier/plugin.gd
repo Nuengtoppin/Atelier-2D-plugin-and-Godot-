@@ -542,6 +542,7 @@ func new_group():
 	var group=make_figure()
 	add_tree(scene,group,L10n.t("Создать группу"))
 	focus(group)
+	workspace.layers.reveal(group)
 
 func make_figure() -> Node2D:
 	var group=Node2D.new()
@@ -553,14 +554,27 @@ func make_figure() -> Node2D:
 	return group
 
 func destination():
-	if is_instance_valid(chosen) and chosen is Layer and not chosen is Art:return chosen
+	if is_instance_valid(chosen):
+		var container=chosen.get_parent() if chosen is Art else chosen
+		if is_instance_valid(container) and not container is Art and (container is Layer or container.has_meta("atelier_group")):
+			return container
 	return rig.root
 
 # Only an explicitly requested Figure gets its own history entry. Creating
 # the first layer in a blank scene inserts the complete subtree in one step.
 func insert_layer(parent: Node2D, layer: Node2D, title: String) -> Node2D:
 	if is_instance_valid(parent) and parent.is_inside_tree():
-		add_tree(parent, layer, title)
+		if is_instance_valid(chosen) and chosen is Art and chosen.get_parent()==parent:
+			# Keep the new sibling immediately above the active drawing, also on Redo.
+			var history=get_undo_redo()
+			var root=EditorInterface.get_edited_scene_root()
+			history.create_action(title,UndoRedo.MERGE_DISABLE,root)
+			history.add_do_method(self,"attach",parent,layer,root)
+			history.add_do_method(parent,"move_child",layer,chosen.get_index()+1)
+			history.add_do_reference(layer)
+			history.add_undo_method(parent,"remove_child",layer)
+			history.commit_action()
+		else:add_tree(parent, layer, title)
 		return parent
 	var scene := EditorInterface.get_edited_scene_root()
 	var figure := make_figure()
@@ -575,6 +589,7 @@ func new_folder():
 	insert_layer(destination(), n, L10n.t("Создать папку"))
 	rig.select(rig.OFF)
 	focus(n)
+	workspace.layers.reveal(n)
 
 func stop_drawing():
 	pen.enabled.button_pressed=false
@@ -587,6 +602,7 @@ func draw_new():
 	n.document = {"shapes": []}
 	insert_layer(destination(), n, L10n.t("Создать рисунок"))
 	focus(n)
+	workspace.layers.reveal(n)
 	pen._selection()
 	pen._new()
 	workspace.show_page(pen.panel)

@@ -98,6 +98,10 @@ static func check(h):
 				assert(absf(first.global_position.x+before.origin.x-2*axis.x)<0.001)
 				assert(first.global_transform.determinant()*before.determinant()<0)
 				assert(History.native(w) and first.global_transform.is_equal_approx(before))
+				layers.context.id_pressed.emit(layers.FLIP_Y)
+				assert(absf(first.global_position.y+before.origin.y-2*axis.y)<0.001)
+				assert(first.global_transform.determinant()*before.determinant()<0)
+				assert(History.native(w) and first.global_transform.is_equal_approx(before))
 			# Deliberately deliver only one early motion before a much later release.
 			send(tree,grip,"press")
 			send(tree,pivot+(grip-pivot).rotated(0.25),"motion")

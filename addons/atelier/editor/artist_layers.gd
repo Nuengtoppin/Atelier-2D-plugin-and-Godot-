@@ -36,6 +36,7 @@ var help_button:MenuButton
 var legacy_rows=[]
 var style_bar:HBoxContainer
 var edit_row:HBoxContainer
+var edit_figure:Button
 var edit_new:Button
 var edit_folder:Button
 var edit_more:MenuButton
@@ -95,6 +96,10 @@ const LOCK_LAYER=916
 const FLIP_X=917
 const FLIP_Y=918
 const COPY_DRAWING=919
+const COPY=920
+const PASTE=921
+var clipboard=preload("drawing_clipboard.gd").new()
+var context_from_layers=false
 const DrawOrderGroup=preload("draw_order_group.gd")
 var rename_dialog=ConfirmationDialog.new()
 var rename_field=LineEdit.new()
@@ -209,12 +214,35 @@ func layer_key(e):
 		list.accept_event()
 		leave_focus()
 		return
-	if e is InputEventKey and group_shortcut(e):
+	if e is InputEventKey and (clipboard_key(e) or group_shortcut(e)):
 		list.accept_event()
 		return
 	if e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_F2 and not e.get_modifiers_mask():
 		list.accept_event()
 		activate_name()
+
+func clipboard_key(e)->bool:
+	if not edit_controls or not e.pressed or e.echo or not e.is_command_or_control_pressed() or e.alt_pressed or e.shift_pressed:return false
+	if e.keycode not in [KEY_C,KEY_V,KEY_D]:return false
+	if not list.has_focus() and host.edit_screen.mode not in ["pick","frame","nodes","marquee","lasso"]:return false
+	clipboard_action({KEY_C:COPY,KEY_V:PASTE,KEY_D:COPY_DRAWING}[e.keycode],list.has_focus())
+	return true
+
+func clipboard_action(id,from_layers=false):
+	if not focus_guard() or not guard("library_insert"):return
+	var source=layer_target()
+	if not source and not EditorInterface.get_selection().get_selected_nodes().is_empty():
+		status.text=L10n.pair("Выберите один слой или контур.","Select one layer or path.")
+		return
+	if id==COPY_DRAWING and source and source.has_meta("atelier_group"):
+		host.workspace.library.duplicate_template()
+		return
+	var buffer=preload("drawing_clipboard.gd").new() if id==COPY_DRAWING else clipboard
+	var problem=""
+	if id!=PASTE:problem=buffer.capture(self,source,from_layers)
+	if problem=="" and id!=COPY:problem=buffer.paste(self,source,id==COPY_DRAWING)
+	if id==COPY_DRAWING:buffer.clear()
+	status.text=problem if problem!="" else (L10n.pair("Скопировано","Copied") if id==COPY else L10n.pair("Копия создана","Copy created"))
 
 func group_shortcut(e)->bool:
 	if not e.pressed or e.echo or e.keycode!=KEY_G or not e.is_command_or_control_pressed() or e.alt_pressed:return false
@@ -356,7 +384,7 @@ func begin_rename():
 	rename_target=n
 	rename_before=n.name
 	rename_error.text=""
-	rename_field.text=String(n.name)
+	rename_field.text=layer_caption(n)
 	rename_dialog.popup_centered()
 	focus_name.call_deferred()
 
@@ -370,6 +398,9 @@ func confirm_name():
 	var n=layer_target()
 	if not is_instance_valid(rename_target) or n!=rename_target or n.name!=rename_before:
 		rename_error.text=L10n.pair("Выбор изменился. Отмените и откройте заново.","Selection changed. Cancel and reopen.")
+		return
+	if rename_field.text==layer_caption(n):
+		rename_dialog.hide()
 		return
 	rename_error.text=layer_problem(n)
 	var plan=RenamePlan.new()
@@ -589,6 +620,7 @@ func _setup_layer_controls():
 	layer_icon(edit_new,"Add")
 	edit_folder=button(edit_row,L10n.t("Новая папка"),L10n.t("Создать художественную группу в выбранной Figure или папке."),func():host.edit_screen.choose("folder"))
 	layer_icon(edit_folder,"Folder")
+	edit_figure=button(edit_row,"+ Figure",L10n.pair("Создать отдельную Figure с пустым скелетом","Create a separate Figure with an empty skeleton"),host.new_group)
 	edit_more=MenuButton.new()
 	edit_more.text="…"
 	edit_more.accessibility_name=L10n.t("Дополнительные операции слоя")
@@ -789,6 +821,7 @@ func enabled_changed(on):
 		dock.close()
 
 func close():
+	clipboard.clear()
 	opacity.cancel()
 	files=null
 	alive=false
@@ -938,6 +971,7 @@ func _sync_layer_actions(requested: Array):
 	var layer_scope=whole_layer_reason()
 	opacity.sync(first if requested.size()==1 and layer_scope=="" else null)
 	fit_button.disabled=selected.is_empty()
+	edit_figure.disabled=host.rig.has_preview() or pose_lock_reason()!="" or host.edit_screen.gesture_active()
 	var pause_hint=L10n.pair("Перо на паузе. Покажите слой.","Pen paused. Show the layer to resume.")
 	if host.pen.enabled.button_pressed and is_instance_valid(first) and first==host.pen.target and not first.is_visible_in_tree():
 		status.text=pause_hint
@@ -1184,7 +1218,10 @@ func on_mouse(_position,mouse_button):
 	var sel=EditorInterface.get_selection().get_selected_nodes()
 	# Right-click a member of the current selection without collapsing it.
 	pending_selection=false
-	if n not in sel:host.picking.select_nodes([n])
+	if ink_rows.selected(n,at):
+		if not host.picking.has_selected_path(n,at.get_metadata(1)):
+			host.picking.select_path_targets([{"art":n,"id":at.get_metadata(1)}])
+	elif n not in sel or host.picking.path_intent():host.picking.select_nodes([n])
 	show_context([],Vector2.ZERO,false,true)
 	context_parent=file_target(_position)
 
@@ -1269,6 +1306,7 @@ func show_selection_context():
 	return true
 
 func show_context(overlap=[],overlap_pos=Vector2.ZERO,overlap_alt=false,from_layers=false):
+	context_from_layers=from_layers
 	context_parent=null
 	var selection=EditorInterface.get_selection().get_selected_nodes()
 	var one=selection[0] if selection.size()==1 else null
@@ -1289,6 +1327,11 @@ func show_context(overlap=[],overlap_pos=Vector2.ZERO,overlap_alt=false,from_lay
 		command(L10n.t("Сделать независимым"),"linked_unique")
 		context.popup(Rect2i(Vector2i(host.get_tree().root.get_mouse_position()),Vector2i.ZERO))
 		return
+	if edit_controls and one:
+		context.add_item(L10n.pair("Копировать  Ctrl+C","Copy  Ctrl+C"),COPY)
+		context.add_item(L10n.pair("Вставить  Ctrl+V","Paste  Ctrl+V"),PASTE)
+		context.set_item_disabled(context.get_item_index(PASTE),not clipboard.branch and not clipboard.path)
+		if not is_image(one):context.add_item(L10n.pair("Дублировать  Ctrl+D","Duplicate  Ctrl+D"),COPY_DRAWING)
 	if from_layers:
 		add_file_commands(context)
 		context.add_item(L10n.pair("Вписать выделение","Fit Selection"),FIT_SELECTION)
@@ -1303,8 +1346,6 @@ func show_context(overlap=[],overlap_pos=Vector2.ZERO,overlap_alt=false,from_lay
 		context.add_item(L10n.pair("Отразить по Y","Flip Y"),FLIP_Y)
 		if selection.size()>1 and not from_layers:
 			context.add_item(L10n.pair("Сгруппировать","Group"),GROUP_LAYERS)
-		elif one and (one.has_meta("atelier_group") or (art and not is_image(art))):
-			context.add_item(L10n.pair("Создать независимую копию","Duplicate independently"),COPY_DRAWING)
 	var ancestors=host.picking.ancestry(one)
 	if not ancestors.is_empty():
 		command(L10n.t("Родитель: ")+str(ancestors[0].name),"parent")
@@ -1354,11 +1395,8 @@ func on_command(id):
 	if id in [FLIP_X,FLIP_Y]:
 		host.picking.flip(id==FLIP_X)
 		return
-	if id==COPY_DRAWING:
-		var source=layer_target()
-		if not source or not host.picking.frame_allowed():return
-		if source.has_meta("atelier_group"):host.workspace.library.duplicate_template()
-		elif source is Art and not is_image(source):host.workspace.library.place(source,false)
+	if id in [COPY_DRAWING,COPY,PASTE]:
+		clipboard_action(id,context_from_layers)
 		return
 	if id==LOCK_LAYER:
 		var target=layer_target()
@@ -1512,10 +1550,6 @@ func primitive_candidate()->Art:
 	return n
 
 func primitive_new_parent():
-	var chosen=host.chosen
-	if is_instance_valid(chosen) and chosen is Art:
-		var parent=chosen.get_parent()
-		if is_instance_valid(parent) and is_folder(parent):return parent
 	return host.destination()
 
 func capture_primitive_parent():

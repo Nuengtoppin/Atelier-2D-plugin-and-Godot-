@@ -16,6 +16,7 @@ const Sink=preload("../runtime/screen_renderer.gd")
 var host
 var screen
 var scene:Node
+var mirrored:=false
 var zoom=1.0
 var offset=Vector2.ZERO
 var pan_button: MouseButton = MOUSE_BUTTON_NONE
@@ -103,6 +104,7 @@ func setup_view(parent):
 		guides[key]=settings.get_project_metadata("atelier_canvas",key,guides[key])
 		menu.add_check_item(labels[i],i)
 		menu.set_item_checked(i,guides[key])
+	menu.add_check_item(L10n.pair("Зеркальный вид по горизонтали","Mirror canvas horizontally"),16)
 	menu.add_separator()
 	menu.add_item(L10n.pair("Вписать рисунки (F)","Fit artwork (F)"),10)
 	menu.add_item(L10n.pair("Вписать сцену","Fit scene"),11)
@@ -147,6 +149,11 @@ func view_command(id):
 		EditorInterface.get_editor_settings().set_project_metadata("atelier_canvas",key,guides[key])
 		queue_redraw()
 	elif not screen.gesture_active():
+		if id==16 and not held and not panning:
+			mirrored=not mirrored
+			var popup=view_menu.get_popup()
+			popup.set_item_checked(popup.get_item_index(id),mirrored)
+			queue_redraw()
 		if id==10:fit()
 		if id==11:fit_rect(stage_rect())
 		if id==13:fit_rect(document_rect())
@@ -174,7 +181,7 @@ func draw_guides(contrast):
 		if document!=stage_rect():draw_rect(camera()*document,Color("008779"),false,1.5)
 	if guides.safe:draw_rect(Rect2(rect.position+rect.size*0.05,rect.size*0.9),Color("a036a3cf"),false,1)
 	if guides.axes:
-		draw_dashed_line(Vector2(offset.x,0),Vector2(offset.x,size.y),ink,1,5)
+		draw_dashed_line(Vector2(camera().origin.x,0),Vector2(camera().origin.x,size.y),ink,1,5)
 		draw_dashed_line(Vector2(0,offset.y),Vector2(size.x,offset.y),ink,1,5)
 	var font=get_theme_default_font()
 	var px=roundi(11*EditorInterface.get_editor_scale())
@@ -205,12 +212,14 @@ func draw_rulers():
 	for axis in 2:
 		var thick=px*2 if axis==0 else px*4
 		ruler_overlay.draw_rect(Rect2(Vector2.ZERO,Vector2(size.x,thick) if axis==0 else Vector2(thick,size.y)),paper.lerp(contrast,0.09))
-		var first=floori(-offset[axis]/(zoom*unit))
-		var last=ceili((size[axis]-offset[axis])/(zoom*unit))
+		var origin=camera().origin[axis]
+		var step=camera()[axis][axis]*unit
+		var first=floori(minf(-origin/step,(size[axis]-origin)/step))
+		var last=ceili(maxf(-origin/step,(size[axis]-origin)/step))
 		for i in range(first,last+1):
-			var at=roundf(offset[axis]+i*unit*zoom)
+			var at=roundf(origin+i*step)
 			for j in 4:
-				var pos=at+roundf(j*unit*zoom/4)
+				var pos=at+roundf(j*step/4)
 				var mark=Vector2(pos,thick) if axis==0 else Vector2(thick,pos)
 				ruler_overlay.draw_line(mark,mark-(Vector2.DOWN if axis==0 else Vector2.RIGHT)*px*(0.62 if j==0 else 0.3),ink,1)
 			if at>=px*(4 if axis==0 else 2):
@@ -251,7 +260,12 @@ func camera()->Transform2D:
 	# Gesture solvers cache their inverse at press time. Only input uses
 	# that coordinate system. Painting always uses the live view.
 	if routing:return press_camera
-	return Transform2D(Vector2(zoom,0),Vector2(0,zoom),offset)
+	# Keep the unmirrored offset for view persistence and native 2D.
+	var view=Transform2D(Vector2(zoom,0),Vector2(0,zoom),offset)
+	if mirrored:
+		view.x.x=-zoom
+		view.origin.x=2*drawable_rect().get_center().x-offset.x
+	return view
 
 func gesture_view():
 	return camera()*press_camera.affine_inverse() if held else Transform2D.IDENTITY
@@ -369,6 +383,7 @@ func zoom_at(pos:Vector2,factor:float):
 	var world=camera().affine_inverse()*pos
 	zoom=clampf(zoom*factor,0.001,8.0)
 	offset=pos-world*zoom
+	if mirrored:offset.x+=2*(drawable_rect().get_center().x-pos.x)
 	screen.update_view_label()
 	queue_redraw()
 
@@ -392,7 +407,7 @@ func _draw():
 		var step=spacing*zoom
 		while step<10:step*=2
 		var grid_color=Color(contrast,0.14)
-		var x=fposmod(offset.x,step)
+		var x=fposmod(camera().origin.x,step)
 		while x<size.x:
 			draw_line(Vector2(x,0),Vector2(x,size.y),grid_color,1)
 			x+=step
@@ -564,6 +579,7 @@ func _input(event):
 		get_viewport().set_input_as_handled()
 
 func _navigation_key(event: InputEventKey) -> bool:
+	if host.workspace.layers.clipboard_key(event):return true
 	if _space_input(event, true):
 		return true
 	if not event.pressed or event.echo:
@@ -591,7 +607,7 @@ func _start_pan(button: MouseButton, at: Vector2):
 	_update_cursor()
 
 func _pan_to(at: Vector2):
-	offset += at - last_pan
+	offset += (at-last_pan)*Vector2(-1 if mirrored else 1,1)
 	last_pan = at
 	queue_redraw()
 
@@ -637,7 +653,8 @@ func _navigation_button(event: InputEventMouseButton) -> bool:
 	var button := event.button_index
 	if button in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 		if event.pressed:
-			zoom_at(event.position, 1.15 if button == MOUSE_BUTTON_WHEEL_UP else 1.0 / 1.15)
+			var amount=event.factor if event.factor>0 else 1.0
+			zoom_at(event.position,pow(1.15,amount if button==MOUSE_BUTTON_WHEEL_UP else -amount))
 		return true
 
 	if event.pressed:
