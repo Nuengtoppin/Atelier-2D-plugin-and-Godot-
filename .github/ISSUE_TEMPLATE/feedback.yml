@@ -1,0 +1,69 @@
+name: "Atelier feedback / QA"
+description: "Report a bug, incomplete feature, usability issue, or observation (EN/RU)."
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for trying Atelier 2D! Artists and testers are welcome, no coding required.
+        Please [search existing issues](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/issues) first. Use one issue for one actionable problem. English or Russian is fine.
+        Спасибо за тестирование! Можно писать по-русски. Один самостоятельный вопрос — один Issue.
+  - type: dropdown
+    id: category
+    attributes:
+      label: Category / Категория
+      description: Choose the nearest category; maintainers can reclassify it.
+      options:
+        - "Bug / Баг — existing behavior is broken"
+        - "Incomplete / Недоработка — missing or partial feature"
+        - "Usability / Неудобство — works but is difficult or unclear"
+        - "Observation / Замечание — suggestion or unclear behavior"
+        - "Unsure / Не уверен"
+    validations:
+      required: true
+  - type: dropdown
+    id: impact
+    attributes:
+      label: Impact / Влияние
+      options:
+        - "Blocking — data loss, broken links, or core workflow blocked"
+        - "Major — important task impaired or substantial workaround"
+        - "Minor — local friction or presentation"
+        - "Not sure / Не уверен"
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Build and environment / Версия и окружение
+      description: Version or commit, OS, Godot version, language, display scale and input device as relevant. You can say unknown.
+      placeholder: "Atelier version/commit; Godot; OS; language; display scale; mouse/tablet"
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Task and steps / Задача и шаги
+      description: "What are you trying to achieve? Give the scene, selection scope, tool, clicks/drags/keys and the first unexpected step. For a suggestion, describe the current workflow."
+    validations:
+      required: true
+  - type: textarea
+    id: actual_expected
+    attributes:
+      label: Actual and expected / Факт и ожидание
+      description: "What happened, what should happen, how often? Is there a workaround? For an observation, describe the proposed improvement."
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence and related issues / Доказательства и ссылки
+      description: "Optional: screenshot, short recording, logs or a minimal shareable scene. Attach files here if needed. Remove personal data and unauthorized assets. Add related issue links for a cross-cutting META."
+    validations:
+      required: false
+  - type: checkboxes
+    id: contribute
+    attributes:
+      label: Optional participation / Участие (необязательно)
+      options:
+        - label: "I can retest a fix / Могу перепроверить исправление"
+        - label: "I can help with implementation / Могу помочь с реализацией"
