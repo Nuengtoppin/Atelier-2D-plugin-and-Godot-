@@ -4,9 +4,11 @@ extends RefCounted
 const L=preload("localization.gd")
 const PRESETS=[[0.0,0.0],[0.75,55.0],[2.5,0.0]]
 var simplicity=0.75
-var smoothing=0.0
+var smoothing=PRESETS[1][1]
 var preserve=true
 var preset=1
+var preview_count := 0
+var preview_points := PackedVector2Array()
 var dialog:ConfirmationDialog
 var modes:OptionButton
 var tolerance:SpinBox
@@ -79,7 +81,8 @@ func accept():
 # Iterative Douglas-Peucker in the original press view. A later zoom does
 # not change the distance threshold or either endpoint.
 func simplify(samples: PackedVector2Array) -> PackedVector2Array:
-	if samples.size() < 3 or preset == 0 or simplicity == 0:
+	# The cubic fitter needs every original sample to bound the final error.
+	if samples.size() < 3 or preset == 0 or simplicity == 0 or (preset==1 and smoothing>0):
 		return samples.duplicate()
 	if preset == 2:
 		return PackedVector2Array([samples[0], samples[-1]])
@@ -124,19 +127,107 @@ func build(c,points,inverse):
 		c.add_point(inverse*points[0])
 		c.add_point(inverse*points[-1])
 		return
-	var gain=smoothing*0.01 if preset==1 else 0.0
-	var corrected=points.duplicate()
-	for i in range(1,points.size()-1):
-		if preserve and sharp(points,i):continue
-		corrected[i]=points[i].lerp((points[i-1]+points[i+1])*0.5,gain*0.5)
-	for i in corrected.size():
-		var a=corrected[i]
-		var incoming=Vector2.ZERO
-		var outgoing=Vector2.ZERO
-		if i>0 and i+1<corrected.size() and gain>0.0 and not (preserve and sharp(points,i)):
-			var left=a-corrected[i-1]
-			var right=corrected[i+1]-a
-			var tangent=(left.normalized()+right.normalized()).normalized()*gain/3.0
-			incoming=inverse.basis_xform(-tangent*left.length())
-			outgoing=inverse.basis_xform(tangent*right.length())
-		c.add_point(inverse*a,incoming,outgoing)
+	if preset==1 and smoothing>0 and simplicity>0 and points.size()>2:
+		fit(c,points,inverse)
+		return
+	for p in points:c.add_point(inverse*p)
+
+# Fit in press pixels. Chord-length time makes the error test independent
+# of tablet sample frequency. The endpoints of each span are fixed.
+static func _candidate(p: PackedVector2Array, a: int, b: int, times: PackedFloat64Array, gain: float) -> Array:
+	var left := (p[b]-p[a])/3.0
+	var right := -left
+	var xx := 0.0
+	var xy := 0.0
+	var yy := 0.0
+	var u := Vector2.ZERO
+	var v := Vector2.ZERO
+	var length := times[b]-times[a]
+	if length<=0.0:return [left,right]
+	for i in range(a+1,b):
+		var t := (times[i]-times[a])/length
+		var x := 3*t*(1-t)*(1-t)
+		var y := 3*t*t*(1-t)
+		var offset := p[i]-p[a].lerp(p[b],t)
+		xx+=x*x
+		xy+=x*y
+		yy+=y*y
+		u+=x*offset
+		v+=y*offset
+	var det := xx*yy-xy*xy
+	if det>1e-10:
+		left+=(u*yy-v*xy)*(gain/det)
+		right+=(v*xx-u*xy)*(gain/det)
+	elif xx+yy>1e-10:
+		left+=u*(gain/(xx+yy))
+		right+=v*(gain/(xx+yy))
+	return [left,right]
+
+# Each raw sample interval is a line. Compare its four cubic controls
+# with the exact restricted cubic's controls. Their difference is itself
+# a Bezier curve inside the convex hull of those four residuals.
+static func _split(p: PackedVector2Array, a: int, b: int, times: PackedFloat64Array, handles: Array, tolerance_px: float) -> int:
+	var length := times[b]-times[a]
+	if length<=0.0:return -1
+	var q := p[a]
+	var slope: Vector2 = handles[0]*3.0
+	var x: Vector2 = p[a]+handles[0]
+	var y: Vector2 = p[b]+handles[1]
+	var best := tolerance_px*tolerance_px
+	var cut := -1
+	for i in range(a+1,b+1):
+		var t := (times[i]-times[a])/length
+		var dt := (times[i]-times[i-1])/(3.0*length)
+		var end := p[a].bezier_interpolate(x,y,p[b],t)
+		var tangent := p[a].bezier_derivative(x,y,p[b],t)
+		var step := (p[i]-p[i-1])/3.0
+		var error := maxf(end.distance_squared_to(p[i]),maxf(
+			(q+slope*dt).distance_squared_to(p[i-1]+step),
+			(end-tangent*dt).distance_squared_to(p[i]-step)))
+		if error>best:
+			best=error
+			cut=mini(i,b-1)
+		q=end
+		slope=tangent
+	return cut
+
+# Keep long gestures responsive. Show measured samples past the live
+# budget, then apply the same bounded fit to the full stroke on release.
+func preview(p: PackedVector2Array) -> PackedVector2Array:
+	if preset!=1 or smoothing<=0 or simplicity<=0 or p.size()<3 or p.size()>512:return p
+	if preview_count!=p.size():
+		var c:=Curve2D.new()
+		fit(c,p,Transform2D.IDENTITY)
+		preview_points=c.tessellate_even_length(7,0.25)
+		preview_count=p.size()
+	return preview_points
+
+func fit(c: Curve2D, p: PackedVector2Array, inverse: Transform2D):
+	var times := PackedFloat64Array()
+	times.resize(p.size())
+	var cuts := [0]
+	for i in range(1,p.size()):
+		times[i]=times[i-1]+p[i-1].distance_to(p[i])
+		if preserve and i<p.size()-1 and sharp(p,i):cuts.append(i)
+	cuts.append(p.size()-1)
+	var spans: Array[Vector2i]=[]
+	for i in range(cuts.size()-1,0,-1):spans.append(Vector2i(cuts[i-1],cuts[i]))
+	c.add_point(inverse*p[0])
+	while not spans.is_empty():
+		var span: Vector2i=spans.pop_back()
+		var a := span.x
+		var b := span.y
+		if b-a==1:
+			c.add_point(inverse*p[b])
+			continue
+		var handles := _candidate(p,a,b,times,smoothing*0.01)
+		var cut := _split(p,a,b,times,handles,simplicity)
+		if cut>=0:
+			# Avoid quadratic behaviour on noisy sequences.
+			var margin := maxi(1,(b-a)>>3)
+			cut=clampi(cut,a+margin,b-margin)
+			spans.append(Vector2i(cut,b))
+			spans.append(Vector2i(a,cut))
+		else:
+			c.set_point_out(c.point_count-1,inverse.basis_xform(handles[0]))
+			c.add_point(inverse*p[b],inverse.basis_xform(handles[1]))

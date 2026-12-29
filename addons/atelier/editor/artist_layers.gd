@@ -1697,7 +1697,9 @@ func draw_primitive(overlay):
 		var frame=ink_frame
 		if is_instance_valid(ink_owner) and ink_owner.preserve_stroke_width:
 			frame=ink_frame*ink_owner.global_transform.affine_inverse()
-		var local=frame.affine_inverse()*samples
+		var preview=samples
+		if pencil_options:preview=pencil_options.preview(samples)
+		var local=frame.affine_inverse()*preview
 		overlay.draw_set_transform_matrix(view*frame)
 		if local.size()>1 and pencil_options and pencil_options.preset==2:
 			overlay.draw_line(local[0],local[-1],ink_color,ink_width,true)
@@ -1733,6 +1735,8 @@ func pencil_input(e):
 		if ink_color.a==0 or ink_width<=0 or is_zero_approx(ink_frame.determinant()):
 			status.text=L10n.pair("Проверьте цвет, толщину штриха и масштаб","Check stroke color, width and scale")
 			return true
+		if not pencil_options:pencil_options=FreehandOptions.new()
+		pencil_options.preview_count=0
 		samples=PackedVector2Array([e.position])
 		primitive_drag=true
 		return true

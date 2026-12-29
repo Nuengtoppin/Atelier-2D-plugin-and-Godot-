@@ -146,4 +146,84 @@ static func check(h):
 	assert(shapes[0].stroke.is_equal_approx(color) and shapes[0].width==6.5)
 	copy.free()
 	print("PASS Pencil saved paths reopen with original IDs and material")
+	await fitted_stroke(tree,h,w,c,art,history)
 	tree.quit()
+
+static func fitted_stroke(tree,h,w,c,art,history):
+	var options=h.workspace.layers.pencil_options
+	var settings=EditorInterface.get_editor_settings()
+	var prior=settings.get_project_metadata("atelier_pen","pencil_options",{})
+	h.focus(art)
+	await Buttons.click_button(tree,w.draw_buttons.pencil,w.palette_scroll)
+	await Buttons.click_button(tree,w.toolbar_view.pencil_options,w.toolbar_view.scroll)
+	assert(options.dialog.visible)
+	options.modes.select(1)
+	options.modes.item_selected.emit(1)
+	options.tolerance.value=1.25
+	options.amount.value=90
+	options.corners.button_pressed=true
+	await Buttons.click_button(tree,options.dialog.get_ok_button())
+	await UI.frames(tree,8)
+	settings.set_project_metadata("atelier_pen","pencil_options",prior)
+	assert(not options.dialog.visible and options.smoothing==90 and options.simplicity==1.25)
+	var arc=PackedVector2Array()
+	var start=c.get_global_rect().get_center()-Vector2(115,10)
+	for i in 121:arc.append(start+Vector2(i*2,-75*sin(PI*i/120.0)))
+	arc.append(arc[-1]+Vector2(65,0))
+	var before=history.get_version()
+	UI.mouse(tree,arc[0],true)
+	for i in range(1,121):Drawing.move(tree,arc[i])
+	await UI.frames(tree,2)
+	assert(h.workspace.layers.samples.size()==121 and history.get_version()==before)
+	var preview=options.preview(h.workspace.layers.samples)
+	assert(preview.size()>=2 and preview[-1]==h.workspace.layers.samples[-1])
+	UI.mouse(tree,arc[-1],false)
+	await UI.frames(tree,6)
+	assert(art.document.shapes.size()==3 and history.get_version()==before+1)
+	var shape=art.document.shapes[2]
+	var curve=shape.curve
+	var xf=c.camera()*art.global_transform
+	xf.origin+=c.global_position
+	assert(curve.point_count<16 and curve.point_count>=3,str(curve.point_count))
+	assert(curve.get_point_out(0)!=Vector2.ZERO)
+	assert((xf*curve.get_point_position(curve.point_count-2)).distance_to(arc[120])<0.01)
+	assert((xf*curve.get_point_position(0)).distance_to(arc[0])<0.01)
+	assert((xf*curve.get_point_position(curve.point_count-1)).distance_to(arc[-1])<0.01)
+	verify_error(curve,xf,arc,1.25)
+	assert(History.native(w) and art.document.shapes.size()==2)
+	assert(History.native(w,true) and art.document.shapes[2].point_ids==shape.point_ids)
+	var packed=PackedScene.new()
+	var root=EditorInterface.get_edited_scene_root()
+	assert(packed.pack(root)==OK)
+	var file="res://tests/proof/FittedInk.tscn"
+	assert(ResourceSaver.save(packed,file)==OK)
+	var copy=ResourceLoader.load(file,"PackedScene",ResourceLoader.CACHE_MODE_IGNORE).instantiate()
+	var restored=copy.get_node(root.get_path_to(art)).document.shapes[2]
+	assert(restored.point_ids==shape.point_ids and restored.curve.get_point_out(0)==curve.get_point_out(0))
+	copy.free()
+	print("PASS fitted Pencil 122 samples to ",curve.point_count," anchors, corner, visible error, Undo/Redo and reload")
+	var x=Transform2D(0.72,Vector2(-21.0,8.5),0,Vector2(-320,90))
+	var probe=Curve2D.new()
+	options.build(probe,options.simplify(arc),x.affine_inverse())
+	verify_error(probe,x,arc,1.25)
+	options.preset=0
+	var exact=Curve2D.new()
+	options.build(exact,options.simplify(arc),Transform2D.IDENTITY)
+	assert(exact.point_count==arc.size())
+	for i in arc.size():assert(exact.get_point_position(i)==arc[i])
+	options.preset=2
+	var straight=Curve2D.new()
+	options.build(straight,options.simplify(arc),Transform2D.IDENTITY)
+	assert(straight.point_count==2 and straight.get_point_position(0)==arc[0] and straight.get_point_position(1)==arc[-1])
+	print("PASS fitted Pencil mirrored affine error, Precise samples and Straight endpoints")
+
+static func verify_error(curve,xf,raw,limit):
+	# Independent dense polyline oracle in original screen coordinates.
+	var outline=PackedVector2Array([xf*curve.get_point_position(0)])
+	for i in range(curve.point_count-1):
+		for j in range(1,129):outline.append(xf*curve.sample(i,j/128.0))
+	for p in raw:
+		var d=INF
+		for i in range(1,outline.size()):
+			d=minf(d,p.distance_to(Geometry2D.get_closest_point_to_segment(p,outline[i-1],outline[i])))
+		assert(d<=limit+0.01,str(d))
