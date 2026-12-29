@@ -1,6 +1,8 @@
 @tool
 extends RefCounted
 const UI=preload("xy_pin_check.gd")
+const Buttons=preload("edit20_palette_check.gd")
+const Actions=preload("workspace_actions_check.gd")
 const History=preload("native_history_check_helper.gd")
 
 static func send(tree,at,kind,shift=false,alt=false):
@@ -50,6 +52,20 @@ static func remember_selection(h,tree,w,c,left,right):
 	send(tree,moved+(grip-moved).rotated(deg_to_rad(35)),"release")
 	await UI.frames(tree,4)
 	var after=[left.global_transform,right.global_transform]
+	Actions.shot(tree,"frame-35")
+	var empty=c.global_position+c.drawable_rect().position+Vector2(32,42)
+	var history=h.get_undo_redo().get_history_undo_redo(h.get_undo_redo().get_object_history_id(EditorInterface.get_edited_scene_root()))
+	var stamp=history.get_version()
+	send(tree,empty,"press")
+	send(tree,empty,"release")
+	await UI.frames(tree,4)
+	assert(w.mode=="pick" and pick.roots.is_empty() and history.get_version()==stamp)
+	await Buttons.click_button(tree,w.toolbar_view.restore_pick,w.toolbar_view.scroll)
+	assert(not w.toolbar_view.restore_pick.visible and pick.roots.size()==2 and left in pick.roots and right in pick.roots)
+	assert(absf(rad_to_deg(f.frame_axes().get_rotation())-35)<0.01 and history.get_version()==stamp)
+	assert((c.global_position+f.layout(f.proxy).pts[f.PIVOT]).distance_to(moved)<0.01)
+	assert(left.global_transform==after[0] and right.global_transform==after[1])
+	print("PASS click outside explicit frame deselects, Restore selection keeps pivot, rotation and real Undo")
 	for nodes in [[right,left],[left,right]]:
 		w.modes.pick.pressed.emit()
 		pick.select_nodes([])
@@ -72,7 +88,7 @@ static func check(h):
 	for i in 300:
 		await tree.process_frame
 		if EditorInterface.get_edited_scene_root():break
-	tree.root.size=Vector2i(2180,1420)
+	tree.root.size=Vector2i(1920,1080)
 	await UI.frames(tree,48)
 	EditorInterface.set_main_screen_editor("Edit")
 	await UI.frames(tree,20)
@@ -84,19 +100,25 @@ static func check(h):
 	w.modes.pick.pressed.emit()
 	await UI.frames(tree,12)
 	var mid=Vector2(895,535)
-	var start=Vector2(895,262)
-	var end=Vector2(1088,342)
+	var top_start=Vector2(895,262)
+	var top_end=Vector2(1088,342)
 	var box=f.bounds(fig)
 	c.zoom=(273-32*f.Giz.scale_ui())*2/box.size.y
 	c.offset=mid-c.global_position-box.get_center()*c.zoom
 	await UI.frames(tree,2)
-	assert((c.global_position+f.layout(fig).pts[f.ROTATE]).distance_to(start)<0.01)
+	assert((c.global_position+f.layout(fig).pts[f.MOVE_HANDLE]).distance_to(top_start)<0.01)
+	var start=c.global_position+f.layout(fig).pts[f.ROTATE]
+	var end=mid+(start-mid).rotated(PI/4)
 	assert((c.global_position+f.layout(fig).pts[f.PIVOT]).distance_to(mid)<0.01)
 	var base=fig.transform
 	var art=fig.get_node("RightPupil")
 	var initial=art.global_transform
 	var history=h.get_undo_redo().get_history_undo_redo(h.get_undo_redo().get_object_history_id(fig))
 	var version=history.get_version()
+	send(tree,top_start,"press")
+	send(tree,top_end,"release")
+	assert(absf(fig.rotation_degrees)<0.001 and (fig.position-base.origin).distance_to((top_end-top_start)/c.zoom)<0.001)
+	assert(History.native(w) and fig.transform.is_equal_approx(base) and history.get_version()==version)
 	send(tree,start,"press")
 	await tree.process_frame
 	for deg in [3.7,15.0,30.0,45.0]:
@@ -115,7 +137,7 @@ static func check(h):
 	assert(History.native(w) and fig.transform.is_equal_approx(base) and history.get_version()==version)
 	assert(History.native(w,true) and absf(fig.rotation_degrees-45)<0.001)
 	assert(History.native(w))
-	print("PASS rotation: Figure (895,262) to (1088,342) around (895,535), live pointer and child follow, redraw and one undo")
+	print("PASS top handle moves Figure (895,262) to (1088,342), exterior corner rotates about (895,535), live child, redraw and one Undo")
 	var other=fig.get_node("LeftPupil")
 	for zoom in [0.5,1.0,1.6,2.0]:
 		c.zoom=zoom
@@ -132,12 +154,16 @@ static func check(h):
 			var first=targets[0]
 			var before=first.global_transform
 			var child_before=art.global_transform
+			var top=c.global_position+data.pts[f.MOVE_HANDLE]
+			assert(frame.hit(data,data.pts[f.MOVE_HANDLE])==f.MOVE and frame.contains(data,data.pts[f.MOVE_HANDLE]))
+			send(tree,top,"press")
+			send(tree,top+Vector2(12,9),"release")
+			assert((first.global_position-before.origin).distance_to(Vector2(12,9)/zoom)<0.001)
+			assert(History.native(w) and first.global_transform.is_equal_approx(before))
+			for k in [0,2,4,6]:
+				var outward=(data.pts[k]-data.pts[(k+4)%8]).normalized()
+				assert(frame.hit(data,data.pts[k])==k and frame.hit(data,data.pts[k]+outward*18*f.Giz.scale_ui())==f.ROTATE)
 			if targets.size()>1:
-				var top=c.global_position+data.pts[10]
-				send(tree,top,"press")
-				send(tree,top+Vector2(12,9),"release")
-				assert((first.global_position-before.origin).distance_to(Vector2(12,9)/zoom)<0.001)
-				assert(History.native(w) and first.global_transform.is_equal_approx(before))
 				var layers=h.workspace.layers
 				layers.show_context()
 				assert(layers.context.get_item_index(layers.FLIP_X)>=0)
@@ -145,10 +171,14 @@ static func check(h):
 				layers.context.id_pressed.emit(layers.FLIP_X)
 				var axis=c.camera().affine_inverse()*(pivot-c.global_position)
 				assert(absf(first.global_position.x+before.origin.x-2*axis.x)<0.001)
+				var flipped=frame.layout(subject)
+				assert((flipped.pts[1]-flipped.pts[5]).normalized().dot(Vector2.UP)>0.999)
 				assert(first.global_transform.determinant()*before.determinant()<0)
 				assert(History.native(w) and first.global_transform.is_equal_approx(before))
 				layers.context.id_pressed.emit(layers.FLIP_Y)
 				assert(absf(first.global_position.y+before.origin.y-2*axis.y)<0.001)
+				flipped=frame.layout(subject)
+				assert((flipped.pts[1]-flipped.pts[5]).normalized().dot(Vector2.DOWN)>0.999)
 				assert(first.global_transform.determinant()*before.determinant()<0)
 				assert(History.native(w) and first.global_transform.is_equal_approx(before))
 			# Deliberately deliver only one early motion before a much later release.
@@ -226,8 +256,9 @@ static func check(h):
 	send(tree,pivot,"press")
 	send(tree,fixed,"release")
 	assert((c.global_position+f.layout(art).pts[f.PIVOT]).distance_to(fixed)<0.001)
+	data=f.layout(art)
 	var grip=c.global_position+data.pts[f.ROTATE]
-	# Check the actual local ray independently of the fixed 32px knob stem.
+	# Check the actual local ray independently of the corner marker.
 	var ray=data.xf.affine_inverse()*(grip-c.global_position)
 	var target=fixed+(grip-fixed).rotated(0.62)
 	send(tree,grip,"press")

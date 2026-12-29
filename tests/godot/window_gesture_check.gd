@@ -109,7 +109,7 @@ static func check_first_shapes(host, history: UndoRedo):
 		button(finish, false)
 		await Buttons.frames(tree, 4)
 		var art = host.chosen
-		assert(art and art.owner == root and art.figure == root.get_child(0))
+		assert(art and art.owner == root and art.figure == root.get_child(0), str([tool, screen.mode, host.workspace.layers.status.text]))
 		assert(art.document.shapes[0].closed and art.document.shapes[0].curve.point_count == 5)
 		var geometry := snapshot(art)
 		assert(history.get_current_action() == action + 1, str([tool, action, history.get_current_action()]))
@@ -219,6 +219,11 @@ static func check(host):
 	await check_first_shapes(host, history)
 	await Buttons.click_button(tree, screen.modes.pen, screen.palette_scroll)
 	await dismiss_over_drawing(host, history)
+	# This fixture later drags both handles. Smooth continuation is opt-in.
+	var continuation = screen.toolbar_view.modifiers
+	await Buttons.click_button(tree, continuation, screen.toolbar_view.scroll)
+	await Buttons.select_item(tree, continuation.get_popup(), continuation.get_popup().get_item_index(11))
+	assert(host.pen.smooth_next)
 	var art = host.chosen
 	var origin = canvas.global_position + Vector2(280, 220)
 	for offset in [Vector2.ZERO, Vector2(140, 50), Vector2(280, 0), Vector2(250, 170)]:

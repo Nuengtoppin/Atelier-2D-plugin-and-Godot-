@@ -23,6 +23,8 @@ var levels=[]
 var back
 var multi=Multi.new()
 var roots=[]
+# One editor-only selection. Never queue it on the scene's Undo stack.
+var last_selection:Dictionary={}
 var trace=PackedVector2Array()
 var clicked
 var click_press:InputEventMouseButton
@@ -134,6 +136,7 @@ func inside(n):
 
 func sync(selected):
 	var scene=EditorInterface.get_edited_scene_root()
+	if scene!=canvas_scene or not selected.is_empty():last_selection.clear()
 	if scene!=canvas_scene:
 		clear()
 		drop_path_targets()
@@ -179,6 +182,45 @@ func select_nodes(items,keep_paths=false):
 	if items.size()==1:EditorInterface.edit_node(items[0])
 	host.sync()
 	changing=false
+
+func _version() -> int:
+	var manager=host.get_undo_redo()
+	var history=manager.get_history_undo_redo(manager.get_object_history_id(canvas_scene))
+	return history.get_version() if history else -1
+
+func deselect():
+	if not host.edit_screen.active:return
+	var saved:Dictionary={}
+	if not roots.is_empty() and is_instance_valid(canvas_scene):
+		saved={"scene":canvas_scene.get_instance_id(),"version":_version(),"depth":target_kind,
+			"scope":scope,"roots":roots.duplicate(),"paths":path_targets.duplicate(),"area":area_selection}
+	if mode!="pick":host.workspace.run("pick")
+	area_selection=false
+	select_nodes([])
+	last_selection=saved
+
+func can_restore() -> bool:
+	if last_selection.is_empty() or not host.edit_screen.active or mode!="pick":return false
+	var s=last_selection
+	if not is_instance_valid(canvas_scene) or canvas_scene!=EditorInterface.get_edited_scene_root() or s.scene!=canvas_scene.get_instance_id() or s.version!=_version() or s.scope!=scope or s.depth!=target_kind:
+		last_selection.clear()
+		return false
+	if host.edit_screen.locked or host.rig.has_preview() or host.edit_screen.gesture_active():return false
+	if not roots.is_empty() or not EditorInterface.get_selection().get_selected_nodes().is_empty():return false
+	if not s.roots.all(func(n):return allowed(n) and inside(n)) or not s.paths.all(func(ref):return not resolve_path(ref).is_empty()):
+		last_selection.clear()
+		return false
+	return true
+
+func restore_selection():
+	if not can_restore():return
+	var saved=last_selection
+	last_selection={}
+	area_selection=saved.area
+	if saved.paths.is_empty():select_nodes(saved.roots)
+	else:select_path_targets(saved.paths)
+	host.edit_screen.refresh()
+	host.edit_screen.canvas.grab_focus()
 
 func path_ref(hit)->Dictionary:
 	if hit.size()<2 or not is_instance_valid(hit[0]) or not hit[0] is Art:return {}
@@ -302,6 +344,9 @@ func apply_path_click(refs,e,area=false):
 		if e.ctrl_pressed or (existing>=0 and not area and e.shift_pressed):
 			if existing>=0:chosen.remove_at(existing)
 		elif existing<0:chosen.append(ref)
+	if chosen.is_empty() and mode=="pick" and host.edit_screen.active:
+		deselect()
+		return
 	if not select_path_targets(chosen):return
 	if not chosen.is_empty():host.workspace.layers.reveal(chosen[-1].art)
 
@@ -797,7 +842,7 @@ func apply_click(items,e,area=false):
 		elif not chosen.has(n):chosen.append(n)
 	# Edit receives input directly. Only native 2D needs a forwarding anchor.
 	if chosen.is_empty() and host.edit_screen.active and mode=="pick" and not host.workspace.key_held():
-		select_nodes([])
+		deselect()
 		return
 	if chosen.is_empty() and not host.workspace.native_selection:
 		var anchor=host.pick_anchor(canvas_scene) if not host.workspace.key_held() else null
@@ -846,10 +891,17 @@ func explicit_frame(e):
 		return false
 	if e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE:
 		if dragging_frame:clear_drag()
+		elif host.edit_screen.active:deselect()
 		else:host.workspace.run("pick")
 		return true
 	var f=active_frame()
-	if not dragging_frame and f.bounds(subject())==null:return false
+	if not dragging_frame:
+		var data=f.layout(subject())
+		if data.is_empty():return false
+		if host.edit_screen.active and e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_LEFT and not e.ctrl_pressed and f.hit(data,e.position)==f.MOVE and not f.contains(data,e.position):
+			deselect()
+			swallow_release=true
+			return true
 	if not dragging_frame and e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_RIGHT:
 		host.workspace.layers.show_context()
 		return true
@@ -869,6 +921,7 @@ func handle(e):
 		elif dragging_frame:clear_drag()
 		elif not trace.is_empty():trace.clear()
 		elif scope and not host.nodes.drag and not host.pen.draft and host.frame.drag.is_empty():leave()
+		elif host.edit_screen.active and mode=="pick" and not roots.is_empty():deselect()
 		else:return false
 		return true
 	if mode=="":return false
@@ -954,8 +1007,8 @@ func handle(e):
 			var data=f.layout(subject())
 			var kind=f.hit(data,start)
 			# Shift may already be down when the rotation handle is grabbed.
-			if kind in range(9):return hold_frame()
-			if roots.size()>1 and not e.alt_pressed and not e.shift_pressed and multi.contains(data,start):
+			if kind in range(9) or f.move_handle(data,start):return hold_frame()
+			if not e.alt_pressed and not e.shift_pressed and (not clicked or roots.size()>1) and f.contains(data,start):
 				return hold_frame()
 			if not e.alt_pressed and not e.shift_pressed and (kind!=f.MOVE or (clicked and roots.any(func(n):return n==clicked or n.is_ancestor_of(clicked)))):
 				return hold_frame()

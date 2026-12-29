@@ -7,6 +7,7 @@ const KEY=&"atelier_pivot"
 const MOVE=-1
 const ROTATE=8
 const PIVOT=9
+const MOVE_HANDLE=10
 const INK=Color("102535")
 const Giz=preload("gizmos.gd")
 const LINE=Giz.SELECTED
@@ -93,21 +94,42 @@ func layout(n:Node2D):
 		local[i]=axes*local[i]
 		pts.append(xf*local[i])
 	var outward:Vector2=(pts[1]-xf*(axes*m)).normalized()
-	pts.append(pts[1]+outward*32*Giz.scale_ui())
+	var radius:float=Giz.scale_ui()
 	var anchor:Vector2=pivot(n,box) if axes==Transform2D.IDENTITY or n.has_meta(KEY) else axes*m
+	# Keep the marker on the pivot-to-corner ray under a nonuniform or
+	# skewed parent. Only a pivot beyond this corner needs a fallback.
+	var corner:Vector2=(pts[2]-xf*anchor).normalized()
+	var local_pivot:Vector2=axes.inverse()*anchor
+	if corner.is_zero_approx() or (local_pivot.x>=z.x and local_pivot.y<=a.y):
+		corner=((pts[2]-pts[1]).normalized()+(pts[2]-pts[3]).normalized()).normalized()
+	pts.append(pts[2]+corner*18*radius)
 	pts.append(xf*anchor)
+	pts.append(pts[1]+outward*32*radius)
 	return {"box":box,"pts":pts,"local":local,"xf":xf,"axes":axes,"anchor":anchor}
 
+func move_handle(data,p):
+	return not data.is_empty() and p.distance_to(data.pts[MOVE_HANDLE])<=10*Giz.scale_ui()
+
+func contains(data,p):
+	if data.is_empty():return false
+	var pts=data.pts
+	return move_handle(data,p) or Geometry2D.is_point_in_polygon(p,PackedVector2Array([pts[0],pts[2],pts[4],pts[6]]))
+
 func hit(data,p):
-	if data.is_empty():return MOVE
+	if data.is_empty() or move_handle(data,p):return MOVE
 	var best=10.0*Giz.scale_ui()
 	var result:=MOVE
-	for i in 10:
+	# The outside rotation band may never steal an actual scale or pivot
+	# handle, especially on a thin stroke or a tightly zoomed-out selection.
+	for i in [0,1,2,3,4,5,6,7,PIVOT]:
 		var d:float=p.distance_to(data.pts[i])
 		if d<=best:
 			result=i
 			best=d
-	return result
+	if result!=MOVE or contains(data,p):return result
+	for i in [0,2,4,6]:
+		if p.distance_to(data.pts[i])<=23*Giz.scale_ui():return ROTATE
+	return MOVE
 
 func paint_rotation(overlay,pivot_pos,color):
 	if drag.is_empty() or drag.kind!=ROTATE:return
@@ -125,15 +147,17 @@ func paint(overlay,n,active,tint=null):
 	var data=layout(n)
 	if data.is_empty():return
 	var pts:PackedVector2Array=data.pts
+	if active and drag.is_empty():
+		var mouse:Vector2=overlay.get_local_mouse_position()
+		hover=hit(data,mouse)
+		if hover==MOVE and not move_handle(data,mouse):hover=-2
 	var edge:=PackedVector2Array([pts[0],pts[2],pts[4],pts[6],pts[0]])
 	if tint!=null:
 		overlay.draw_polyline(edge,tint,1.25,true)
 		if not active:return
 		var focus=hover if drag.is_empty() else drag.kind
-		if pts.size()>10:
-			overlay.draw_line(pts[1],pts[10],tint,1.25,true)
-			Giz.knob(overlay,pts[10],tint,true,false,focus==MOVE)
-		else:overlay.draw_line(pts[1],pts[8],tint,1.25,true)
+		overlay.draw_line(pts[1],pts[MOVE_HANDLE],tint,1.25,true)
+		Giz.knob(overlay,pts[MOVE_HANDLE],tint,true,false,focus==MOVE)
 		for i in 8:Giz.knob(overlay,pts[i],Color.WHITE if focus==i else tint,true,false,focus==i)
 		overlay.draw_arc(pts[ROTATE],6*Giz.scale_ui(),0,TAU,32,Color.WHITE if focus==ROTATE else tint,1.25,true)
 		var pivot_pos=pts[PIVOT]
@@ -146,10 +170,8 @@ func paint(overlay,n,active,tint=null):
 	if not active:return
 	var hot:int=hover if drag.is_empty() else drag.kind
 	var accent=Giz.HOT if drag.is_empty() else Color.WHITE
-	if pts.size()>10:
-		Giz.path(overlay,PackedVector2Array([pts[1],pts[10]]),LINE)
-		Giz.knob(overlay,pts[10],LINE,true,false,hot==MOVE)
-	else:Giz.path(overlay,PackedVector2Array([pts[1],pts[8]]),LINE)
+	Giz.path(overlay,PackedVector2Array([pts[1],pts[MOVE_HANDLE]]),LINE)
+	Giz.knob(overlay,pts[MOVE_HANDLE],LINE,true,false,hot==MOVE)
 	for i in 8:Giz.knob(overlay,pts[i],accent if hot==i else LINE,true,false,hot==i)
 	Giz.ring(overlay,pts[8],accent if hot==ROTATE else LINE,6)
 	var origin:=pts[PIVOT]

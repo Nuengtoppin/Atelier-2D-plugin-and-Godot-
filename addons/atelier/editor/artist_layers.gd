@@ -70,6 +70,7 @@ var primitive_end=Vector2.ZERO
 var primitive_scene
 var primitive_parent
 var primitive_parent_required=false
+var implicit_parent=false
 var primitive_append=false
 var primitive_append_explicit=false
 var primitive_target:Art
@@ -1376,10 +1377,12 @@ func canvas_input(e):
 	if host.picking.mode=="" or host.picking.dragging_frame or not host.picking.trace.is_empty() or not host.picking.pending_frame.is_empty():return false
 	if not e is InputEventMouseButton or e.button_index!=MOUSE_BUTTON_RIGHT or not e.pressed or pose_drag():return false
 	var pick=host.picking
-	if pick.roots.size()>1 and pick.frame_allowed() and pick.multi.contains(pick.multi.layout(pick.subject()),e.position):
-		show_context()
-		return true
 	var overlap=host.picking.overlap_candidates(e.position,host.picking.target_kind,e.alt_pressed)
+	if not e.alt_pressed and pick.frame_allowed() and (pick.roots.size()>1 or not pick.roots[0] is Art or overlap.is_empty()):
+		var f=pick.active_frame()
+		if f.contains(f.layout(pick.subject()),e.position):
+			show_context()
+			return true
 	if overlap.is_empty():
 		# After an area selection, RMB on a blank point opens commands
 		# for the existing selection, rather than picking a different Art.
@@ -1701,6 +1704,7 @@ func primitive_new_parent():
 	return host.destination()
 
 func capture_primitive_parent():
+	implicit_parent=false
 	primitive_parent=primitive_new_parent()
 	primitive_parent_required=is_instance_valid(primitive_parent)
 
@@ -1767,6 +1771,7 @@ func cancel_primitive():
 	primitive_scene=null
 	primitive_parent=null
 	primitive_parent_required=false
+	implicit_parent=false
 	primitive_append=false
 	primitive_append_explicit=false
 	primitive_target=null
@@ -1784,23 +1789,39 @@ func primitive_input(e):
 		cancel_primitive()
 		return false
 	if primitive_mode=="erase_path":return erase_input(e)
+	# Undo of the very first drawing also removes its implicit Figure.
+	# Re-arm only a blank canvas, never redirect an explicit layer or folder.
+	if implicit_parent and not primitive_drag and e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_LEFT:
+		if primitive_scene.get_child_count()==0 and (not is_instance_valid(primitive_parent) or not primitive_parent.is_inside_tree()) and EditorInterface.get_selection().get_selected_nodes().is_empty():
+			primitive_parent=null
+			primitive_parent_required=false
+			implicit_parent=false
+			primitive_drawn=false
+			host.pen.style_sync()
 	# A newly created primitive already shows the standard frame. Send
 	# presses on its actual handles through Frame, not into the next shape.
-	# Preserve free drawing everywhere else, including inside a rectangle.
+	# An empty area inside an unfilled shape can also move its frame.
 	var pick=host.picking
 	if primitive_drawn and not primitive_drag and primitive_mode in ["rectangle","ellipse"]:
 		if pick.dragging_frame:
 			return pick.explicit_frame(e)
-		if e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_LEFT and pick.roots.size()==1 and pick.frame_allowed():
+		if e is InputEventMouseButton and e.pressed and pick.roots.size()==1 and pick.frame_allowed():
 			var f=pick.active_frame()
-			if f.hit(f.layout(pick.subject()),e.position)!=f.MOVE:
+			var data=f.layout(pick.subject())
+			if e.button_index==MOUSE_BUTTON_RIGHT and f.contains(data,e.position):
 				return pick.explicit_frame(e)
+			if e.button_index==MOUSE_BUTTON_LEFT:
+				var empty=not e.alt_pressed and not e.shift_pressed and f.contains(data,e.position) and pick.detail(e.position).is_empty()
+				if empty or f.move_handle(data,e.position) or f.hit(data,e.position)!=f.MOVE:
+					return pick.explicit_frame(e)
 	if e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE:
 		var clear_frame=primitive_drawn and not primitive_drag and primitive_mode in ["rectangle","ellipse"]
 		cancel_primitive()
 		if clear_frame:
-			host.workspace.run("pick")
-			host.picking.select_nodes([])
+			if host.edit_screen.active:host.picking.deselect()
+			else:
+				host.workspace.run("pick")
+				host.picking.select_nodes([])
 			status.text=""
 			return true
 		status.text=L10n.t("Создание фигуры отменено.")
@@ -1843,8 +1864,10 @@ func primitive_input(e):
 				create_primitive(mode,rect)
 			elif primitive_drawn and rect.size.length()<4 and host.picking.detail(e.position).is_empty():
 				cancel_primitive()
-				host.workspace.run("pick")
-				host.picking.select_nodes([])
+				if host.edit_screen.active:host.picking.deselect()
+				else:
+					host.workspace.run("pick")
+					host.picking.select_nodes([])
 				status.text=""
 			else:status.text=L10n.pair("Слишком маленькая рамка. Протяните снова.", "Too small. Drag again.")
 		host.update_overlays()
@@ -2178,6 +2201,8 @@ func erase_path():
 # A first drawing and its implicit Figure must undo and redo together.
 # The same insertion path owns a finished stroke and a closed primitive.
 func _insert_drawing(art: Art, title: String):
+	if not primitive_parent_required and primitive_scene.get_child_count()==0:
+		implicit_parent=true
 	primitive_parent = host.insert_layer(primitive_parent, art, title)
 	number_new(art,primitive_parent)
 	primitive_parent_required=is_instance_valid(primitive_parent)

@@ -147,6 +147,7 @@ var fill_code_label: Label
 var defaults := HBoxContainer.new()
 var paper := HBoxContainer.new()
 var select := HBoxContainer.new()
+var restore_pick := Button.new()
 var snap := HBoxContainer.new()
 var exits := HBoxContainer.new()
 var key_actions := HBoxContainer.new()
@@ -207,6 +208,11 @@ func setup(owner):
 		layers.erase_path()
 		layers.cancel_primitive()
 		screen.refresh())
+	fields.add_child(restore_pick)
+	restore_pick.hide()
+	restore_pick.text = L.pair("Вернуть выделение", "Restore selection")
+	restore_pick.tooltip_text = L.pair("Снова выделить те же объекты или контуры. Ctrl+Z отменяет правку документа.", "Reselect the same objects or paths. Ctrl+Z undoes the document edit.")
+	restore_pick.pressed.connect(func(): screen.host.picking.restore_selection())
 	fields.add_child(shape_kind)
 	shape_kind.hide()
 	fields.add_child(modifiers)
@@ -636,6 +642,7 @@ func sync():
 	sections.clips.visible = host.clips.is_visible_in_tree()
 	sections.keys.visible = mode == "keys" and host.keys.panel.is_visible_in_tree() and not host.workspace.key_held()
 	select.visible = mode in ["pick", "frame", "marquee", "lasso"] and screen.color_tools.active != "bucket"
+	restore_pick.visible = select.visible and host.picking.can_restore()
 	snap.visible = mode == "pen" or (mode == "nodes" and not host.nodes.in_pose())
 	magnet.visible = snap.visible
 	advanced.visible = mode == "nodes" and not host.nodes.in_pose()
