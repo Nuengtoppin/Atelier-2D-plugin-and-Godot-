@@ -8,6 +8,7 @@ const Links=preload("edit13_links_check.gd")
 const UI=preload("effect_context_check.gd")
 const H=preload("native_history_check_helper.gd")
 const FX=preload("res://addons/atelier/runtime/effects.gd")
+const Art=preload("res://addons/atelier/runtime/art.gd")
 const P=preload("q05_probe.gd")
 
 static func frames(tree,count=4):
@@ -76,8 +77,75 @@ static func bind(h,a,stem,mode,dest):
 	Links.drag(h.edit_screen.canvas,n.matrix()*a.document.shapes[0].curve.get_point_position(0),p)
 	assert(a.slide_guide==stem,str([a.name,n.info.text]))
 
-static func edge(h,a,stem):
-	focus(h,a,"joins")
+static func needle_roundtrip(h,a,stem,mode,dest,expected):
+	var w=h.edit_screen
+	var c=w.canvas
+	var j=h.joins
+	w.choose("pick")
+	var sa=a.document.shapes[0]
+	var sb=stem.document.shapes[0]
+	assert(h.picking.select_path_targets([{"art":a,"id":sa.svg_id},{"art":stem,"id":sb.svg_id}]))
+	assert(h.chosen==null and not w.modes.joins.disabled)
+	w.choose("joins")
+	assert(w.mode=="joins" and j.art==a and j.writable(),str([w.mode,j.art,a]))
+	var tree=h.get_tree()
+	await frames(tree,3)
+	assert(j.mode_button.is_visible_in_tree() and j.can_link(expected))
+	assert(not j.has_stitch_sides(a) and j.edge_pick.disabled and not j.has_fork_pair(a))
+	if not sb.closed:assert(not j.can_link(FX.ZONE))
+	var manager=h.get_undo_redo()
+	var history=manager.get_history_undo_redo(manager.get_object_history_id(a))
+	var version=history.get_version()
+	var before=a.effects.duplicate(true)
+	var unaffected={}
+	for x in a.figure.find_children("*","Node2D",true,false):
+		if x!=a and x is Art:unaffected[x]=x.effects.duplicate(true)
+	var source=h.canvas_for(a)*sa.matrix*sa.curve.get_point_position(0)
+	var target=h.canvas_for(stem)*dest
+	for attempt in 2:
+		await Buttons.click_button(tree,j.mode_button,w.toolbar_view.scroll)
+		await Buttons.select_item(tree,j.modifiers,mode)
+		assert(j.link_picking())
+		motion(c,source)
+		pointer(c,source,true)
+		pointer(c,source,false)
+		assert(j.links.pending.art==a and j.links.pending.shape==sa,j.status.text)
+		assert(j.links.candidates.all(func(v):return v.node==stem and v.shape==sb))
+		motion(c,target)
+		pointer(c,target,true)
+		pointer(c,target,false)
+		assert(j.has_ready_link() and j.link_target.node==stem,j.status.text)
+		assert(a.effects==before and a.slide_guide==null and history.get_version()==version)
+		if attempt==0:
+			j.cancel_preview()
+			assert(not j.has_preview() and history.get_version()==version and a.effects==before)
+		else:
+			var chosen_fraction=j.link_target.get("travel",0.0)
+			var prior_offset=c.offset
+			c.offset+=Vector2(35,25)
+			h.redraw_atelier()
+			await frames(tree,3)
+			assert(j.has_ready_link() and j.link_target.node==stem)
+			await Buttons.click_button(tree,w.done_button)
+			assert(w.mode=="pick" and a.slide_guide==stem and a.effects.slide.mode==expected,j.status.text)
+			if expected==1:assert(is_equal_approx(a.slide_position,chosen_fraction*100.0))
+			c.offset=prior_offset
+			h.redraw_atelier()
+			assert(unaffected.keys().all(func(x):return x.effects==unaffected[x]))
+			assert(history.get_version()!=version)
+			assert(H.native(w) and a.effects==before and a.slide_guide==null)
+			assert(H.native(w,true) and a.slide_guide==stem and a.effects.slide.mode==expected)
+			assert(H.native(w) and a.effects==before and a.slide_guide==null)
+	print("PASS Q05 needle ordered A/B, mode ",expected,", draft, Cancel, pan, Done, Undo/Redo and eligible target only")
+
+static func edge(h,a,stem,ordered=false):
+	if ordered:
+		h.edit_screen.choose("pick")
+		assert(h.picking.select_path_targets([{"art":a,"id":a.document.shapes[0].svg_id},{"art":stem,"id":stem.document.shapes[0].svg_id}]))
+		assert(h.chosen==null and not h.edit_screen.modes.joins.disabled)
+		h.edit_screen.choose("joins")
+		assert(h.joins.sources.item_count==1 and h.joins.guides.item_count==1 and h.joins.pair(0)[0]==a and h.joins.pair(1)[0]==stem)
+	else:focus(h,a,"joins")
 	var j=h.joins
 	var c=h.edit_screen.canvas
 	assert(j.art==a and not j.edge_pick.disabled and j.edge_pick.is_visible_in_tree())
@@ -207,6 +275,8 @@ static func check(h):
 	h.focus(fig)
 	await frames(tree)
 	shot(tree,"01-before")
+	await needle_roundtrip(h,fixed,travel,h.joins.NODE_POINT,Vector2(676,174),FX.POINT)
+	await needle_roundtrip(h,fixed,stem,h.joins.NODE_POINT,Vector2(460,195),FX.POINT)
 	bind(h,fixed,stem,30,Vector2(460,195))
 	assert(fixed.effects.slide.mode==FX.POINT)
 	w.choose("pick")
@@ -215,7 +285,7 @@ static func check(h):
 	assert(P.check(fixed,stem,shot(tree,"02-point"),screen(c),"fixed"))
 	print("PASS Q05 point-to-point assignment from node menu, real authored endpoint")
 	var j=h.joins
-	await edge(h,ribbon,stem)
+	await edge(h,ribbon,stem,true)
 	await frames(tree)
 	assert(j.preview_ready() and ribbon.seam_warning=="" and ribbon.seam_rules.is_empty())
 	shot(tree,"03-preview")
@@ -259,7 +329,8 @@ static func check(h):
 	h.focus(fig)
 	await frames(tree)
 	assert(P.check(ribbon,stem,shot(tree,"05-segment"),screen(c),"segment"))
-	print("PASS Q05 two canvas edges, Reverse, invalid direction refused, Cancel, Done, Undo and Redo")
+	print("PASS Q05 ordered A/B and ordinary canvas edges, Reverse, invalid direction refused, Cancel, Done, Undo and Redo")
+	await needle_roundtrip(h,travel,stem,h.joins.NODE_PATH,Vector2(620,167),1)
 	bind(h,travel,stem,31,Vector2(620,167))
 	Links.point_menu(h,0,36)
 	await frames(tree)
@@ -303,6 +374,7 @@ static func check(h):
 	await Buttons.click_button(tree,w.done_button)
 	assert(w.mode=="pick")
 	print("PASS Q05 30 held pointer samples, three Travel frames with percentage, contact and final stroke")
+	await needle_roundtrip(h,zone,stem,h.joins.ZONE,Vector2(564,365),FX.ZONE)
 	bind(h,zone,stem,32,Vector2(564,365))
 	w.choose("pick")
 	h.focus(fig)

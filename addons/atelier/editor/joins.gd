@@ -5,6 +5,8 @@ const Giz=preload("gizmos.gd")
 
 const Art=preload("../runtime/art.gd")
 const Heat=preload("../runtime/line_heat.gd")
+const FX=preload("../runtime/effects.gd")
+const PointLinks=preload("point_links.gd")
 var host
 var art
 var sources=OptionButton.new()
@@ -21,7 +23,13 @@ var advanced=CheckBox.new()
 var edge_pick=Button.new()
 var cancel_button=Button.new()
 var save_button := Button.new()
-enum {SPAN,POINT,SLIDE,ELASTIC,FORK,TRIM}
+enum {SPAN,POINT,SLIDE,ELASTIC,FORK,TRIM,NODE_POINT,NODE_PATH,ZONE}
+var mode_button=Button.new()
+var links=PointLinks.new()
+var link_mode=-1
+var link_target={}
+var link_hover={}
+var link_view=Transform2D.IDENTITY
 var modifiers=PopupMenu.new()
 var edge_mode=SPAN
 var stage=0
@@ -125,7 +133,12 @@ func refresh_branches():
 	branch_bar.visible = is_instance_valid(art) and (art.branch_rules or not branch_pick.disabled)
 	if not branch_bar.visible:return
 	for r in art.branch_rules:
-		branch_list.add_item(r.limb+" → "+r.stem)
+		var limb=Art.Branch.find(art,r.limb)
+		var stem=Art.Branch.find(art,r.stem)
+		branch_list.add_item((path_name(art,limb) if is_instance_valid(limb) else r.limb)+" → "+(path_name(art,stem) if is_instance_valid(stem) else r.stem))
+		var a=explicit_path(0)
+		var b=explicit_path(1)
+		branch_list.set_item_disabled(branch_list.item_count-1,(not a.is_empty() and a.id!=r.limb) or (not b.is_empty() and (b.art!=art or b.id!=r.stem)))
 	branch_list.select(0)
 	branch_done.disabled=true
 	branch_remove.disabled=true
@@ -133,7 +146,7 @@ func refresh_branches():
 func select_branch(i):
 	cancel_branch()
 	branch_list.select(i)
-	if not writable() or i<1 or i>art.branch_rules.size():return
+	if not writable() or i<1 or i>art.branch_rules.size() or branch_list.is_item_disabled(i):return
 	branch_updating=true
 	branch_draft=art.branch_rules[i-1].duplicate(true)
 	branch_merge.button_pressed=branch_draft.get("merge",false)
@@ -205,7 +218,7 @@ func save_branch():
 	sync()
 
 func remove_branch():
-	if not writable() or not branch_draft:return
+	if not writable() or not branch_draft or branch_list.selected<1 or branch_list.is_item_disabled(branch_list.selected):return
 	var next=art.branch_rules.duplicate(true)
 	var i=next.find_custom(func(r):return r.id==branch_draft.id)
 	if i<0:return
@@ -225,6 +238,11 @@ func _fork_path(subject: Art, shape) -> bool:
 func has_fork_pair(subject) -> bool:
 	if not subject is Art:
 		return false
+	var a=explicit_path(0)
+	var b=explicit_path(1)
+	if not a.is_empty() and a.art==subject:
+		if not _fork_path(subject,a.shape):return false
+		if not b.is_empty():return b.art==subject and _fork_path(subject,b.shape)
 	var count := 0
 	for shape in subject.document.get("shapes", []):
 		if _fork_path(subject, shape):
@@ -238,7 +256,7 @@ func candidates_for_branch():
 	var options=[]
 	if not writable():return options
 	for s in art.document.get("shapes",[]):
-		if s.svg_id == branch_from.get("id", "") or not _fork_path(art, s):
+		if s.svg_id == branch_from.get("id", "") or not _fork_path(art, s) or not role_path(art,s,0 if branch_from.is_empty() else 1):
 			continue
 		var data=Art.Branch.pose(art,s)
 		var xf=host.canvas_for(art)*s.matrix
@@ -250,7 +268,7 @@ func candidates_for_branch():
 
 # Direct context action shares the exact same target picker as the Stitches panel.
 func begin_branch_from(shape,point_id):
-	if not writable() or not Art.Branch.eligible(shape) or not shape.point_ids.find(point_id) in [0,shape.curve.point_count-1]:return false
+	if not writable() or not role_path(art,shape,0) or not Art.Branch.eligible(shape) or not shape.point_ids.find(point_id) in [0,shape.curve.point_count-1]:return false
 	cancel_preview()
 	branch_pick.set_pressed_no_signal(true)
 	branch_from={"id":shape.svg_id,"point":point_id}
@@ -284,7 +302,7 @@ func nearest_branch_target(pos):
 		if d<=radius:nearest=option;radius=d
 	if not branch_from:return nearest
 	for shape in art.document.get("shapes",[]):
-		if not Art.Branch.eligible(shape) or shape.svg_id==branch_from.get("id","") or not art.styled_shape(shape).ink_visible:continue
+		if not Art.Branch.eligible(shape) or shape.svg_id==branch_from.get("id","") or not art.styled_shape(shape).ink_visible or not role_path(art,shape,1):continue
 		if art.preview_layer!="" and not art.preview_layer in shape.layers:continue
 		var data=Art.Branch.pose(art,shape)
 		var xf=host.canvas_for(art)*shape.matrix
@@ -367,13 +385,201 @@ func spin(r,p,text,limit):
 	r.add_child(p)
 	p.value_changed.connect(draft_changed)
 
+# Direct point/slide/zone modes reuse PointLinks' candidate and bind pipeline.
+# A draft is editor-only until Save stitch or the common Done action.
+func link_kind(id:int)->int:
+	return FX.POINT if id==NODE_POINT else 1 if id==NODE_PATH else FX.ZONE
+
+func link_source_ok(s,index:int=-1)->bool:
+	if not is_instance_valid(art) or not role_path(art,s,0) or not links.current(art,s) or not _side_path(s) or not s.ink_visible:return false
+	if not art.preview_layer.is_empty() and not art.preview_layer in s.layers:return false
+	if art.effects.has("slide") or art.parameters.values().any(func(p):return p.get("channels",{}).has("slide")):return false
+	if index<0:return true
+	if s.point_ids.count(s.point_ids[index])!=1:return false
+	return not art.branch_rules.any(func(r):return r.limb==s.svg_id and r.end==s.point_ids[index])
+
+func can_link(kind:int)->bool:
+	if not writable() or art.effects.has("slide") or not host.edit_screen.active:return false
+	if not art.document.shapes.any(func(s):return link_source_ok(s)):return false
+	return not links.valid_targets(kind,art,explicit_path(1)).is_empty()
+
+func begin_link(kind:int):
+	if not can_link(kind):
+		status.text=L10n.pair("Нет совместимых A и B. Для свободной зоны B должна быть замкнутой.","No compatible A and B. A free zone needs a closed B.")
+		return
+	cancel_preview()
+	gesture_version=scene_version()
+	link_mode=kind
+	host.effect_context.effects.overlay.button_pressed=true
+	show_link_hint()
+	host.redraw_atelier()
+
+func clear_link():
+	if link_mode<0:return
+	link_mode=-1
+	link_target={}
+	link_hover={}
+	links.cancel()
+
+func source_nodes()->Array:
+	var result=[]
+	for s in art.document.shapes:
+		if not link_source_ok(s):continue
+		var matrix=host.canvas_for(art)*s.matrix
+		if absf(matrix.determinant())<0.000001:continue
+		for i in s.point_ids.size():
+			if not link_source_ok(s,i):continue
+			result.append({"shape":s,"index":i,"point":matrix*s.curve.get_point_position(i)})
+	return result
+
+func source_at(pos:Vector2)->Dictionary:
+	var best=14.0*Giz.scale_ui()
+	var result={}
+	for candidate in source_nodes():
+		var d=pos.distance_to(candidate.point)
+		if d<best:
+			result=candidate
+			best=d
+	return result
+
+func show_link_hint():
+	if link_target:
+		status.text=L10n.pair("A: %s → B: %s · Готово применяет, ПКМ меняет B, Esc отменяет.","A: %s → B: %s · Done applies; RMB changes B; Esc cancels.")%[path_name(links.pending.art,links.pending.shape),path_name(link_target.node,link_target.shape)]
+	elif links.pending:
+		var b_hint=L10n.pair("узел B","B node") if link_mode==FX.POINT else L10n.pair("путь B","B path") if link_mode==1 else L10n.pair("внутренность B","inside B")
+		status.text=L10n.pair("2/2 · A: %s → выберите %s. ПКМ возвращает к A.","2/2 · A: %s → choose %s. RMB goes back to A.")%[path_name(links.pending.art,links.pending.shape),b_hint]
+	else:
+		status.text=L10n.pair("1/2 · Выберите узел A (бирюзовый). Esc отменяет.","1/2 · Pick A node (turquoise). Esc cancels.")
+
+func link_input(e)->bool:
+	if not writable() or gesture_version!=scene_version() or (links.pending and not links.source_ok()):
+		cancel_preview()
+		return false
+	if e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE:
+		cancel_preview()
+		return true
+	if e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_RIGHT:
+		if e.pressed:
+			if link_target:link_target={}
+			elif links.pending:links.cancel()
+			else:cancel_preview();return true
+			link_hover={}
+			show_link_hint()
+			host.redraw_atelier()
+		return true
+	if not e is InputEventMouse:return false
+	if links.pending:update_link_view()
+	if link_target:return true
+	if e is InputEventMouseMotion:
+		link_hover=source_at(e.position) if links.pending.is_empty() else links.target_at(e.position)
+		links.pointer=e.position
+		links.hover=link_hover if links.pending else {}
+		host.redraw_atelier()
+		return true
+	if not e is InputEventMouseButton or e.button_index!=MOUSE_BUTTON_LEFT:return false
+	if not e.pressed:return true
+	if links.pending.is_empty():
+		var hit=source_at(e.position)
+		if hit:
+			links.start(art,hit.shape,hit.index,link_mode,true,explicit_path(1))
+			link_view=host.viewport_for(art)
+			if links.pending.is_empty():status.text=nodes_link_error();return true
+	else:
+		links.candidates=links.valid_targets(link_mode,art,explicit_path(1))
+		var hit=links.target_at(e.position)
+		if hit:
+			link_target=hit
+			link_view=host.viewport_for(art)
+			link_target.world_point=link_view.affine_inverse()*hit.point
+	links.hover=link_target
+	link_hover={}
+	show_link_hint()
+	host.redraw_atelier()
+	return true
+
+func nodes_link_error()->String:
+	return host.nodes.info.text
+
+func resolve_link_target()->Dictionary:
+	# B's identity and material coordinate are chosen when the artist clicks.
+	# Zoom/pan/mirror must not repick a different contour, node or Travel value.
+	for candidate in links.candidates:
+		if candidate.node!=link_target.node or candidate.shape!=link_target.shape:continue
+		var resolved=link_target.duplicate()
+		if link_mode==FX.POINT:
+			for mark in candidate.points:
+				if mark.id==link_target.id:
+					resolved.point=mark.point
+					return resolved
+			return {}
+		elif link_mode==1:
+			var path=candidate.path
+			var fraction=link_target.travel
+			if candidate.has("travel_marks"):
+				var marks=candidate.travel_marks
+				resolved.point=path[-1]
+				for i in range(1,marks.size()):
+					if fraction<=marks[i]:
+						resolved.point=path[i-1].lerp(path[i],clampf(inverse_lerp(marks[i-1],marks[i],fraction),0,1))
+						break
+			else:resolved.point=sample_at(path,fraction)
+		else:
+			var p=host.viewport_for(art)*link_target.world_point
+			resolved.point=p if Geometry2D.is_point_in_polygon(p,candidate.poly) else candidate.poly[0]
+		return resolved
+	return {}
+
+func update_link_view():
+	var view=host.viewport_for(art)
+	if view.is_equal_approx(link_view):return
+	link_view=view
+	links.candidates=links.valid_targets(link_mode,art,explicit_path(1))
+	if link_target:
+		link_target=resolve_link_target()
+		show_link_hint()
+	link_hover={}
+
+func save_link()->bool:
+	if not has_ready_link() or not links.source_ok() or gesture_version!=scene_version():return false
+	links.candidates=links.valid_targets(link_mode,art,explicit_path(1))
+	var current=resolve_link_target()
+	if not current:
+		status.text=L10n.pair("B изменилась. Выберите направляющую снова.","B changed. Choose the guide again.")
+		link_target={}
+		return false
+	if not links.bind(current):
+		status.text=L10n.pair("Связь недоступна. Проверьте цели и блокировки.","Link unavailable. Check targets and locks.")
+		return false
+	clear_edges()
+	sync()
+	status.text=L10n.pair("Связь применена. Свойства и удаление — в Воздействиях.","Link applied. Edit or detach it in Effects.")
+	host.redraw_atelier()
+	return true
+
+func draw_link(overlay):
+	if not writable():return
+	if links.pending:
+		if not links.source_ok():return
+		update_link_view()
+		links.hover=link_target if link_target else link_hover
+		var s=links.pending.shape
+		links.draw(overlay,s,host.canvas_for(art)*s.matrix)
+		var labels=[[Giz.A,"A · "+path_name(art,s),true]]
+		var dest=link_target if link_target else link_hover
+		if dest:labels.append([Giz.B,"B · "+path_name(dest.node,dest.shape),false])
+		Giz.legend(overlay,labels)
+		return
+	for p in source_nodes():
+		Giz.ring(overlay,p.point,Giz.A,8 if link_hover.get("shape")==p.shape and link_hover.get("index")==p.index else 5)
+
 func show_modifiers():
-	if not writable() or pick.button_pressed or edge_pick.button_pressed or preview:return
+	if not writable() or pick.button_pressed or edge_pick.button_pressed or preview or link_mode>=0:return
 	modifiers.clear()
-	for caption in [L10n.pair("Участок → участок","Span → span"),L10n.pair("Точка → участок","Point → span"),L10n.pair("Скольжение · узел → путь","Slide · node → path"),L10n.pair("Упругость · мягкий контур","Elastic · soft path"),L10n.pair("Развилка T/Y","T/Y fork"),L10n.pair("T/Y · подрезать перекрытие","T/Y · trim overlap")]:
+	for caption in [L10n.pair("Участок → участок","Span → span"),L10n.pair("Точка → участок","Point → span"),L10n.pair("Скольжение · свойства","Slide · properties"),L10n.pair("Упругость · мягкий контур","Elastic · soft path"),L10n.pair("Развилка T/Y","T/Y fork"),L10n.pair("T/Y · подрезать перекрытие","T/Y · trim overlap"),L10n.pair("Точка · узел → узел","Point · node → node"),L10n.pair("Скольжение · выбрать A/B","Slide · pick A/B"),L10n.pair("Свободная зона · узел → форма","Free zone · node → shape")]:
 		modifiers.add_item(caption)
 	for i in [SPAN,POINT]:modifiers.set_item_disabled(i,edge_pick.disabled or branch_draft or branch_pick.button_pressed)
-	for i in [SLIDE,ELASTIC]:modifiers.set_item_disabled(i,not host.edit_screen.active or branch_draft or branch_pick.button_pressed)
+	for i in [SLIDE,ELASTIC]:modifiers.set_item_disabled(i,not host.edit_screen.active or not host.chosen is Art or branch_draft or branch_pick.button_pressed)
+	for id in [NODE_POINT,NODE_PATH,ZONE]:modifiers.set_item_disabled(id,not can_link(link_kind(id)) or branch_draft or branch_pick.button_pressed)
 	modifiers.set_item_disabled(FORK,branch_pick.disabled or branch_draft or branch_pick.button_pressed)
 	modifiers.set_item_disabled(TRIM,branch_pick.disabled and not branch_draft)
 	if branch_draft:
@@ -383,7 +589,10 @@ func show_modifiers():
 	modifiers.popup()
 
 func choose_modifier(id):
-	if not writable() or preview or edge_pick.button_pressed or pick.button_pressed:return
+	if not writable() or preview or edge_pick.button_pressed or pick.button_pressed or link_mode>=0:return
+	if id in [NODE_POINT,NODE_PATH,ZONE]:
+		begin_link(link_kind(id))
+		return
 	if id==TRIM and branch_draft:
 		branch_clean.button_pressed=not branch_clean.button_pressed
 		return
@@ -425,6 +634,7 @@ func choose_modifier(id):
 
 func setup(plugin):
 	host=plugin
+	links.setup(host.nodes)
 	setup_branches()
 	var a=row()
 	dropdown(a,rules,190)
@@ -433,6 +643,7 @@ func setup(plugin):
 	enabled.text=L10n.t("Включён")
 	a.add_child(enabled)
 	flip.text=L10n.t("Развернуть")
+	flip.tooltip_text=L10n.pair("Развернуть направление B, не менять роли A и B.","Reverse the direction of B without swapping A and B.")
 	flip.toggled.connect(draft_changed)
 	a.add_child(flip)
 	var b=row()
@@ -458,10 +669,10 @@ func setup(plugin):
 	edge_pick.tooltip_text=L10n.pair("ЛКМ — два края. ПКМ — точка, участок, скольжение, упругость или T/Y. Автопатч меняет видимость штриха отдельно.","Left-click for two edges. Right-click for point, span, slide, elasticity or T/Y. AutoPatch separately controls stroke visibility.")
 	edge_pick.gui_input.connect(func(e):
 		if e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_RIGHT:show_modifiers())
-	var modes=Button.new()
-	modes.text=L10n.pair("Режим шва ▾","Stitch mode ▾")
-	modes.pressed.connect(show_modifiers)
-	c.add_child(modes)
+	mode_button.text=L10n.pair("Игла · режим ▾","Needle · mode ▾")
+	mode_button.tooltip_text=L10n.pair("A — прикрепляемый контур, B — направляющая. Тип связи задаёт допустимые цели.","A is the attached path; B is the guide. The link mode determines compatible targets.")
+	mode_button.pressed.connect(show_modifiers)
+	c.add_child(mode_button)
 	cancel_button.text=L10n.pair("Отмена","Cancel")
 	cancel_button.pressed.connect(cancel_preview)
 	c.add_child(cancel_button)
@@ -517,10 +728,10 @@ func valid():
 	var source=pair(0)
 	var guide=pair(1)
 	if not is_instance_valid(guide[0]):return false
-	return (not host.edit_screen.active or not host.workspace.layers.protected(guide[0])) and source[0]==art and source[1] in art.document.get("shapes",[]) and source[1].closed and source[1].curve and source[1].point_ids.size()==source[1].curve.point_count and is_instance_valid(guide[0]) and guide[0].is_inside_tree() and guide[0].figure==art.figure and guide[1] in guide[0].document.get("shapes",[]) and guide[1].curve and guide[1].point_ids.size()==guide[1].curve.point_count
+	return (not host.edit_screen.active or _member(guide[0],art)) and role_path(source[0],source[1],0) and role_path(guide[0],guide[1],1) and source[0]==art and source[1] in art.document.get("shapes",[]) and source[1].closed and source[1].curve and source[1].point_ids.size()==source[1].curve.point_count and is_instance_valid(guide[0]) and guide[0].is_inside_tree() and guide[0].figure==art.figure and guide[1] in guide[0].document.get("shapes",[]) and guide[1].curve and guide[1].point_ids.size()==guide[1].curve.point_count
 
 func writable():
-	return is_instance_valid(art) and art.is_inside_tree() and art.owner==EditorInterface.get_edited_scene_root() and is_visible_in_tree() and art==host.chosen and not host.workspace.layers.protected(art) and host.workspace.layers.pose_lock_reason().is_empty()
+	return is_instance_valid(art) and art.is_inside_tree() and art.owner==EditorInterface.get_edited_scene_root() and is_visible_in_tree() and art==target_art() and not host.workspace.layers.protected(art) and host.workspace.layers.pose_lock_reason().is_empty()
 
 func pair(i):
 	return sources.get_item_metadata(sources.selected) if i==0 else guides.get_item_metadata(guides.selected)
@@ -533,7 +744,32 @@ func scene_version():
 # The four-point and edge pickers use the same sides. A fork has its own
 # open-path contract and never needs a second layer.
 func _side_path(shape) -> bool:
-	return shape.curve and shape.curve.point_count >= 2 and shape.point_ids.size() == shape.curve.point_count
+	return shape.curve and shape.curve.point_count >= 2 and shape.point_ids.size() == shape.curve.point_count and shape.png.is_empty() and shape.ink_visible
+
+# Explicit contour selection is ordered. Do not silently use the last layer.
+# Span/point-to-span remains directional and requires a closed A. Node links
+# accept open A/B across Art, and T/Y stays local to one Art.
+func target_art():
+	if not host.edit_screen.active or not host.picking.path_intent():return host.chosen
+	var paths=host.picking.selected_paths()
+	if paths.is_empty() or paths.size()>2 or paths.size()!=host.picking.path_targets.size():return null
+	if paths.size()==2 and paths[0].art.figure!=paths[1].art.figure:return null
+	return paths[0].art
+
+func explicit_path(side:int)->Dictionary:
+	if not host.edit_screen.active or not host.picking.path_intent():return {}
+	var paths=host.picking.selected_paths()
+	return paths[side] if paths.size()>side and paths.size()<=2 else {}
+
+func role_path(node,shape,side:int)->bool:
+	var p=explicit_path(side)
+	return p.is_empty() or (p.art==node and p.shape==shape)
+
+func path_name(node,shape)->String:
+	return host.workspace.layers.layer_caption(node)+" / "+(shape.contour_name if shape.contour_name!="" else L10n.pair("Контур %d","Path %d")%(node.document.shapes.find(shape)+1))
+
+func role_caption(node,shape,side:int)->String:
+	return ("A · " if side==0 else "B · ")+path_name(node,shape)
 
 
 func _member(node, subject: Art) -> bool:
@@ -541,25 +777,23 @@ func _member(node, subject: Art) -> bool:
 		return false
 	if not host.edit_screen.active:
 		return true
-	return node.owner == EditorInterface.get_edited_scene_root() and not host.workspace.layers.protected(node)
+	return node.owner == EditorInterface.get_edited_scene_root() and node.is_visible_in_tree() and not host.workspace.layers.protected(node) and host.picking.allowed(node)
 
 
 func has_stitch_sides(subject) -> bool:
 	if not subject is Art or not is_instance_valid(subject.figure):
 		return false
-	if art == subject and is_visible_in_tree():
-		return sources.item_count > 0 and guides.item_count > 0
-	if not subject.document.get("shapes", []).any(func(s): return s.closed and _side_path(s)):
+	if not subject.document.get("shapes", []).any(func(s): return s.closed and _side_path(s) and role_path(subject,s,0)):
 		return false
 	for node in subject.figure.find_children("*", "Node2D", true, false):
-		if node != subject and _member(node, subject) and node.document.get("shapes", []).any(_side_path):
+		if node != subject and _member(node, subject) and node.document.get("shapes", []).any(func(s):return _side_path(s) and role_path(node,s,1)):
 			return true
 	return false
 
 
 func selected_source(subject):
 	var paths: Array = host.picking.selected_paths()
-	if paths.size() == 1 and paths[0].art == subject:
+	if paths.size() in [1,2] and paths[0].art == subject:
 		var shape = paths[0].shape
 		if shape.closed and _side_path(shape):
 			return shape
@@ -578,10 +812,14 @@ func _initial_rule() -> int:
 	var selected = selected_source(art)
 	if not selected:
 		return 0
+	if not explicit_path(1).is_empty():
+		for index in guides.item_count:
+			var p=guides.get_item_metadata(index)
+			if role_path(p[0],p[1],1):guides.select(index);break
 	for index in sources.item_count:
 		if sources.get_item_metadata(index)[1] == selected:
 			sources.select(index)
-			return art.seam_rules.find_custom(func(rule): return rule.source == selected.svg_id) + 1
+			return 0 if not explicit_path(1).is_empty() else art.seam_rules.find_custom(func(rule): return rule.source == selected.svg_id) + 1
 	return 0
 
 
@@ -590,30 +828,39 @@ func sync():
 	# EditorSelection can deliver a deferred second notification after focus().
 	# Never clear a live edge pick or preview on that same selection. A history
 	# change, lock, detached guide or another selection still invalidates it.
-	if (edge_pick.button_pressed or pick.button_pressed or preview) and writable() and gesture_version>=0 and scene_version()==gesture_version:
-		if edge_pick.button_pressed or valid():return
+	if (edge_pick.button_pressed or pick.button_pressed or preview or link_mode>=0) and writable() and gesture_version>=0 and scene_version()==gesture_version:
+		if edge_pick.button_pressed or valid() or (link_mode>=0 and (links.pending.is_empty() or links.source_ok())):return
 	clear_edges()
 	edge_pick.disabled=true
 	pick.button_pressed=false
 	for p in [sources,guides,rules]:p.clear()
-	art=host.chosen if host.chosen is Art else null
+	var target=target_art()
+	art=target if target is Art else null
 	refresh_branches()
 	if not art or not is_instance_valid(art.figure):
-		status.text=L10n.t("Выберите замкнутый рисунок в дереве.")
+		status.text=L10n.pair("Выберите A, затем B (Shift) или один доступный рисунок.","Choose A, then B (Shift), or one editable drawing.")
 		return
 	for node in art.figure.find_children("*","Node2D",true,false):
 		if not _member(node, art):
 			continue
 		for s in node.document.get("shapes",[]):
-			if not _side_path(s) or (node == art and not s.closed):
+			if not _side_path(s) or (node == art and not s.closed) or not role_path(node,s,0 if node==art else 1):
 				continue
 			var p=sources if node==art else guides
-			p.add_item((L10n.t("Форма · ") if node==art else L10n.t("Путь · "))+str(node.name)+" / "+s.svg_id)
+			p.add_item(role_caption(node,s,0 if node==art else 1))
 			p.set_item_metadata(p.item_count-1,[node,s])
-			p.set_item_tooltip(p.item_count-1,str(art.figure.get_path_to(node)))
+			p.set_item_tooltip(p.item_count-1,str(art.figure.get_path_to(node))+" / "+s.svg_id)
 	edge_pick.disabled=sources.item_count==0 or guides.item_count==0
 	rules.add_item(L10n.t("+ Новый стык"))
-	for r in art.seam_rules:rules.add_item(str(rules.item_count)+" · "+r.source+" → "+r.shape)
+	for index in art.seam_rules.size():
+		var r=art.seam_rules[index]
+		var g=art.seam_guides[index] if index<art.seam_guides.size() else null
+		var a_name=art.document.shapes.filter(func(s):return s.svg_id==r.source)
+		var b_name=g.document.shapes.filter(func(s):return s.svg_id==r.shape) if is_instance_valid(g) else []
+		rules.add_item(str(rules.item_count)+" · "+(path_name(art,a_name[0]) if a_name.size()==1 else r.source)+" → "+(path_name(g,b_name[0]) if b_name.size()==1 else r.shape))
+		var a=explicit_path(0)
+		var b=explicit_path(1)
+		rules.set_item_disabled(rules.item_count-1,(not a.is_empty() and r.source!=a.id) or (not b.is_empty() and (g!=b.art or r.shape!=b.id)))
 	var initial := _initial_rule()
 	rules.select(initial)
 	choose(initial)
@@ -628,9 +875,9 @@ func _side_changed(_index: int):
 
 func _label_sides():
 	if sources.selected < 0:
-		sources.text = L10n.pair("Выберите форму", "Choose shape") if sources.item_count else L10n.pair("Нет формы", "No shape")
+		sources.text = L10n.pair("A · выбрать форму", "A · choose shape") if sources.item_count else L10n.pair("A · нужна замкнутая форма", "A · closed shape needed")
 	if guides.selected < 0:
-		guides.text = L10n.pair("Выберите путь", "Choose guide") if guides.item_count else L10n.pair("Нет пути", "No guide")
+		guides.text = L10n.pair("B · выбрать путь", "B · choose guide") if guides.item_count else L10n.pair("B · нет пути", "B · no guide")
 
 
 func limits():
@@ -647,6 +894,9 @@ func limits():
 	host.redraw_atelier()
 
 func choose(idx):
+	if idx>0 and rules.is_item_disabled(idx):
+		rules.select(0)
+		idx=0
 	clear_edges()
 	pick.button_pressed=false
 	enabled.button_pressed=true
@@ -657,7 +907,7 @@ func choose(idx):
 		_label_sides()
 		pick.disabled=not valid()
 		if not valid():
-			status.text=L10n.pair("Shift+щелчок по краю → цель. Ctrl — точка. ПКМ — режимы.","Shift-click an edge → target. Ctrl for a point. Right-click for modes.")
+			status.text=L10n.pair("Игла: выберите режим. Участок требует замкнутую A; Shift по краю A → B.","Needle: choose a mode. Span needs closed A; Shift-click A edge → B.")
 			return
 		limits()
 		status.text=L10n.t("Сначала начало и конец участка формы, затем начало и конец пути. Одинаковые номера формы дают точечный шов.")
@@ -760,6 +1010,7 @@ func draft_changed(_value=null):
 	host.redraw_atelier()
 
 func save()->bool:
+	if link_mode>=0:return save_link()
 	if edge_pick.button_pressed or pick.button_pressed:return false
 	var data=draft()
 	if not data:return false
@@ -775,7 +1026,7 @@ func save()->bool:
 	return true
 
 func remove():
-	if not writable() or rules.selected<1:return
+	if not writable() or rules.selected<1 or rules.is_item_disabled(rules.selected):return
 	var next=art.seam_rules.duplicate(true)
 	var nodes=art.seam_guides.duplicate()
 	next.remove_at(rules.selected-1)
@@ -818,6 +1069,9 @@ func points(side):
 func draw(overlay):
 	if not host.effect_context.overlay_visible():return
 	if not is_visible_in_tree():return
+	if link_mode>=0:
+		draw_link(overlay)
+		return
 	if branch_pick.button_pressed or branch_draft:
 		draw_branch(overlay)
 		return
@@ -829,6 +1083,13 @@ func draw(overlay):
 				if pts.has(anchor):Giz.ring(overlay,pts[anchor],Giz.A,8)
 			else:Giz.path(overlay,edge_path(pair(0),anchor),Giz.A,3.0)
 		if hover:Giz.path(overlay,hover.path,Giz.A if stage==0 else Giz.B,4.0)
+		var labels=[]
+		if stage==1 and sources.selected>=0:labels.append([Giz.A,role_caption(pair(0)[0],pair(0)[1],0),true])
+		if hover:
+			var opt=sources if stage==0 else guides
+			var item=opt.get_item_metadata(hover.i)
+			labels.append([Giz.A if stage==0 else Giz.B,role_caption(item[0],item[1],stage),stage==0])
+		if labels:Giz.legend(overlay,labels)
 		return
 	if not valid():return
 	if host.edit_screen.active and not preview and not pick.button_pressed and rules.selected==0:return
@@ -879,7 +1140,7 @@ func draw(overlay):
 			if a.distance_to(b)>5*u:overlay.draw_dashed_line(a,b,Giz.LINK,1.5*u,6*u)
 
 	if host.edit_screen.active:
-		Giz.legend(overlay,[[Giz.A,L10n.pair("Край · ","Edge · ")+str(pair(0)[0].name),true],[Giz.B,L10n.pair("Путь · ","Guide · ")+str(pair(1)[0].name),false],[Giz.LINK,L10n.t("Встречный") if flip.button_pressed else L10n.t("Прямой"),false]])
+		Giz.legend(overlay,[[Giz.A,role_caption(pair(0)[0],pair(0)[1],0),true],[Giz.B,role_caption(pair(1)[0],pair(1)[1],1),false],[Giz.LINK,L10n.t("Встречный") if flip.button_pressed else L10n.t("Прямой"),false]])
 
 static func sample_at(path,f):
 	if path.size()<2:return path[0]
@@ -894,6 +1155,7 @@ static func sample_at(path,f):
 
 func input(e):
 	if e is InputEventMouse and not host.effect_context.overlay_visible():return false
+	if link_mode>=0:return link_input(e)
 	if e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_RIGHT and not (edge_pick.button_pressed or preview or pick.button_pressed or branch_pick.button_pressed or branch_draft) and writable():
 		show_modifiers()
 		return true
@@ -902,6 +1164,12 @@ func input(e):
 		consume_release=false
 		return true
 	if edge_pick.button_pressed or preview or pick.button_pressed:
+		if e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_RIGHT and edge_pick.button_pressed and stage==1:
+			stage=0
+			hover={}
+			status.text=L10n.pair("1/2 · Выберите A снова. Esc отменяет.","1/2 · Pick A again. Esc cancels.")
+			host.redraw_atelier()
+			return true
 		if (e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE) or (e is InputEventMouseButton and e.pressed and e.button_index==2):
 			cancel_preview()
 			return true
@@ -938,6 +1206,7 @@ func input(e):
 	return true
 
 func clear_edges():
+	clear_link()
 	if preview and is_instance_valid(art) and art.seam_rules.is_empty():art.seam_warning=""
 	gesture_version=-1
 	edge_mode=SPAN
@@ -972,7 +1241,13 @@ func begin_edges(on):
 func has_preview() -> bool:
 	# Selecting a saved fork populates branch_draft for inspection. Only
 	# a live change should intercept the next scene Undo.
-	return preview or (is_instance_valid(art) and not art.branch_preview.is_empty())
+	return preview or not link_target.is_empty() or (is_instance_valid(art) and not art.branch_preview.is_empty())
+
+func link_picking()->bool:
+	return link_mode>=0 and link_target.is_empty()
+
+func has_ready_link()->bool:
+	return link_mode>=0 and not link_target.is_empty()
 
 
 func preview_ready():

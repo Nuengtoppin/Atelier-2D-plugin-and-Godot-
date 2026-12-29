@@ -460,7 +460,7 @@ func _mount_operations(host):
 	var handles = weights.cage_pose.handles
 	borrow(handles.level, mesh_handles)
 	_borrow_falloff(handles, mesh_handles)
-	for control in [joins.edge_pick, joins.pick, joins.sources, joins.guides, joins.flip, joins.branch_pick]:
+	for control in [joins.mode_button, joins.edge_pick, joins.pick, joins.sources, joins.guides, joins.flip, joins.branch_pick]:
 		borrow(control, sections.joins)
 	borrow(joins.save_button, sections.joins)
 	reset_label = joins.cancel_button.text
