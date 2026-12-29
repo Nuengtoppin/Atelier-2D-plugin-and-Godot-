@@ -9,6 +9,7 @@ const SHARP := 40
 const SMOOTH := 41
 const TAPER := 42
 const EDGES := 43
+const FADE := 44
 var screen
 var host
 
@@ -64,8 +65,17 @@ func _selected_point():
 	return path
 
 
-# The tangent selector changes a constraint. These explicit commands instead
-# edit the handles or width once, using the existing canvas context actions.
+func _end_side(path) -> String:
+	if not path or path.closed or path.curve.point_count < 2 or host.nodes.points_selected().size() != 1:
+		return ""
+	var index: int = host.nodes.selection[0]
+	if index == 0: return "start"
+	if index == path.curve.point_count - 1: return "end"
+	return ""
+
+
+# The tangent selector changes a constraint. These commands reuse the
+# node and line editors for a single handle, width or opacity edit.
 func _can_modify(id: int, path) -> bool:
 	if screen.mode != "nodes" or screen.locked or screen.gesture_active() or host.nodes.in_pose() or host.pen.editing_line_key():
 		return false
@@ -78,6 +88,7 @@ func _can_modify(id: int, path) -> bool:
 		SHARP: return true
 		SMOOTH: return path.closed or index not in [0, path.curve.point_count - 1]
 		TAPER: return not screen.commands.taper.disabled
+		FADE: return not host.line_style.button.disabled and _end_side(path) != "" and path.stroke.a > 0 and path.width > 0
 	return false
 
 
@@ -88,8 +99,12 @@ func node_menu(menu: PopupMenu):
 	menu.add_item(L.pair("Сгладить · создать ручки", "Smooth · create handles"), SMOOTH)
 	menu.add_separator(L.pair("Штрих", "Stroke"))
 	menu.add_item(screen.commands.taper.hint, TAPER)
+	menu.add_check_item(L.pair("Прозрачный кончик", "Fade tip"), FADE)
+	var side := _end_side(path)
+	if side != "":
+		menu.set_item_checked(menu.get_item_index(FADE), path.line_style.get(side, {}).get("alpha", false))
 	menu.add_item(L.pair("Концы и стыки…", "Caps and joins…"), EDGES)
-	for id in [SHARP, SMOOTH, TAPER, EDGES]:
+	for id in [SHARP, SMOOTH, TAPER, FADE, EDGES]:
 		menu.set_item_disabled(menu.get_item_index(id), not _can_modify(id, path))
 
 
@@ -106,9 +121,14 @@ func node_choice(id: int):
 			var mode: int = preload("contour.gd").node_mode(nodes.art.document.shapes[nodes.active], index)
 			if mode >= 0: nodes.tangents.select(mode)
 		TAPER: screen.invoke("taper")
-		EDGES:
-			host.line_style.open()
-			host.line_style.show_page(1)
+		EDGES, FADE:
+			var line = host.line_style
+			var side := _end_side(path)
+			if side != "": line.endpoint = side
+			line.open(host.nodes.selection[0] if path else -1)
+			if not path: line.show_page(1)
+			if id == FADE:
+				line.change("fade", not path.line_style.get(side, {}).get("alpha", false))
 	screen.refresh()
 	screen.canvas.grab_focus()
 

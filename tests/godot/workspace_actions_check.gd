@@ -283,7 +283,11 @@ static func node_modifier(h, id: int):
 	var menu = button.get_popup()
 	assert(menu.visible and menu.get_item_index(id) >= 0)
 	if id == actions.SHARP:
+		assert(menu.is_item_disabled(menu.get_item_index(actions.FADE)))
 		shot(tree, "node")
+	if id == actions.FADE:
+		assert(not menu.is_item_disabled(menu.get_item_index(id)))
+		shot(tree, "tip-alpha")
 	if id == actions.TAPER:
 		assert(menu.is_item_disabled(menu.get_item_index(actions.SMOOTH)))
 	await UI.select_item(tree, menu, menu.get_item_index(id))
@@ -353,9 +357,26 @@ static func edit_nodes(h, art, history: UndoRedo):
 	print("PASS real segment bend, double-click insert and symmetric tangent retain all original anchor identities")
 	await node_handles(h, art, history)
 
-	click(point(h, art, 0, 0))
-	await UI.frames(tree, 5)
 	var before_tip = Events.snapshot(art)
+	var style_before = art.document.shapes[0].line_style.duplicate(true)
+	var line = h.line_style
+	for side in ["end", "start"]:
+		var index: int = art.document.shapes[0].curve.point_count - 1 if side == "end" else 0
+		click(point(h, art, 0, index))
+		await UI.frames(tree, 5)
+		await node_modifier(h, w.tool_palette.actions.FADE)
+		var wanted = style_before.duplicate(true)
+		wanted[side].alpha = true
+		wanted.version = art.document.shapes[0].INK_VERSION
+		assert(art.document.shapes[0].line_style == wanted and Events.snapshot(art) == before_tip)
+		assert(line.panel.is_visible_in_tree() and line.section.selected == 1)
+		assert(line.fields.side.selected == int(side == "end") and line.fields.fade.button_pressed)
+		assert(history.get_current_action() == action + 4)
+		await UI.click_button(tree, line.button, w.toolbar_view.scroll)
+		Events.key(KEY_Z, true)
+		await UI.frames(tree, 6)
+		assert(art.document.shapes[0].line_style == style_before and history.get_current_action() == action + 3)
+	print("PASS Fade tip at each end affects only that end through Line & shape, no geometry changes, native Undo")
 	await node_modifier(h, w.tool_palette.actions.TAPER)
 	assert(w.commands.nodes.is_visible_in_tree() and w.commands.nodes.button_pressed)
 	var tip = art.document.shapes[0]
