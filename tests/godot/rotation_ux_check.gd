@@ -18,6 +18,55 @@ static func send(tree,at,kind,shift=false,alt=false):
 	event.shift_pressed=shift
 	tree.root.push_input(event,true)
 
+static func remember_selection(h,tree,w,c,left,right):
+	var pick=h.picking
+	var f=pick.multi
+	c.zoom=1.35
+	c.offset=c.drawable_rect().get_center()
+	pick.select_nodes([])
+	w.modes.pick.pressed.emit()
+	await UI.frames(tree,5)
+	var old=[left.global_transform,right.global_transform]
+	for node in [left,right]:
+		var poly=pick.geometry(node)[0][0]
+		var pos=Vector2.ZERO
+		for p in poly:pos+=p
+		pos=c.global_position+pos/poly.size()
+		send(tree,pos,"press",node==right)
+		send(tree,pos,"release",node==right)
+		await UI.frames(tree,4)
+	assert(pick.roots.size()==2 and left in pick.roots and right in pick.roots,str(pick.roots))
+	w.modes.frame.pressed.emit()
+	await UI.frames(tree,3)
+	var box=f.layout(f.proxy)
+	var pivot=c.global_position+box.pts[f.PIVOT]
+	var moved=pivot+Vector2(18,12)
+	send(tree,pivot,"press")
+	send(tree,moved,"release")
+	box=f.layout(f.proxy)
+	assert((c.global_position+box.pts[f.PIVOT]).distance_to(moved)<0.01)
+	var grip=c.global_position+box.pts[f.ROTATE]
+	send(tree,grip,"press")
+	send(tree,moved+(grip-moved).rotated(deg_to_rad(35)),"release")
+	await UI.frames(tree,4)
+	var after=[left.global_transform,right.global_transform]
+	for nodes in [[right,left],[left,right]]:
+		w.modes.pick.pressed.emit()
+		pick.select_nodes([])
+		await UI.frames(tree,3)
+		pick.select_nodes(nodes)
+		w.modes.frame.pressed.emit()
+		await UI.frames(tree,4)
+		assert(pick.active_frame()==f and absf(rad_to_deg(f.frame_axes().get_rotation())-35)<0.01)
+		assert((c.global_position+f.layout(f.proxy).pts[f.PIVOT]).distance_to(moved)<0.01)
+		assert(left.global_transform==after[0] and right.global_transform==after[1])
+	assert(History.native(w) and left.global_transform.is_equal_approx(old[0]) and right.global_transform.is_equal_approx(old[1]))
+	assert(absf(f.frame_axes().get_rotation())<0.001)
+	assert(History.native(w,true) and absf(rad_to_deg(f.frame_axes().get_rotation())-35)<0.01)
+	assert(History.native(w))
+	f.reset(h,f.proxy)
+	print("PASS canvas Shift selection, 35 degree rotation and pivot survive tool change, reversed reselection and Undo/Redo")
+
 static func check(h):
 	var tree=h.get_tree()
 	for i in 300:
@@ -148,6 +197,7 @@ static func check(h):
 					assert(first.global_transform.get_scale().distance_to(before.get_scale()*1.12)<0.001)
 					assert(History.native(w) and first.global_transform.is_equal_approx(before))
 		print("PASS rotation: zoom ",zoom,", single and multi, sparse/release-only, Shift, move and scale")
+	await remember_selection(h,tree,w,c,other,art)
 	for selection in [[fig],[other,art]]:
 		h.picking.select_nodes(selection)
 		w.modes.pick.pressed.emit()

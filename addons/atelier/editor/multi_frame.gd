@@ -8,20 +8,48 @@ var initial=[]
 var shared=[]
 var reference_inverse:=Transform2D.IDENTITY
 var local_anchor:=Vector2.INF
+# Never keep scene nodes alive. Keys are sorted instance IDs within a
+# single edited scene. Values are the reference basis and local pivot.
+const FRAME_LIMIT:=16
+var saved_frames:={}
+var scene_id:=0
+var membership:Array=[]
 
 func close(host):
 	cancel(host)
 	proxy.free()
 
 func sync(host,nodes):
-	if nodes==members:return
+	var scene=EditorInterface.get_edited_scene_root()
+	var current_id:int=scene.get_instance_id() if is_instance_valid(scene) else 0
+	var ordered=nodes.filter(func(n):return is_instance_valid(n) and n.is_inside_tree())
+	ordered.sort_custom(func(a,b):return a.get_instance_id()<b.get_instance_id())
+	var ids=ordered.map(func(n):return n.get_instance_id())
+	if current_id==scene_id and ids==membership:return
 	cancel(host)
-	members=nodes.duplicate()
+	if current_id!=scene_id:
+		saved_frames.clear()
+		scene_id=current_id
+	elif membership.size()>1:
+		saved_frames.erase(membership)
+		saved_frames[membership]=[reference_inverse,local_anchor]
+		if saved_frames.size()>FRAME_LIMIT:saved_frames.erase(saved_frames.keys()[0])
+	for key in saved_frames.keys():
+		for id in key:
+			var node=instance_from_id(id)
+			if not is_instance_valid(node) or not node.is_inside_tree() or not scene or not scene.is_ancestor_of(node):
+				saved_frames.erase(key)
+				break
+	members=ordered
+	membership=ids
 	reference_inverse=Transform2D.IDENTITY
 	if members.size()>1 and absf(members[0].global_transform.determinant())>0.000001:
 		reference_inverse=members[0].global_transform.affine_inverse()
 	proxy.transform=Transform2D.IDENTITY
 	local_anchor=Vector2.INF
+	if saved_frames.has(ids):
+		reference_inverse=saved_frames[ids][0]
+		local_anchor=saved_frames[ids][1]
 	proxy.remove_meta(KEY)
 
 func canvas(_node:Node2D)->Transform2D:
