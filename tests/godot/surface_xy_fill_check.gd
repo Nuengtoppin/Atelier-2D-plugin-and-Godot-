@@ -28,6 +28,30 @@ static func check(h):
 	w.choose("surface")
 	var tool=h.surface
 	tool.create()
+	var src=a.document.shapes[0]
+	var field=a.surface_field()
+	assert(field.prepare(a))
+	var previous=src.matrix
+	src.matrix=previous.translated(Vector2(30,30))
+	assert(field.prepare(a))
+	assert(field.positive() and is_equal_approx(field.gain,1.0))
+	var bounds=field.field.bounds
+	var dummy=preload("res://addons/atelier/runtime/shape.gd").new()
+	for axis in [Vector2.RIGHT,Vector2.DOWN,Vector2.LEFT,Vector2.UP]:
+		var edge=bounds.get_center()+axis*bounds.size*0.5
+		var path=PackedVector2Array([edge-axis,edge,edge+axis])
+		var marks=[0.0,1.0,2.0]
+		var mapped=field.project(a,a,dummy,path,marks)
+		assert(mapped.size()==marks.size() and marks.front()==0 and marks.back()==2)
+		for j in mapped.size():
+			var expected=edge+axis*(marks[j]-1.0)+Vector2(30,30)
+			assert(mapped[j].distance_to(expected)<0.01,str([axis,j,mapped[j],expected]))
+		# Generic skinning still treats an outside vertex as unbound.
+		assert(field.field.map(edge+axis)==edge+axis)
+		assert(field.map(edge).distance_to(edge+Vector2(30,30))<0.01)
+	print("PASS Surface projection follows all four translated edges, skin outside remains unbound")
+	src.matrix=previous
+	assert(field.prepare(a))
 	tool.amount.value=75
 	tool.lighting.button_pressed=false
 	tool.ink.button_pressed=true

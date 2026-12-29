@@ -34,6 +34,7 @@ func setup(context):
 		spec[0].pressed.connect(spec[2])
 		row.add_child(spec[0])
 	overlay.text=L.pair("Ручки","Handles")
+	overlay.tooltip_text=L.pair("Показать или скрыть ручки на холсте. Назначение и действие эффекта сохраняются.","Show or hide canvas handles. The assignment and effect stay in place.")
 	overlay.button_pressed=true
 	overlay.toggled.connect(toggle)
 	row.add_child(overlay)
@@ -87,6 +88,27 @@ func selected():
 	remove.disabled=why!=""
 	remove.tooltip_text=why if why else L.pair("Снять это назначение с Undo","Remove this assignment with Undo")
 	if token is Dictionary and why!="":report((message.text+"\n"+why).strip_edges())
+
+# Warp and Surface commit each completed gesture. Keep both sets of exits
+# in sync, even when the Effects dock is hidden. Other tools own their drafts.
+var deform_exits=[]
+
+func sync_deform_exits(w):
+	var active=w.mode in ["warp","surface"]
+	if active==(not deform_exits.is_empty()):return
+	if not active:
+		for saved in deform_exits:
+			saved[0].text=saved[1]
+			saved[0].tooltip_text=saved[2]
+		deform_exits.clear()
+		return
+	for button in [done,w.done_button,cancel,w.cancel_button]:
+		deform_exits.append([button,button.text,button.tooltip_text])
+		if button==done or button==w.done_button:
+			button.tooltip_text=L.pair("Завершите жест и выйдите. Назначение и каждый завершённый жест отменяются отдельно через Ctrl+Z.","Finish the gesture and leave. Ctrl+Z undoes each completed gesture and the assignment separately.")
+		else:
+			button.text=L.pair("Выйти","Exit")
+			button.tooltip_text=L.pair("Отменить только незавершённый жест или просмотр и выйти. Для завершённых правок и назначения используйте Ctrl+Z.","Discard only the current gesture or preview and exit. Use Ctrl+Z for completed edits and the assignment.")
 
 func sync(c):
 	var h=c.host
@@ -278,6 +300,9 @@ func finish(discard:bool)->bool:
 		if not h.weights.finish_draft():
 			report(h.weights.hint.text)
 			return false
+	if not discard and w.mode in ["warp","surface"] and w.gesture_active():
+		report(L.pair("Завершите текущий жест или нажмите Esc для его отмены.","Finish the current gesture or press Esc to cancel it."))
+		return false
 	if not discard and (h.surface.drag or h.influences.scrub):
 		report(L.pair("Завершите правку или нажмите «Отмена».","Finish editing or press Cancel."))
 		return false

@@ -8,6 +8,7 @@ var leaders=OptionButton.new()
 var decals=OptionButton.new()
 var enabled=CheckBox.new()
 var lighting=CheckBox.new()
+var create_button:Button
 var amount=SpinBox.new()
 var view=SpinBox.new()
 var sx=SpinBox.new()
@@ -47,6 +48,7 @@ func button(r,text,fn):
 	b.text=text
 	b.pressed.connect(fn)
 	r.add_child(b)
+	return b
 
 func spin(r,p,text,lo,hi,start):
 	p.prefix=text
@@ -65,7 +67,7 @@ func setup(plugin):
 		a.add_child(p)
 	leaders.item_selected.connect(select_leader)
 	decals.item_selected.connect(select_decal)
-	button(a,L10n.t("Создать"),create)
+	create_button=button(a,L10n.t("Создать"),create)
 	button(a,L10n.t("Наложить"),attach.bind(true))
 	button(a,L10n.t("Отвязать"),attach.bind(false))
 	button(a,L10n.t("Снять поверхность"),remove)
@@ -73,7 +75,7 @@ func setup(plugin):
 	enabled.text=L10n.t("Объём")
 	lighting.text=L10n.t("Свет")
 	lighting.tooltip_text=L10n.pair("Меняет только освещение. Проекция зависит от высоты, поворота и наклона.","Shading only. Height, rotation and tilt control projection.")
-	amount.tooltip_text=L10n.pair("При нуле поверхность плоская. Увеличьте высоту перед поворотом или наклоном.","Zero is flat. Raise the height before rotating or tilting.")
+	amount.tooltip_text=L10n.pair("Высота 0 оставляет поверхность плоской. Поворот и наклон двигают наложения при ненулевой высоте, даже без света.","Height 0 keeps the surface flat. At nonzero height, Rotation and Tilt move attachments even with Light off.")
 	b.add_child(enabled)
 	b.add_child(lighting)
 	spin(b,amount,L10n.t("Высота"),0,100,0)
@@ -119,7 +121,7 @@ func setup(plugin):
 	mesh.toggled.connect(func(_on):host.redraw_atelier())
 	c.add_child(mesh)
 	markers.text=L10n.pair("Высоты","Heights")
-	markers.tooltip_text=L10n.pair("От синего к оранжевому — рассчитанная высота с учётом ограничения изгиба. Не меняет свет.","Blue to orange shows effective height after bend limiting. Does not affect lighting.")
+	markers.tooltip_text=L10n.pair("Синий и оранжевый показывают высоту с учётом ограничения изгиба. Прозрачность материала не меняется.","Blue to orange previews effective height after bend limiting. Material opacity stays unchanged.")
 	markers.button_pressed=true
 	markers.toggled.connect(func(_on):host.redraw_atelier())
 	c.add_child(markers)
@@ -280,7 +282,12 @@ func select_decal(i):
 func refresh():
 	busy=true
 	var data=leader.relief if is_instance_valid(leader) else {}
-	enabled.disabled=data.is_empty() or (host.edit_screen.active and not leader_writable())
+	var editable=leader_writable()
+	create_button.visible=data.is_empty() or not host.edit_screen.active
+	create_button.disabled=not data.is_empty() or not editable
+	create_button.tooltip_text=L10n.pair("Создать карту высоты для выбранной заливки.","Create a height map for the selected fill.")
+	amount.visible=not data.is_empty() or not host.edit_screen.active
+	enabled.disabled=data.is_empty() or (host.edit_screen.active and not editable)
 	lighting.disabled=enabled.disabled
 	mesh.disabled=enabled.disabled
 	markers.disabled=enabled.disabled
@@ -300,7 +307,7 @@ func refresh():
 		var box=view if kind=="view" else pitch
 		var keyed=not data.is_empty() and has_tilt_keys(kind)
 		box.editable=amount.editable and not keyed
-		box.tooltip_text=L10n.pair("Основное значение. Наклоном управляет параметр.","Base value. A parameter controls this tilt.") if keyed else ""
+		box.tooltip_text=L10n.pair("Основное значение. Наклоном управляет параметр.","Base value. A parameter controls this tilt.") if keyed else L10n.pair("От −100 до 100. Значение 0 оставляет эту ось без поворота. Для смещения нужна высота.","Range −100 to 100. Zero leaves this axis neutral. Raise Height to see the projection.")
 	pitch.set_value_no_signal(data.get("pitch",0.0))
 	amount.set_value_no_signal(data.get("height",0))
 	view.set_value_no_signal(data.get("view",0))
@@ -325,13 +332,15 @@ func refresh():
 			if leader.surface_field().warning!="":status.text=leader.surface_field().warning
 	if host.edit_screen.active:
 		if not is_instance_valid(leader):status.text=L10n.t("Выберите явную замкнутую заливку в списке «Основа».")
-		elif not leader_writable():status.text=L10n.t("Опора или связанный рисунок защищён. Снимите замок или откройте видимость для правки.")
+		elif not editable:status.text=L10n.t("Опора или связанный рисунок защищён. Снимите замок или откройте видимость для правки.")
+		elif data and not data.enabled:status.text=L10n.pair("Включите «Объём» в дополнительных параметрах поверхности.","Enable Volume in the additional surface settings.")
 		elif data and leader.surface_field().warning.is_empty():
-			if data.height==0:status.text=L10n.pair("Плоскость · увеличьте высоту, затем поворот или наклон. Свет необязателен.","Flat · raise Height, then adjust Rotation or Tilt. Light is optional.")
+			if data.height==0:status.text=L10n.pair("Высота 0 · плоскость. Поднимите высоту и задайте поворот или наклон. Свет необязателен.","Height 0 · flat. Raise Height, then adjust Rotation or Tilt. Light is optional.")
+			elif ink.button_pressed:status.text=L10n.pair("Ведите ЛКМ по поверхности. Отпустите для привязки. Esc — выход.","Drag on the surface. Release to attach. Esc exits.")
 			elif not linked:status.text=L10n.pair("Рисуйте по поверхности или выберите рисунок и нажмите «Наложить».","Draw on the surface or choose a drawing and click Attach.")
+	if create_button.disabled:create_button.tooltip_text=status.text
 	if drag.has("rebind"):
 		status.text=L10n.pair("Новая основа изменит проекцию всех наложений. Проверьте результат. Esc — отмена.","New rest changes all attachments. Review the projection. Esc cancels.")
-	if ink.button_pressed:status.text=L10n.pair("Ведите ЛКМ по поверхности. Отпустите для привязки. Esc — выход.","Drag on the surface. Release to attach. Esc exits.")
 	busy=false
 	host.redraw_atelier()
 
@@ -684,9 +693,15 @@ func pick_at(pos):
 	for i in decals.item_count:
 		var n=decals.get_item_metadata(i)
 		if decals.is_item_disabled(i) or not writable(n):continue
+		var outlines=[]
+		if n.has_method("image_outline"):
+			var outline=host.canvas_for(n)*n.image_outline()
+			if outline.size()>1:
+				outline.append(outline[0])
+				outlines.append(outline)
 		for s in n.document.get("shapes",[]):
-			if not s.curve:continue
-			var path=host.canvas_for(n)*s.matrix*n.contour(s)
+			if s.curve:outlines.append(host.canvas_for(n)*s.matrix*n.contour(s))
+		for path in outlines:
 			for j in range(1,path.size()):
 				var d=pos.distance_to(Geometry2D.get_closest_point_to_segment(pos,path[j-1],path[j]))
 				if d<distance:

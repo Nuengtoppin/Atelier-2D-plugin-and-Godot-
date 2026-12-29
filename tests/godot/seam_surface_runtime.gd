@@ -39,18 +39,34 @@ func run():
 	scene=load("res://tests/proof/Edit14Surface.tscn").instantiate()
 	root.add_child(scene)
 	var decals=scene.find_children("*","Node2D",true,false).filter(func(n):return n.has_method("has_surface") and n.has_surface())
-	assert(decals.size()==2)
+	assert(decals.size()==3)
+	var raster_count=0
 	for decal in decals:
 		var leader=decal.surface_target
 		var relief=leader.relief.duplicate(true)
 		relief.light=false
 		leader.relief=relief
-		var s=decal.document.shapes[0]
-		var path=decal.contour(s)
+		var raster=decal.has_method("image_outline")
+		var s=null if raster else decal.document.shapes[0]
+		var path=decal.image_outline() if raster else decal.contour(s)
 		relief=relief.duplicate(true)
 		relief.view=-relief.view
 		leader.relief=relief
-		assert(decal.contour(s)!=path)
+		var turned=decal.image_outline() if raster else decal.contour(s)
+		assert(turned!=path)
+		if raster:
+			raster_count+=1
+			var rest=decal.image_outline(true)
+			assert(path.size()==decal.GRID*4 and turned.size()==path.size() and rest.size()==4 and decal.surface_x==8)
+			var live=leader.surface_field()
+			assert(live.prepare(leader))
+			var relative=leader.global_transform.affine_inverse()*decal.global_transform
+			var corner=relative.affine_inverse()*live.map(relative*rest[0]+live.offset_for(decal))
+			assert(turned[0].distance_to(corner)<0.001)
+			var image=decal.source.texture.get_image()
+			assert(image.get_size()==Vector2i(16,16) and absf(image.get_pixel(8,8).a-0.65)<0.01)
+	assert(raster_count==1)
+	print("PASS saved Surface PNG follows relief at runtime with original UV rectangle and alpha")
 	scene.free()
 	print("PASS saved Ink and decal follow the relief without lighting at runtime")
 	scene=load("res://tests/proof/SurfaceInk.tscn").instantiate()

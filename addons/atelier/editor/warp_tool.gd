@@ -38,6 +38,8 @@ var limited_dir=Vector2.ZERO
 var blocked=[]
 var cubic_hover := -1
 var grip_offset := Vector2.ZERO
+var cubic_base := PackedVector2Array()
+var bend_planes := PackedVector2Array()
 
 func button(title,callback):
 	var b=Button.new()
@@ -71,6 +73,7 @@ func setup(plugin):
 	handles.bar.move_child(clear_cubic,1)
 	handles.move_button.pressed.connect(numeric_move)
 	create=button(L10n.t("Создать Warp"),attach.bind(true))
+	create.tooltip_text=L10n.pair("Назначить одну общую решётку выбранным рисункам. Назначение отменяется отдельно через Ctrl+Z.","Assign one shared grid to the selected drawings. Ctrl+Z undoes the assignment separately.")
 	for n in [3,5,9]:
 		var density_button=button("%d × %d"%[n,n],density.bind(n))
 		density_button.tooltip_text=L10n.pair("Пересчитать решётку. Для сохранения узлов меняйте только уровень правки.","Resample grid. To keep nodes, change only the edit level.")
@@ -275,6 +278,7 @@ func press_cubic(pos):
 	index=cubic_hit(pos,grips,owners)
 	if index<0:return
 	grip_offset=grips[index]-pts[index]
+	if warp.active:cubic_base=warp.field.posed
 	prior=warp.grid
 	handles.start=pos
 	handles.mode=handles.MOVE
@@ -333,6 +337,7 @@ func sync():
 		warp.changed.connect(grid_changed)
 		members=EditorInterface.get_edited_scene_root().find_children("*","Node2D",true,false).filter(func(n):return n is Art and n.warp==warp)
 	for b in controls:b.disabled=not warp
+	controls[4].tooltip_text=L10n.pair("Снять общий Warp со всех слоёв (%d). Ctrl+Z вернёт назначение.","Remove the shared Warp from all %d layers. Ctrl+Z restores the assignment.")%members.size()
 	lock.disabled=not warp
 	refresh_cubic()
 	smooth.set_pressed_no_signal(valid() and warp.grid.get("smooth",false))
@@ -358,7 +363,7 @@ func grid_changed():
 
 func status():
 	if cubic.button_pressed:
-		hint.text=L10n.pair("Bézier · квадрат двигает опору с ручками, круг меняет изгиб. Бирюзовая сетка при силе 100%.","Bézier · drag a square to move its anchor and handles, a circle to bend. Cyan shows the field at 100%.")
+		hint.text=L10n.pair("□ опора · ○ изгиб · Esc или ПКМ отменяет жест · Shift по оси · отпустите для записи · бирюзовая сетка при силе 100%.","□ anchor · ○ bend · Esc or right-click cancels the gesture · Shift locks the axis · release to commit · cyan shows 100% strength.")
 		return
 	if warp.limited:
 		hint.text=L10n.t("Плавный изгиб складывает поверхность. Временно используется линейный режим.")
@@ -521,6 +526,8 @@ func paint(overlay):
 func cancel():
 	cubic_hover=-1
 	grip_offset=Vector2.ZERO
+	cubic_base=PackedVector2Array()
+	bend_planes=PackedVector2Array()
 	handles.cancel()
 	if index>=0 and warp:warp.grid=prior
 	index=-1
@@ -639,13 +646,16 @@ func numeric_move():
 	cancel()
 	if next!=warp.grid:apply(next,L10n.t("Изгиб общей решётки"))
 
+func moves_base_node() -> bool:
+	return divisions==2 and index<9 and prior.x.size()==3 and prior.y.size()==3 and not prior.has(Bezier.NET)
+
 func trial(change:PackedVector2Array,amount:float):
 	var g=prior.duplicate()
 	if cubic.button_pressed:
 		if divisions>1:
 			# The default nine anchors coincide with the original 3×3 knots.
 			# Keep them editable in Nodes/Frame until a tangent is authored.
-			if divisions==2 and index<9 and prior.x.size()==3 and prior.y.size()==3 and not prior.has(Bezier.NET):
+			if moves_base_node():
 				g.delta=prior.delta.duplicate()
 				g.delta[index]+=change[0]*amount
 				return warp.try_grid(g)
@@ -666,6 +676,43 @@ func trial(change:PackedVector2Array,amount:float):
 	g.delta=offsets
 	return warp.try_grid(g)
 
+# A single additive Bézier grip moves every sample parallel to the pointer
+# by a fixed scalar weight. Each face area is therefore affine in the drag.
+# Build the resulting constraints once, only on the first rejected motion.
+# The full validation (including rim crossings) still decides every edit.
+func prepare_bend_limit():
+	var original:PackedVector2Array=cubic_base if not cubic_base.is_empty() else warp.field.rest
+	var basis:=PackedVector2Array()
+	basis.resize(12 if divisions==1 else Bezier.net_size(divisions))
+	basis[index]=Vector2.RIGHT
+	var weights:=PackedVector2Array()
+	weights.resize(original.size())
+	if divisions==1:Bezier.add_patch(weights,basis,warp.field.cells.x)
+	else:Bezier.add_net(weights,basis,warp.field.cells.x,divisions)
+	var faces:PackedInt32Array=warp.field.triangles
+	for i in range(0,faces.size(),3):
+		var a:=faces[i]
+		var b:=faces[i+1]
+		var c:=faces[i+2]
+		var u:=weights[b].x-weights[a].x
+		var v:=weights[c].x-weights[a].x
+		if u==0 and v==0:continue
+		var x:=original[b]-original[a]
+		var y:=original[c]-original[a]
+		var area:=x.cross(y)-0.000001
+		if area<=0:
+			bend_planes.clear()
+			return
+		bend_planes.append((x*v-y*u).orthogonal()/area)
+	# Only extreme planes can maximize the dot product.
+	if bend_planes.size()>3:bend_planes=Geometry2D.convex_hull(bend_planes)
+
+func bend_fraction(delta:Vector2,distance:float) -> float:
+	var peak:=0.0
+	for plane in bend_planes:peak=maxf(peak,plane.dot(delta))
+	# Leave a small sub-pixel margin for packed float coordinates.
+	return maxf(0.0,1.0/peak-0.04/maxf(1.0,distance)) if peak>1.0 else 1.0
+
 func drag(motion:Vector2):
 	# A saturated translation need not recompute an identical surface for
 	# every event. A change of direction or inward movement resumes at once.
@@ -673,7 +720,8 @@ func drag(motion:Vector2):
 	var direction=motion.normalized()
 	if translation and limited_dir!=Vector2.ZERO and motion.length()>=last_safe.length() and absf(motion.cross(limited_dir))<0.35 and motion.dot(limited_dir)>0:return
 	var change=PackedVector2Array([matrix().affine_inverse().basis_xform(motion)]) if cubic.button_pressed else handles.changes(handles.start+motion,matrix())
-	if trial(change,1.0):
+	var proposed:=bend_fraction(change[0],motion.length()) if not bend_planes.is_empty() else 1.0
+	if proposed==1.0 and trial(change,1.0):
 		last_safe=motion
 		limited_dir=Vector2.ZERO
 		status()
@@ -682,6 +730,13 @@ func drag(motion:Vector2):
 	var hi=1.0
 	if translation and motion.dot(last_safe)>0 and absf(last_safe.cross(direction))<0.001:
 		lo=minf(1.0,last_safe.length()/maxf(motion.length(),0.001))
+	if cubic.button_pressed and not moves_base_node():
+		if bend_planes.is_empty():
+			prepare_bend_limit()
+			proposed=bend_fraction(change[0],motion.length())
+		if proposed>lo and proposed<1.0 and trial(change,proposed):
+			lo=proposed
+			hi=lo
 	if from_rest and translation:
 		var estimate=Warp.Smooth.translation_limit(prior,change,64)
 		if estimate>lo and estimate<1.0 and trial(change,estimate):

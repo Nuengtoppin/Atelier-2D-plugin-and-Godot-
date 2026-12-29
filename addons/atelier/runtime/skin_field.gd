@@ -53,6 +53,15 @@ func solve(a:Transform2D,b:Transform2D,pivot:Vector2,reach:float,key:float):
 
 func map(p:Vector2)->Vector2:
 	if not bounds.has_point(p):return p
+	return _interpolate(p)
+
+# Surface decals can straddle the rest rectangle. Preserve displacement at
+# all four edges while the existing skin map stays identity outside.
+func map_extended(p:Vector2)->Vector2:
+	var q:=p.clamp(bounds.position,bounds.end)
+	return _interpolate(q)+(p-q)
+
+func _interpolate(p:Vector2)->Vector2:
 	var cell=(p-bounds.position)/bounds.size*Vector2(cells)
 	var ij=Vector2i(cell).min(cells-Vector2i.ONE)
 	var u=cell-Vector2(ij)

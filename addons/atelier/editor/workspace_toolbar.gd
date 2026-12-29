@@ -468,7 +468,7 @@ func _mount_operations(host):
 	for control in [patch.brush, patch.modes, patch.pick_source, patch.pick_mask, patch.remove_button]:
 		borrow(control, sections.patch)
 	var surface = host.surface
-	for control in [surface.brush, surface.pick_decal, surface.ink, surface.closed_ink,
+	for control in [surface.create_button, surface.amount, surface.brush, surface.pick_decal, surface.ink, surface.closed_ink,
 			surface.fill_ink, surface.ink_color, surface.view, surface.pitch]:
 		borrow(control, sections.surface)
 

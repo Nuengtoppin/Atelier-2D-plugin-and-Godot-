@@ -6,6 +6,60 @@ const I=preload("edit09_check.gd")
 const R=preload("edit10_rig_check.gd")
 const UI=preload("effect_context_check.gd")
 const Buttons = preload("edit20_palette_check.gd")
+const Events = preload("window_gesture_check.gd")
+
+static func set_height(tree,w,box):
+	w.toolbar_view.scroll.ensure_control_visible(box)
+	await Buttons.frames(tree,5)
+	var field=box.get_line_edit()
+	var at=field.get_global_rect().get_center()
+	Events.button(at,true)
+	Events.button(at,false)
+	await Buttons.frames(tree,4)
+	assert(field.has_focus())
+	Events.key(KEY_A,true)
+	for code in [KEY_8,KEY_0]:
+		for down in [true,false]:
+			var e=InputEventKey.new()
+			e.keycode=code
+			e.unicode=code
+			e.pressed=down
+			Input.parse_input_event(e)
+	await Buttons.frames(tree,3)
+	assert(field.text=="80")
+	Events.key(KEY_ENTER)
+	await Buttons.frames(tree,5)
+	assert(box.value==80)
+
+# A distinct synthetic magenta PNG makes it possible to measure the actual
+# composited GPU pixels against the separately queried projected outline.
+static func raster_pixels(tree,w,h,bitmap,name):
+	await Buttons.frames(tree,3)
+	# Low-processor editor mode will not emit a new frame for a static scene.
+	w.canvas.queue_redraw()
+	await RenderingServer.frame_post_draw
+	var image=tree.root.get_texture().get_image()
+	var xf=w.canvas.get_global_transform_with_canvas()*h.canvas_for(bitmap)
+	var polygon=xf*bitmap.image_outline()
+	var expected=Rect2(polygon[0],Vector2.ZERO)
+	for point in polygon:expected=expected.expand(point)
+	var scan=expected.grow(4).intersection(Rect2(Vector2.ZERO,Vector2(image.get_size())))
+	var minimum=Vector2i(image.get_size())
+	var maximum=Vector2i(-1,-1)
+	var count=0
+	for y in range(floori(scan.position.y),ceili(scan.end.y)):
+		for x in range(floori(scan.position.x),ceili(scan.end.x)):
+			var pixel=image.get_pixel(x,y)
+			if pixel.r<0.58 or pixel.b<0.58 or pixel.g>0.48 or minf(pixel.r,pixel.b)<pixel.g+0.15:continue
+			minimum=minimum.min(Vector2i(x,y))
+			maximum=maximum.max(Vector2i(x,y))
+			count+=1
+	assert(count>40,str([name,count,expected]))
+	var actual=Rect2(Vector2(minimum),Vector2(maximum-minimum+Vector2i.ONE))
+	assert(actual.position.distance_to(expected.position)<6 and actual.end.distance_to(expected.end)<6,str([name,actual,expected,count]))
+	assert(image.save_png("res://tests/proof/"+name+".png")==OK)
+	print("MEASURE Surface raster ",name," colored pixels=",count," actual=",actual," expected=",expected)
+	return actual
 
 static func find_decal(panel,node):
 	for i in panel.decals.item_count:
@@ -25,6 +79,7 @@ static func check(h):
 	for i in 60:await tree.process_frame
 	var root=EditorInterface.get_edited_scene_root()
 	assert(root.scene_file_path=="res://Workshop.tscn" and root.get_child_count()==0)
+	tree.root.size=Vector2i(1920,1080)
 	EditorInterface.set_main_screen_editor("Edit")
 	for i in 15:await tree.process_frame
 	var w=h.edit_screen
@@ -52,10 +107,23 @@ static func check(h):
 	var source=art.document.shapes[0]
 	var ds=decal.document.shapes[0]
 	var undo=h.get_undo_redo().get_history_undo_redo(h.get_undo_redo().get_object_history_id(root))
-	w.modes.surface.pressed.emit()
+	await Buttons.frames(tree)
+	await Buttons.click_button(tree,w.commands.surface,w.palette_scroll)
 	var surf=h.surface
 	assert(w.mode=="surface" and surf.is_visible_in_tree() and surf.leader==art and surf.shape==source and surf.decals.selected<0)
-	await Buttons.more_action(tree, w, surf, LocaleText.t("Создать"))
+	assert(w.toolbar_view.row.is_ancestor_of(surf.create_button) and not surf.amount.visible)
+	if DisplayServer.get_name()!="headless":
+		w.canvas.queue_redraw()
+		await RenderingServer.frame_post_draw
+		assert(tree.root.get_texture().get_image().save_png("res://tests/proof/SurfaceCreate.png")==OK)
+	await Buttons.click_button(tree,surf.create_button,w.toolbar_view.scroll)
+	assert(not surf.create_button.visible and surf.amount.is_visible_in_tree() and surf.amount.editable)
+	assert(w.toolbar_view.row.is_ancestor_of(surf.amount) and "0" in surf.status.text)
+	if DisplayServer.get_name()!="headless":
+		w.canvas.queue_redraw()
+		await RenderingServer.frame_post_draw
+		assert(tree.root.get_texture().get_image().save_png("res://tests/proof/SurfaceHeight.png")==OK)
+	print("PASS Create and Height in the active Surface toolbar explain the flat initial projection")
 	assert(not art.relief.is_empty() and art.relief.height==0.0 and art.relief.enabled)
 	assert(surf.mesh.button_pressed and art.surface_field().prepare(art))
 	assert(art.surface_field().field.triangles.size()>0)
@@ -95,7 +163,7 @@ static func check(h):
 	await Buttons.more_action(tree, w, surf, LocaleText.t("Наложить"))
 	assert(decal.surface_target==art and decal.has_surface() and not other.has_surface())
 	var flat_path=decal.contour(ds)
-	surf.amount.value=80
+	await set_height(tree,w,surf.amount)
 	assert(art.relief.height==80 and art.surface_field().prepare(art))
 	var volume_path=decal.contour(ds)
 	assert(volume_path!=flat_path)
@@ -154,9 +222,62 @@ static func check(h):
 	surf.lighting.button_pressed=true
 	UI.choose(surf.decals,find_decal(surf,decal))
 	print("PASS open Ink attached to relief follows rotation with lighting disabled")
+	var bitmap=preload("res://addons/atelier/runtime/image_layer.gd").new()
+	bitmap.name="SurfaceBitmap"
+	bitmap.source=bitmap.ImageSource.new()
+	var photo=Image.create(16,16,false,Image.FORMAT_RGBA8)
+	photo.fill(Color(1.0,0.0,1.0,0.65))
+	assert(bitmap.source.encode(photo,Rect2(185,140,42,74),"qa.png"))
+	art.get_parent().add_child(bitmap)
+	bitmap.owner=root
+	bitmap.transform=art.transform
+	var raster_rest=bitmap.image_outline(true)
+	var raster_base=bitmap.transform
+	surf.sync()
+	assert(find_decal(surf,bitmap)>=0 and not bitmap.has_surface())
+	await Buttons.click_button(tree,surf.pick_decal,w.toolbar_view.scroll)
+	var pick_at=h.canvas_for(bitmap)*raster_rest[0].lerp(raster_rest[1],0.48)
+	Events.button(c.global_position+pick_at,true)
+	Events.button(c.global_position+pick_at,false)
+	await Buttons.frames(tree,5)
+	assert(surf.decal==bitmap and not bitmap.has_surface())
+	await Buttons.more_action(tree,w,surf,LocaleText.t("Наложить"))
+	assert(bitmap.surface_target==art and bitmap.has_surface())
+	assert(NativeHistory.native(w) and not bitmap.has_surface() and bitmap.image_outline()==raster_rest)
+	assert(NativeHistory.native(w,true) and bitmap.has_surface())
+	surf.lighting.button_pressed=false
+	var before_raster=bitmap.image_outline()
+	assert(before_raster.size()==bitmap.GRID*4)
+	var raster_pixels_before=Rect2()
+	if DisplayServer.get_name()!="headless":raster_pixels_before=await raster_pixels(tree,w,h,bitmap,"SurfaceRasterBefore")
+	surf.view.value=-35
+	assert(bitmap.image_outline()!=before_raster and not art.relief.light)
+	if DisplayServer.get_name()!="headless":
+		var turned=await raster_pixels(tree,w,h,bitmap,"SurfaceRasterTurn")
+		assert(raster_pixels_before.get_center().distance_to(turned.get_center())>1.0)
+	surf.view.value=35
+	assert(bitmap.image_outline()==before_raster)
+	surf.sx.value=8
+	assert(bitmap.surface_x==8 and bitmap.image_outline()!=before_raster)
+	var shifted=bitmap.image_outline()
+	## Each committed relief property invalidates the cached field, so the
+	# independent relative-transform check must use the current field.
+	var live_surface=art.surface_field()
+	assert(live_surface.prepare(art))
+	var to_surface=art.global_transform.affine_inverse()*bitmap.global_transform
+	var corner=to_surface.affine_inverse()*live_surface.map(to_surface*raster_rest[0]+live_surface.offset_for(bitmap))
+	assert(shifted[0].distance_to(corner)<0.001,str([shifted[0],corner]))
+	assert(bitmap.image_outline(true)==raster_rest and bitmap.transform==raster_base)
+	assert(not other.has_surface() and decal.surface_x==13)
+	if DisplayServer.get_name()!="headless":
+		await raster_pixels(tree,w,h,bitmap,"SurfaceRaster")
+		print("PASS Surface raster GPU compositing bounds and turn match projected outline")
+	surf.lighting.button_pressed=true
+	UI.choose(surf.decals,find_decal(surf,decal))
+	print("PASS Surface raster pick, explicit attach, Undo and Redo, live rotation and offset with Light off")
 	var surface_before=art.relief.duplicate(true)
 	var decal_before=decal.contour(ds)
-	surf.brush.button_pressed=true
+	await Buttons.click_button(tree,surf.brush,w.toolbar_view.scroll)
 	surf.radius.value=30
 	surf.strength.value=65
 	var field=art.surface_field()
@@ -223,7 +344,8 @@ static func check(h):
 	# Start directly on an already rotated and painted surface.
 	h.focus(art)
 	w.choose("surface")
-	surf.ink.button_pressed=true
+	await Buttons.frames(tree)
+	await Buttons.click_button(tree,surf.ink,w.toolbar_view.scroll)
 	assert(not surf.ink.disabled and not surf.brush.button_pressed)
 	field=art.surface_field()
 	assert(field.prepare(art))
@@ -310,10 +432,12 @@ static func check(h):
 	surf.brush.button_pressed=true
 	field=art.surface_field()
 	q=surf.xf()*field.field.map(field.center)
+	var raster_saved=bitmap.image_outline()
 	I.mouse(c,q,MOUSE_BUTTON_RIGHT,true)
 	assert(not art.relief_preview.is_empty())
 	var rel_art=str(root.get_path_to(art))
 	var rel_decal=str(root.get_path_to(decal))
+	var rel_raster=root.get_path_to(bitmap)
 	EditorInterface.save_scene_as("res://tests/proof/Edit14Surface.tscn",false)
 	for i in 15:await tree.process_frame
 	assert(art.relief_preview.is_empty() and art.relief==raised)
@@ -322,7 +446,14 @@ static func check(h):
 	var cp_decal=copy.get_node(rel_decal)
 	assert(cp_art.relief==raised and cp_decal.surface_target==cp_art and cp_decal.surface_x==13 and cp_decal.surface_y==-7)
 	assert(cp_art.document.shapes[0].point_ids==ids)
+	var cp_bitmap=copy.get_node(rel_raster)
+	tree.root.add_child(copy)
+	var raster_copy=cp_bitmap.image_outline()
+	assert(cp_bitmap.has_surface() and cp_bitmap.surface_target==cp_art and cp_bitmap.surface_x==8)
+	assert(raster_copy.size()==raster_saved.size() and cp_bitmap.image_outline(true)==raster_rest)
+	for i in raster_saved.size():assert(raster_copy[i].distance_to(raster_saved[i])<0.01)
 	copy.free()
+	print("PASS Surface raster reload preserves the target, original UV rectangle and projected contour")
 	w.choose("pick")
 	h.focus(art)
 	var ctx=h.effect_context
