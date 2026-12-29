@@ -191,6 +191,9 @@ static func check(h):
 	await Buttons.click_button(tree,w.modes.pen,w.palette_scroll)
 	var art=h.chosen
 	assert(art==h.pen.target)
+	# The authored Wave deliberately carries its middle tangent into the next
+	# segment. Select this through the same Pen modifier UI as CurveUX.
+	await preload("curve_ux_check.gd").continuation(tree,w,true)
 	art.name="Wave"
 	h.snap.magnet.button_pressed=false
 	var canvas=w.canvas
