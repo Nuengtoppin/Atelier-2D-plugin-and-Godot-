@@ -20,7 +20,7 @@ func setup(dock: Node, box: Control, icon: Texture2D):
 	button.text = L.pair("Добавить файлы в библиотеку…", "Add files to Library…")
 	button.icon = icon
 	button.clip_text = true
-	button.tooltip_text = L.pair("Выберите SVG, PNG или JPEG и папку проекта. Совпадающие имена пропускаются. Отмена в сцене не удаляет файлы.", "Choose SVG, PNG or JPEG files and a project folder. Existing names are skipped. Scene Undo does not remove files.")
+	button.tooltip_text = L.pair("Выберите SVG, PNG или JPEG и папку проекта. Занятые имена пропускаются. Перетаскивание из ОС может перезаписать файл. Отмена в сцене не меняет файлы.", "Choose SVG, PNG or JPEG files and a project folder. Existing names are skipped. Dropping from the OS can overwrite files. Scene Undo does not change files.")
 	box.add_child(button)
 	button.pressed.connect(begin)
 	picker.access = EditorFileDialog.ACCESS_FILESYSTEM
