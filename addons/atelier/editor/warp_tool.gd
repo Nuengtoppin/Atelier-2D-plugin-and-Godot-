@@ -327,6 +327,27 @@ func drawings():
 				found.append(n)
 	return found
 
+func members_for(grid):
+	var scene=EditorInterface.get_edited_scene_root()
+	if not grid or not scene:return []
+	return scene.find_children("*","Node2D",true,false).filter(func(n):return n is Art and n.warp==grid)
+
+# The channel lives on the drawing, not on the shared grid. Check every
+# member and every source, including missing drivers in old scenes.
+func channel_lock(targets) -> String:
+	for art in targets:
+		if art.parameters.values().any(func(p):return p.get("channels",{}).has("warp")):
+			return L10n.pair("%s · В параметрах выберите «Сила Warp» и нажмите «Снять свойство».","%s · In Parameters, select Warp strength and click Remove property.")%art.name
+	return ""
+
+func removal_reason(targets,all_members:bool) -> String:
+	if targets.is_empty():return L10n.pair("Выберите Warp заново.","Select Warp again.")
+	var reason=channel_lock(targets)
+	if reason!="":return reason
+	if not all_members and targets.size()>1:
+		return L10n.pair("Общий Warp. Снять со всех участников можно в Warp.","Shared Warp. Open Warp to remove it from all members.")
+	return ""
+
 func sync():
 	if not active:return
 	cancel()
@@ -341,18 +362,23 @@ func sync():
 			warp=n.warp
 			space=n.warp_space
 	if warp and members.any(func(n):return n.warp!=warp):conflict=true
-	create.disabled=members.is_empty() or warp!=null
+	# Opening the tool must not silently reactivate an orphaned channel.
+	var orphan=channel_lock(members) if not warp else ""
+	create.disabled=members.is_empty() or warp!=null or orphan!=""
 	if conflict:warp=null
 	if warp:
 		warp.changed.connect(grid_changed)
-		members=EditorInterface.get_edited_scene_root().find_children("*","Node2D",true,false).filter(func(n):return n is Art and n.warp==warp)
+		members=members_for(warp)
 	for b in controls:b.disabled=not warp
-	controls[4].tooltip_text=L10n.pair("Снять общий Warp со всех слоёв (%d). Ctrl+Z вернёт назначение.","Remove the shared Warp from all %d layers. Ctrl+Z restores the assignment.")%members.size()
+	var reason=removal_reason(members,true) if warp else ""
+	controls[4].disabled=not warp or reason!=""
+	controls[4].tooltip_text=reason if reason!="" else L10n.pair("Снять общий Warp со всех слоёв (%d). Ctrl+Z вернёт назначение.","Remove the shared Warp from all %d layers. Ctrl+Z restores the assignment.")%members.size()
 	lock.disabled=not warp
 	refresh_cubic()
 	smooth.set_pressed_no_signal(valid() and warp.grid.get("smooth",false))
 	if conflict:hint.text=L10n.t("Выделены разные решётки или свободные рисунки. Выберите один рисунок нужной решётки.")
 	elif members.is_empty():hint.text=L10n.t("Выберите рисунки или папку в дереве.")
+	elif orphan!="":hint.text=orphan
 	elif not warp:hint.text=L10n.t("Рисунков: %d. Нажмите «Создать Warp» для общей решётки.")%members.size()
 	elif not valid():hint.text=L10n.t("Потеряна опора. Снимите Warp и назначьте заново.")
 	else:status()
@@ -394,7 +420,7 @@ func assign(targets,grid,anchor,title):
 	sync()
 
 func attach(primary=false):
-	if not active or create.disabled:return
+	if not active or create.disabled or channel_lock(members)!="":return
 	var roots=host.picking.roots
 	if roots.is_empty() or members.is_empty():return
 	var anchor=roots[0]
@@ -425,7 +451,16 @@ func attach(primary=false):
 	if primary and warp==data:select_mode(12)
 
 func remove():
-	if warp:assign(members,null,null,L10n.t("Снять Warp со всех участников"))
+	if not active or not warp or index>=0 or handles.boxing:return
+	var current=members_for(warp)
+	if current!=members:
+		sync()
+		return
+	var reason=removal_reason(current,true)
+	if reason!="":
+		hint.text=reason
+		return
+	assign(current,null,null,L10n.t("Снять Warp со всех участников"))
 
 func apply(grid,title):
 	if not active or not valid() or grid==warp.grid:return

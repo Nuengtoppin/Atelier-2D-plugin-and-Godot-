@@ -48,7 +48,7 @@ static func draw(host,a,d):
 			return
 	assert(false,"No unambiguous node on "+str(a.name))
 
-static func choose_channel(g,a,kind,value):
+static func select_channel(g,a,kind):
 	var target=-1
 	for i in g.channel_target.item_count:
 		if g.channel_target.get_item_metadata(i)==a:target=i
@@ -57,6 +57,9 @@ static func choose_channel(g,a,kind,value):
 	for i in g.channel_kind.item_count:
 		if g.channel_kind.get_item_metadata(i)==kind:channel=i
 	select_item(g.channel_kind,channel)
+
+static func choose_channel(g,a,kind,value):
+	select_channel(g,a,kind)
 	assert(g.channel_value.editable)
 	g.channel_value.value=value
 	g.channel_apply.pressed.emit()
@@ -262,6 +265,28 @@ static func check(host):
 	history.undo()
 	assert(equal(snapshot(stripe),expected[2]))
 	print("PASS shared: remove grouped key and disconnect one property, each reversible")
+	# Older scenes could lose the grid while keeping its channel.
+	var retained=silk.parameters.duplicate(true)
+	var old_grid=silk.warp
+	var old_space=silk.warp_space
+	silk.warp=null
+	silk.warp_space=null
+	g.update_channel_targets()
+	select_channel(g,silk,"warp")
+	assert(not g.channel_value.editable and g.channel_apply.disabled and not g.channel_remove.disabled)
+	assert(not g.stage_channel(90) and not g.pending())
+	g.channel_remove.pressed.emit()
+	assert(not silk.parameters[id].channels.has("warp") and silk.parameters[id].tracks==retained[id].tracks)
+	history.undo()
+	assert(silk.parameters==retained and not silk.warp)
+	history.redo()
+	assert(not silk.parameters[id].channels.has("warp") and not silk.warp)
+	history.undo()
+	silk.warp_space=old_space
+	silk.warp=old_grid
+	g.update_channel_targets()
+	assert(silk.parameters==retained and equal(snapshot(silk),expected[0]))
+	print("PASS shared: detached Warp strength is removable and reversible, never writable")
 	# Sample the actual displaced curves at neutral, negative branch and intermediate.
 	var cases={}
 	for x in [-100,0,50,100]:

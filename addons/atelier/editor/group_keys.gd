@@ -942,10 +942,10 @@ func channel_base(a,kind):
 		"offset_y":base=a.surface_y
 	return float(a.parameters.get(token,{}).get("channels",{}).get(kind,{}).get("base",base))
 
-# A scene saved after a keyed seam was detached can still contain the
-# Travel channel. Keep it available for explicit removal, never for staging.
+# An older scene may still own a channel after its assignment was detached.
+# Keep it available for explicit removal, never for staging.
 func listed_channel(a,kind):
-	return eligible_channel(a,kind) or (kind=="slide" and is_instance_valid(a) and a.parameters.get(token,{}).get("channels",{}).has(kind))
+	return eligible_channel(a,kind) or (kind in ["slide","warp"] and is_instance_valid(a) and a.parameters.get(token,{}).get("channels",{}).has(kind))
 
 func update_channel_targets():
 	channel_target.clear()
@@ -980,10 +980,12 @@ func refresh_channel_value():
 	var kind=channel_kind.get_item_metadata(channel_kind.selected)
 	var assigned=a.parameters.get(token,{}).get("channels",{}).has(kind)
 	channel_remove.disabled=not active or pending() or scrubbing or not assigned
-	if kind=="slide" and not eligible_channel(a,kind):
+	if kind in ["slide","warp"] and not eligible_channel(a,kind):
 		channel_value.editable=false
 		channel_apply.disabled=true
-		if assigned:
+		if kind=="warp":
+			channel_info.text=L10n.pair("Сила Warp недоступна. «Снять свойство» удалит привязку параметра.","Warp strength is unavailable. Remove property unlinks this channel.") if assigned else L10n.pair("Управление силой Warp снято.","Warp strength control removed.")
+		elif assigned:
 			channel_info.text=L10n.pair("Ход шва недоступен. «Снять свойство» удалит привязку параметра.","Seam travel is unavailable. Remove property unlinks this channel.")
 		else:
 			channel_info.text=L10n.pair("Управление ходом шва снято.","Seam travel control removed.")

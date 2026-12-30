@@ -87,6 +87,23 @@ static func check(h):
 	assert(a in wt.members and arts[1] in wt.members and h.picking.roots == [a])
 	assert(h.picking.path_primary().get("art")==a and h.picking.path_primary().get("id")==a.document.shapes[0].svg_id)
 	assert(undo.get_version() == saved_version and a.warp == warp and arts[1].warp == warp)
+	# A is selected. B alone owns keys, even if its driver went missing.
+	var peer=arts[1]
+	var original=peer.parameters
+	var keyed={"absent_driver":{"tracks":{},"channels":{"warp":{"base":100.0,"samples":{50:50.0,100:0.0}}}}}
+	peer.parameters=keyed.duplicate(true)
+	wt.controls[4].pressed.emit() # stale menu command must recheck
+	wt.sync()
+	assert(wt.controls[4].disabled and wt.controls[4].tooltip_text.contains(str(peer.name)))
+	c.refresh()
+	find(c,"warp").select(0)
+	assert(t.remove.disabled and t.remove.tooltip_text.contains(str(peer.name)))
+	t.remove.pressed.emit()
+	assert(peer.parameters==keyed and a.warp==warp and peer.warp==warp and undo.get_version()==saved_version)
+	peer.parameters=original
+	wt.sync()
+	assert(not wt.controls[4].disabled)
+	print("PASS B01 Warp tool and Inspector both protect a keyed peer outside the current selection")
 	t.done.pressed.emit()
 	h.picking.clear_path_targets()
 	assert(w.mode == "pick" and undo.get_version() == saved_version)

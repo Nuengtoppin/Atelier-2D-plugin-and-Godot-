@@ -289,9 +289,8 @@ func refusal(c,token):
 			if patch_index(a,token)<0:
 				return L.pair("Выберите контур маскирования.","Select the masked path.")
 		"warp":
-			if not a.warp or a.figure.find_children("*","Node2D",true,false).any(func(n):return n!=a and n is Art and n.warp==a.warp):
-				return L.pair("Общий Warp. Снять со всех участников можно в Warp.","Shared Warp. Open Warp to remove it from all members.")
-			channels=["warp"]
+			var tool=c.host.warp_tool
+			return tool.removal_reason(tool.members_for(a.warp),false)
 		"slide":
 			if a.effects.get("slide",{}).get("source")!=c.shape.svg_id:
 				return L.pair("Выберите связанный контур.","Select the linked path.")

@@ -583,6 +583,10 @@ func inspect_data():
 			add(L10n.pair("2 · Стиль линии","2 · Line style"),param_name(token)+" · "+str(keys),"nodes",{},ACTIVE if art.values.get(token,0.0)!=0 else READY)
 		for kind in p.get("channels",{}):
 			if kind not in ["warp","slide"]:continue
+			if kind=="warp" and not art.warp:
+				var detail=L10n.pair("Сила Warp · нет решётки · ключей %d","Warp strength · no grid · %d keys")%p.channels[kind].get("samples",{}).size()
+				add(L10n.t("Параметр · ")+param_name(token),detail,"parameter",{"token":str(token)},WARN,host.warp_tool.channel_lock([art]))
+				continue
 			var current=channel_value(kind,art.slide_position if kind=="slide" else 100.0)
 			var owner=channel_owner(kind)==str(token)
 			var missing=token!=Param.MANUAL and not is_instance_valid(source_node(str(token)))
