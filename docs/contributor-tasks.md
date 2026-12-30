@@ -28,7 +28,7 @@ Performance work that changes file formats, replaces the solver or adds a native
 
 [Roadmap](manual-qa.md#mesh-and-inspector) · [Current gestures](deform-gestures.md) · [Later ideas](future-concepts.md#p3)
 
-**Proposal for review.** Alpha.5 has a shared silhouette mesh, optional bones, vertex editing, radius, strength, falloff, one base pose and an Influences view. The tasks below are pending. Control labels and layout are provisional.
+**Local review after alpha.5.** P1-M, P1-I and P2-K extend the shared silhouette mesh and Influences view. [Automated checks and measurements](manual-qa.md#mesh-and-inspector) are complete for the scenarios below. Artist acceptance is pending. P3 remains a concept.
 
 Use a clean Figure with two sleeve drawings A and B on one group mesh and an independent C. Start without bones. Repeat with two bones, a seam anchored to the mesh and zero Warp influence at the cuff. Lock B to check that the editor names the blocker and protects the shared mesh.
 
@@ -56,13 +56,13 @@ Use a clean Figure with two sleeve drawings A and B on one group mesh and an ind
 
 ### Ownership and integration
 
-Paths are relative to `addons/atelier`. P1-M and P1-I can run in parallel. Integrate both before P2-K. Start P2-K with the data and playback contract, then add editing.
+Paths are relative to `addons/atelier`. P2-K uses the Pose controls from P1-M and reports its source and safety limits through P1-I.
 
 | Task | Primary files | Focused checks |
 | --- | --- | --- |
 | P1-M | [Mesh pose](../addons/atelier/editor/mesh_pose.gd), [weights](../addons/atelier/editor/weights.gd). Respect topology and weight protections in `mesh_points.gd` and `vertex_weights.gd`. | Mesh, MeshRuntime, WindowMesh, MeshAnchor |
 | P1-I | [Effect context](../addons/atelier/editor/effect_context.gd), `effect_tree.gd`, `influences.gd`, `context_inspector_panel.gd`. Match `deformer_rows.gd`. | Effects, Edit21Inspector, DeformUX |
-| P2-K | [Weighted mesh](../addons/atelier/runtime/weighted_mesh.gd), `runtime/layer.gd`, `runtime/line_skin.gd`, [key editor](../addons/atelier/editor/group_keys.gd) and Pose. Reuse the [motion controller](../addons/atelier/runtime/motion/controller.gd). | Group, GroupRuntime, MeshRuntime, MeshAnchorRuntime and the interval cases above |
+| P2-K | [Weighted mesh](../addons/atelier/runtime/weighted_mesh.gd), [pose track](../addons/atelier/runtime/mesh_pose_track.gd), [mesh key editing](../addons/atelier/editor/mesh_key_edit.gd) and `editor/group_keys.gd`. Uses the existing [motion controller](../addons/atelier/runtime/motion/controller.gd). | Group, GroupRuntime, MeshRuntime, MeshAnchorRuntime and the interval cases above |
 
 One integrator handles `workspace_toolbar.gd`, `deform_handles.gd`, localization and check registration. Run focused checks first, then use real canvas gestures in isolated RU and EN profiles. Verify A and B share one change, C is untouched and locking B prevents the edit. Save, reopen and compare F6. Measure input handling, mesh computation and frame time separately on the same drag. Run one combined regression after integration.
 

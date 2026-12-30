@@ -96,9 +96,26 @@ Godot 4.7.2 on Windows. The curve work recorded 239 PASS across 18 focused runs 
 
 ### Mesh and Inspector
 
-**План, дизайн предварительный.** В alpha.5 есть общая силуэтная сетка без обязательных костей, правка основы, одна поза, веса и список «Влияния». [ТЗ](contributor-tasks.md#mesh-and-inspector) разделяет P1 на мягкий захват внутри треугольника и обзор назначений в Inspector. P2 охватывает ключевые формы сетки на одном параметре. Эти изменения ещё не реализованы. [P3](future-concepts.md#p3) остаётся темой для обсуждения.
+**Локально, на ревью · 30 декабря 2026.** [P1-M, P1-I и P2-K](contributor-tasks.md#mesh-and-inspector) доступны в рабочей копии после alpha.5. [P3](future-concepts.md#p3) остаётся концепцией. [Маршрут в Edit](deform-gestures.md#кисть-и-ключ-сетки) проверен программным вводом в Godot 4.7.2 на Windows. Приёмка художником с мышью и пером впереди.
 
-**Proposed, design open.** Alpha.5 supports a shared silhouette mesh with optional bones, rest editing, one base pose, weights and an Influences view. Two [P1 tasks](contributor-tasks.md#mesh-and-inspector) cover dragging inside triangles and reviewing assignments in Inspector. P2 covers mesh keyforms on one parameter. Implementation is pending. [P3](future-concepts.md#p3) is exploratory.
+- **Исправлено · сбой при смене экрана.** Удалить временный PNG из группы с сеткой, затем перейти из Edit в 2D. В дереве оставалась ссылка на удалённого участника. В одном повторе Godot завершился в `get_path_to`. Теперь недоступная строка скрывается до перестроения дерева. Повтор с тем же удалением прошёл.
+- **Исправлено · радиус при повороте.** При 100% масштаба повернуть рукав на 45° и повторить тот же локальный сдвиг кистью 25%. До правки радиус менялся с 159,75 до 137,68 пикселя, число затронутых вершин с 24 до 18. После правки оба раза затронуты 24 из 59 вершин. Максимальное расхождение позы меньше 0,00005 единицы. Смещения вершин соответствовали показанному кругу и спаду с погрешностью до 0,000087 пкс. На сетке из четырёх вершин при радиусе 0% минимальный круг в обоих случаях захватывал две. Манжета вне области не сместилась, Undo вернул исходник.
+- **Проверено вместе.** На общей сетке два рисунка, две кости, точечный шов и Warp с маской 0% на манжете. У отдельного рисунка C контур остался прежним. Замок на манжете блокировал сетку. Параметр с диапазоном −1…6 и нейтралью 2 давал половину добавочного сгиба при 4. После открытия в новом процессе максимальное расхождение вершин составило 0,000069 единицы, точки шва — 0,000031. На контурах рукава и манжеты проверили расстояние от каждой точки до второй ломаной в обе стороны, максимум 0,000126. После открытия в Edit и при запуске F6 точно совпали вершины, четыре контура, точка шва, ключи и подпись топологии.
+- **Границы.** Один существующий параметр Figure. При потере ID или неверной топологии остаётся базовая поза. Защита ограничивает локальное вырождение треугольника. Далёкие части могут наложиться. Проверены автоматизированные RU/EN и GPU Edit в одном окне, без физического ввода и запуска Cubism. В [Cubism](https://docs.live2d.com/en/cubism-editor-manual/deform-brush/) расширение зависит от удержания. В Atelier его задаёт длина жеста.
+
+**Local review after alpha.5.** In Edit, open Mesh and weights → Pose · bend, drag inside a triangle and undo. Open Influences on a cuff with a zero Warp mask. Check the owner and members, hide handles and lock the cuff. Unlock it and show the handles again. Choose Key and an existing Figure parameter. Move the shared slider off neutral and bend the mesh. Check the midpoint, undo, reload and use F6. One driver per mesh. Missing or ambiguous IDs and invalid tracks fall back to the base. Guards prevent local triangle folds, with no guarantee against overlap of distant parts. P3 remains exploratory.
+
+**Evidence.** A deleted PNG no longer leaves an unsafe deformer row on switching to 2D. The 25% brush kept 24/59 vertices after a 45° rotation. The low-density minimum captured 2/4 at both angles. The two-bone fixture preserved the material seam, isolated drawing and masked cuff. Maximum vertex drift on save and reload was below 0.000069 owner units. After reload, F6 matched Edit exactly on the posed vertices, four sampled contours, seam point, keys and topology signature. Automated RU/EN checks, single-window GPU, no physical pointer, pen or live Cubism comparison.
+
+**Combined regression · Godot 4.7.2.** 169 PASS, 0 FAIL, 0 skipped in 22 headless runs. Mesh and anchors 35, Rig / Warp / DeformUX 37, Effects / Inspector 20, links / Travel 31, group keys / shared parameters / ranges / Actor 46. Separate GPU gestures, F6 and focused development runs excluded from this count.
+
+**Timing · GPU Edit, GTX 1070.** 32 synthetic motions per drag on one sleeve with 59 vertices and 85 triangles. Each column shows p50 / p95 / max. Measured the synchronous input callback, a separate forced field update during preview and the delay from injected motion to `frame_post_draw`. The forced update excludes key sampling while previewing. The last column includes editor scheduling and drawing, so it cannot isolate GPU time.
+
+| Pose and zoom | Input (µs) | Field (µs) | Motion to frame (ms) |
+| --- | --- | --- | --- |
+| Base 80% | 351 / 421 / 441 | 36 / 39 / 45 | 19.373 / 24.501 / 27.949 |
+| Base 128% | 361 / 612 / 815 | 36 / 40 / 50 | 19.520 / 28.172 / 28.978 |
+| Key preview, two bones, seam and Warp 100% | 416 / 465 / 504 | 108 / 137 / 139 | 27.345 / 34.087 / 40.589 |
 
 ### Longer-term ideas
 
