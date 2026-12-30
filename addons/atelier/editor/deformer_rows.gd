@@ -173,14 +173,14 @@ func handle(layers, event) -> bool:
 	request(layers, highlighted, OPEN if event.double_click else INSPECT)
 	return true
 
-func request(layers, r: Dictionary, action: int):
+func request(layers, r: Dictionary, action: int, from_inspector := false):
 	# Rebuild first, outside Tree's input callback. Undo / scene changes can
 	# invalidate an old row before dispatch. Never call Warp.open on a free Art.
 	layers.pending_selection = false
 	layers.schedule()
-	_dispatch.call_deferred(layers, r, action)
+	_dispatch.call_deferred(layers, r, action, from_inspector)
 
-func _dispatch(layers, r: Dictionary, action: int):
+func _dispatch(layers, r: Dictionary, action: int, from_inspector: bool):
 	if not layers.alive or layers.scene != EditorInterface.get_edited_scene_root() or r not in entries.values(): return
 	var h = layers.host
 	var w = h.edit_screen
@@ -205,11 +205,15 @@ func _dispatch(layers, r: Dictionary, action: int):
 			return
 	if w.active and w.mode == r.mode and not _active(h, r):
 		h.effect_context.effects.overlay.button_pressed = true
-	h.picking.select_nodes([target])
+	# Inspecting a shared Warp must not collapse an existing group or
+	# contour selection to the first member. Keep the Layers guards above.
+	var selected: Array = h.warp_tool.drawings() if from_inspector and w.active and r.mode == "warp" else []
+	var keep_scope := not selected.is_empty() and selected.all(func(a): return a in r.members and a.warp == r.key)
+	if not keep_scope: h.picking.select_nodes([target])
 	highlighted = r
 	layers.schedule()
-	if action != OPEN or h.chosen != target or not layers.guard(r.mode): return
-	if r.mode == "warp" and (target.warp != r.key or h.warp_tool.drawings() != [target]): return
+	if action != OPEN or (not keep_scope and h.chosen != target) or not layers.guard(r.mode): return
+	if r.mode == "warp" and not keep_scope and (target.warp != r.key or h.warp_tool.drawings() != [target]): return
 	h.effect_context.effects.overlay.button_pressed = true
 	h.workspace.run(r.mode, r.mode == "warp")
 	if r.mode == "surface" and h.surface.leader != target and h.surface.is_visible_in_tree():

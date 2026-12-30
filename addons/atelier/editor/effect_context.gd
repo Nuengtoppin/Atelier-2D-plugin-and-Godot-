@@ -906,7 +906,7 @@ func open_tool(action,extra={},epoch=-1):
 		var row=extra.binding
 		for current in layers.deformers.entries.values():
 			if current.mode==row.mode and current.key==row.key and current.owner==row.owner and (art==current.owner or art in current.members):
-				layers.deformers.request(layers,current,layers.deformers.OPEN)
+				layers.deformers.request(layers,current,layers.deformers.OPEN,true)
 				return
 		schedule()
 		return
