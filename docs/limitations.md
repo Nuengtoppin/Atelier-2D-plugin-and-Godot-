@@ -6,6 +6,7 @@
 
 | Symptom | What to do |
 | --- | --- |
+| Dropping an external SVG can overwrite a project file of the same name | Copy uniquely named files into the project in File Explorer, then use Library. Scene Undo cannot restore the overwritten file. [Alpha.7 workarounds](manual-qa.md#library-layers-and-warp) |
 | The Tie stripe is visible but the stitch check reports `invalid result` | The solver kept the original geometry. Compare with the untouched scene. Check the direction and four endpoints on a copy. The exact failing segment remains unresolved. |
 | The Mole has overlapping eyes before playback | Click the ruler on frame 13 and then 19. Keep the variants under `Голова/Глаза`. |
 | Studio cannot be copied as a library template | Use **Save Scene As…**. The template validator rejects the embedded audio and can also flag an external SVG reference. |

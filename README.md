@@ -84,7 +84,7 @@ This public alpha is newer than the Beta 2 release ZIPs. Expect workflow changes
 - Drag with **Line**, press **V** and pull the middle of the segment to bend it. Drag the first Pen anchor when closing to set the tangent. Small pointer movements keep a corner.
 - Press **I** in Select to sample a fill, stroke or visible image pixel. Click a target to apply the color and alpha. Shift-click transfers directly. With **Bucket** active, the top color picker changes the next fill and leaves the previous outline intact.
 - Select a drawing in Layers to move its frame after editing paths. Deformer rows reopen an existing Warp and identify the drawings it affects. Seams use ordered source and target selection.
-- **Future Library work** — store external files and folders in Library and place independent copies repeatedly. This workflow is under review and has no manual sign-off. Existing linked Animate symbols share edits.
+- **Library.** Project SVG and PNG files can be inserted as independent copies. Linked Animate symbols share edits. A shared catalog of external folders is planned. [Avoid overwriting project files when importing](docs/manual-qa.md#library-layers-and-warp).
 
 Check imported holes, pivots and tweened motion against the source. Missing bitmap files can leave artwork incomplete. SWF is unsupported. See [import scope](docs/open-artwork.md), [QA and open issues](docs/manual-qa.md) and [release notes](docs/release-notes.md).
 
@@ -133,7 +133,7 @@ The public [v0.26.0-beta.2 prerelease](https://github.com/Nuengtoppin/Atelier-2D
 - **Новое в alpha.4.** Первый изгиб прямой через **V** строится по квадратичной кривой. При диагональной тяге конец линии больше не загибается назад. **N** показывает узлы. Перо работает по-прежнему.
 - **Обводка и Warp.** У простых полупрозрачных круглых штрихов исчезло потемнение на изгибе. При очень сильном изгибе возможен один тёмный пиксель на краю. В Warp 2×2 на основе из 3×3 узлов правка ручки больше не меняет отклик опоры. Существующие смещения сохранены.
 - **Рисование.** Проведите линию, нажмите **V** и потяните середину для изгиба. В режиме выбора нажмите **I**, возьмите цвет и щёлкните по цели. Цвет в верхней панели при активной заливке применяется к следующей области.
-- **Library.** В план будущего патча входят хранение внешних файлов и папок и повторная вставка независимых копий. Статус QA — на ревью, вручную не проверено.
+- **Библиотека.** SVG и PNG из проекта можно вставлять как независимые копии. Связанные символы Animate получают правки оригинала. Общая библиотека внешних папок в планах. [Как избежать перезаписи файлов при импорте](docs/manual-qa.md#library-layers-and-warp).
 - **Статус.** Публичная альфа. [Проверки и дальнейшие задачи](docs/manual-qa.md), [история изменений](docs/release-notes.md).
 
 ### Руководство

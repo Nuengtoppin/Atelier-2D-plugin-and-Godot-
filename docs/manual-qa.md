@@ -15,6 +15,50 @@
 
 Ввод в этих проверках был программным. Удобство работы физической мышью или пером и поведение на других устройствах ещё предстоит оценить.
 
+## Library, Layers and Warp
+
+**0.27.0-alpha.7 · 2026-12-30** · [`c703d8f0`](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/commit/c703d8f0e4809dc9f0d545460a9a1d50f9efff65) · [CI ✓](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/actions/runs/52811140269)
+
+### Проверка и обходные пути
+
+**Риск потери файла.** В тестовой папке FileSystem уже лежал SVG. При программной имитации переноса на Edit другого SVG с тем же именем Godot заменил файл проекта без подтверждения. Undo убрал слой, но не вернул файл. **В Проводнике скопируйте файлы с уникальными именами в выбранную папку проекта, затем вставляйте их через «Библиотека → Файлы проекта».** Не перетаскивайте внешние файлы на окно Godot.
+
+Замена воспроизвелась и на экране 2D. Godot 4.7.2 сам копирует файл по имени в папку под указателем или в текущую папку. Atelier отдельно обрабатывает вставку. Проверка имени только в плагине не предотвращает штатное копирование. Физический перенос из Проводника с отключённым плагином не проверяли.
+
+**Что прошло.** Из одного SVG в проекте создали копии A и B с независимыми кривыми и ID. В Layers за ручку рамки переместили вложенную группу копии A, изогнули Warp и задали силу 100 / 50 / 0% при значениях параметра 0 / 50 / 100. Undo/Redo каждой правки, повторное открытие и запуск сцены через F6 сохранили ожидаемые контуры и связи. B и исходный SVG не изменились. Отдельно проверены связанные символы и «Сделать независимым». Общая библиотека внешних папок остаётся в планах.
+
+**Другие открытые проблемы по приоритету**
+
+1. **Скрытые ключи Warp.** Назначьте A и B общий Warp, а C — отдельный. Запишите ключи силы только для B. Inspector блокирует снятие общей решётки. «Warp → Ещё → Снять Warp» с A или B снимает её с обоих. Та же команда обходит защиту и у одиночного Warp с ключами. Ключи B остаются, «Снять свойство» недоступно, Inspector показывает «ДЕЙСТВУЕТ». Новая решётка подхватывает старые ключи. Независимый C не затронут. При необходимости верните решётку через Undo. Сначала в «Групповом ключе» выберите B → «Сила Warp» → «Снять свойство», затем снимайте Warp.
+2. **Задержка Edit.** На 100 слоях p95 до кадра составил 851,6 мс для щелчка по нижним рисункам и 395,2 мс для шага переноса. Условия ниже.
+3. **Поиск в RU.** Через F2 назовите контур `Up`, выберите другой слой и ищите видимую подпись «Вверх». Строка пропадает. Ищите по имени из F2 — `Up`. Имя и ID сохранены.
+
+### Checks and workarounds
+
+**File loss risk.** A simulated drop onto Edit silently replaced an SVG in the selected FileSystem folder with a different external SVG of the same name. Undo removed the layer but did not restore the file. **Use File Explorer to copy uniquely named files into a specific project folder, then insert them via Library → Project files.** Avoid dropping external files onto the Godot window.
+
+The same window event also reproduced the overwrite on the 2D screen. Godot 4.7.2 copies by filename into the folder under the pointer or the current folder. Atelier handles insertion separately. A filename check in the plugin alone cannot prevent this native overwrite. A physical Explorer drop with the plugin disabled remains untested.
+
+**What passed.** Placing one project SVG twice gave copies A and B independent curves and IDs. In Layers, we moved a nested group in A by its frame, bent its Warp and set strength to 100 / 50 / 0% at parameter values 0 / 50 / 100. Undo/Redo for each edit, reopening and running the scene with F6 preserved the expected contours and bindings. B and the source SVG stayed unchanged. Linked symbols and **Make independent** passed separately. A shared catalog of external folders remains future work.
+
+**Other open issues in priority order**
+
+1. **Hidden Warp keys.** Give A and B a shared Warp and C a separate one. Key strength only on B. Inspector blocks shared grid removal. **Warp → More → Remove Warp** on either drawing detaches both. It also bypasses the guard on a single keyed Warp. B retains its keys, **Remove property** becomes unavailable and Inspector reports **ACTIVE**. The old keys drive a newly assigned grid. C was unaffected. Undo the removal if needed. Use **Group key → B → Warp strength → Remove property** before removing the Warp.
+2. **Edit latency.** At 100 layers, p95 input-to-frame latency was 851.6 ms for clicks near the bottom of the stack and 395.2 ms per drag motion. See conditions below.
+3. **Russian search.** Rename a path to `Up` with F2, select another layer and search for the displayed label `Вверх`. The row disappears. Search for the original F2 name `Up`. The name and ID are intact.
+
+**Условия замера / Measurement setup** · Windows, Godot 4.7.2 Mono, OpenGL Compatibility, GTX 1070, 1920 × 1080, zoom 100%.
+
+- В сцене 234 контура, 2 122 точки и 66 отверстий. Измеряли от события до `frame_post_draw`, по 24 события после прогрева. На 24 движения пришлось 48 проходов отрисовки. Причина повторов не установлена. Перестройка дерева при каждом движении не подтверждена.
+- The scene had 234 paths, 2,122 points and 66 holes. We measured from input to `frame_post_draw` for 24 events per series after warm-up. We saw 48 draw passes for 24 motions. The cause remains open. We found no evidence of a tree rebuild on every motion.
+
+**Границы / Scope**
+
+- В журналах CI по Warp — 54 PASS для RU и столько же для EN. Снятие Warp проверено отдельно в пяти headless-запусках. В Layers прошли 109 проверок, отдельный тест поиска дал 1 FAIL и 1 PASS. Для связки SVG → Layers → Warp → F6 сравнивались данные в Standard headless. Ввод программный. Ручной приёмки с мышью или пером ещё не было.
+- The Warp review found 54 passes per language in the RU and EN CI logs. Five separate headless runs covered Warp removal. Layers passed 109 checks, with one failure and one pass in the separate search test. The SVG → Layers → Warp → F6 check compared data in Standard headless. Input was synthetic. Artist testing with a physical mouse or pen is pending.
+
+[Godot 4.7.2 · folder selection](https://github.com/godotengine/godot/blob/4.7.2-stable/editor/docks/filesystem_dock.cpp#L2990-L2997) · [Native file copy](https://github.com/godotengine/godot/blob/4.7.2-stable/editor/editor_node.cpp#L7041-L7089) · [Atelier drop handler](../addons/atelier/editor/add_file.gd#L80-L88) · [Inspector guard](../addons/atelier/editor/effect_tree.gd#L291-L310) · [Warp removal](../addons/atelier/editor/warp_tool.gd#L427-L428)
+
 ## Alpha.6 release checks
 
 **Alpha.6 release smoke · 30 December 2026.** Godot 4.7.2 .NET, Windows, EN, OpenGL Compatibility, single window, isolated profile. Edit reported `0.27.0-alpha.6` and reopened a neutral sleeve scene with two bones, a seam, Warp and a shared mesh key. A synthetic drag inside a triangle at the midpoint followed by Esc restored the pose without a history entry. F6 launched the scene in a separate process. The serialized comparison of vertices, four contours, the seam point, keys and topology signature matched the reopened editor byte for byte. These four checks are separate from the 169 headless passes.
