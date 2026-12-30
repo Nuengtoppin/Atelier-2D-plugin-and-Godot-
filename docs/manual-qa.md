@@ -1,6 +1,21 @@
-# Alpha.6 — focused regression and manual QA
+# Alpha.7 — focused regression and manual QA
 
-**Ожидает ручной приёмки / Artist review pending.** [Mesh and Inspector](#mesh-and-inspector) covers the 22 automated runs, separate GPU checks, performance and limitations.
+## Selection fixes
+
+**Alpha.7 · 30 December 2026 · ручная приёмка художником не проводилась.** This corrective release uses the editor changes reviewed at `e7ebb19`. See [Mesh and Inspector](#mesh-and-inspector) for the separate Mesh results and limitations.
+
+**Review.** The group frame passes its existing hit list to the standard context menu. The Inspector uses the deferred Layers action and keeps the selection only for drawings on that same Warp. Scene, visibility, lock and gesture checks still run. No new controls, translations, runtime changes or file migrations were needed. The runner thresholds, dependency checks and strict contour comparisons are unchanged.
+
+**Release smoke.** Godot Standard 4.7.2 headless, Windows, isolated English and Russian profiles. Each run reported 24 PASS, 0 FAIL, 0 SKIP. Overlap07 exercised native 2D and an extra Edit viewport right-click in a temporary copy. In both profiles the plugin reported `0.27.0-alpha.7`. RevisionEffectsRig exercised the shared Warp, path selection, Cancel, Done and Undo/Redo. These checks overlap the earlier 129 passes per configuration recorded below. The full hosted run is separate.
+
+**Что проверить вручную**
+
+1. В Edit выделите группу, выберите цель «Кривая» и нажмите ПКМ на перекрывающихся контурах внутри рамки. В тесте с тремя попаданиями появились «Под курсором · 3» и «Under cursor · 3». Проверьте, что до выбора строки выделена группа, после выбора активен нужный контур, а история Undo не изменилась.
+2. Выделите два рисунка с общей сеткой и откройте её через Inspector → «Влияния…». В тесте строка Warp показывала двух участников и статус «В ПОКОЕ» / «AT REST». Оба рисунка должны остаться выделенными. Повторите с одним контуром, затем проверьте блокировку одного участника.
+
+Ввод в этих проверках был программным. Удобство работы физической мышью или пером и поведение на других устройствах ещё предстоит оценить.
+
+## Alpha.6 release checks
 
 **Alpha.6 release smoke · 30 December 2026.** Godot 4.7.2 .NET, Windows, EN, OpenGL Compatibility, single window, isolated profile. Edit reported `0.27.0-alpha.6` and reopened a neutral sleeve scene with two bones, a seam, Warp and a shared mesh key. A synthetic drag inside a triangle at the midpoint followed by Esc restored the pose without a history entry. F6 launched the scene in a separate process. The serialized comparison of vertices, four contours, the seam point, keys and topology signature matched the reopened editor byte for byte. These four checks are separate from the 169 headless passes.
 
@@ -22,7 +37,7 @@
 
 **Локально на `b5758b2`.** Godot Standard 4.7.2 headless, Windows и Linux x86-64 (Debian 13 с загрузчиком и библиотеками Ubuntu 24.04). В каждом из четырёх прогонов RU/EN по 129 PASS, 0 FAIL, 0 SKIP. Проверены все 18 затронутых наборов, XYMulti, Edit23Linked, BlockASelection и Edit21Inspector. Отдельно на Linux EN прошли 37 проверок BezierWarp, WindowMesh и Edit14Surface.
 
-В `b8063cb` тест Core отправляет ПКМ через окно Godot по второй выбранной строке Layers при 1920×1080 и 1024×600. Повторные 16 PASS в каждой конфигурации в сумму не добавляли. Математика Warp и копирование ресурсов не менялись. Полный прогон GitHub Actions и ручная приёмка остаются открытыми.
+В `b8063cb` тест Core отправляет ПКМ через окно Godot по второй выбранной строке Layers при 1920×1080 и 1024×600. Повторные 16 PASS в каждой конфигурации в сумму не добавляли. Математика Warp и копирование ресурсов не менялись. Это результаты выборки в изолированных профилях. Статус полной матрицы публикуется в [GitHub Actions](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/actions).
 
 ## Alpha.5 release smoke
 
@@ -130,7 +145,7 @@ Godot 4.7.2 on Windows. The curve work recorded 239 PASS across 18 focused runs 
 - **Проверено вместе.** На общей сетке два рисунка, две кости, точечный шов и Warp с маской 0% на манжете. У отдельного рисунка C контур остался прежним. Замок на манжете блокировал сетку. Параметр с диапазоном −1…6 и нейтралью 2 давал половину добавочного сгиба при 4. После открытия в новом процессе максимальное расхождение вершин составило 0,000069 единицы, точки шва — 0,000031. На контурах рукава и манжеты проверили расстояние от каждой точки до второй ломаной в обе стороны, максимум 0,000126. После открытия в Edit и при запуске F6 точно совпали вершины, четыре контура, точка шва, ключи и подпись топологии.
 - **Границы.** Один существующий параметр Figure. При потере ID или неверной топологии остаётся базовая поза. Защита ограничивает локальное вырождение треугольника. Далёкие части могут наложиться. Проверены автоматизированные RU/EN и GPU Edit в одном окне, без физического ввода и запуска Cubism. В [Cubism](https://docs.live2d.com/en/cubism-editor-manual/deform-brush/) расширение зависит от удержания. В Atelier его задаёт длина жеста.
 
-**Alpha.6 · manual review route.** In Edit, open Mesh and weights → Pose · bend, drag inside a triangle and undo. Open Influences on a cuff with a zero Warp mask. Check the owner and members, hide handles and lock the cuff. Unlock it and show the handles again. Choose Key and an existing Figure parameter. Move the shared slider off neutral and bend the mesh. Check the midpoint, undo, reload and use F6. One driver per mesh. Missing or ambiguous IDs and invalid tracks fall back to the base. Guards prevent local triangle folds, with no guarantee against overlap of distant parts. P3 remains exploratory.
+**Mesh · manual review route.** In Edit, open Mesh and weights → Pose · bend, drag inside a triangle and undo. Open Influences on a cuff with a zero Warp mask. Check the owner and members, hide handles and lock the cuff. Unlock it and show the handles again. Choose Key and an existing Figure parameter. Move the shared slider off neutral and bend the mesh. Check the midpoint, undo, reload and use F6. One driver per mesh. Missing or ambiguous IDs and invalid tracks fall back to the base. Guards prevent local triangle folds, with no guarantee against overlap of distant parts. P3 remains exploratory.
 
 **Evidence.** A deleted PNG no longer leaves an unsafe deformer row on switching to 2D. The 25% brush kept 24/59 vertices after a 45° rotation. The low-density minimum captured 2/4 at both angles. The two-bone fixture preserved the material seam, isolated drawing and masked cuff. Maximum vertex drift on save and reload was below 0.000069 owner units. After reload, F6 matched Edit exactly on the posed vertices, four sampled contours, seam point, keys and topology signature. Automated RU/EN checks, single-window GPU, no physical pointer, pen or live Cubism comparison.
 

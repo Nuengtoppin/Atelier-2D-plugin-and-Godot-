@@ -1,6 +1,16 @@
-# Atelier 2D 0.27.0-alpha.6
+# Atelier 2D 0.27.0-alpha.7
 
 Public development alpha for Godot 4.7.2. [Test results and remaining work](manual-qa.md)
+
+### Alpha.7 · Selection fixes
+
+- When several visible targets overlap inside a selected group frame, the right-click menu now offers **Under cursor**. Choosing a row checks the hit again in case a drawing has moved or become locked.
+- Opening an existing shared Warp from **Inspector → Influences…** keeps the current selection when the selected drawings belong to that Warp. A selected path stays selected. Opening the assignment adds no Undo step.
+- Updated the checks for Pen gestures, path selection, the Layers menu and saved XY cards. The linked-scene check now verifies the original Bézier controls and compares geometry at a consistent bone angle across platforms. Runtime geometry and the Library file format are unchanged.
+
+**Review.** The alpha.7 smoke check recorded 24 passes in English and 24 in Russian on Windows with Godot Standard 4.7.2. Input was simulated. The [QA log](manual-qa.md#selection-fixes) separates these checks from the earlier Windows and Linux regression. Artist acceptance is pending. [Known limitations](limitations.md) still apply.
+
+**По-русски.** Внутри рамки выделенной группы снова можно выбрать перекрывающиеся контуры через «Под курсором». При открытии общей сетки Warp из «Влияний» сохраняется выделение рисунков или отдельного контура. Проверки на русском и английском прошли с программным вводом. Художник ещё не проверял эту сборку вручную.
 
 ### Alpha.6 · Mesh brushes, Inspector and keyforms
 

@@ -1,6 +1,6 @@
 # Atelier 2D for Godot
 
-**Public alpha (0.27.0-alpha.6)** · Editable 2D artwork, rigging and animation inside Godot.
+**Public alpha (0.27.0-alpha.7)** · Editable 2D artwork, rigging and animation inside Godot.
 Atelier adds an artist workspace called **Edit** without replacing Godot's native 2D editor. It is an independent plugin under active development, not a finished replacement for a full animation suite.
 
 [Download current development source (ZIP)](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/archive/refs/heads/main.zip) · [Earlier releases](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/releases) · [Artist guide](docs/README.md) · [Русский](#русский)
@@ -51,6 +51,13 @@ This public alpha is newer than the Beta 2 release ZIPs. Expect workflow changes
 - [Known limits and workarounds](docs/limitations.md)
 - [Contribution guide](CONTRIBUTING.md) · [Report an issue](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/issues)
 
+### Alpha.7 — keep your selection
+
+- In **Edit**, select a group, set the selection target to **Curve** and right-click overlapping curves inside its frame. **Under cursor** lists the visible choices. The group stays selected until you choose one.
+- Reopening a shared Warp in **Inspector → Influences…** keeps your selection, whether you picked several drawings or one path.
+
+[Automated checks and two steps to try](docs/manual-qa.md#selection-fixes) · [Release notes](docs/release-notes.md). Artist review with a mouse or pen is still pending.
+
 ### Alpha.6 — shape a shared mesh
 
 - In **Deform → Mesh and weights → Pose · bend**, drag inside a triangle to bend a sleeve. Try **Expand** or **Contract**. The brush radius stays the same when you rotate the mesh owner.
@@ -89,7 +96,7 @@ The public [v0.26.0-beta.2 prerelease](https://github.com/Nuengtoppin/Atelier-2D
 
 ## Русский
 
-**Atelier 2D — публичная альфа 0.27.0-alpha.6.** Независимый плагин для Godot: рисование кривых, сборка фигуры, риггинг, деформации и подготовка интерактивной анимации для игры. В Godot появляется рабочая вкладка **Edit**; обычный редактор 2D остаётся доступен.
+**Atelier 2D — публичная альфа 0.27.0-alpha.7.** Независимый плагин для Godot: рисование кривых, сборка фигуры, риггинг, деформации и подготовка интерактивной анимации для игры. В Godot появляется рабочая вкладка **Edit**; обычный редактор 2D остаётся доступен.
 
 [Скачать текущий исходный проект (ZIP)](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/archive/refs/heads/main.zip) · [Предыдущие релизы](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/releases)
 
@@ -99,6 +106,13 @@ The public [v0.26.0-beta.2 prerelease](https://github.com/Nuengtoppin/Atelier-2D
 2. Откройте [Workshop](Workshop.tscn) для пустого рисунка или одну из учебных сцен.
 3. Нажмите **Edit** возле вкладок 2D/3D. Слева постоянные инструменты по семействам, стрелки раскрывают подгруппы; сверху параметры выбранного инструмента. Пресеты «Рисунок», «Риг», «Деформация», «Движение» не запускают инструменты автоматически.
 4. **F6** запускает открытую сцену, **F5** — основную игровую сцену с кротами, **F8** останавливает запуск.
+
+### Альфа.7 — сохранение выделения
+
+- В **Edit** выделите группу, выберите цель «Кривая» и нажмите ПКМ на пересечении кривых внутри рамки. В меню **«Под курсором»** видны доступные варианты. Группа останется выделенной, пока вы не выберете один из них.
+- В **Inspector → Влияния…** откройте общую сетку Warp ещё раз. Выделение нескольких рисунков или одного контура сохранится.
+
+[Результаты и два шага для проверки](docs/manual-qa.md#selection-fixes) · [Изменения](docs/release-notes.md). Ручной проверки художником с мышью или пером ещё не было.
 
 ### Альфа.6 — общая сетка и ключи
 
