@@ -54,12 +54,29 @@ static func check(h):
 	var key=d.pin_key(fig)
 	if "--reopen" in OS.get_cmdline_user_args():
 		assert(d.xy_pins.size()==2 and d.is_pinned(shared))
-		for id in [A,B]:
-			var pin=d.xy_pins[id]
-			assert(pin.visible and d.field_widgets[id].button_pressed)
-			assert(pin.position.is_equal_approx(d.xy_layout(fig).positions[id]*d.scale))
-		assert(not d.xy_pins[A].get_rect().intersects(d.xy_pins[B].get_rect()))
-		assert(motor.field_players.is_empty() and art.driven.is_empty())
+		# The migrated preference predates rulers. A must move inside the
+		# drawable area and return when the gutter is removed. B fits as saved.
+		var persisted=EditorInterface.get_editor_settings().get_project_metadata("atelier_pinned_xy",key).duplicate(true)
+		assert(persisted.positions[A]==Vector2(12,50))
+		var original_rulers=canvas.guides.rulers
+		for rulers in [true,false,original_rulers]:
+			canvas.guides.rulers=rulers
+			d.refresh_pins()
+			await UI.frames(tree)
+			var area=canvas.drawable_rect()
+			var layout=d.xy_layout(fig)
+			assert(layout==persisted)
+			for id in [A,B]:
+				var pin=d.xy_pins[id]
+				assert(pin.visible and d.field_widgets[id].button_pressed)
+				assert(layout.loose["xy:"+id]==persisted.positions[id])
+				assert(area.encloses(pin.get_rect()) and not pin.get_rect().intersects(d.pin_box.get_rect()))
+				var expected:Vector2=(persisted.positions[id]*d.scale).round()
+				if id==A and rulers:expected.x=maxf(expected.x,canvas.ruler_gutter)
+				assert(pin.position.is_equal_approx(expected),str([id,pin.position,expected,area]))
+			assert(not d.xy_pins[A].get_rect().intersects(d.xy_pins[B].get_rect()))
+			assert(motor.field_players.is_empty() and art.driven.is_empty() and silk.driven.is_empty())
+		assert(EditorInterface.get_editor_settings().get_project_metadata("atelier_pinned_xy",key)==persisted)
 		print("PASS multiple independent placements restored in a fresh session without posing artwork")
 		tree.quit()
 		return

@@ -54,6 +54,8 @@ static func check(h):
 	await Buttons.click_button(tree,w.modes.pen,w.palette_scroll)
 	var ink=h.chosen
 	assert(ink==h.pen.target and ink.get_parent()==figure and figure.get_child_count()==prior+1)
+	# Carry the tangent into the next segment through the actual Pen menu.
+	await preload("curve_ux_check.gd").continuation(tree,w,true)
 	var path=figure.get_path_to(ink)
 	var c=w.canvas
 	var xf=h.canvas_for(ink)
@@ -68,6 +70,7 @@ static func check(h):
 	assert(ink.document.shapes.size()==1)
 	var shape=ink.document.shapes[0]
 	assert(shape.curve.point_count==3 and shape.curve.get_point_out(1).length()>1)
+	assert(shape.curve.get_point_in(1).length()>1)
 	assert(root.get_child_count()==1 and h.sole_figure(root)==figure)
 	assert(History.native(w) and History.native(w,true))
 	await UI.frames(tree)

@@ -229,6 +229,8 @@ static func check(host):
 	w.run("new")
 	var curved=host.chosen
 	assert(host.pen.enabled.button_pressed and host.pen.target==curved and host.pen.creation_kind=="")
+	# The native 2D fixture needs a tangent on both sides of the middle knot.
+	host.pen.smooth_next=true
 	Check.click(host,Vector2(500,295))
 	var second=Vector2(580,335)
 	assert(Check.mouse(host,second,MOUSE_BUTTON_LEFT,true))
@@ -239,6 +241,7 @@ static func check(host):
 	assert(host._forward_canvas_gui_input(key))
 	var curve=curved.document.shapes[0].curve
 	assert(not curved.document.shapes[0].closed and curved.document.shapes[0].fill.a==0 and not curve.get_point_out(1).is_zero_approx())
+	assert(not curve.get_point_in(1).is_zero_approx())
 	var paths=host.picking.geometry(curved)
 	assert(paths.size()==1 and paths[0][0].size()>3 and not paths[0][1])
 	var pt=paths[0][0][int(paths[0][0].size()/3)]

@@ -39,7 +39,8 @@ static func check(host):
 	assert(fill is Art and host.pen.enabled.button_pressed)
 	for pos in [Vector2(120,100),Vector2(260,105),Vector2(275,230),Vector2(110,220)]:
 		click(host,local_point(fill,pos))
-	assert(mouse(host,local_point(fill,Vector2(120,100)),MOUSE_BUTTON_LEFT,true))
+	# Closing can drag the incoming tangent. The path commits on release.
+	click(host,local_point(fill,Vector2(120,100)))
 	assert(fill.document.shapes[0].closed and fill.document.shapes[0].fill.a>0)
 	var parent=fill.get_parent()
 	l.run("line")
@@ -107,7 +108,8 @@ static func check(host):
 	assert(swatch is Art and swatch!=fill and swatch.get_parent()==parent)
 	for q in [Vector2(165,125),Vector2(240,130),Vector2(245,195),Vector2(170,195)]:
 		click(host,local_point(swatch,q))
-	assert(mouse(host,local_point(swatch,Vector2(165,125)),MOUSE_BUTTON_LEFT,true))
+	click(host,local_point(swatch,Vector2(165,125)))
+	assert(swatch.document.shapes[0].closed)
 	w.run("pick")
 	l.refresh()
 	var overlap=local_point(swatch,Vector2(205,160))
@@ -141,17 +143,6 @@ static func check(host):
 	l.refresh()
 	assert(l.stack_plan(second,-1).has("changes"))
 	print("PASS workshop QA: foreign Godot Polygon2D blocks layer order changes until removed")
-	# Verify the tree's selection synchronization and RMB callback using visible row coordinates.
-	host.picking.select_nodes([first,second])
-	l.refresh()
-	assert(l.items[first].is_selected(0) and l.items[second].is_selected(0))
-	var rect=l.list.get_item_area_rect(l.items[second],0)
-	if rect.size.x>0 and rect.size.y>0 and l.list.get_item_at_position(rect.get_center())==l.items[second]:
-		l.list.item_mouse_selected.emit(rect.get_center(),MOUSE_BUTTON_RIGHT)
-		assert(host.picking.roots.has(first) and host.picking.roots.has(second) and l.commands.has("warp"))
-		l.context.hide()
-		print("PASS workshop QA: Tree RMB on already selected item preserves multi-selection (signal callback)")
-	else:print("SKIP workshop QA: headless Tree row geometry unavailable; manual RMB test remains")
 	# Native viewport input for Tree selection. Scroll to the actual visible
 	# rows and recompute after each focus/selection change; the clipped dock
 	# viewport is not the (possibly larger) content rectangle.
@@ -175,7 +166,15 @@ static func check(host):
 			var visible=row.intersection(l.list.get_global_rect()).intersection(dock_scroll.get_global_rect())
 			assert(visible.size.x>4 and visible.size.y>4)
 			var q=visible.get_center()
-			assert(l.list.get_item_at_position(l.list.get_global_transform_with_canvas().affine_inverse()*q)==l.items[item])
+			var local_row=l.list.get_global_transform_with_canvas().affine_inverse()*q
+			assert(l.list.get_item_at_position(local_row)==l.items[item])
+			if viewport.x==1920 and item==first:
+				# Test RMB after the dock has laid out and scrolled this row into view.
+				assert(l.items[first].is_selected(0) and l.items[second].is_selected(0))
+				l.list.item_mouse_selected.emit(local_row,MOUSE_BUTTON_RIGHT)
+				assert(host.picking.roots.has(first) and host.picking.roots.has(second) and l.commands.has("warp"))
+				l.context.hide()
+				print("PASS workshop QA: Tree RMB on already selected item preserves multi-selection (signal callback)")
 			var e=InputEventMouseButton.new()
 			e.position=q
 			e.button_index=MOUSE_BUTTON_LEFT
