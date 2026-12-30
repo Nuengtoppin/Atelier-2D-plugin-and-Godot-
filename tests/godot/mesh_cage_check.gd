@@ -306,6 +306,7 @@ static func check(host):
 	copy.queue_free()
 	print("PASS cage: saved scene reload and runtime contour parity")
 	await exact_weights(host,root,owner,history)
+	await mesh_keys(host,root,owner,history)
 	get_tree_quit(tree)
 
 static func get_tree_quit(tree):
@@ -416,3 +417,113 @@ static func exact_weights(host,root,owner,history):
 	history.undo()
 	assert(x.pinned(owner.skin_data,p))
 	print("PASS weights: reload attached maps and protection, Unprotect and Undo")
+
+# Through the existing Edit tool, using a real parameter rather than an
+# Art parameter track. Keep the saved unkeyed fixture above as a regression.
+static func mesh_keys(host,root,owner,history):
+	var ui=preload("edit20_palette_check.gd")
+	var param=preload("res://addons/atelier/runtime/parameter.gd")
+	var tree=host.get_tree()
+	var source=param.Shared.new()
+	source.name="Bend"
+	source.parameter_title="Bend"
+	source.set_meta(param.ID,"mesh_bend")
+	source.domain=[-1.0,2.0,6.0]
+	source.value=2.0
+	owner.figure.add_child(source)
+	source.owner=root
+	var w=host.edit_screen
+	var c=w.canvas
+	var wt=host.weights
+	var pose=wt.cage_pose
+	var keys=pose.keys
+	var desk=host.workspace.desk
+	w.choose("pick")
+	host.focus(owner)
+	w.modes.weights.pressed.emit()
+	await ui.frames(tree,8)
+	c.fit_rect(Rect2(-20,-20,490,470))
+	pose.button.button_pressed=true
+	await ui.frames(tree,8)
+	var index=-1
+	for i in range(1,keys.mode.item_count):
+		if keys.mode.get_item_metadata(i)==source:index=i
+	assert(index>0 and keys.mode.is_visible_in_tree())
+	keys.mode.select(index)
+	keys.mode.item_selected.emit(index)
+	await ui.frames(tree,8)
+	assert(keys.source==source and keys.record.disabled)
+	var old=owner.skin_data.duplicate(true)
+	var base=owner.field.posed.duplicate()
+	var drawings=source_state(owner)
+	var point=(wt.xf()*base)[0]
+	var version=history.get_current_action()
+	var drag=preload("edit12_deform_check.gd")
+	drag.drag(c,point,point+Vector2(1,1))
+	assert(history.get_current_action()==version and owner.skin_data==old)
+	var slider=desk.shared_widgets[source][1]
+	slider.value=6.0
+	await ui.frames(tree)
+	assert(source.value==6.0 and not keys.record.disabled)
+	version=history.get_current_action()
+	drag.drag(c,point,point+Vector2(2,-1))
+	await ui.frames(tree)
+	assert(history.get_current_action()==version+1 and owner.skin_data.has("pose_keys"))
+	var saved=owner.skin_data.duplicate(true)
+	var full=owner.field.posed.duplicate()
+	assert(full!=base and saved.pose_keys.samples.keys()==[4000] and saved.pose_keys.source=="mesh_bend")
+	assert(saved.pose_keys.topology_signature==owner.field.topology_signature)
+	var rest=saved.duplicate(true)
+	rest.erase("pose_keys")
+	assert(rest==old and source_state(owner)==drawings)
+	history.undo()
+	assert(owner.skin_data==old and owner.field.posed==base)
+	history.redo()
+	await ui.frames(tree)
+	assert(owner.skin_data==saved and owner.field.posed==full and wt.points.button.disabled and pose.reset.disabled)
+	assert(desk.shared_marks(source)==[2.0,6.0] and desk.shared_targets(source).is_empty())
+	print("PASS Mesh key through Edit: neutral refusal, single Undo/Redo, no shape keys or base changes")
+	slider.value=4.0
+	await ui.frames(tree)
+	var half=owner.field.posed.duplicate()
+	for i in full.size():assert(half[i].is_equal_approx(base[i].lerp(full[i],0.5)))
+	assert(owner.skin_data==saved and not owner.field.key_track.error)
+	version=history.get_current_action()
+	point=(wt.xf()*half)[0]
+	I.mouse(c,point,MOUSE_BUTTON_LEFT,true)
+	I.motion(c,point+Vector2(1,2),MOUSE_BUTTON_MASK_LEFT)
+	assert(pose.active() and owner.field.posed!=half and owner.skin_data==saved)
+	source.value=6.0
+	I.mouse(c,point+Vector2(1,2),MOUSE_BUTTON_LEFT,false)
+	assert(not pose.active() and owner.field.posed==full and owner.skin_data==saved and history.get_current_action()==version)
+	wt.reset_cage()
+	wt.clear_mesh()
+	wt.build(false,true)
+	assert(owner.skin_data==saved and history.get_current_action()==version)
+	print("PASS Mesh key: midpoint, changed driver cancels gesture, protected topology and reset")
+	w.choose("pick")
+	host.focus(owner)
+	await ui.frames(tree)
+	desk.shared_edit(source)
+	await ui.frames(tree,15)
+	assert(w.mode=="weights" and pose.button.button_pressed and keys.source==source and not host.group_keys.active)
+	source.value=4.0
+	keys.record.pressed.emit()
+	assert(owner.skin_data==saved)
+	source.value=6.0
+	owner.update_skin()
+	wt.report()
+	keys.record.pressed.emit()
+	assert(owner.skin_data==old)
+	history.undo()
+	assert(owner.skin_data==saved and owner.field.posed==full)
+	var pack=PackedScene.new()
+	var file="res://tests/proof/MeshKey.tscn"
+	assert(pack.pack(root)==OK and ResourceSaver.save(pack,file)==OK)
+	var copy=ResourceLoader.load(file,"PackedScene",ResourceLoader.CACHE_MODE_IGNORE).instantiate()
+	tree.root.add_child(copy)
+	var reload=copy.get_node(root.get_path_to(owner))
+	assert(reload.skin_data==saved and reload.field.key_track.source!=source and not reload.field.key_track.error)
+	for i in full.size():assert(full[i].distance_to(reload.field.posed[i])<0.001)
+	copy.free()
+	print("PASS Parameters opens the existing mesh, key removal and Undo, save/reload with same posed bones")

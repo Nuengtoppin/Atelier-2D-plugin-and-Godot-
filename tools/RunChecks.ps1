@@ -108,7 +108,7 @@ Editor 'Core' '--workshop-check' 16
 Editor 'Drawing' '--workshop-drawing' 10
 Editor 'Polish' '--workshop-polish' 12 650 0
 Editor 'Input' '--tie-input-check' 25
-Editor 'Effects' '--effects-check' 13
+Editor 'Effects' '--effects-check' 14
 Editor 'RigWorkflow' '--rig-workflow-check' 4 850 0 'res://examples/Look/Studio.tscn' $false
 Editor 'RigBindings' '--rig-workflow-check' 9 1650 0 'res://Workshop.tscn' $false
 Editor 'Rig' '--rig-selection-check' 2 650 0 'res://Workshop.tscn' $false
@@ -158,8 +158,8 @@ Editor 'Links' '--links-check' 6
 Runtime 'LinksRuntime' 'links_runtime_check.gd' 1
 Editor 'Contact' '--contact-check' 11 650 0 'res://Workshop.tscn' $false
 Runtime 'ContactRuntime' 'contact_runtime_check.gd' 2
-Editor 'Mesh' '--mesh-cage-check' 9
-Runtime 'MeshRuntime' 'mesh_cage_runtime_check.gd' 1
+Editor 'Mesh' '--mesh-cage-check' 15
+Runtime 'MeshRuntime' 'mesh_cage_runtime_check.gd' 6
 Editor 'MeshAnchor' '--mesh-anchor-check' 7
 Runtime 'MeshAnchorRuntime' 'mesh_anchor_runtime_check.gd' 1
 Editor 'Import' '--import06-check' 5
@@ -223,7 +223,7 @@ Editor 'WindowGestures' '--window-gesture-check' 17 1900 0 'res://Workshop.tscn'
 Editor 'WindowManual' '--window-parameter-check' 3 900 0 'res://examples/Studies/Petals.tscn' $false
 Editor 'WindowBone' '--window-parameter-check' 3 900 0 'res://examples/Studies/Keys.tscn' $false
 Editor 'WindowShared' '--window-parameter-check' 2 900 0 'res://examples/ParameterStudio.tscn' $false
-Editor 'WindowMesh' '--window-mesh-check' 4 1100 0 'res://examples/Daisy/Studio.tscn' $false
+Editor 'WindowMesh' '--window-mesh-check' 6 1100 0 'res://examples/Daisy/Studio.tscn' $false
 Editor 'WorkspaceActions' '--workspace-actions-check' 18 3400 0 'res://Workshop.tscn' $false
 Editor 'WindowArtist' '--atelier-window-artist-check' 11 1700 0 'res://Workshop.tscn' $false
 Editor 'WindowArtistReopen' '--atelier-window-artist-check' 1 800 0 'res://tests/proof/WindowArtist.tscn' $false

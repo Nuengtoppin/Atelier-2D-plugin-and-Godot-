@@ -307,7 +307,7 @@ func refresh():
 		var n=sources[id]
 		if not n is Param.Shared:continue
 		entries[id]=n
-		users[id]=desk.shared_targets(n)
+		users[id]=desk.shared_targets(n,true)
 		var folder=layout.get("parent",{}).get(id,"")
 		var text=[n.parameter_title,layout.get("folders",{}).get(folder,""),id]
 		for pair in desk.pairs.items.values():

@@ -32,7 +32,7 @@ func draw(overlay,pts,m):
 		overlay.draw_circle(pts[i],2.2*Giz.scale_ui(),Giz.HOT if rim.has(i) else Giz.IDLE)
 
 func commit(w,mesh,data,title):
-	if not w.available() or w.target.skin_data.has("pose_offsets"):return
+	if not w.available() or w.target.skin_data.has("pose_keys") or w.target.skin_data.has("pose_offsets"):return
 	if not mesh.triangulate():
 		w.hint.text=L10n.t("Изменение отменено. Проверьте пересечения, совпадение точек и границу.")
 		return
@@ -129,7 +129,7 @@ func move(w,idx,delta):
 # Flip a triangulation diagonal without resampling any vertex or weight.
 # Only a convex two-triangle quad can be flipped; silhouette edges are fixed.
 func flip(w,edge:Vector2i):
-	if not w.available() or w.target.skin_data.has("pose_offsets"):return false
+	if not w.available() or w.target.skin_data.has("pose_keys") or w.target.skin_data.has("pose_offsets"):return false
 	var data=w.target.skin_data.duplicate(true)
 	var mesh=Silhouette.new()
 	mesh.read(data)

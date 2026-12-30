@@ -30,6 +30,8 @@ var row_scale=0.0
 # the blended bone pose, not to the bind topology or per-bone weights.
 var pose_offsets=PackedVector2Array()
 var pose_active:=false
+const PoseTrack=preload("mesh_pose_track.gd")
+var key_track:PoseTrack
 
 # Along p(t) = start + t * delta, each signed double area is quadratic.
 # Find the first unsafe interval, even when both endpoints look valid.
@@ -129,6 +131,9 @@ func configure(data:Dictionary):
 	topology_signature=fingerprint.finish().hex_encode()
 	set_pose_offsets(PackedVector2Array())
 	if not rings.is_empty():set_pose_offsets(data.get("pose_offsets",PackedVector2Array()))
+	key_track=null
+	if data.has("pose_keys") and not rings.is_empty():
+		key_track=PoseTrack.new(data.pose_keys,topology_signature,pose_offsets)
 	adjacent.clear()
 	edges.clear()
 	cache.clear()
@@ -160,8 +165,10 @@ func update(layer,force=false)->bool:
 	# Validate against the same unique source scope as parameter tracks. A warm
 	# cached Bone2D can become invalid without changing transform or being freed
 	# (duplicate ID, renamed ID, or moved under a nested Figure).
-	if not order.is_empty():
+	var key_changed:=false
+	if key_track or not order.is_empty():
 		var table=Param.source_map(figure)
+		if key_track:key_changed=key_track.resolve(table)
 		var resolved=[]
 		for id in order:
 			var candidate=table.get(str(id))
@@ -186,20 +193,23 @@ func update(layer,force=false)->bool:
 		if transforms[j]!=current:
 			changed=true
 			transforms[j]=current
-	if not changed and missing==was_missing:return false
+	if not changed and not key_changed and missing==was_missing:return false
 	dirty=false
 	folded.clear()
 	var channels=[]
 	for id in order:channels.append(maps[id])
 	var neutral=transforms.all(func(t):return t==Transform2D.IDENTITY)
+	var keyed:=key_track!=null and not key_track.preview
+	var offsets:PackedVector2Array=key_track.base if keyed else pose_offsets
 	for i in rest.size():
 		if neutral:
-			posed[i]=rest[i]+pose_offsets[i] if pose_active else rest[i]
+			posed[i]=rest[i]+offsets[i] if keyed or pose_active else rest[i]
 			continue
 		var point:=Vector2.ZERO
 		for j in channels.size():
 			point+=(transforms[j]*rest[i])*channels[j][i]
-		posed[i]=point+pose_offsets[i] if pose_active else point
+		posed[i]=point+offsets[i] if keyed or pose_active else point
+	if keyed:key_track.apply(self,changed)
 	for i in range(0,triangles.size(),3):
 		var a=posed[triangles[i]]
 		if (posed[triangles[i+1]]-a).cross(posed[triangles[i+2]]-a)<=0.000001:

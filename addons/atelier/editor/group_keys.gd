@@ -1007,6 +1007,41 @@ func stage_channel(value):
 	refresh()
 	return true
 
+# The existing Parameters title must not assign contour tracks to a rig
+# that only drives a mesh. Go through the guarded Layers action, then select
+# the original source only if that very same mesh is still being edited.
+func open_mesh_source(control) -> bool:
+	var desk=host.workspace.desk
+	if not host.edit_screen.active or desk.shared_targets(control):return false
+	var users=desk.shared_targets(control,true)
+	if not users:return false
+	var owner=users[0].skin_owner()
+	var layers=host.workspace.layers
+	if users.any(func(a):return a.skin_owner()!=owner):
+		layers.status.text=L10n.pair("Общий параметр нескольких сеток. Выберите сетку в слоях.", "Several meshes share this parameter. Select a mesh in Layers.")
+		return true
+	if host.edit_screen.gesture_active() or host.rig.has_preview():return true
+	for row in layers.deformers.entries.values():
+		if row.owner!=owner or row.mode!="weights":continue
+		layers.deformers.request(layers,row,layers.deformers.OPEN)
+		_select_mesh_key.call_deferred(owner,control)
+		break
+	return true
+
+func _select_mesh_key(owner,control):
+	if not is_instance_valid(host) or not is_instance_valid(owner) or not is_instance_valid(control):return
+	var w=host.weights
+	if host.edit_screen.mode!="weights" or w.target!=owner or not w.available() or not owner.field:return
+	if not owner.field.key_track or owner.field.key_track.source!=control or w.cage_pose.active():return
+	w.cage_pose.button.button_pressed=true
+	var keys=w.cage_pose.keys
+	keys.sync(w)
+	for i in range(1,keys.mode.item_count):
+		if keys.mode.get_item_metadata(i)==control:
+			keys.mode.select(i)
+			keys.choose(i,w)
+			return
+
 func open_for_source(control):
 	if not is_instance_valid(control) or not (control is Param.Shared or control is Bone2D):return false
 	if active:return bone==control

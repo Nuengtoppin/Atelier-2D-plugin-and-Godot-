@@ -486,6 +486,7 @@ func _mount_operations(host):
 		borrow(control, sections.weights)
 	sections.weights.move_child(mesh_handles, -1)
 	var handles = weights.cage_pose.handles
+	borrow(weights.cage_pose.keys, mesh_handles)
 	borrow(handles.level, mesh_handles)
 	borrow(weights.cage_pose.brush, mesh_handles)
 	_borrow_falloff(handles, mesh_handles)
@@ -762,7 +763,7 @@ func _sync_target(host, mode: String):
 	elif mode == "weights" and host.weights.draft_button.button_pressed:
 		target.text = L.pair("Граница", "Outline")
 	elif mode == "weights" and host.weights.cage_pose.button.button_pressed:
-		target.text = L.pair("Поза", "Pose")
+		target.text = L.pair("Ключ сетки","Mesh key") if host.weights.cage_pose.keys.mode.selected>0 else L.pair("Поза", "Pose")
 	elif mode == "weights" and (host.weights.paint.button_pressed or host.weights.exact.mode.button_pressed):
 		target.text = L.t("Веса")
 	elif mode in ["joint", "chain", "bind", "weights"]:

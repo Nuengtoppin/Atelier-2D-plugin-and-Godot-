@@ -98,7 +98,7 @@ func setup(plugin):
 	points.button.toggled.connect(func(on):
 		if on:
 			stop()
-			if not available() or not target.field or target.field.rings.is_empty() or target.field.pose_active:return
+			if not available() or not target.field or target.field.rings.is_empty() or target.field.pose_active or target.field.key_track:return
 			host.stop_drawing()
 			host.stop_move()
 			host.rig.select(host.rig.OFF)
@@ -117,6 +117,7 @@ func setup(plugin):
 			host.stop_move()
 			host.rig.select(host.rig.OFF)
 			cage_pose.button.set_pressed_no_signal(true)
+			cage_pose.keys.sync(self)
 			report()
 		host.redraw_atelier())
 	tools.add_child(cage_pose.button)
@@ -170,6 +171,7 @@ func stop():
 	clear_draft()
 	exact.stop()
 	cage_pose.stop(self)
+	cage_pose.keys.reset()
 	cage_pose.button.set_pressed_no_signal(false)
 	cage_pose.handles.bar.hide()
 	points.cancel()
@@ -247,13 +249,14 @@ func sync():
 	var current=host.rig.bones()
 	var key=str(current.map(func(b):return [b.get_instance_id(),b.name,b.get_meta(ID,"")]))
 	if available() and target.field:key+=str([target.field.maps.keys(),target.field.cells])
-	if available() and target.field:key+=str([target.field.rings.size(),target.field.rest.size(),target.skin_data.has("pose_offsets")])
+	if available() and target.field:key+=str([target.field.rings.size(),target.field.rest.size(),target.skin_data.has("pose_offsets"),target.skin_data.has("pose_keys")])
+	cage_pose.keys.sync(self)
 	var lock=mesh_lock_reason(target)
 	if is_instance_valid(target):key+=str(target.name)
 	key+=lock
 	if key==last_key and prepared:
 		exact.describe(self)
-		if points.button.button_pressed:report()
+		if points.button.button_pressed or cage_pose.button.button_pressed:report()
 		return
 	prepared=true
 	last_key=key
@@ -277,13 +280,14 @@ func sync():
 	paint.disabled=not mesh or channel.item_count<2
 	exact.mode.disabled=paint.disabled
 	paint.tooltip_text=lock if lock else (L10n.pair("Назначьте сетке хотя бы две кости.","Assign at least two bones to the mesh.") if paint.disabled else L10n.pair("Распределить веса между костями","Paint bone weights"))
-	points.button.tooltip_text=lock if lock else (L10n.pair("Сначала сбросьте изгиб сетки.","Reset the mesh pose first.") if mesh and target.skin_data.has("pose_offsets") else L10n.t("Топология основы: изменить/добавить/удалить вершину. Это не деформация рисунка."))
+	if mesh and mesh.key_track:points.button.tooltip_text=cage_pose.keys.topology_lock()
+	else:points.button.tooltip_text=lock if lock else (L10n.pair("Сначала сбросьте изгиб сетки.","Reset the mesh pose first.") if mesh and target.skin_data.has("pose_offsets") else L10n.t("Топология основы: изменить/добавить/удалить вершину. Это не деформация рисунка."))
 	cage_pose.button.tooltip_text=lock if lock else (L10n.pair("Сначала создайте силуэтную сетку.","Create a silhouette mesh first.") if not mesh or mesh.rings.is_empty() else L10n.pair("Тяните узлы или место внутри треугольника.","Drag a vertex or a point inside a triangle."))
 	if exact.mode.disabled:exact.stop()
 	active_id=selected_id()
-	points.button.disabled=not mesh or mesh.rings.is_empty() or target.skin_data.has("pose_offsets")
+	points.button.disabled=not mesh or mesh.rings.is_empty() or target.skin_data.has("pose_offsets") or mesh.key_track!=null
 	cage_pose.button.disabled=not mesh or mesh.rings.is_empty()
-	cage_pose.reset.disabled=not mesh or not target.skin_data.has("pose_offsets")
+	cage_pose.reset.disabled=not mesh or mesh.key_track!=null or not target.skin_data.has("pose_offsets")
 	if cage_pose.button.disabled and cage_pose.button.button_pressed:stop()
 	if (paint.disabled and paint.button_pressed) or (points.button.disabled and points.button.button_pressed):stop()
 	if points.button.button_pressed or cage_pose.button.button_pressed:
@@ -308,6 +312,8 @@ func report():
 		return
 	if cage_pose.button.button_pressed:
 		hint.text=status+L10n.pair("Тяните узел или внутри грани · Shift — выделить · ПКМ/Esc — отменить","Drag a vertex or inside a face · Shift selects · RMB/Esc cancels")
+		var issue=cage_pose.keys.update_status(self)
+		if issue:hint.text=issue
 		if cage_pose.clipped:hint.text=L10n.pair("Предел изгиба · треугольник складывается. Потяните назад или увеличьте радиус.","Bend limit · triangle would fold. Drag back or increase radius.")
 		return
 	if points.button.button_pressed:
@@ -448,6 +454,9 @@ func build(auto_weights,retrace=false,manual=null):
 		if not preserve or old.maps.keys().any(func(id):return not id in retained):
 			hint.text=L10n.pair("Для смены топологии или удаления костей сначала снимите защиту весов.","Unprotect weights before changing topology or removing bones.")
 			return
+	if old and old.key_track and not preserve:
+		hint.text=cage_pose.keys.topology_lock()
+		return
 	if old and target.skin_data.has("pose_offsets") and not preserve:
 		hint.text=L10n.t("Сначала сбросьте деформацию сетки: новый силуэт меняет её топологию.")
 		return
@@ -525,7 +534,7 @@ func build(auto_weights,retrace=false,manual=null):
 
 func reset_cage():
 	stop()
-	if not available() or not target.field or not target.skin_data.has("pose_offsets"):return
+	if not available() or not target.field or target.field.key_track or not target.skin_data.has("pose_offsets"):return
 	var data=target.skin_data.duplicate(true)
 	data.erase("pose_offsets")
 	host.change(target,"skin_data",target.skin_data,data,L10n.t("Сброс деформации сетки"))
@@ -535,7 +544,11 @@ func reset_cage():
 
 func clear_mesh():
 	stop()
-	if available() and target.field:host.change(target,"skin_data",target.skin_data,{},L10n.t("Снять сетку"))
+	if available() and target.field:
+		if target.field.key_track:
+			hint.text=cage_pose.keys.topology_lock()
+			return
+		host.change(target,"skin_data",target.skin_data,{},L10n.t("Снять сетку"))
 
 func show_pose():
 	stop()
@@ -558,6 +571,7 @@ func reset_pose():
 func toggle(on):
 	exact.stop()
 	cage_pose.stop(self)
+	cage_pose.keys.reset()
 	cage_pose.button.set_pressed_no_signal(false)
 	cage_pose.handles.bar.hide()
 	if not on:

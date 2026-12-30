@@ -10,6 +10,8 @@ var mesh
 var before={}
 var offsets=PackedVector2Array()
 var accepted=PackedVector2Array()
+var keys=preload("mesh_key_edit.gd").new()
+var capture={}
 var handles=preload("deform_handles.gd").new()
 var origin:PackedVector2Array
 var last_cursor=Vector2.INF
@@ -31,6 +33,9 @@ func setup(w):
 	brush.tooltip_text=L10n.pair("Тяните внутри треугольника. Расстояние задаёт величину изгиба. Shift — выделение.", "Drag inside a triangle. Distance controls the amount. Shift selects handles.")
 	handles.bar.add_child(brush)
 	handles.bar.move_child(brush,1)
+	keys.setup(w)
+	handles.bar.add_child(keys)
+	handles.bar.move_child(keys,0)
 	handles.level.item_selected.connect(func(i):
 		brush.disabled = i == handles.FRAME
 		hover = Vector2.INF)
@@ -85,8 +90,10 @@ func active():
 func stop(w):
 	handles.cancel()
 	if active():
+		if mesh.key_track:mesh.key_track.preview=false
 		mesh.set_pose_offsets(offsets)
 		owner.update_skin(true)
+	capture={}
 	index=-1
 	interior=false
 	hover=Vector2.INF
@@ -97,7 +104,20 @@ func stop(w):
 	w.host.redraw_atelier()
 
 func matches(w):
-	return active() and w.available() and w.target==owner and owner.skin_data==before
+	if not active() or not w.available() or w.target!=owner or owner.skin_data!=before:return false
+	if not capture:return mesh.key_track==null and keys.mode.selected<=0
+	return (is_instance_valid(keys.source) and keys.source==capture.source
+		and keys.source.key_position()==capture.position and mesh.transforms==capture.transforms
+		and keys.source.get_meta(mesh.ID,"")==capture.id)
+
+func may_begin(w) -> bool:
+	w.target.update_skin()
+	var m=w.target.field
+	if not m.valid or m.safety<0.99999:return false
+	if keys.reason(w):
+		w.report()
+		return false
+	return true
 
 # Validate only the candidate positions, before publishing a field. In
 # particular, never run the runtime fold recovery loop on rejected input.
@@ -172,9 +192,17 @@ func finish(w):
 		return
 	var target=owner
 	var old=before
-	if accepted==offsets:
+	if accepted==offsets or (capture and keys.reason(w)!=""):
 		stop(w)
 		w.report()
+		return
+	if capture:
+		var next_key=keys.write(target,accepted)
+		stop(w)
+		w.host.change(target,"skin_data",old,next_key,L10n.pair("Ключ сетки","Mesh key"))
+		w.sync()
+		w.host.workspace.desk.schedule()
+		w.host.effect_context.schedule()
 		return
 	var next=before.duplicate(true)
 	var nonzero=false
@@ -219,7 +247,7 @@ func input(w,e):
 	if active():stop(w)
 	if not w.available() or not w.target.field or w.target.field.rings.is_empty():return true
 	var m=w.target.field
-	if not m.valid or m.safety<0.99999:return true
+	if not may_begin(w):return true
 	var pts=w.xf()*m.posed
 	var best=8.0*handles.Giz.scale_ui()
 	var at=-1
@@ -242,7 +270,7 @@ func input(w,e):
 func numeric_move(w):
 	if not button.button_pressed or not button.is_visible_in_tree() or active() or not w.available() or not w.host.effect_context.overlay_visible() or not w.host.workspace.layers.pose_lock_reason().is_empty():return
 	var m=w.target.field
-	if not m or not m.valid or m.rings.is_empty() or m.safety<0.99999:return
+	if not m or m.rings.is_empty() or not may_begin(w):return
 	handles.prepare(w.target,m.rest,[])
 	var xf=w.xf()
 	if not handles.numeric(xf*m.posed,[],handles.radius_in_pixels(m.posed,xf)):return
@@ -255,6 +283,11 @@ func begin(w,m,at,pos):
 	owner=w.target
 	mesh=m
 	before=owner.skin_data.duplicate(true)
+	capture={}
+	if keys.mode.selected>0:
+		capture={"source":keys.source,"position":keys.source.key_position(),
+			"transforms":m.transforms.duplicate(),"id":keys.source.get_meta(m.ID,"")}
+		if m.key_track:m.key_track.preview=true
 	offsets=m.pose_offsets.duplicate()
 	accepted=offsets.duplicate()
 	origin=m.posed.duplicate()
@@ -263,6 +296,12 @@ func begin(w,m,at,pos):
 
 func draw(w,overlay,pts):
 	var m=w.target.field
+	if m.key_track and m.key_track.limit and not active():
+		var start=m.key_track.limit.face*3
+		for j in 3:
+			var a=pts[m.triangles[start+j]]
+			var b=pts[m.triangles[start+(j+1)%3]]
+			overlay.draw_line(a,b,Color("ff8357"),3.0,true)
 	for ring in m.rings:
 		for i in ring.size():overlay.draw_line(pts[ring[i-1]],pts[ring[i]],Color("78e8cc"),1.3,true)
 	handles.prepare(w.target,m.rest,[])

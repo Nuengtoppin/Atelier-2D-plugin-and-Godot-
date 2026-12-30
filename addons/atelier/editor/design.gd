@@ -730,13 +730,18 @@ func poses(c):
 # Unlike old Art-specific manual tracks, these are scene-local sources.
 # One slider per actual driver, irrespective of how many drawings/effect
 # properties it controls. The current value lives on the driver node.
-func shared_targets(control):
+# Mesh users appear in the artwork list and slider locks. Contour tools
+# deliberately request only Art.parameters tracks.
+func shared_targets(control,include_mesh:=false):
 	if not is_instance_valid(control):return []
 	var root=Param.source_figure(control)
 	if not is_instance_valid(root):return []
 	var result=[]
+	var id=str(control.get_meta(Param.ID,""))
 	for a in root.find_children("*","Node2D",true,false):
-		if a is Art and a.figure==root and a.parameters.has(str(control.get_meta(Param.ID,""))):result.append(a)
+		if not a is Art or a.figure!=root:continue
+		var skin=a.skin_owner() if include_mesh else null
+		if a.parameters.has(id) or (skin and skin.field.key_track and skin.field.key_track.id==id):result.append(a)
 	return result
 
 func shared_ok(control,navigate=false):
@@ -748,7 +753,7 @@ func shared_ok(control,navigate=false):
 	if host.workspace.key_held() or host.keys.editing():return false
 	if host.edit_screen.motion_visible() and not (navigate and host.edit_screen.active):return false
 	if host.group_keys.active:return host.group_keys.bone==control and not host.group_keys.pending() and host.group_keys.drag.is_empty()
-	return not shared_targets(control).any(func(a):return host.workspace.layers.protected(a))
+	return not shared_targets(control,true).any(func(a):return host.workspace.layers.protected(a))
 
 func shared_edit(control):
 	if not is_instance_valid(control):return
@@ -759,8 +764,9 @@ func shared_edit(control):
 	if not shared_ok(control,true):return
 	if host.edit_screen.motion_visible():host.edit_screen.leave_motion()
 	if not shared_ok(control):return
-	host.workspace.run("group_keys")
 	var g=host.group_keys
+	if g.open_mesh_source(control):return
+	host.workspace.run("group_keys")
 	if g.open_for_source(control):g.begin()
 
 func shared_start(control, slider: ParameterSlider = null):
@@ -853,7 +859,7 @@ func _visible_parameters() -> Array:
 		for n in root.find_children("*","",true,false):
 			if not n is Param.Shared or Param.source_figure(n)!=root or Param.find_source(root,str(n.get_meta(Param.ID,"")))!=n:continue
 			if not pairs.individually_visible(n):continue
-			var users=shared_targets(n)
+			var users=shared_targets(n,true)
 			if not scope.button_pressed or users.any(func(a):return selected.any(func(s):return s==a or s==n or s.is_ancestor_of(a))):
 				list.append(n)
 	return list
@@ -916,7 +922,7 @@ func _build_shared_row(n: Param.Shared) -> Array[Control]:
 func _sync_parameter_row(source: Param.Shared, controls: Array):
 	var title: Button = controls[SharedRow.TITLE]
 	var marks_label: Label = controls[SharedRow.MARKS]
-	var count = shared_targets(source).size()
+	var count = shared_targets(source,true).size()
 	title.text = source.parameter_title + " (" + str(count) + ")"
 	title.tooltip_text = title.text + " · " + L10n.t("Открыть все рисунки этого параметра")
 	title.disabled = not shared_ok(source, true) and not (host.group_keys.active and host.group_keys.bone == source)
@@ -958,8 +964,14 @@ func new_shared():
 func shared_marks(n):
 	var values=[0]
 	var token=str(n.get_meta(Param.ID,""))
-	for a in shared_targets(n):
-		var p=a.parameters[token]
+	var owners=[]
+	for a in shared_targets(n,true):
+		var skin=a.skin_owner()
+		if skin and skin not in owners and skin.field.key_track and skin.field.key_track.id==token:
+			owners.append(skin)
+			for k in skin.field.key_track.samples:
+				if not values.has(k):values.append(k)
+		var p=a.parameters.get(token,{})
 		for track in p.get("tracks",{}).values()+p.get("line_keys",{}).values():
 			for k in track:
 				if not values.has(k):values.append(k)
@@ -976,7 +988,7 @@ func update_shared_menu(popup,n):
 	var ok=shared_ok(n)
 	popup.set_item_disabled(0,not shared_ok(n,true))
 	popup.set_item_disabled(1,not ok or not can_new_shared())
-	popup.set_item_disabled(2,not ok or shared_targets(n).is_empty())
+	popup.set_item_disabled(2,not ok or shared_targets(n,true).is_empty())
 	popup.set_item_disabled(3,not shared_ok(n,true) or host.group_keys.active)
 	popup.set_item_checked(4,is_pinned(n))
 	popup.set_item_disabled(5,not ok or host.group_keys.active)
@@ -1002,7 +1014,7 @@ func shared_command(i,n):
 				g.source.select(index)
 				g.source_selected(index)
 		2:
-			if not host.group_keys.active:host.picking.select_nodes(shared_targets(n))
+			if not host.group_keys.active:host.picking.select_nodes(shared_targets(n,true))
 		3:
 			if host.group_keys.active:return
 			activate("clips")
@@ -1477,6 +1489,10 @@ func _build_pin(root, n: Param.Shared, first: bool) -> Array[Control]:
 
 func refresh_effect_preview(control):
 	if not is_instance_valid(host):return
+	var w=host.weights
+	if w.cage_pose.button.button_pressed and w.available() and w.target.field:
+		w.target.update_skin()
+		w.report()
 	if is_instance_valid(control) and is_instance_valid(host.influences.art) and shared_targets(control).has(host.influences.art):
 		host.influences.preview_parameter_values()
 	host.effect_context.schedule()

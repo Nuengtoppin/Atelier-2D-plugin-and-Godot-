@@ -3,6 +3,7 @@ extends RefCounted
 
 const L=preload("localization.gd")
 const Param=preload("../runtime/parameter.gd")
+const Layer=preload("../runtime/layer.gd")
 const Controller=preload("../runtime/motion/controller.gd")
 
 # Keep numbers or rescale each signed interval about its own neutral.
@@ -24,6 +25,7 @@ static func plan(g,bounds,proportional):
 	for pair in g.figure.get_meta("atelier_xy_controls",{}).values():
 		if g.token in [pair.x,pair.y]:return {}
 	for n in g.figure.find_children("*","Node",true,false):
+		if n is Layer and n.figure==g.figure and n.field and n.field.key_track and n.field.key_track.id==g.token:return {}
 		if n is Controller:
 			for clip in n.clips.values():
 				for ch in clip.get("channels",[]):
@@ -59,7 +61,7 @@ static func apply(g):
 	var bounds=g.range_fields.map(func(field):return field.value)
 	var plan_data=plan(g,bounds,g.policy.selected==1)
 	if not plan_data:
-		g.fail(L.pair("Проверьте границы, шаг и нейтраль. Нужны все участники без поправок позы, XY, клипов и моторов.","Check bounds, precision and neutral. Requires all members without pose corrections, XY, clip or motor links."))
+		g.fail(L.pair("Проверьте границы, шаг и нейтраль. Нужны все участники без ключей сетки, поправок позы, XY, клипов и моторов.","Check bounds, precision and neutral. Requires all members without mesh keys, pose corrections, XY, clip or motor links."))
 		return
 	var h=g.host.get_undo_redo()
 	g.mutating=true

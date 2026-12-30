@@ -512,7 +512,16 @@ func inspect_mesh() -> bool:
 			why=L10n.t("Защита от переворота треугольников: %d%% деформации.")%roundi(skin.field.safety*100)
 		var sources=skin.field.sources.map(func(b):return str(b.name) if is_instance_valid(b) else "?")
 		if sources:mesh_note+=" · "+", ".join(sources)
-		if skin.field.pose_active:mesh_note+=L10n.t(" · ручная поза")
+		if skin.skin_data.has("pose_offsets"):mesh_note+=L10n.t(" · ручная поза")
+		var track=skin.field.key_track
+		if track:
+			var driver=track.source
+			var title=driver.parameter_title+" = "+driver.caption() if is_instance_valid(driver) else track.id
+			mesh_note+="\n"+L10n.pair("Ключи сетки · %s · всего %d","Mesh keys · %s · count %d")%[title,track.samples.size()]
+			var diagnostic=preload("mesh_key_edit.gd").diagnostic(track)
+			if diagnostic:
+				if state!=WARN:state=LIMITED if track.clamped else WARN
+				why=(why+"\n"+diagnostic).strip_edges()
 		add("1 · "+(L10n.t("Силуэтная сетка") if not skin.field.rings.is_empty() else L10n.t("Сетка костей")),L10n.t("%s · костей %d · %s")%[mesh_note,skin.field.order.size(),L10n.t("готова") if valid else L10n.t("нужна проверка")],"mesh",{},state,why)
 	return skin!=null and skin.field.valid
 
