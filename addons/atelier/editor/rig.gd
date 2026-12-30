@@ -430,8 +430,12 @@ func draw_tools(overlay,passive=false):
 		var center=a.lerp(z,0.22)
 		if a.distance_to(z)>12:
 			var body=PackedVector2Array([a,center+wing,z,center-wing])
-			if selected:overlay.draw_colored_polygon(body,Color(color,0.12))
-			Giz.path(overlay,body+PackedVector2Array([a]),color,1.25)
+			var outline = body + PackedVector2Array([a])
+			if selected:
+				overlay.draw_colored_polygon(body,Color(color,0.12))
+				# Keep the active link readable on matching fills, like its end knobs.
+				overlay.draw_polyline(outline, Color(Giz.INK, 0.82), 3.25 * Giz.scale_ui(), true)
+			Giz.path(overlay,outline,color,1.25)
 		for p in [a,z]:Giz.knob(overlay,p,color,false,not selected,selected)
 		if mode.selected==JOINT and not b.get_children().any(func(n):return n is Bone2D):
 			Giz.ring(overlay,z,Giz.ACTIVE)
