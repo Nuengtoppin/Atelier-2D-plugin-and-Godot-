@@ -755,7 +755,7 @@ func _sync_target(host, mode: String):
 		elif pen.creating():
 			target.text = L.pair("Новый", "New")
 		elif pen.style_target():
-			target.text = L.pair("Выбор", "Selected")
+			target.text = L.pair("Выделено", "Selected")
 		else:
 			target.text = "" if pen.style_path.visible else L.pair("Выбор пути", "Choose path")
 	elif mode == "weights" and host.weights.draft_button.button_pressed:
