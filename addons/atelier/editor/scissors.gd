@@ -59,6 +59,10 @@ static func _reason(h, row: Dictionary) -> String:
 		return L.pair("Выберите независимый рисунок без импорта и предпросмотра.", "Select independent artwork without imports or preview.")
 	var error = Ops.blocker(art, s)
 	if error != "":
+		if art.effects.get("slide", {}).get("source") == s.svg_id:
+			var reason = h.influences.travel_lock_reason(art)
+			if reason != "":
+				return L.pair("Шов защищён параметром. ", "A parameter protects this seam. ") + reason
 		return error
 	if not s.is_built_in() or not s.curve.is_built_in() or art.scene_file_path != "":
 		return L.pair("Сначала сделайте внешний ресурс независимым.", "Make the external resource local first.")

@@ -227,6 +227,10 @@ static func keyed_unbind(h,a,stem):
 	Links.point_menu(h,0,33)
 	var f=h.influences
 	assert(f.has_slide() and f.detach_button.disabled)
+	var target={"art":a,"shape":a.document.shapes[0]}
+	var scissors=preload("res://addons/atelier/editor/scissors.gd")
+	var reason=f.travel_lock_reason(a)
+	assert(reason!="" and scissors._reason(h,target).contains(reason))
 	f.detach_button.pressed.emit()
 	f.mode.select(0)
 	f.apply_button.pressed.emit()
@@ -235,6 +239,8 @@ static func keyed_unbind(h,a,stem):
 	a.parameters=before
 	f.refresh()
 	assert(not f.detach_button.disabled)
+	var seam_only=scissors._reason(h,target)
+	assert(seam_only!="" and not seam_only.contains(reason))
 	focus(h,a,"nodes")
 	print("PASS Q05 keyed Travel prevents node or toolbar unbind and incompatible mode changes")
 
