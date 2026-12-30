@@ -23,8 +23,13 @@ FLAG = '--c03-travel-bench-check'
 def instrument_canvas(text):
     # Include the layer walk in both implementations. Older Travel builds
     # enumerate art directly in the loop, Edit retains it for its view stamp.
-    walk = '\tvar items = visible_art()\n\tfor a in items:\n\t\tvar sink='
-    if walk not in text:
+    walk = '\tvar items = visible_art()\n'
+    if walk in text:
+        # Hover setup can sit between collecting the layers and drawing them.
+        loop = '\tfor a in items:\n\t\tvar sink='
+        if text.count(loop) != 1 or text.index(loop) < text.index(walk):
+            raise RuntimeError(f"Unknown canvas implementation near {loop!r}")
+    else:
         walk = '\tfor a in visible_art():\n\t\tvar sink='
     for before, after in [
         ('func _draw():', 'var ink_geometry_us=0\nvar ink_overlay_us=0\n\nfunc _draw():'),
