@@ -144,7 +144,7 @@ func draw(overlay,pts):
 		overlay.draw_rect(rect,Color("64e7fa32"))
 		overlay.draw_rect(rect,Color("63dbef"),false,1.0)
 
-func press(e,pts:PackedVector2Array,blocked:Array,hit:int):
+func press(e,pts:PackedVector2Array,blocked:Array,hit:int,brush_radius:=-1.0):
 	start=e.position
 	cursor=start
 	base=pts
@@ -171,21 +171,26 @@ func press(e,pts:PackedVector2Array,blocked:Array,hit:int):
 			if not e.shift_pressed:selected.clear()
 			selected.append(hit)
 	if selected.is_empty():return -1
-	weights_for(pts,blocked)
+	weights_for(pts,blocked,brush_radius)
 	return hit
 
-func numeric(pts,blocked):
+func numeric(pts,blocked,brush_radius:=-1.0):
 	if boxing or selected.is_empty() or (dx.value==0 and dy.value==0):return false
 	start=Vector2.ZERO
 	mode=MOVE
 	base=pts
-	weights_for(pts,blocked)
+	weights_for(pts,blocked,brush_radius)
 	return true
 
-func weights_for(pts,blocked):
-	var area=Rect2(pts[0],Vector2.ZERO)
+# A Mesh passes its posed owner-space vertices and axes. Rotation must
+# not shrink the brush. Warp keeps its existing canvas-space convention.
+func radius_in_pixels(pts:PackedVector2Array,xf:=Transform2D.IDENTITY) -> float:
+	var area:=Rect2(pts[0],Vector2.ZERO)
 	for p in pts:area=area.expand(p)
-	var r=radius.value*maxf(area.size.x,area.size.y)*0.01
+	return radius.value*maxf(area.size.x*xf.x.length(),area.size.y*xf.y.length())*0.01
+
+func weights_for(pts,blocked,r:=-1.0):
+	if r<0.0:r=radius_in_pixels(pts)
 	influence.resize(pts.size())
 	influence.fill(0.0)
 	for i in pts.size():

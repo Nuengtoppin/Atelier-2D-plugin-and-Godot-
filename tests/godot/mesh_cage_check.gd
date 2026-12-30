@@ -29,6 +29,16 @@ static func face_brush(host,owner,history):
 	var center=(points[0]+points[2])*0.5
 	var step=Vector2(4,2)
 	pose.button.button_pressed=true
+	var strip=PackedVector2Array([Vector2.ZERO,Vector2(23,0),Vector2(100,20)])
+	pose.handles.radius.value=25
+	pose.handles.strength.value=100
+	for angle in [0.0,PI/4.0]:
+		var xf=Transform2D(angle,Vector2(38,71))
+		var pixels=pose.handles.radius_in_pixels(strip,xf)
+		assert(is_equal_approx(pixels,25.0))
+		var radius=pose.radius_for(xf*strip,xf.origin,pixels)
+		assert(not pose.minimum_radius and pose.handles.brush_weight((xf*strip[1]).distance_to(xf.origin),radius)>0.0)
+	print("PASS Mesh radius follows owner axes: 100x20 strip retains a vertex at 23 under 45-degree rotation")
 	pose.handles.radius.value=0
 	pose.handles.strength.value=0
 	assert(Check.mouse(host,center,true) and pose.interior and pose.minimum_radius)

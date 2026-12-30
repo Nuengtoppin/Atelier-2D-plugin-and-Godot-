@@ -34,23 +34,20 @@ func setup(w):
 	handles.level.item_selected.connect(func(i):
 		brush.disabled = i == handles.FRAME
 		hover = Vector2.INF)
-	handles.radius.tooltip_text=L10n.pair("Радиус в % длинной стороны. Между узлами круг автоматически захватывает ближайший узел. При 0 за узел тянется только выделение.", "Radius as % of longest side. Inside a face the circle reaches at least one vertex. At 0, dragging a vertex moves only the selection.")
+	handles.radius.tooltip_text=L10n.pair("Радиус в % длинной стороны в осях сетки. Между узлами круг автоматически захватывает ближайший узел. При 0 за узел тянется только выделение.", "Radius as % of the longer side along the mesh axes. Inside a face the circle reaches at least one vertex. At 0, dragging a vertex moves only the selection.")
 	handles.strength.tooltip_text=L10n.pair("Влияние кисти внутри грани и на соседей. Выделенные узлы следуют за указателем.", "Interior brush and neighbour strength. Selected vertices follow the pointer.")
 	brush.item_selected.connect(func(_i):w.host.redraw_atelier())
 
 # Use the same screen-space metric as the existing vertex falloff. If the
 # circle misses every handle, keep the nearest one inside its active range.
-func radius_for(pts: PackedVector2Array, center: Vector2) -> float:
-	var bounds := Rect2(pts[0],Vector2.ZERO)
+func radius_for(pts: PackedVector2Array, center: Vector2, requested: float) -> float:
 	var nearest := INF
 	for point in pts:
-		bounds = bounds.expand(point)
 		nearest = minf(nearest, point.distance_squared_to(center))
-	var requested: float = maxf(bounds.size.x,bounds.size.y) * handles.radius.value * 0.01
 	minimum_radius = nearest >= requested * requested
 	return maxf(1.0, sqrt(nearest) * 1.75) if minimum_radius else requested
 
-func grab_face(w,m,pts: PackedVector2Array,pos: Vector2):
+func grab_face(w,m,pts: PackedVector2Array,pos: Vector2,requested:float):
 	var xf: Transform2D = w.xf()
 	if absf(xf.determinant()) < 0.000001:return
 	var inv := xf.affine_inverse()
@@ -58,7 +55,7 @@ func grab_face(w,m,pts: PackedVector2Array,pos: Vector2):
 	interior = true
 	brush_mode = brush.selected
 	press_xf = xf
-	brush_radius = radius_for(pts,pos)
+	brush_radius = radius_for(pts,pos,requested)
 	handles.influence.resize(pts.size())
 	radial.resize(pts.size())
 	for i in pts.size():
@@ -233,9 +230,10 @@ func input(w,e):
 			best=d
 			at=i
 	var face_allowed=at<0 and not e.shift_pressed and handles.level.selected!=handles.FRAME
-	at=handles.press(e,pts,[],at)
+	var requested=handles.radius_in_pixels(m.posed,w.xf())
+	at=handles.press(e,pts,[],at,requested)
 	if at<0:
-		if face_allowed:grab_face(w,m,pts,e.position)
+		if face_allowed:grab_face(w,m,pts,e.position,requested)
 		w.host.redraw_atelier()
 		return true
 	begin(w,m,at,e.position)
@@ -246,7 +244,8 @@ func numeric_move(w):
 	var m=w.target.field
 	if not m or not m.valid or m.rings.is_empty() or m.safety<0.99999:return
 	handles.prepare(w.target,m.rest,[])
-	if not handles.numeric(w.xf()*m.posed,[]):return
+	var xf=w.xf()
+	if not handles.numeric(xf*m.posed,[],handles.radius_in_pixels(m.posed,xf)):return
 	begin(w,m,handles.selected[0],Vector2.ZERO)
 	drag(w,w.xf().basis_xform(Vector2(handles.dx.value,handles.dy.value)))
 	finish(w)
@@ -280,7 +279,7 @@ func draw(w,overlay,pts):
 		if absf(xf.determinant())<0.000001 or m.locate(xf.affine_inverse()*center,m.posed,false).is_empty():return
 		for i in handles.available:
 			if pts[i].distance_to(center)<8.0*handles.Giz.scale_ui():return
-		r=radius_for(pts,center)
+		r=radius_for(pts,center,handles.radius_in_pixels(m.posed,xf))
 	var ink:=Color("ffb453") if clipped else Color("93ecff")
 	overlay.draw_arc(center,r,0,TAU,64,Color("152339"),3.0,true)
 	overlay.draw_arc(center,r,0,TAU,64,ink,1.4,true)
