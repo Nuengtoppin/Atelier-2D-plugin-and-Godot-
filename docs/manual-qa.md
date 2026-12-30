@@ -26,6 +26,8 @@ Godot 4.7.2 on Windows. The curve work recorded 239 PASS across 18 focused runs 
 
 ## Future work / META
 
+[Future concepts / Идеи для обсуждения](future-concepts.md) covers optional research outside the beta criteria.
+
 C1 smoothing across Warp patches and broader support for self-intersecting fills are deferred. Library storage for external files and folders with repeated placement of independent copies is under review and has not been manually verified. Automated import and linked-symbol checks cover a different workflow.
 
 ## Alpha.3 — focused regression and manual QA

@@ -1,0 +1,40 @@
+# Идеи для обсуждения / Future concepts
+
+Открытые вопросы для авторов и контрибьюторов. Они не входят в критерии beta.
+
+These are discussion topics. None is a beta requirement or a committed API.
+
+## 1. Две стороны группы / Front and Back
+
+В режиме изоляции группы можно было бы добавить вторую сторону с нуля или создать её зеркальной копией. Обе стороны редактируются независимо, но используют общую опору и параметры. При повороте рукава какая сторона перекрывает другую и когда меняется порядок отрисовки? Это опция для 2D, без UV-развёртки и обязательного этапа моделирования.
+
+An isolated group could optionally hold two drawings with a shared pivot and parameters. Start the back blank or mirror the front once, then edit each side independently. Compare how Live2D uses [XY parameters](https://docs.live2d.com/en/cubism-editor-tutorials/xy/) for a turn and [draw order](https://docs.live2d.com/en/cubism-editor-manual/draworder/) for overlap. Could the artist set the crossing point directly?
+
+## 2. Каталог эффектов / Finding and editing effects
+
+Сейчас есть [Surface](effects-travel-surface.md), [Warp](bezier-warp.md), [Mesh](artwork-layers.md) и [упругие линии с температурой](temperature-b2.md). Каталог мог бы показывать доступные инструменты, а список на слое или группе — уже применённые эффекты. Оба открывали бы существующие редакторы.
+
+- Деформация и физика. Можно ли настройками получить ткань, мягкое тело или «живой объём»? Разрыв остаётся гипотезой.
+- Внешний вид. Светофильтры, цвет, прозрачность и режимы смешивания. «ПФО» — рабочее название.
+
+Following the [After Effects catalog](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effects-animation-presets-overview.html), browse available effects separately from those applied to a layer or group. Reuse existing tools. Could cloth, soft bodies and volume response be presets? Tearing is speculative. Light filters, color, alpha and blend modes belong in a visual category. “ПФО” is a working label only.
+
+## 3. Карта влияния / Influence map
+
+Например, у рукава можно оставить манжету жёсткой, плавно усиливая движение к локтю. Маска или градиент задаёт локальный вес от 0 до 1. Форма — линейная или радиальная. Спад — линейный, мягкий или гауссов. Вес отвечает за силу воздействия. Порядок и приоритет костей, Warp, физики и Surface требуют отдельного решения. Смешивание цветов остаётся отдельной операцией.
+
+Compare [Blender vertex groups and modifier masks](https://docs.blender.org/manual/en/latest/modeling/modifiers/common_options.html) with [Live2D physics inputs and outputs](https://docs.live2d.com/en/cubism-editor-manual/physical-operation-setting/). A linear or radial gradient could use linear, smooth or Gaussian falloff. A local weight of 0–1 describes strength. How should bones, Warp, physics and Surface combine when their masks overlap? Keep evaluation order and priority separate from spatial weights and color blending.
+
+## 4. Сборка для Godot / Game resources
+
+**Сейчас** [Figure → Actor](runtime-actor.md) и **Publish / Update animations** уже позволяют использовать рисунок и анимации в игре. **Вопрос** — нужен ли отдельный сборщик, который сохранит художественный проект отдельно и перенесёт в игру только сцены и их зависимости, без черновиков и редакторских данных?
+
+Можно сравнить варианты Live, Optimized и Baked по частям персонажа. Например, оставить взгляд интерактивным, а движение ткани упростить или запечь. Как сохранить ID и связи при обновлении? Сравнить изображение и реакцию на ввод, размер сборки и время кадра.
+
+The existing Figure → Actor workflow and animation publishing remain available. Should a collector copy only game scenes and required resources while keeping the editable original separate? Live, Optimized and Baked are possible per-part choices. Simplifying physics or [baking motion](https://docs.blender.org/manual/en/latest/physics/baking.html) could trade interactivity for speed or change storage costs. Check IDs, links, visual output and control behavior after each update.
+
+## 5. Отверстия / Holes
+
+[Составные контуры SVG](svg-editable.md) сохраняют отверстия. [Shift+Bucket](artwork-layers.md) поддерживает одно однозначно вложенное отверстие. При импорте FLA некоторые отверстия могут заполниться. Можно ли распознавать внутреннюю границу и вычитать её из заливки, сохраняя оба контура редактируемыми?
+
+SVG compound fills preserve holes, and Shift+Bucket supports one unambiguous nested hole. Some FLA imports fill the opening. Could we reuse compound paths and subtract the inner area where the boundary is clear? Ambiguous cases still need investigation.
