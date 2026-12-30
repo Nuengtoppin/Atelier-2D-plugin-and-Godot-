@@ -29,6 +29,70 @@ static func match_click(m,p,button=MOUSE_BUTTON_LEFT):
 	e.pressed=true
 	m._gui_input(e)
 
+# Exercise the dedicated project import, including the second source with
+# the same name. Use only disposable destinations in the QA project.
+static func project_import(h, lib, scene):
+	var tree = h.get_tree()
+	var tool = lib.file_import
+	var history = h.get_undo_redo()
+	var undo = history.get_history_undo_redo(history.get_object_history_id(scene))
+	var v = undo.get_version()
+	var count = scene.get_child_count()
+	var work = DirAccess.create_temp("AtelierLibrary")
+	var src = work.get_current_dir()
+	var folder = "res://tests/proof/import_%d" % Time.get_ticks_usec()
+	assert(DirAccess.make_dir_recursive_absolute(folder) == OK and work.make_dir("sub") == OK)
+	var art = '<svg xmlns="http://www.w3.org/2000/svg" width="90" height="60"><path id="Triangle" d="M4 4 L82 8 L14 50 Z" fill="#fea733"/></svg>'
+	var first = src.path_join("Pair.svg")
+	var other = src.path_join("sub/Pair.svg")
+	var busy = folder.path_join("Busy.svg")
+	var file = folder.path_join("Pair.svg")
+	write_file(first, art)
+	write_file(other, art.replace("fea733", "4444aa"))
+	write_file(busy, art.replace("fea733", "33aa88"))
+	write_file(src.path_join("Busy.svg"), art)
+	write_file(src.path_join("Bad.svg"), "unsupported")
+	var prior = [FileAccess.get_sha256(first), FileAccess.get_sha256(other), FileAccess.get_sha256(busy)]
+	var image = Image.create(8, 8, false, Image.FORMAT_RGB8)
+	image.fill(Color.ORANGE)
+	assert(image.save_png(src.path_join("Ink.png")) == OK)
+	assert(image.save_jpg(src.path_join("Ink.jpeg")) == OK)
+	assert(not tool.valid_folder("res://../") and not tool.valid_folder("res://.godot") and not tool.valid_folder(src))
+	assert(tool.copy_files(PackedStringArray([first]), folder.path_join("missing")).errors.size() == 1)
+	lib.choose_source(0)
+	lib.search.text="no-file-matches"
+	if lib.folders.item_count>1:lib.folders.select(1)
+	lib.rebuild()
+	await preload("edit20_palette_check.gd").click_button(tree, tool.button)
+	assert(tool.picker.visible and tool.picker.file_mode == EditorFileDialog.FILE_MODE_OPEN_FILES)
+	tool.picker.hide()
+	tool.picker.files_selected.emit(PackedStringArray([first]))
+	for i in 4:await tree.process_frame
+	assert(tool.destination.visible and tool.destination.access == EditorFileDialog.ACCESS_RESOURCES)
+	tool.destination.hide()
+	tool.destination.canceled.emit()
+	tool.destination.dir_selected.emit(folder)
+	assert(tool.pending.is_empty() and not FileAccess.file_exists(file) and lib.search.text=="no-file-matches")
+	tool.button.pressed.emit()
+	tool.picker.hide()
+	tool.picker.files_selected.emit(PackedStringArray([first, other, src.path_join("Busy.svg"), src.path_join("Ink.png"), src.path_join("Ink.jpeg"), "res://samples/tie.svg", src.path_join("Bad.svg"), src.path_join("Missing.jpg")]))
+	for i in 4:await tree.process_frame
+	tool.destination.hide()
+	tool.destination.dir_selected.emit(folder)
+	var result = tool.last_result
+	assert(lib.search.text.is_empty() and lib.folders.selected==0)
+	assert(result.added.size() == 3 and result.skipped.size() == 3 and result.errors.size() == 2, str(result))
+	assert(FileAccess.get_sha256(file) == prior[0] and FileAccess.get_sha256(busy) == prior[2])
+	assert(FileAccess.get_sha256(first) == prior[0] and FileAccess.get_sha256(other) == prior[1])
+	assert(not FileAccess.file_exists(folder.path_join("tie.svg")) and not FileAccess.file_exists(folder.path_join("Bad.svg")))
+	for i in 450:
+		await tree.process_frame
+		if tool.report.visible and find(lib, file) >= 0 and find(lib, folder.path_join("Ink.jpeg")) >= 0:break
+	assert(tool.report.visible and find(lib, file) >= 0 and find(lib, folder.path_join("Ink.png")) >= 0 and find(lib, folder.path_join("Ink.jpeg")) >= 0, tool.report.dialog_text)
+	tool.report.hide()
+	assert(undo.get_version() == v and scene.get_child_count() == count)
+	print("PASS Edit17: Library import, cancellation, source and destination collisions, existing project file, errors and rescan without scene edits")
+
 static func check(h):
 	var tree=h.get_tree()
 	for i in 300:
@@ -83,6 +147,7 @@ static func check(h):
 	print("PASS Edit17: two library families remember their selected catalog, share one insertion route and do not change the scene")
 	lib.rebuild()
 	assert(lib.folders.visible and lib.folders.item_count>1)
+	await project_import(h,lib,scene)
 	for j in lib.folders.item_count:
 		if lib.folders.get_item_metadata(j)==file.get_base_dir():
 			lib.folders.select(j)

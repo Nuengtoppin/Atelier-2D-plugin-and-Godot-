@@ -7,6 +7,8 @@ const Art=preload("../runtime/art.gd")
 const ImageLayer=preload("../runtime/image_layer.gd")
 const Layer=preload("../runtime/layer.gd")
 const Catalog=preload("animate/catalog.gd")
+const LibraryImport=preload("library_import.gd")
+var file_import=LibraryImport.new()
 const Bank=preload("../runtime/motion/motor_bank.gd")
 const CLIPS=4
 const PRESETS=5
@@ -139,6 +141,8 @@ func setup(plugin,ui):
 	folders.item_selected.connect(func(_i):rebuild())
 	folders.hide()
 	box.add_child(folders)
+	file_import.setup(dock,box,ui.icon("Add"))
+	file_import.files_added.connect(show_imported_files)
 	search.placeholder_text=L10n.t("Поиск по имени или папке")
 	search.clear_button_enabled=true
 	search.right_icon=ui.icon("Search")
@@ -382,6 +386,11 @@ func disambiguate_titles(scene):
 			elif is_instance_valid(scene) and is_instance_valid(resource):path=str(scene.get_path_to(resource))
 			if path!="":list.set_item_text(i,path)
 
+func show_imported_files():
+	if source.selected!=0:return
+	search.clear()
+	folders.select(0)
+
 func scan():
 	folder_dirty=true
 	figure_cache.clear()
@@ -417,7 +426,7 @@ func collect(dir):
 	if not dir:return
 	for i in dir.get_file_count():
 		var path=dir.get_file_path(i)
-		if path.get_extension().to_lower() in ["svg","png","jpg","jpeg"]:files.append(path)
+		if path.get_extension().to_lower() in LibraryImport.EXTENSIONS:files.append(path)
 		elif path.get_extension().to_lower() in ["tscn","scn"]:scene_files.append(path)
 	for i in dir.get_subdir_count():
 		var child=dir.get_subdir(i)
@@ -433,6 +442,7 @@ func rebuild():
 	var scene=EditorInterface.get_edited_scene_root()
 	var items=files
 	var animate=source.selected==ANIMATE
+	file_import.button.visible=source.selected==0
 	setup_folders()
 	folders.visible=animate or (source.selected in [0,3] and folders.item_count>1)
 	folders.tooltip_text=str(folders.get_selected_metadata()) if folders.selected>0 else ""
