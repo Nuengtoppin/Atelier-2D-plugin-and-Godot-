@@ -1,6 +1,6 @@
 # Atelier 2D for Godot
 
-**Public alpha (0.27.0-alpha.4)** · Editable 2D artwork, rigging and animation inside Godot.
+**Public alpha (0.27.0-alpha.5)** · Editable 2D artwork, rigging and animation inside Godot.
 Atelier adds an artist workspace called **Edit** without replacing Godot's native 2D editor. It is an independent plugin under active development, not a finished replacement for a full animation suite.
 
 [Download current development source (ZIP)](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/archive/refs/heads/main.zip) · [Earlier releases](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/releases) · [Artist guide](docs/README.md) · [Русский](#русский)
@@ -51,6 +51,13 @@ This public alpha is newer than the Beta 2 release ZIPs. Expect workflow changes
 - [Known limits and workarounds](docs/limitations.md)
 - [Contribution guide](CONTRIBUTING.md) · [Report an issue](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/issues)
 
+### Alpha.5 — cutting, painting and moving artwork
+
+- Recall a Pencil preset in **Library → Brushes**. Choose linear, smooth or Gaussian falloff for fill and stroke gradients. On a static figure eight both lobes share one fill. Use **Shift+Bucket** for a bounded region between separate open strokes on one editable layer.
+- Use **Select → Scissors** to split an open stroke or cut a rectangle or ellipse out of a solid fill. Cut first, then apply a gradient. [Cutting guide](docs/scissors.md)
+- Cycle White, Checkerboard and Godot beside the ruler. Grid visibility, pivot snapping and the curve magnet have separate controls.
+- Moving a shared rest joint preserves bone transforms. The seam panel shows both endpoints and protects keyed Travel. [Release notes and limits](docs/release-notes.md)
+
 ### Alpha.4 — bending a line and editing Warp
 
 - Draw a straight **Line**, press **V** and drag across it. The first bend follows a quadratic arc. A diagonal pull keeps the ends from hooking back. Press **N** to inspect the handles. Pen gestures are unchanged.
@@ -74,7 +81,7 @@ The public [v0.26.0-beta.2 prerelease](https://github.com/Nuengtoppin/Atelier-2D
 
 ## Русский
 
-**Atelier 2D — публичная альфа 0.27.0-alpha.4.** Независимый плагин для Godot: рисование кривых, сборка фигуры, риггинг, деформации и подготовка интерактивной анимации для игры. В Godot появляется рабочая вкладка **Edit**; обычный редактор 2D остаётся доступен.
+**Atelier 2D — публичная альфа 0.27.0-alpha.5.** Независимый плагин для Godot: рисование кривых, сборка фигуры, риггинг, деформации и подготовка интерактивной анимации для игры. В Godot появляется рабочая вкладка **Edit**; обычный редактор 2D остаётся доступен.
 
 [Скачать текущий исходный проект (ZIP)](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/archive/refs/heads/main.zip) · [Предыдущие релизы](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/releases)
 
@@ -88,8 +95,11 @@ The public [v0.26.0-beta.2 prerelease](https://github.com/Nuengtoppin/Atelier-2D
 ### Альфа.2 — обновление и планы (29.12.2026)
 
 - **Опубликовано:** общие параметры рисования, Pen и правка кривых, заливки, рамка трансформации, нейтральные слои, привязка костей, швы, Bézier Warp/Surface, линейки, зеркальный вид, размещение и прозрачность 1D/XY.
-- **Проверено:** 506 успешных утверждений в совместном прогоне и целевых повторах на английском и русском; дополнительная целевая проверка рига прошла. Вручную подтвердились магнит, базовое рисование кривых и Warp, но найдены шероховатости.
-- **Следующий патч:** воспроизвести отказ перетаскивания рамки, задержки ввода, поведение заливки и локальной ширины, вложенность групп, жесты Warp, контраст подсветки и понятность примитивов. Отдельно проверить швы, Surface, XY/1D и ключи в ручной работе.
+- **Новое в alpha.5.** Кисти карандаша можно сохранить в Библиотеке проекта. У градиентов заливки и обводки есть линейный, мягкий и гауссов спад. У статической восьмёрки обе петли имеют одну общую заливку. **Shift + Ведро** выбирает ограниченную область между отдельными открытыми штрихами одного редактируемого слоя.
+- **Выбор → Ножницы.** Разрежьте открытый штрих или вырежьте прямоугольник либо эллипс из сплошной заливки. Градиент назначайте после выреза. [Как резать](docs/scissors.md)
+- **Холст.** Рядом с линейкой переключаются белый фон, шахматка и фон Godot. Видимость сетки, привязка рамки к сетке и магнит кривых независимы.
+- **Риг и швы.** Правка общего сустава в Rest сохраняет масштаб, скос и отражение кости. Видны оба конца шва. Защита Travel не даёт потерять связь с ключами.
+- **На ручном ревью.** При 40–100 слоях в тестовой сцене Edit заметно замедлялся. Самопересечения при живой деформации остаются открытой задачей. Проверка физической мышью и планшетом впереди.
 - **Новое в alpha.4.** Первый изгиб прямой через **V** строится по квадратичной кривой. При диагональной тяге конец линии больше не загибается назад. **N** показывает узлы. Перо работает по-прежнему.
 - **Обводка и Warp.** У простых полупрозрачных круглых штрихов исчезло потемнение на изгибе. При очень сильном изгибе возможен один тёмный пиксель на краю. В Warp 2×2 на основе из 3×3 узлов правка ручки больше не меняет отклик опоры. Существующие смещения сохранены.
 - **Рисование.** Проведите линию, нажмите **V** и потяните середину для изгиба. В режиме выбора нажмите **I**, возьмите цвет и щёлкните по цели. Цвет в верхней панели при активной заливке применяется к следующей области.

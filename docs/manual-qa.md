@@ -1,6 +1,8 @@
-# Alpha.4 — focused regression and manual QA
+# Alpha.5 — focused regression and manual QA
 
-## Совместимость инструментов и нагрузка / Local compatibility review
+Release smoke on Godot 4.7.2 .NET, RU OpenGL, isolated profile. Plugin code from `febad9b` with version `0.27.0-alpha.5`. Edit reopened the neutral gradient figure eight with its fill and stroke. F6 launched the scene in a child process. Alpha was 0.502 in both lobes and 0 outside. Synthetic input only. The targeted runs below overlap and should not be added together.
+
+## Совместимость инструментов и нагрузка / Compatibility review
 
 База `2f96c80`, Godot 4.7.2, Windows, OpenGL, GTX 1070. Изолированный профиль, нейтральные сцены. Ввод синтетический через Edit и команды плагина. Без пользовательских файлов, физической мыши, планшета и сравнения в живом Adobe.
 
@@ -15,7 +17,7 @@
 
 | Класс и приоритет | Шаги и ожидание | Факт и статус |
 | --- | --- | --- |
-| Баг подсказки · P2 | Назначить ключ хода шва, выбрать источник и нажать ножницами. Ожидается пояснение, почему шов нельзя снять. | Раньше советовали сразу снять шов в Effects, где действие заблокировано. Исправлено локально через существующую причину блокировки Travel. Проверено в RU Edit после открытия и EN Q05 с ключом и без него. Ничего не удаляется автоматически. |
+| Баг подсказки · P2 | Назначить ключ хода шва, выбрать источник и нажать ножницами. Ожидается пояснение, почему шов нельзя снять. | Раньше советовали сразу снять шов в Effects, где действие заблокировано. Исправлено в alpha.5 через существующую причину блокировки Travel. Проверено в RU Edit после открытия и EN Q05 с ключом и без него. Ничего не удаляется автоматически. |
 | Недоработка производительности · P2 | Вести указатель в режиме выбора над множеством кривых и составных заливок. Ожидается плавный отклик. | На 40 и 100 слоях p95 превышает 100 мс. На ревью, конкретная стадия не установлена. |
 | Неудобство · низкий приоритет | Попробовать вырезать отверстие после окраски градиентом. | Порядок операций важен. Сначала нужен вырез в простой заливке. Известное ограничение, защита сохранена. |
 | Наблюдение · без дефекта | Применить ножницы к слою с костью, швом, Warp или составной градиентной заливкой. Ожидается отказ без правок. | Во всех четырёх случаях совпали ID, точки и ручки кривых, параметры, связи и версия истории. Подтверждено. |
@@ -32,7 +34,7 @@ Edit 1920×1080 измеряет от подачи движения до `frame_
 
 Слои размножены программно. 21 цикл переключения Select, Nodes, Scissors, Pencil, градиента и фона, Grid Snap, Alt+M, отмены черновика через ПКМ или Esc и переноса группы с Undo/Redo прошёл без падений и расхождений. Проверено переключение магнита, точность захвата и ограничение оси Shift отдельно не измерялись. В первых попытках временный сценарий обратился к неверному объекту панели, а проверка архива прочитала параметры до инициализации сцены. Обе проверки повторены после исправления тестового кода. Сцены без тестовых скриптов загрузились с 7 и 100 слоями.
 
-## Local combined drawing review after alpha.4
+## Alpha.5 combined drawing review
 
 Windows, Godot 4.7.2, isolated project from `8d4f91f`. The final UI checks include the Russian target label correction in `1970e26`. The selected runs produced **89 PASS**. Earlier package totals and reruns are excluded.
 
@@ -45,13 +47,13 @@ The first palette run started in Workshop and failed the Sleeve scene assertion.
 
 Reference scope follows [Photoshop brush options](https://helpx.adobe.com/photoshop/desktop/apply-painting-techniques/brushes-presets/display-brush-panel-brush-options.html), [Photoshop gradients](https://helpx.adobe.com/photoshop/desktop/adjust-color/color-effects-techniques/apply-gradient-fill.html), [Animate paint](https://helpx.adobe.com/animate/desktop/multimedia-and-video/strokes-fills-gradients.html), [Animate Punch and Godot Geometry2D](scissors.md) and [Godot editor history](https://docs.godotengine.org/en/4.7/classes/class_editorundoredomanager.html). Gaussian falloff is an Atelier option. No live Adobe comparison, physical mouse, tablet, separate-window acceptance or full regression in this pass.
 
-## Local Scissors review
+## Alpha.5 Scissors review
 
 [Scissors, editable holes and Animate Punch](scissors.md) covers the Select menu, cut tips, compound fills, exact curve spans, protected layers, save and reload, and GPU transparency. Use an isolated Workshop. The editor test feeds Window events through Godot Input and uses native history. Physical mouse and tablet checks remain open.
 
-## Local review after Alpha.4 — Rig and seams
+## Alpha.5 review — Rig and seams
 
-**Локально, на ревью. Ручная проверка мышью и пером не проводилась.** Godot 4.7.2 on Windows, code at `1057ada`. Tests used a separate project and synthetic input.
+**В alpha.5, на ревью. Ручная проверка мышью и пером не проводилась.** Godot 4.7.2 on Windows, code at `1057ada`. Tests used a separate project and synthetic input.
 
 - **Rig** — Moving a shared rest joint preserves native Bone2D scale, skew, reflection and pose offsets. A contrasting outline identifies the selected bone over similar fills.
 - **Seams** — After picking B, the panel and canvas identify the selected endpoints. A Travel channel blocks detaching, replacing the guide or switching to a mode without Travel. Select **Seam travel → Remove property** in Parameters first. This also exposes a stranded channel in older scenes for explicit removal. Attraction still moves A toward B and leaves B fixed.
@@ -75,17 +77,17 @@ Godot 4.7.2 on Windows. The curve work recorded 239 PASS across 18 focused runs 
 
 ## Future work / META
 
-### Статическая восьмёрка / Static self-intersection · local review
+### Статическая восьмёрка / Static self-intersection · alpha.5
 
-- **Баг, исправлено локально.** В Edit замкнуть путь с перекрестием, выбрать Nodes и перетащить узел через противоположное ребро. Раньше оставался только контур. Теперь обе петли принадлежат одной заливке, Bucket по любой петле меняет её целиком. При устранении пересечения возвращается обычная триангуляция. Новых узлов, разрезов и ID нет.
+- **Баг, исправлено в alpha.5.** В Edit замкнуть путь с перекрестием, выбрать Nodes и перетащить узел через противоположное ребро. Раньше оставался только контур. Теперь обе петли принадлежат одной заливке, Bucket по любой петле меняет её целиком. При устранении пересечения возвращается обычная триангуляция. Новых узлов, разрезов и ID нет.
 - **Проверено.** Godot 4.7.2, GPU Edit, программный ввод, одна активная тестовая сцена. Выбор обеих петель, Bucket и отмена, движение узла, Undo/Redo, сверка ID и ручек, линейный градиент, сохранение и повторное открытие. F6 на прозрачном фоне показал разные цвета и альфу 0,502 в обеих петлях, 0 снаружи. Headless: `svg_compound_check` 43/43 (включая двойной обход, касание, почти совпадающие рёбра и отверстия), `scissors_geometry_check` 5/5, `scissors_animate_check` 3/3. Один запуск с двумя одновременно управлявшими Edit тестовыми скриптами завершился аварийно после ошибки выбора неактивного узла. С одним скриптом не повторилось. Ручная мышь и перо не проверены.
 - **Scope.** [SVG winding](https://www.w3.org/TR/SVG2/painting.html#FillRuleProperty) uses nonzero by default and parity for existing evenodd shapes. Rendering and picking share the bounded SVG mesh. [Animate Merge Drawing](https://helpx.adobe.com/se/animate/desktop/multimedia-and-video/drawing.html) can split geometry into editable segments. Atelier keeps one editable path. Documentation comparison only, no live Animate result. Rig, seams, keys, live deformation and masks remain outside the new fallback. Scissors and Shift+Bucket retain their own restrictions. Empty or over-budget meshes can still show a fill warning.
 
 ### Рисование / Drawing review
 
-Локально после alpha.4, на ревью. Для ручной приёмки откройте пустую сцену. Нарисуйте карандашом линию и сохраните кисть в Библиотеке. На одном слое сделайте градиент, на другом вырежьте круг из одноцветной фигуры. Переключите фон и сетку. Перенесите оба слоя за общую рамку, отмените и повторите перенос. Сохраните, откройте заново и сравните с F6.
+В alpha.5, на ревью. Для ручной приёмки откройте пустую сцену. Нарисуйте карандашом линию и сохраните кисть в Библиотеке. На одном слое сделайте градиент, на другом вырежьте круг из одноцветной фигуры. Переключите фон и сетку. Перенесите оба слоя за общую рамку, отмените и повторите перенос. Сохраните, откройте заново и сравните с F6.
 
-| Area | Available locally | Still to review |
+| Area | Available in alpha.5 | Still to review |
 | --- | --- | --- |
 | Gradient | Linear and radial Fill and Stroke each offer linear, smooth and Gaussian falloff. Color and opacity share stop positions. | Judge handle placement and scrolling on artists’ displays. Shared influence fields are [separate](future-concepts.md). |
 | [Scissors](scissors.md) | Split an open stroke or subtract a rectangle or ellipse from a simple solid fill. Preserve editable boundaries. | Check real imported openings. Ambiguous FLA regions can still fill in. Keep bound, animated, locked and gradient targets protected. |
@@ -117,7 +119,7 @@ A single-window GPU editor smoke used synthetic pointer and keyboard events with
 | Selection and layers | Individual path selection and F2 rename confirmed. Independent path transform is incomplete; group nesting drag needs review. Choosing content inside a selected group should be explicit and predictable. | PASS / Incomplete / Observation |
 | Frame movement | New ordinary drawing layers sometimes show a transform frame but cannot be dragged; later the tester reported wider loss of drag input. Reproduce after tool transitions and Warp/Fill/Library actions. | Bug report, Major |
 | Curves | Basic drawing and snapping passed. Reconsider default Line/Open Path before Pen/Pencil and whether Closed Path duplicates Pen. Make primitives easier to find. | PASS / Usability |
-| Fill and outline | Static figure-eight covered in local review above. Live deformations remain deferred. Fill on open paths reportedly removed the outline; selecting a new bucket color changed previous paint. Reproduce; separate committed bucket fill from live property editing. | Temporary limit / Observation |
+| Fill and outline | Static figure-eight covered in alpha.5 review above. Live deformations remain deferred. Fill on open paths reportedly removed the outline; selecting a new bucket color changed previous paint. Reproduce; separate committed bucket fill from live property editing. | Temporary limit / Observation |
 | Width and joins | Global width/alpha profile useful; discuss local width points anywhere along a path (initial 0–200% range), independent from anchors, and optional per-side control. Examine angular/sliced stroke joins and spiky selection overlays at thick corners. | Observation |
 | Bézier Warp | Basic deformation and retained result on Done/reentry confirmed. Some input delay; check transactional Done/Cancel/Exit/reset and editable old versus new cages, move/rotate handles. | PASS / Observation |
 | Performance | A short system sampling session did not show machine-wide CPU, GPU or memory saturation; the actual hitch was not captured. Profile input, geometry, overlay and redraw separately, before/after Warp. | Observation, cause unconfirmed |

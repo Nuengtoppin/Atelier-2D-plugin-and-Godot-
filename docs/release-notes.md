@@ -1,14 +1,21 @@
-# Atelier 2D 0.27.0-alpha.4
+# Atelier 2D 0.27.0-alpha.5
 
 Public development alpha for Godot 4.7.2. [Test results and remaining work](manual-qa.md)
 
-### Local review after alpha.4 · unpublished
+### Alpha.5 · Drawing, Rig and seams
+
+- Move a shared Rest joint without losing Bone2D scale, skew, reflection or pose offsets. An outline keeps the selected bone visible against similar colors.
+- Picking B now shows the actual seam endpoints. A Travel channel blocks detaching, retargeting and modes that would strand its keys. To discard it deliberately use **Parameters → Seam travel → Remove property**. Scissors explains the same guard. Attraction still moves A toward B.
+- A static closed figure eight keeps one editable path and one shared fill. Rendering and picking use the same winding mesh, avoiding duplicate opacity on overlapping loops. **Shift+Bucket** still traces a bounded face between separate open strokes on one editable layer. [Examples](artwork-layers.md)
+- Stroke cuts preserve width and opacity transitions at the tips. Rectangular and elliptical cutouts keep editable curves. Import recognizes unambiguous nested Animate Punch openings.
 
 - Recall a Pencil or Brush fill preset from Library for the next gesture. The shelf is local to the project.
 - Cycle White, Checkerboard and Godot beside the ruler. Toggle **Grid** and **Grid Snap** independently. The curve magnet keeps its own targets.
 - Choose linear, smooth or Gaussian falloff independently for fill and stroke gradients. Adjust opacity at each color stop.
 - Open **Select → Scissors** to split a stroke or cut a simple solid fill. [Supported targets and import limits](scissors.md) apply. Ambiguous Animate openings still need inspection.
 - The Russian style target now reads **Выделено** beside **Выбор**. See the [combined review](manual-qa.md).
+
+**Limits and review.** Cut a solid fill before assigning a gradient. Scissors still protects gradient, rigged and animated targets. Live Rig and Warp self-intersections remain outside static fill support. Edit redraw slowed at 40–100 layers in a synthetic workload. One concurrent QA run crashed with two scripts controlling Edit. A single active script did not reproduce it. Physical mouse and tablet review is pending. [Future concepts](future-concepts.md) are discussion topics.
 
 ### Published alpha.4 · First bend with Select
 

@@ -25,6 +25,8 @@ The Bucket first handles an existing closed path as before. To make an independe
 2. Select the layer (or explicitly select all boundary paths), choose a visible Fill color, activate **Bucket**, and click the empty area inside the boundary.
 3. The tool copies the boundary's Bézier curve into one new filled path, behind the original boundary strokes. It keeps all source ID/geometry. Ctrl+Z removes only the generated fill. The new fill is independently editable; it is not a live constraint that follows later edits of the boundary.
 
+A static closed figure eight has one path and one fill. Bucket on either lobe recolors both. Moving a node to remove the crossing restores ordinary filling.
+
 For intersecting independent open strokes on one editable layer, use **Shift+Bucket** to trace one bounded face, including transversal cubic intersections. It can also create a compound fill for one unambiguous nested hole. It keeps the source paths intact. Ordinary Bucket still uses the simple endpoint-connected case. Both modes refuse ambiguous or unsupported topology, open gaps, cross-layer boundaries, raster content, protected or hidden paths, imported/linked/animated/deformed layers and unsupported line profiles; multiple nested holes and self-intersections are not covered by the new mode. These restrictions do not disable ordinary closed-path filling or compound-path authoring. They avoid inventing a second live deformation system or silently changing source geometry.
 
 ## Быстрый маршрут (русский)
@@ -38,7 +40,9 @@ For intersecting independent open strokes on one editable layer, use **Shift+Buc
 - В Выделении выберите глубину: **группа → слой → контур**. Клик по группе даёт общий объект; Shift добавляет участника. Для назначения общего Warp, Mesh или кости выберите сам слой/группу, а не только контур.
 - ПКМ по группе → **Изолировать** фокусирует её ветку. Двойной щелчок по имени слоя или F2 переименовывает слой. Внешние рисунки остаются для ориентира, но приглушаются. **Назад** возвращает весь объект. Это лишь режим редактора, он не меняет игровой результат. Существующие связи сохраняются; выход из фокуса нужен для переноса или перегруппировки за его пределами.
 - **Новый слой / В выбранный слой** у карандаша и фигур определяет назначение следующего контура. Прямоугольник и эллипс по умолчанию самостоятельные. Для изменения существующего цвета выберите его конкретный контур, не создавая рисунок заново.
-- Ведро по существующей замкнутой форме работает как раньше. Для независимой области выберите простой слой с несколькими открытыми штрихами, образующими замкнутую границу, и щёлкните внутри. Получится отдельная заливка под исходными линиями; один Undo возвращает предыдущее состояние. Пересечения, зазоры, вложения, деформированные и импортированные границы пока требуют отдельной работы.
+- У статической замкнутой восьмёрки один контур и одна заливка. Ведро в любой петле перекрашивает обе. В режиме «Узлы» можно убрать пересечение без разрезания пути.
+- Для отдельной заливки между открытыми штрихами разместите их на одном редактируемом слое. Если концы соединены, щёлкните внутри Ведром. При поперечных пересечениях, в том числе на кривых, нажмите **Shift + Ведро** внутри нужной ограниченной области. Поддерживается и одно однозначное вложенное отверстие. Исходные штрихи сохраняются. Отмена убирает заливку одним шагом.
+- Для этого режима не подходят зазоры, границы на разных слоях, самопересечения одного штриха, неоднозначные вложения, защищённые, скрытые, растровые, импортированные, связанные, анимированные и деформируемые границы. Есть ограничения по профилям линий.
 - В библиотеке **Заготовки** и **Движения**: одна карточка, источник в подсказке, ясный выбор между независимой копией и связанным экземпляром.
 
 See [artist guide](README.md), [tools and keys](tools.md), and [engineering checks](engineering-checks.md).
