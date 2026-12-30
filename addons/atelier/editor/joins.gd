@@ -419,6 +419,10 @@ func clear_link():
 	link_target={}
 	link_hover={}
 	links.cancel()
+	for picker in [sources,guides]:
+		picker.disabled=false
+		if picker.selected>=0:picker.text=picker.get_item_text(picker.selected)
+	_label_sides()
 
 func source_nodes()->Array:
 	var result=[]
@@ -441,10 +445,25 @@ func source_at(pos:Vector2)->Dictionary:
 			best=d
 	return result
 
+func link_destination_label(dest:Dictionary)->String:
+	var number=str(dest.shape.point_ids.find(dest.id)+1) if link_mode==FX.POINT else ""
+	return "B%s · %s"%[number,path_name(dest.node,dest.shape)]
+
 func show_link_hint():
+	# These pickers normally describe spans. Node mode owns its own draft
+	# and must not change the stored span selection.
+	sources.disabled=true
+	guides.disabled=true
+	sources.text="A%d · %s"%[links.pending.index+1,path_name(art,links.pending.shape)] if links.pending else L10n.pair("A · выбрать узел","A · pick node")
 	if link_target:
+		guides.text=link_destination_label(link_target)
 		status.text=L10n.pair("A: %s → B: %s · Готово применяет, ПКМ меняет B, Esc отменяет.","A: %s → B: %s · Done applies; RMB changes B; Esc cancels.")%[path_name(links.pending.art,links.pending.shape),path_name(link_target.node,link_target.shape)]
-	elif links.pending:
+		return
+	match link_mode:
+		FX.POINT:guides.text=L10n.pair("B · выбрать узел","B · pick node")
+		FX.ZONE:guides.text=L10n.pair("B · выбрать зону","B · pick zone")
+		_:guides.text=L10n.pair("B · выбрать путь","B · pick path")
+	if links.pending:
 		var b_hint=L10n.pair("узел B","B node") if link_mode==FX.POINT else L10n.pair("путь B","B path") if link_mode==1 else L10n.pair("внутренность B","inside B")
 		status.text=L10n.pair("2/2 · A: %s → выберите %s. ПКМ возвращает к A.","2/2 · A: %s → choose %s. RMB goes back to A.")%[path_name(links.pending.art,links.pending.shape),b_hint]
 	else:
@@ -547,8 +566,9 @@ func save_link()->bool:
 	links.candidates=links.valid_targets(link_mode,art,explicit_path(1))
 	var current=resolve_link_target()
 	if not current:
-		status.text=L10n.pair("B изменилась. Выберите направляющую снова.","B changed. Choose the guide again.")
 		link_target={}
+		show_link_hint()
+		status.text=L10n.pair("B изменилась. Выберите направляющую снова.","B changed. Choose the guide again.")
 		return false
 	if not links.bind(current):
 		status.text=L10n.pair("Связь недоступна. Проверьте цели и блокировки.","Link unavailable. Check targets and locks.")
@@ -567,9 +587,9 @@ func draw_link(overlay):
 		links.hover=link_target if link_target else link_hover
 		var s=links.pending.shape
 		links.draw(overlay,s,host.canvas_for(art)*s.matrix)
-		var labels=[[Giz.A,"A · "+path_name(art,s),true]]
+		var labels=[[Giz.A,sources.text,true]]
 		var dest=link_target if link_target else link_hover
-		if dest:labels.append([Giz.B,"B · "+path_name(dest.node,dest.shape),false])
+		if dest:labels.append([Giz.B,link_destination_label(dest),false])
 		Giz.legend(overlay,labels)
 		return
 	for p in source_nodes():

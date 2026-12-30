@@ -19,6 +19,7 @@ var row=OptionButton.new()
 var earlier: Button
 var later: Button
 var assign_button: Button
+var detach_button: Button
 var apply_button: Button
 var blend=OptionButton.new()
 var priority=SpinBox.new()
@@ -101,7 +102,7 @@ func setup(plugin):
 	for item in [L10n.t("Ближайшая точка"),L10n.t("По ходу"),L10n.t("Выпуклая форма"),L10n.t("Узел → узел"),L10n.t("Свободная зона")]:mode.add_item(item)
 	mode.add_item(L10n.t("Внутри треугольника"))
 	assign_button = btn(a, L10n.t("Назначить шов"), bind_slide)
-	btn(a,L10n.t("Снять шов"),detach)
+	detach_button = btn(a,L10n.t("Снять шов"),detach)
 	var b=line()
 	spin(b,lo,L10n.t("От %"),100,0)
 	spin(b,hi,L10n.t("До %"),100,100)
@@ -316,7 +317,11 @@ func refresh():
 	heat.refresh(self)
 	row.clear()
 	edit.disabled=not ready()
-	assign_button.disabled = edit.disabled
+	var lock_reason = travel_lock_reason(art)
+	assign_button.disabled = edit.disabled or lock_reason!=""
+	assign_button.tooltip_text = lock_reason
+	detach_button.disabled = not has_slide() or lock_reason!=""
+	detach_button.tooltip_text = lock_reason
 	guide.disabled = guide.item_count == 0
 	guide.tooltip_text = ""
 	if guide.selected < 0:
@@ -498,11 +503,22 @@ func link(data,node):
 	h.commit_action()
 	refresh()
 
+# Travel is keyed on the drawing. Removing or replacing the seam would
+# leave its parameter driving a missing or unrelated guide.
+func travel_lock_reason(subject) -> String:
+	if is_instance_valid(subject) and subject.parameters.values().any(func(p):return p.get("channels",{}).has("slide")):
+		return L10n.pair("В параметрах выберите «Ход шва» и нажмите «Снять свойство».","In Parameters, select Seam travel and click Remove property.")
+	return ""
+
 func bind_slide():
 	if not writable():
 		return
 	if guide.selected < 0:
 		hint.text = L10n.pair("Нужен контур на другом слое.", "Choose a path on another layer.") if guide.disabled else L10n.pair("Выберите направляющую сверху.", "Choose the guide in the toolbar.")
+		return
+	var reason = travel_lock_reason(art)
+	if reason!="":
+		hint.text=reason
 		return
 	if host.edit_screen.active and art.effects.has("slide"):
 		hint.text=L10n.pair("Связь уже есть. Снимите её перед новым назначением или измените свойства.","A link already exists. Detach it first or edit its properties.")
@@ -542,6 +558,10 @@ func bind_slide():
 
 func detach():
 	if not writable() or not has_slide():return
+	var reason = travel_lock_reason(art)
+	if reason!="":
+		hint.text=reason
+		return
 	var data=art.effects.duplicate(true)
 	data.erase("slide")
 	token=""
@@ -559,6 +579,10 @@ func apply():
 			return
 		if hi.value<=lo.value:
 			hint.text=L10n.t("Конец пути должен быть больше начала.")
+			return
+		if data.slide.mode in [1,2] and mode.selected not in [1,2] and channel_owner("slide")!="":
+			mode.select(data.slide.mode)
+			hint.text=travel_lock_reason(art)
 			return
 		data.slide.merge({"radius":radius.value,"mode":mode.selected,"lo":lo.value,"hi":hi.value},true)
 		data.slide.merge(r,true)

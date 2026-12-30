@@ -507,6 +507,11 @@ func point_menu(shape,transform,p):
 					if r.mode in [1,2]:node_menu.add_item(L10n.pair("Ход по контуру…","Travel along path…"),36)
 					node_menu.add_item(L10n.t("Связь · свойства…"),33)
 					node_menu.add_item(L10n.t("Снять связь"),34)
+					var reason=host.influences.travel_lock_reason(art)
+					if reason!="":
+						var unbind=node_menu.get_item_index(34)
+						node_menu.set_item_disabled(unbind,true)
+						node_menu.set_item_tooltip(unbind,reason)
 			else:
 				node_menu.add_item(L10n.t("Связать с узлом…"),30)
 				node_menu.add_item(L10n.t("Скользить по контуру…"),31)
@@ -715,6 +720,8 @@ func point_command(id):
 		elif id==34:
 			var r=art.effects.get("slide",{})
 			if r.get("source")!=context_data.shape.svg_id or r.get("anchor_id")!=context_data.anchor_id:return
+			var reason=host.influences.travel_lock_reason(art)
+			if reason!="":done(reason);return
 			var data=art.effects.duplicate(true)
 			data.erase("slide")
 			var h=host.get_undo_redo()

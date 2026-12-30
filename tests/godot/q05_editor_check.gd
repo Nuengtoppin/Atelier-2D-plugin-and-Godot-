@@ -181,10 +181,13 @@ static func needle_roundtrip(h,a,stem,mode,dest,expected):
 		pointer(c,target,true)
 		pointer(c,target,false)
 		assert(j.has_ready_link() and j.link_target.node==stem,j.status.text)
+		assert(j.sources.text=="A1 · "+j.path_name(a,sa) and j.guides.text.ends_with(j.path_name(stem,sb)))
+		if expected==FX.POINT:assert(j.guides.text.begins_with("B%d · "%[sb.point_ids.find(j.link_target.id)+1]))
 		assert(a.effects==before and a.slide_guide==null and history.get_version()==version)
 		if attempt==0:
 			j.cancel_preview()
 			assert(not j.has_preview() and history.get_version()==version and a.effects==before)
+			assert(not j.sources.disabled and not j.guides.disabled)
 		else:
 			var chosen_fraction=j.link_target.get("travel",0.0)
 			var prior_offset=c.offset
@@ -206,6 +209,34 @@ static func needle_roundtrip(h,a,stem,mode,dest,expected):
 			assert(H.native(w,true) and a.slide_guide==stem and a.effects.slide.mode==expected)
 			assert(H.native(w) and a.effects==before and a.slide_guide==null)
 	print("PASS Q05 needle ordered A/B, mode ",expected,", draft, Cancel, pan, Done, Undo/Redo and eligible target only")
+
+# A keyed Travel channel belongs to the source drawing, not the guide.
+# Exercise disabled controls and stale callbacks while the seam is live.
+static func keyed_unbind(h,a,stem):
+	var manager=h.get_undo_redo()
+	var history=manager.get_history_undo_redo(manager.get_object_history_id(a))
+	var version=history.get_version()
+	var before=a.parameters
+	var data=before.duplicate(true)
+	data[Art.Param.MANUAL]={"title":"Travel","tracks":{},"channels":{"slide":{"base":a.slide_position,"samples":{100:70.0}}}}
+	a.parameters=data.duplicate(true)
+	var seam=a.effects.duplicate(true)
+	Links.point_menu(h,0,34)
+	var menu=h.nodes.node_menu
+	assert(menu.is_item_disabled(menu.get_item_index(34)) and a.slide_guide==stem)
+	Links.point_menu(h,0,33)
+	var f=h.influences
+	assert(f.has_slide() and f.detach_button.disabled)
+	f.detach_button.pressed.emit()
+	f.mode.select(0)
+	f.apply_button.pressed.emit()
+	assert(f.mode.selected==1 and a.effects==seam and a.slide_guide==stem)
+	assert(a.parameters==data and history.get_version()==version)
+	a.parameters=before
+	f.refresh()
+	assert(not f.detach_button.disabled)
+	focus(h,a,"nodes")
+	print("PASS Q05 keyed Travel prevents node or toolbar unbind and incompatible mode changes")
 
 static func edge(h,a,stem,ordered=false):
 	if ordered:
@@ -402,6 +433,7 @@ static func check(h):
 	print("PASS Q05 ordered A/B and ordinary canvas edges, Reverse, invalid direction refused, Cancel, Done, Undo and Redo")
 	await needle_roundtrip(h,travel,stem,h.joins.NODE_PATH,Vector2(620,167),1)
 	bind(h,travel,stem,31,Vector2(620,167))
+	keyed_unbind(h,travel,stem)
 	Links.point_menu(h,0,36)
 	await frames(tree)
 	var f=h.influences

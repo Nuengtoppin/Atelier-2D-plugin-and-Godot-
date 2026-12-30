@@ -942,11 +942,16 @@ func channel_base(a,kind):
 		"offset_y":base=a.surface_y
 	return float(a.parameters.get(token,{}).get("channels",{}).get(kind,{}).get("base",base))
 
+# A scene saved after a keyed seam was detached can still contain the
+# Travel channel. Keep it available for explicit removal, never for staging.
+func listed_channel(a,kind):
+	return eligible_channel(a,kind) or (kind=="slide" and is_instance_valid(a) and a.parameters.get(token,{}).get("channels",{}).has(kind))
+
 func update_channel_targets():
 	channel_target.clear()
 	for m in members:
 		var a=m.art
-		if ["warp","slide","view","pitch","offset_x","offset_y"].any(func(kind):return eligible_channel(a,kind)):
+		if ["warp","slide","view","pitch","offset_x","offset_y"].any(func(kind):return listed_channel(a,kind)):
 			channel_target.add_item(str(a.name))
 			channel_target.set_item_metadata(channel_target.item_count-1,a)
 	update_channel_kinds()
@@ -958,7 +963,7 @@ func update_channel_kinds():
 		for pair in [["warp",L10n.t("Сила Warp")],["slide",L10n.t("Ход шва")],
 				["view",L10n.t("Объём · поворот")+" X"],["pitch",L10n.pair("Объём · наклон Y","Surface · tilt Y")],
 				["offset_x",L10n.t("Рисунок X")],["offset_y",L10n.t("Рисунок Y")]]:
-			if eligible_channel(a,pair[0]):
+			if listed_channel(a,pair[0]):
 				channel_kind.add_item(pair[1])
 				channel_kind.set_item_metadata(channel_kind.item_count-1,pair[0])
 	refresh_channel_value()
@@ -973,7 +978,15 @@ func refresh_channel_value():
 	var a=channel_target.get_item_metadata(channel_target.selected)
 	if not is_instance_valid(a):return
 	var kind=channel_kind.get_item_metadata(channel_kind.selected)
-	channel_remove.disabled=not active or pending() or scrubbing or not a.parameters.get(token,{}).get("channels",{}).has(kind)
+	var assigned=a.parameters.get(token,{}).get("channels",{}).has(kind)
+	channel_remove.disabled=not active or pending() or scrubbing or not assigned
+	if kind=="slide" and not eligible_channel(a,kind):
+		channel_value.editable=false
+		channel_apply.disabled=true
+		if assigned:
+			channel_info.text=L10n.pair("Ход шва недоступен. «Снять свойство» удалит привязку параметра.","Seam travel is unavailable. Remove property unlinks this channel.")
+		else:
+			channel_info.text=L10n.pair("Управление ходом шва снято.","Seam travel control removed.")
 	a.refresh_values()
 	ParameterSlider.limits(channel_value,0 if kind in ["warp","slide"] else -100,100,channel_value.step)
 	channel_value.set_value_no_signal(a.parameter_value(kind,channel_base(a,kind)))

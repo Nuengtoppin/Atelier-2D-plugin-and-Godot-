@@ -276,7 +276,7 @@ func refusal(c,token):
 		"slide":
 			if a.effects.get("slide",{}).get("source")!=c.shape.svg_id:
 				return L.pair("Выберите связанный контур.","Select the linked path.")
-			channels=["slide"]
+			return c.host.influences.travel_lock_reason(a)
 		"surface":
 			if a.relief:
 				if a.surface_target or a.figure.find_children("*","Node2D",true,false).any(func(n):return n is Art and n.surface_target==a):
