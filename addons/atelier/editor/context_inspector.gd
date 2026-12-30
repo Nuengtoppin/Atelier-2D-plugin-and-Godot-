@@ -2,6 +2,7 @@
 extends EditorInspectorPlugin
 const L10n = preload("localization.gd")
 
+const Layer=preload("../runtime/layer.gd")
 const Art=preload("../runtime/art.gd")
 const Contour=preload("contour.gd")
 const Topology=preload("topology.gd")
@@ -34,14 +35,14 @@ func close():
 	host=null
 
 func _can_handle(object):
-	if object is Art:
+	if object is Art or (object is Layer and object.field):
 		return true
 	# Godot owns MultiNodeEdit. Only contribute a read-only note for a
 	# selection made entirely of drawing layers in an active Edit screen.
 	return alive and object.get_class() == "MultiNodeEdit" and Summary.layers_only(EditorInterface.get_selection().get_selected_nodes())
 
 func _parse_begin(object):
-	if not object is Art:
+	if not object is Layer:
 		var note := Label.new()
 		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		note.hide()
@@ -100,6 +101,10 @@ func context(art):
 		c.reason += L10n.pair("Выберите один контур для правки свойств.","Select one contour to edit its properties.")
 		return c
 	c.effects=true
+	if not art is Art or host.workspace.layers.is_image(art):
+		c.summary_title=("Mesh" if not art is Art else "PNG")+" · "+str(art.name)
+		c.reason=L10n.pair("Откройте «Влияния», чтобы проверить назначения.","Open Influences to inspect assignments.")
+		return c
 	if host.keys.panel.is_visible_in_tree() and host.keys.art == art and host.keys.ready():
 		c.summary_title = L10n.t("Контур · ") + host.pen.contour_caption(host.keys.shape)
 		c.reason = L10n.pair("Дорожка ключа формы. Вернитесь в основу для правки оформления.", "Shape key track. Return to the base to edit its paint.")

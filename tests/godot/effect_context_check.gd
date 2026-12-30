@@ -328,6 +328,22 @@ static func check(host):
 	c.show()
 	c.refresh()
 	assert(button_data(c,"linewarp")!=null)
+	var stored=silk.effects
+	var settings=silk.soft_settings
+	var warp_mask=Heat.create(ss,{})
+	warp_mask.whole_path=true
+	warp_mask.path_value=0.0
+	var masked=stored.duplicate(true)
+	masked.line_warp[ss.svg_id]=warp_mask
+	silk.effects=masked
+	silk.soft_settings={ss.svg_id:{"enabled":false}}
+	c.refresh()
+	assert(diagnostic(c,"soft").state==c.OFF and diagnostic(c,"linewarp").state==c.MASKED)
+	assert(diagnostic(c,"linewarp").why!="" and diagnostic(c,"warp").state in [c.ACTIVE,c.LIMITED])
+	silk.effects=stored
+	silk.soft_settings=settings
+	c.refresh()
+	print("PASS Inspector: disabled soft contour, active Warp and zero mask are distinct")
 	print("PASS effects: Warp actual shared cage edit, independent Warp temperature paint, card shows real active state")
 
 	select_pair(host,c,silk,thread)

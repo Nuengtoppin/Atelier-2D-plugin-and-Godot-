@@ -4,6 +4,7 @@ extends RefCounted
 # A projection of the current selection and solver diagnostics. No scene IDs
 # or extra effect data are written by selection, inspection, or visibility.
 const L=preload("localization.gd")
+const Rows=preload("deformer_rows.gd")
 const Layer=preload("../runtime/layer.gd")
 const Art=preload("../runtime/art.gd")
 const Param=preload("../runtime/parameter.gd")
@@ -82,14 +83,12 @@ func selected():
 		var i=entries.find(tree.get_selected())
 		if i>=0 and i<c.data.size():
 			var r=c.data[i]
-			var note=r.why
-			if r.action in ["fx","slide","joins"]:note=r.detail+"\n"+note
-			report(note.strip_edges())
-	edit.disabled=token==null
+			report(details(r))
+	edit.disabled=token==null or (token is Dictionary and (token.get("block","")!="" or c.reason()!=""))
 	var why=refusal(c,token)
 	remove.disabled=why!=""
 	remove.tooltip_text=why if why else L.pair("Снять это назначение с Undo","Remove this assignment with Undo")
-	if token is Dictionary and why!="":report((message.text+"\n"+why).strip_edges())
+	if token is Dictionary and why!="" and not message.text.contains(why):report((message.text+"\n"+why).strip_edges())
 
 # Warp and Surface commit each completed gesture. Keep both sets of exits
 # in sync, even when the Effects dock is hidden. Other tools own their drafts.
@@ -113,31 +112,48 @@ func sync_deform_exits(w):
 			button.text=L.pair("Выйти","Exit")
 			button.tooltip_text=L.pair("Отменить только незавершённый жест или просмотр и выйти. Для завершённых правок и назначения используйте Ctrl+Z.","Discard only the current gesture or preview and exit. Use Ctrl+Z for completed edits and the assignment.")
 
-func sync(c):
+# Read membership and protection through the same rules as the Layers dock.
+# Keep references on the ephemeral rows only. Never author a binding here.
+func drawing_layers(c) -> Array:
+	var root=c.art.figure if is_instance_valid(c.art) else c.host.rig.root
+	if not is_instance_valid(root) or not root.is_inside_tree():return []
+	return root.find_children("*","Node2D",true,false).filter(func(n):return n is Layer and n.figure==root)
+
+func describe_assignments(c) -> Array:
+	var layers=drawing_layers(c)
+	if not c.data.any(func(r):return r.action in ["mesh","warp","surface"]):return layers
+	var panel=c.host.workspace.layers
+	var bindings=Rows.describe(layers.map(func(n):return [n]))
+	for r in c.data:
+		if r.action not in ["mesh","warp","surface"]:continue
+		var mode="weights" if r.action=="mesh" else r.action
+		for binding in bindings:
+			if binding.mode!=mode or (c.art!=binding.owner and c.art not in binding.members):continue
+			if mode=="warp" and c.art.warp!=binding.key:continue
+			if mode=="weights" and c.art.skin_owner()!=binding.owner:continue
+			var owner_name=panel.layer_caption(binding.owner) if is_instance_valid(binding.owner) else "?"
+			var names=binding.members.map(func(n):return panel.layer_caption(n))
+			r.extra.binding={"mode":mode,"owner":binding.owner,"key":binding.key}
+			r.block=Rows._reason(panel,binding)
+			r.members=names
+			r.owner_name=owner_name
+			if mode=="surface":r.detail+="\n"+L.pair("Опора · ","Owner · ")+owner_name
+			if names:r.detail+="\n"+L.pair("Участники · ","Members · ")+", ".join(names)
+			break
+	return layers
+
+func sync(c,layers=null):
+	if layers==null:layers=drawing_layers(c)
 	var h=c.host
 	var rig=h.rig
 	var active=h.edit_screen.active and h.edit_screen.mode in MODES
 	for b in [done,cancel]:b.disabled=not active
 	var root=rig.root
-	var layers=[]
-	var bones=rig.bones() if is_instance_valid(root) and root.is_inside_tree() else []
-	if bones or c.data:
-		if is_instance_valid(root):
-			layers=root.find_children("*","Node2D",true,false).filter(func(n):return n is Layer and n.figure==root)
+	var bones=rig.bones() if not c.image_ready() and is_instance_valid(root) and root.is_inside_tree() else []
 	var descriptions=[]
 	for r in c.data:
-		var targets=[c.art]
-		var owner=c.art
-		if r.action=="warp" and c.art.warp:
-			owner=c.art.warp_space
-			targets=layers.filter(func(a):return a.get("warp")==c.art.warp)
-		elif r.action=="mesh":
-			owner=c.art.skin_owner()
-			targets=layers.filter(func(a):return a is Art and a.skin_owner()==owner)
-		elif r.action=="surface" and not c.art.relief.is_empty():
-			targets=layers.filter(func(a):return a is Art and a.surface_target==c.art)
-		var title=str(owner.name) if is_instance_valid(owner) else "?"
-		descriptions.append([r.name,r.action,r.extra,r.state,title,targets.map(func(a):return str(a.name)),r.why])
+		var title=r.get("owner_name",str(c.art.name))
+		descriptions.append([r.name,r.action,r.extra,r.state,title,r.get("members",[str(c.art.name)]),r.why,r.get("block","")])
 	var skeleton=[]
 	var assignments = _bone_assignments(root, layers, h.workspace.layers) if bones else {}
 	for bone in bones:
@@ -146,7 +162,8 @@ func sync(c):
 		skeleton.append([bone,bone.get_parent(),str(bone.name),snappedf(angle,0.1),owned.links,owned.drawings])
 	var key=[c.art,c.shape,descriptions,skeleton,rig.numeric_bone,c.row_epoch]
 	if key==signature:
-		for i in entries.size():entries[i].set_tooltip_text(0,details(c.data[i],descriptions[i]))
+		for i in entries.size():entries[i].set_tooltip_text(0,details(c.data[i]))
+		if current() is Dictionary:selected()
 		return
 	signature=key
 	var old=current()
@@ -166,10 +183,10 @@ func sync(c):
 			var group=row(base,heading,heading,null,c.MINT)
 			group.collapsed=closed.get(heading,false)
 			stages[r.stage]=group
-		var token={"action":r.action,"extra":r.extra,"epoch":c.row_epoch,"art":c.art,"shape":c.shape}
+		var token={"block":d[7],"action":r.action,"extra":r.extra,"epoch":c.row_epoch,"art":c.art,"shape":c.shape}
 		var title="%s · %s × %d · %s"%[r.name.trim_prefix(str(r.stage)+" · "),d[4],d[5].size(),r.state]
 		if r.state in [c.LIMITED,c.WARN] and r.why!="":title+=" · "+r.why.get_slice("\n",0)
-		var item=row(stages[r.stage],title,details(r,d),token,c.state_color(r.state))
+		var item=row(stages[r.stage],title,details(r),token,c.state_color(r.state))
 		entries.append(item)
 		if old is Dictionary and token==old:item.select(0)
 	if bones:
@@ -226,13 +243,14 @@ static func _bone_assignments(root, layers, captions):
 	return result
 
 
-func details(r,d):
-	return "\n".join([r.name,r.detail,r.why,", ".join(d[5])]).strip_edges()
+func details(r):
+	return "\n".join([r.name,r.detail,r.why,r.get("block","")]).strip_edges()
 
 func open():
 	var c=owner_ref.get_ref()
 	var token=current()
 	if c.host.edit_screen.gesture_active() or c.host.rig.has_preview():return
+	if token is Dictionary and token.get("block",""):return
 	overlay.button_pressed=true
 	if is_instance_valid_bone(token):
 		if is_instance_valid(token):c.host.rig.inspect_bone(token)
@@ -254,6 +272,7 @@ func refusal(c,token):
 	if token.epoch!=c.row_epoch or token.art!=c.art or token.shape!=c.shape or not is_instance_valid(c.art):
 		return L.pair("Выберите назначение заново.","Select the assignment again.")
 	if c.reason()!="":return c.reason()
+	if token.get("block",""):return token.block
 	var a=c.art
 	if not is_instance_valid(a.figure) or a.owner!=EditorInterface.get_edited_scene_root():
 		return L.pair("Выберите рисунок текущей сцены.","Select art in this scene.")

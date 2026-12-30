@@ -4,6 +4,7 @@ const L10n = preload("localization.gd")
 
 # A read-only view over the canonical document, not another effect stack.
 const Art=preload("../runtime/art.gd")
+const ImageLayer=preload("../runtime/image_layer.gd")
 const FX=preload("../runtime/effects.gd")
 const Param=preload("../runtime/parameter.gd")
 const Heat=preload("../runtime/line_heat.gd")
@@ -12,6 +13,7 @@ const DIM=Color("aebfd1")
 const GOLD=Color("d9b477")
 const SOURCE=Color("ffd180")
 const FINAL=Color("73e5f3")
+static var MASKED=L10n.pair("МАСКА 0%","MASK 0%")
 static var QUIET=L10n.t("В ПОКОЕ")
 static var ACTIVE=L10n.t("ДЕЙСТВУЕТ")
 static var OFF=L10n.t("ВЫКЛ.")
@@ -172,8 +174,8 @@ func setup(plugin):
 	trace.modulate=DIM
 	notice.modulate=GOLD
 	var legend=Label.new()
-	legend.text=L10n.t("1–7 — порядок расчёта. Приоритеты только внутри 2 и 6.")
-	legend.tooltip_text=L10n.t("Порядок этапов фиксирован исполнителем. Приоритеты сравниваются внутри ключей и точечного шва (2), либо внутри стыков (6), не между Warp и AutoPatch.")
+	legend.text=L10n.pair("Группы назначений · приоритеты внутри 2 и 6.","Assignment groups · priorities within 2 and 6.")
+	legend.tooltip_text=L10n.pair("Параметры и ключи задают смещения при расчёте позы с сеткой. Затем сглаживание, мягкий контур, Warp, поверхность, швы и отрисовка. Порядок фиксирован.","Parameters and keys supply offsets for the skinned pose. Smoothing, soft contour, Warp, Surface, joins and rendering follow in fixed order.")
 	legend.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	legend.custom_minimum_size.x=140
 	legend.modulate=DIM
@@ -213,7 +215,7 @@ func update_preview_hint():
 	if mode>0:
 		var why=comparison_block_reason()
 		if why!="":preview_hint.text+="\n"+why
-	preview_hint.visible=mode>0
+	preview_hint.visible=mode>0 and not image_ready()
 	preview_hint.tooltip_text=L10n.t("Исходник расположен в текущей системе координат слоя, без весовой деформации, ключей, Warp и швов; перемещение/поворот всего слоя сохраняется. Результат показывает видимый контур, а не освещение или ширину обычного штриха. Во время записи ключа, работы кистью или сеткой сравнение временно скрыто. Никаких изменений в ресурсе.")
 
 # The editor redraw signal covers parameter scrub, skin updates and upstream
@@ -272,7 +274,7 @@ func selected_arts():
 		if not is_instance_valid(n) or not n.is_inside_tree():continue
 		var children=[n] if n is Art else n.find_children("*","Node2D",true,false)
 		for a in children:
-			if a is Art and a.owner==scene and not list.has(a) and not a.document.get("shapes",[]).is_empty():list.append(a)
+			if a is Art and a.owner==scene and not list.has(a) and (a is ImageLayer or not a.document.get("shapes",[]).is_empty()):list.append(a)
 	return list
 
 func refresh():
@@ -347,8 +349,12 @@ func read_ready():
 	if not is_instance_valid(art) or not art.is_inside_tree() or art.owner!=EditorInterface.get_edited_scene_root() or not is_instance_valid(shape) or not shape.curve or not art.document.get("shapes",[]).has(shape):return false
 	return EditorInterface.get_selection().get_selected_nodes().any(func(n):return is_instance_valid(n) and (n==art or n.is_ancestor_of(art)))
 
+func image_ready() -> bool:
+	if not is_instance_valid(art) or not art is ImageLayer or not art.is_inside_tree() or art.owner!=EditorInterface.get_edited_scene_root():return false
+	return EditorInterface.get_selection().get_selected_nodes().any(func(n):return is_instance_valid(n) and (n==art or n.is_ancestor_of(art)))
+
 func reason():
-	if not read_ready():return L10n.t("Выберите рисунок или папку с рисунками.")
+	if not read_ready() and not image_ready():return L10n.t("Выберите рисунок или папку с рисунками.")
 	if not host.workspace.layers.pose_lock_reason().is_empty():return L10n.t("Правится поза: назначения только для чтения. Завершите ключ, чтобы редактировать воздействия.")
 	if host.workspace.layers.protected(art):return L10n.t("Слой скрыт или защищён. Назначения только для чтения.")
 	return ""
@@ -399,6 +405,9 @@ func add_heat(channel,index,effective,action,name):
 	if detail!="":
 		if channel=="physics" and not art.effects.get("line_split",{}).has(shape.svg_id) and not art.effects.get("line_physics",{}).has(shape.svg_id):detail+=L10n.t(" · унаследована от карты шва")
 		var invalid=detail==L10n.t("топология изменилась")
+		if channel=="warp" and effective and not invalid and is_zero_approx(Heat.weight(Heat.get_map(art,shape,channel),index)):
+			add(name,detail,action,{},MASKED,L10n.pair("Узел %d · вклад Warp равен нулю из-за маски.","Vertex %d · mask reduces Warp contribution to zero.")%(index+1))
+			return
 		add(name,detail+(L10n.t(" · действует") if effective and not invalid else L10n.t(" · подготовлена (нет активного воздействия)")),action,{},WARN if invalid else (ACTIVE if effective else READY),L10n.t("Перерисуйте карту на актуальном контуре.") if invalid else (L10n.t("Карта есть, но управляющий эффект сейчас не применяется.") if not effective else ""))
 	
 func channel_owners(kind):
@@ -488,9 +497,65 @@ func seam_problem(raw,index):
 		if code==str(index)+" degenerate":return L10n.t("Решатель не смог сопоставить дуги. Проверьте длину участка.")
 	return ""
 
+func inspect_mesh() -> bool:
+	var skin=art.skin_owner()
+	if skin and skin.field:
+		var mesh_note=L10n.t("Опора: ")+str(skin.name)+" · "+str(skin.field.rest.size())+L10n.t(" вершин")
+		var valid=skin.field.valid
+		var state=(ACTIVE if skin.field.posed!=skin.field.rest else READY) if valid else WARN
+		var why="" if valid else L10n.t("Проверьте опоры, топологию и владельца сетки.")
+		if skin.field.missing:
+			state=WARN
+			why=L10n.t("Потеряны или неоднозначны ID костей. Исполнитель использует для них исходное преобразование.")
+		elif valid and skin.field.safety<1.0:
+			state=LIMITED
+			why=L10n.t("Защита от переворота треугольников: %d%% деформации.")%roundi(skin.field.safety*100)
+		var sources=skin.field.sources.map(func(b):return str(b.name) if is_instance_valid(b) else "?")
+		if sources:mesh_note+=" · "+", ".join(sources)
+		if skin.field.pose_active:mesh_note+=L10n.t(" · ручная поза")
+		add("1 · "+(L10n.t("Силуэтная сетка") if not skin.field.rings.is_empty() else L10n.t("Сетка костей")),L10n.t("%s · костей %d · %s")%[mesh_note,skin.field.order.size(),L10n.t("готова") if valid else L10n.t("нужна проверка")],"mesh",{},state,why)
+	return skin!=null and skin.field.valid
+
+func inspect_warp():
+	if art.warp:
+		var grid=art.warp.grid
+		var text=L10n.t("Опора: ")+(str(art.warp_space.name) if is_instance_valid(art.warp_space) else L10n.t("потеряна"))
+		if grid.has("bezier_net_v1"):
+			var divisions=preload("../runtime/bezier_cage.gd").divisions(grid)
+			text+=" · Bézier %d × %d → 64 × 64"%[divisions,divisions]
+		elif grid.has("bezier_v1"):text+=" · Bézier 4 + 8 → 64 × 64"
+		elif not grid.is_empty():text+=" · %d × %d"%[grid.x.size(),grid.y.size()]
+		var amount=channel_value("warp",100.0)
+		var state=ACTIVE
+		var why=""
+		if not is_instance_valid(art.warp_space) or not art.warp_space.is_inside_tree() or absf(art.warp_space.global_transform.determinant())<0.000001:
+			state=WARN
+			why=L10n.t("Восстановите опору Warp и ненулевой масштаб.")
+		elif not art.has_warp() or amount<=0:
+			state=QUIET
+			why=L10n.t("Решётка без изгиба.") if not art.has_warp() else L10n.t("Сила Warp 0%.")
+		elif art.warp.limited:
+			state=LIMITED
+			why=L10n.t("Плавная сетка ограничена; исполнитель использует линейный запасной режим.")
+		text+=L10n.t(" · сила %.1f%%")%amount
+		text+=channel_status("warp")
+		add("4 · Warp",text,"warp",{},state,why)
+
+func inspect_decal():
+	if is_instance_valid(art.surface_target):
+		var state=READY if art.has_surface() else WARN
+		var why="" if art.has_surface() else L10n.t("Проверьте поверхностную опору (та же Figure, без цепочки наложений).")
+		if art.has_surface() and not art.surface_target.relief.get("enabled",true):state=OFF;why=L10n.t("Поверхность опоры отключена.")
+		add(L10n.t("5 · Наложение"),str(art.surface_target.name)+" · "+(L10n.t("готово") if art.has_surface() else L10n.t("неактивно")),"surface",{},state,why)
+
 func inspect_data():
 	data=[]
 	solution={}
+	if image_ready():
+		inspect_mesh()
+		inspect_warp()
+		inspect_decal()
+		return
 	if not read_ready():return
 	var i=clampi(int(anchor.value)-1,0,shape.curve.point_count-1)
 	art.refresh_values()
@@ -532,21 +597,8 @@ func inspect_data():
 		if n.has_method("rebase") and is_instance_valid(n.get("driver")):
 			add(L10n.t("1 · Кость"),str(n.name)+" → "+str(n.driver.name),"bind",{},ACTIVE if n.valid else WARN,"" if n.valid else L10n.t("Проверьте Figure и ненулевой масштаб опорной кости."))
 		n=n.get_parent()
-	var skin=art.skin_owner()
-	if skin and skin.field:
-		var mesh_note=L10n.t("Опора: ")+str(skin.name)+" · "+str(skin.field.rest.size())+L10n.t(" вершин")
-		var valid=skin.field.valid
-		var state=(ACTIVE if skin.field.posed!=skin.field.rest else READY) if valid else WARN
-		var why="" if valid else L10n.t("Проверьте опоры, топологию и владельца сетки.")
-		if skin.field.missing:
-			state=WARN
-			why=L10n.t("Потеряны или неоднозначны ID костей. Исполнитель использует для них исходное преобразование.")
-		elif valid and skin.field.safety<1.0:
-			state=LIMITED
-			why=L10n.t("Защита от переворота треугольников: %d%% деформации.")%roundi(skin.field.safety*100)
-		if skin.field.pose_active:mesh_note+=L10n.t(" · ручная поза")
-		add("1 · "+(L10n.t("Силуэтная сетка") if not skin.field.rings.is_empty() else L10n.t("Сетка костей")),L10n.t("%s · костей %d · %s")%[mesh_note,skin.field.order.size(),L10n.t("готова") if valid else L10n.t("нужна проверка")],"mesh",{},state,why)
-	add_heat("bones",i,skin!=null and skin.field.valid,"linebone",L10n.t("1 · Температура костей"))
+	var skinned:=inspect_mesh()
+	add_heat("bones",i,skinned,"linebone",L10n.t("1 · Температура костей"))
 	if not shape.curve_smoothing.is_empty():
 		var segments=[]
 		var wrong=0
@@ -613,29 +665,7 @@ func inspect_data():
 			else:why=L10n.pair("Охладите участок карты физики до 5% или ниже.","Cool a span of the physics map to 5% or less.")
 		add(L10n.t("3 · Мягкий контур"),L10n.t("%s · упругость %d%% · затухание %.1f")%[L10n.t("вкл") if dynamic else L10n.t("выкл"),roundi(soft.get("elastic",0.0)*100),soft.get("damping",0.0)],"soft",{},status,why)
 	add_heat("physics",i,art.dynamic(shape),"physics",L10n.t("3 · Температура мягкого контура"))
-	if art.warp:
-		var grid=art.warp.grid
-		var text=L10n.t("Опора: ")+(str(art.warp_space.name) if is_instance_valid(art.warp_space) else L10n.t("потеряна"))
-		if grid.has("bezier_net_v1"):
-			var divisions=preload("../runtime/bezier_cage.gd").divisions(grid)
-			text+=" · Bézier %d × %d → 64 × 64"%[divisions,divisions]
-		elif grid.has("bezier_v1"):text+=" · Bézier 4 + 8 → 64 × 64"
-		elif not grid.is_empty():text+=" · %d × %d"%[grid.x.size(),grid.y.size()]
-		var amount=channel_value("warp",100.0)
-		var state=ACTIVE
-		var why=""
-		if not is_instance_valid(art.warp_space) or not art.warp_space.is_inside_tree() or absf(art.warp_space.global_transform.determinant())<0.000001:
-			state=WARN
-			why=L10n.t("Восстановите опору Warp и ненулевой масштаб.")
-		elif not art.has_warp() or amount<=0:
-			state=QUIET
-			why=L10n.t("Решётка без изгиба.") if not art.has_warp() else L10n.t("Сила Warp 0%.")
-		elif art.warp.limited:
-			state=LIMITED
-			why=L10n.t("Плавная сетка ограничена; исполнитель использует линейный запасной режим.")
-		text+=L10n.t(" · сила %.1f%%")%amount
-		text+=channel_status("warp")
-		add("4 · Warp",text,"warp",{},state,why)
+	inspect_warp()
 	add_heat("warp",i,art.has_warp() and channel_value("warp",100.0)>0.0,"linewarp",L10n.t("4 · Температура Warp"))
 	var relief=art.relief_preview if art.relief_preview else art.relief
 	if not relief.is_empty() and relief.get("shape")==shape.svg_id:
@@ -649,11 +679,7 @@ func inspect_data():
 		elif art.relief_field!=null and art.relief_field.warning!="":
 			state=LIMITED;why=L10n.t("Последний расчёт: ")+art.relief_field.warning
 		add(L10n.t("5 · Поверхность"),L10n.t("%s · высота %d")%[L10n.t("вкл") if relief.get("enabled",true) else L10n.t("выкл"),roundi(relief.get("height",0))],"surface",{},state,why)
-	if is_instance_valid(art.surface_target):
-		var state=READY if art.has_surface() else WARN
-		var why="" if art.has_surface() else L10n.t("Проверьте поверхностную опору (та же Figure, без цепочки наложений).")
-		if art.has_surface() and not art.surface_target.relief.get("enabled",true):state=OFF;why=L10n.t("Поверхность опоры отключена.")
-		add(L10n.t("5 · Наложение"),str(art.surface_target.name)+" · "+(L10n.t("готово") if art.has_surface() else L10n.t("неактивно")),"surface",{},state,why)
+	inspect_decal()
 	var refs=art.seam_guides
 	var seam_diagnostic=""
 	if art.seam_rules.any(func(r):return r.source==shape.svg_id and r.enabled):
@@ -721,18 +747,33 @@ func route_supported(action):
 func refresh_rows():
 	if not alive:return
 	inspect_data()
+	# Group the view without sorting the source or changing priority within a group.
+	var groups := {}
+	for r in data:
+		if not groups.has(r.stage):groups[r.stage]=[]
+		groups[r.stage].append(r)
+	data=[]
+	for stage_id in STAGES:
+		if groups.has(stage_id):data.append_array(groups[stage_id])
+	var image:=image_ready()
+	shape_pick.visible=not image
+	anchor.get_parent().visible=not image
+	preview.get_parent().visible=not image
+	assignment_toggle.visible=not image
+	if image:assignment_toggle.button_pressed=false
 	var msg=reason()
+	var layers=effects.describe_assignments(self)
 	for a in actions:
 		var tool_msg=msg if route_supported(a) else L10n.t("Пока в обычном 2D.")
 		if a in ["slide","joins"] and tool_msg=="":tool_msg=seam_scope_reason(a)
-		actions[a].disabled=tool_msg!="" or (a=="joins" and read_ready() and not shape.closed)
+		actions[a].disabled=image or tool_msg!="" or (a=="joins" and read_ready() and not shape.closed)
 		actions[a].tooltip_text=tool_msg if tool_msg!="" else (L10n.t("Стык участка принимает замкнутый исходный контур. Для свободной линии нужен точечный шов.") if a=="joins" and read_ready() and not shape.closed else "")
 	notice.text=msg
 	notice.visible=not msg.is_empty()
 	# Rebuild only when identities/routes change, not during a numeric scrub.
 	# Stale callbacks keep the epoch guard and read_ready guard.
 	var structure=data.map(func(r):return [r.name,r.action,r.extra,r.stage])
-	var sig=str([art,shape,structure,read_ready()])
+	var sig=str([art,shape,structure,read_ready(),image])
 	if sig!=row_key:
 		row_key=sig
 		row_epoch+=1
@@ -746,7 +787,7 @@ func refresh_rows():
 		priority_buttons=[]
 		if data.is_empty():
 			var l=Label.new()
-			l.text=L10n.t("Нет назначенных воздействий.") if read_ready() else L10n.t("Здесь появятся назначения выбранного рисунка.")
+			l.text=L10n.t("Нет назначенных воздействий.") if read_ready() or image else L10n.t("Здесь появятся назначения выбранного рисунка.")
 			l.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 			rows.add_child(l)
 		var stage=-1
@@ -790,16 +831,17 @@ func refresh_rows():
 		var r=data[i]
 		var button=widgets[i]
 		var tool_msg=msg if route_supported(r.action) else L10n.t("Пока в обычном 2D.")
+		if r.get("block","")!="":tool_msg=r.block
 		button.disabled=tool_msg!="" or r.action==""
 		button.tooltip_text=r.name+"\n"+r.detail+("\n"+r.why if r.why!="" else "")+("\n"+tool_msg if tool_msg!="" else "")
 		card_states[i].text=r.state
 		card_states[i].modulate=state_color(r.state)
 		card_details[i].text=r.detail
-		card_reasons[i].text=r.why
-		card_reasons[i].modulate=GOLD if r.state in [WARN,LIMITED] else DIM
+		card_reasons[i].text="\n".join(PackedStringArray([r.why,r.get("block","")])).strip_edges()
+		card_reasons[i].modulate=GOLD if r.get("block","") or r.state in [WARN,LIMITED] else DIM
 		# Keep routine reasons in the tooltip; important limitations remain
 		# visible without consuming the entire canvas-side dock.
-		card_reasons[i].visible=r.why!="" and r.state in [WARN,LIMITED,OFF,QUIET]
+		card_reasons[i].visible=r.get("block","")!="" or (r.why!="" and r.state in [WARN,LIMITED,OFF,QUIET,MASKED])
 	for b in priority_buttons:b.disabled=msg!="" or not route_supported("fx")
 	trace.text=""
 	if read_ready():
@@ -808,7 +850,7 @@ func refresh_rows():
 		if not parts.is_empty():trace.text=L10n.t("Вклад узла до Warp: ")+", ".join(parts)
 		if solution.get("warning","")!="":trace.text+=("\n" if trace.text!="" else "")+solution.warning
 	trace.visible=not trace.text.is_empty()
-	effects.sync(self)
+	effects.sync(self,layers)
 	preview.disabled=not read_ready()
 	update_preview_hint()
 
@@ -848,6 +890,18 @@ func join_signature(r):
 func open_tool(action,extra={},epoch=-1):
 	if epoch>=0 and epoch!=row_epoch:return
 	if action=="" or reason()!="" or not route_supported(action):return
+	# An assignment row opens the existing owner through Layers. In particular,
+	# opening a shared Warp must not create a new cage on the selected member.
+	if extra.has("binding") and (host.edit_screen.active or image_ready()):
+		var layers=host.workspace.layers
+		var row=extra.binding
+		for current in layers.deformers.entries.values():
+			if current.mode==row.mode and current.key==row.key and current.owner==row.owner and (art==current.owner or art in current.members):
+				layers.deformers.request(layers,current,layers.deformers.OPEN)
+				return
+		schedule()
+		return
+	if image_ready():return
 	var n=art
 	var id=shape.svg_id
 	var i=clampi(int(anchor.value)-1,0,shape.curve.point_count-1)

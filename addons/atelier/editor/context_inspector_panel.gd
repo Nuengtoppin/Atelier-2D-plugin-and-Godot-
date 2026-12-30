@@ -132,7 +132,8 @@ func refresh(c):
 	refresh_links(c)
 	var n=controller.host.nodes
 	var posing=n.in_pose() and n.art==art
-	title.text=L10n.t("Atelier · Основа рисунка")
+	title.text=L10n.t("Atelier · Основа рисунка") if art is Art else "Atelier · Mesh"
+	scope_button.visible=art is Art
 	if posing:
 		title.text="Atelier · "+(L10n.t("Ключ в позе") if n.pose.mode==2 else L10n.t("Основа в позе"))
 		expand_links.hide()
@@ -223,7 +224,7 @@ func scope_row(menu,text,key=""):
 func build_scope():
 	var menu=scope_button.get_popup()
 	menu.clear()
-	if not valid_scope():return
+	if not valid_scope() or not art is Art:return
 	var scene=EditorInterface.get_edited_scene_root()
 	if not is_instance_valid(scene) or not scene.is_ancestor_of(art):return
 	var drivers=[art]

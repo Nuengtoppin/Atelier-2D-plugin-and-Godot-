@@ -86,8 +86,14 @@ static func _active(h, r: Dictionary) -> bool:
 		"surface": return h.surface.leader == r.owner
 	return false
 
+# A child can be removed while the dock is hidden, before its deferred rebuild.
+# Never hand a freed member to get_path_to(), or open the surviving subset.
+static func _detached(r: Dictionary) -> bool:
+	return not is_instance_valid(r.owner) or not r.owner.is_inside_tree() or r.members.any(
+		func(n): return not is_instance_valid(n) or not n.is_inside_tree())
+
 static func _reason(layers, r: Dictionary) -> String:
-	if not is_instance_valid(r.owner) or not r.owner.is_inside_tree():
+	if _detached(r):
 		return L.pair("Опора недоступна.", "Owner unavailable.")
 	if r.mode == "warp" and (r.key.grid.is_empty() or r.members.any(func(n): return n.warp_space != r.owner)):
 		return L.pair("Проверьте общую опору Warp.", "Check the shared Warp space.")
@@ -105,6 +111,9 @@ func sync(layers, query: String, scope):
 	var shown := {}
 	for item in entries:
 		var r: Dictionary = entries[item]
+		if _detached(r):
+			item.visible = false
+			continue
 		var targets = r.members if r.mode == "warp" else r.members + [r.owner]
 		var paths = r.members.map(func(n): return str(layers.scene.get_path_to(n)))
 		var owner_path := str(layers.scene.get_path_to(r.owner)) if is_instance_valid(r.owner) and r.owner.is_inside_tree() else "?"
