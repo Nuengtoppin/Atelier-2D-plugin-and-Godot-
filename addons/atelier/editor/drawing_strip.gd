@@ -13,7 +13,8 @@ enum Paper { WHITE, CHECKER, GODOT, CUSTOM }
 var backdrop:=Button.new()
 var paper_mode:=Paper.WHITE
 var checker:=TextureRect.new()
-var grid=CheckButton.new()
+var grid:=Button.new()
+var grid_snap:=Button.new()
 var step=SpinBox.new()
 var channel=OptionButton.new()
 # Bucket and open strokes may temporarily constrain paint channels. Keep the
@@ -77,20 +78,33 @@ func setup(w):
 	checker.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var fallback:=Paper.WHITE if bg.color==Color.WHITE else Paper.CUSTOM
 	_show_paper(settings.get_project_metadata(PREF,"paper_mode",fallback),false)
-	paper.add_child(grid)
+	for toggle in [grid,grid_snap]:
+		toggle.toggle_mode=true
+		toggle.focus_mode=FOCUS_NONE
+		tabs.add_child(toggle)
+	tabs.move_child(grid,backdrop.get_index()+1)
+	tabs.move_child(grid_snap,grid.get_index()+1)
+	grid_snap.text=L.pair("К сетке","Grid Snap")
+	grid_snap.tooltip_text=L.pair("Привязка опоры рамки при переносе · шаг в «Ещё»","Snap frame pivot when moving · step in More")
+	canvas.grid_snap=settings.get_project_metadata(PREF,"grid_snap",false)
+	grid_snap.button_pressed=canvas.grid_snap
+	grid_snap.toggled.connect(func(on):
+		canvas.grid_snap=on
+		step.visible=on or canvas.show_grid
+		settings.set_project_metadata(PREF,"grid_snap",on))
 	grid.text=L.pair("Сетка","Grid")
 	grid.tooltip_text=L.pair("Показать сетку независимо от привязки","Show grid independently of snapping")
 	grid.button_pressed=canvas.show_grid
 	grid.toggled.connect(func(on):
 		canvas.show_grid=on
-		step.visible=on
+		step.visible=on or canvas.grid_snap
 		settings.set_project_metadata(PREF,"grid",on)
 		canvas.queue_redraw())
 	paper.add_child(step)
 	step.min_value=1
 	step.max_value=1000
 	step.value=canvas.spacing
-	step.visible=canvas.show_grid
+	step.visible=canvas.show_grid or canvas.grid_snap
 	step.tooltip_text=L.pair("Интервал сетки","Grid spacing")
 	step.value_changed.connect(func(v):
 		canvas.spacing=int(v)

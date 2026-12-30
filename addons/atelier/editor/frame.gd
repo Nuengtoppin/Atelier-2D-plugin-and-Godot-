@@ -218,6 +218,11 @@ func begin(host,n:Node2D,e):
 	var start:Vector2=e.position
 	drag={"node":n,"kind":kind,"from":start,"mouse":start,"base":n.transform,"old":old,
 		"box":box,"axes":axes,"anchor":anchor,"inv":xf.affine_inverse(),"parent_inv":parent_xf.affine_inverse()}
+	if kind==MOVE and host.edit_screen.active and host.edit_screen.canvas.grid_snap:
+		# A shared frame has a single pivot. Snap it once in the press view.
+		var view=host.edit_screen.canvas
+		drag.grid_anchor=xf*anchor-view.camera().origin
+		drag.grid_step=Vector2.ONE*view.grid_pixels()
 	if kind==PIVOT and e.ctrl_pressed:
 		drag.anchor=drag.inv*start
 		set_anchor(n,drag.anchor)
@@ -238,7 +243,11 @@ func motion(host,e):
 	drag.mouse=e.position
 	match drag.kind:
 		MOVE:
-			if e.shift_pressed:d[0 if absf(d.x)<absf(d.y) else 1]=0
+			var minor:=0 if absf(d.x)<absf(d.y) else 1
+			if drag.has("grid_anchor") and not d.is_zero_approx():
+				var start:Vector2=drag.grid_anchor
+				d=(start+d).snapped(drag.grid_step)-start
+			if e.shift_pressed:d[minor]=0
 			base.origin+=drag.parent_inv.basis_xform(d)
 			n.transform=base
 		PIVOT:

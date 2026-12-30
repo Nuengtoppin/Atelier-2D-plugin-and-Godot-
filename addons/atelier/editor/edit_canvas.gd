@@ -31,6 +31,7 @@ var routing=false
 var paper=Color.WHITE
 var paint_paper:=true
 var show_grid=false
+var grid_snap:=false
 var spacing=32
 var guides={"frame":true,"rulers":true,"axes":false,"safe":false,"shade":false,"camera":false}
 var view_menu=MenuButton.new()
@@ -505,14 +506,18 @@ func redraw_area_trace(event):
 	area_trace_overlay.queue_redraw()
 	return true
 
+func grid_pixels()->float:
+	var step:float=maxi(1,spacing)*maxf(camera().x.length(),0.001)
+	while step<10.0:step*=2.0
+	return step
+
 func _draw():
 	area_trace_overlay.queue_redraw()
 	ruler_overlay.queue_redraw()
 	if paint_paper:draw_rect(Rect2(Vector2.ZERO,size),paper)
 	var contrast=Color.BLACK if paper.get_luminance()>0.45 else Color.WHITE
 	if show_grid:
-		var step=spacing*zoom
-		while step<10:step*=2
+		var step=grid_pixels()
 		var grid_color=Color(contrast,0.14)
 		var x=fposmod(camera().origin.x,step)
 		while x<size.x:
