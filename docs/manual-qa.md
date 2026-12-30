@@ -1,4 +1,37 @@
-# Alpha.7 — focused regression and manual QA
+# Alpha.8 — focused regression and manual QA
+
+## Library import, Warp keys and Layers
+
+**0.27.0-alpha.8 · 31 December 2026 · Windows · Godot 4.7.2 Standard and .NET · automated input.** Artist acceptance with a physical mouse or pen is pending. This is a targeted follow-up to the [alpha.7 findings](#library-layers-and-warp).
+
+**Проверить вручную**
+
+1. В разделе **Библиотека → Заготовки → Файлы проекта** нажмите **Добавить файлы в библиотеку…**. Выберите внешний SVG и папку проекта. Повторите с другим файлом того же имени. Ожидается сообщение «имя занято». Сравните содержимое обоих исходников и файла в проекте. **Не перетаскивайте файлы из ОС прямо в Godot.** В чистом проекте без Atelier программное событие `files_dropped` заменило одноимённый SVG без диалога. Физическое перетаскивание не проверяли. Отмена в сцене не возвращает файлы.
+2. Назначьте A и B общий Warp, C — отдельный. Задайте ключи силы только на B. Выберите A и попробуйте снять Warp через «Влияния» и сам инструмент. Оба указывают на B. Esc во время изгиба возвращает исходную форму. В старой сцене с ключами без решётки откройте **Движение → Групповой ключ**, выберите сохранённый параметр и слой B, затем **Сила Warp → Снять свойство**. Проверьте Ctrl+Z и повтор. До отвязки открытие Warp не назначает новую решётку этому рисунку.
+3. Через F2 назовите слой, затем отдельный контур `Up`. Выберите соседний слой. В русской версии должны находиться и «Вверх», и `Up`. Проверьте отмену переименования, перетаскивание рамки и выбор сквозь отверстие.
+
+**Результат.** В 16 выбранных запусках штатных проверок зафиксировали 194 PASS, 0 FAIL, 0 SKIP. Ввод программный. В отдельном маршруте Edit внешний SVG добавили через диалоги, создали две независимые копии, передвинули вложенную группу A, изменили Warp и записали ключи силы. После Undo/Redo, сохранения, открытия и F6 копия B и исходный SVG совпали с исходным состоянием. Задержка выбора на тяжёлых сценах остаётся заметной.
+
+**Checks and limits**
+
+- **Library.** The editor dialogs copied a read-only SVG once. A second import skipped the occupied name. Two sources with the same filename, existing project paths, cancellation, missing files, format errors, PNG and JPEG were checked. A stock project without Atelier reproduced the overwrite through a synthetic root window event. [Godot's file drop handler](https://github.com/godotengine/godot/blob/4.7.2-stable/editor/editor_node.cpp#L7041-L7089) runs separately. A physical desktop drop was not tested. Use the [explicit command](add-file.md#add-files-to-library) and avoid simultaneous writes to that folder.
+- **Warp.** With B alone keyed on shared A+B, both Inspector and the tool blocked removal from A and named B. Escape restored the active drag. An older scene with a detached channel and its original parameter showed a warning. Group key allowed explicit removal, Undo and Redo. Reopen and headless F6 matched the expected states at 0/50/100, including the independent C.
+- **Layers.** F2 search matched the stored `Up` and the Russian editor label «Вверх» on a layer and a path after selecting a neighbour. Undo restored paths and IDs. A temporary snap probe initially assumed a 48-unit step at 44% zoom. The 24-unit step spans 10.56 px there. With zoom fixed, all seven cases passed, including 48 units at 30.064%, multiple targets, independent point snapping and one Undo. Snap code was unchanged.
+- **Coverage.** The 16 selected runs recorded 194 PASS, 0 FAIL and 0 SKIP. Library and linked scenes contributed 31, Warp and shared parameters 38, Layers and selection 52, geometry, cuts and gradients 73. Counts include the RU/EN runs of Library and selection once each per language. The separate smoke, probes and measurements are excluded. The smoke used the Library dialogs, two independent copies, a nested group move, Warp strength keys, native history, save, reopen and headless F6. B and the SVG stayed unchanged.
+
+### Edit timings
+
+**Время от ввода до конца отрисовки кадра / Input to frame post-draw, p50 / p95 in ms.** Each cell shows alpha.7 → alpha.8. Windows, Godot .NET 4.7.2 Compatibility, GTX 1070, 1920 × 1080, 100% zoom, RU. The same three saved scenes with compound fills and the same synthetic input script ran before and after. Each row uses 4 warm-ups and 24 measured events per gesture. Clicks alternate between the bottom two drawings. Each move belongs to a single continuous drag, undone once.
+
+| Layers / слои | Hover / наведение | Click / щелчок | Move / перенос | Redraw / отрисовка |
+| ---: | ---: | ---: | ---: | ---: |
+| 10 | 22.48 / 24.03 → 9.07 / 10.52 | 79.67 / 88.36 → 38.42 / 42.14 | 19.62 / 36.35 → 9.39 / 10.26 | 21.02 / 22.22 → 8.74 / 9.81 |
+| 40 | 78.99 / 83.81 → 27.35 / 29.12 | 254.03 / 283.43 → 95.68 / 98.69 | 135.53 / 141.04 → 25.05 / 26.19 | 78.85 / 86.96 → 27.27 / 28.17 |
+| 100 | 202.22 / 212.52 → 71.86 / 79.40 | 629.16 / 659.35 → 235.93 / 251.22 | 352.59 / 375.03 → 64.24 / 80.88 | 200.02 / 203.93 → 70.06 / 90.19 |
+
+On 100 layers, median bottom hit testing fell from 181.03 to 51.77 ms. Top hit testing stayed near 1.35 ms. The scene poll used to redraw an already painted transform within the same frame. On 40 and 100 layers, 24 moves now produce 24 draw passes instead of 48. **Clicks still produced 48 passes for 24 events.** These are Edit measurements. Runtime FPS and physical device latency were not measured.
+
+На 100 слоях p95 щелчка снизился на 62%, движения рамки — на 78%. На 40 и 100 слоях за 24 движения получилось 24 прохода отрисовки вместо 48. За 24 щелчка осталось 48 проходов. Это замеры Edit в конкретных сценах. Частоту кадров игры и задержку физического устройства не измеряли.
 
 ## Selection fixes
 
@@ -16,6 +49,8 @@
 Ввод в этих проверках был программным. Удобство работы физической мышью или пером и поведение на других устройствах ещё предстоит оценить.
 
 ## Library, Layers and Warp
+
+> **Alpha.7 archive / Архив alpha.7.** [Follow-up and current workarounds / Повторная проверка и актуальные рекомендации](#library-import-warp-keys-and-layers)
 
 **0.27.0-alpha.7 · 2026-12-30** · [`c703d8f0`](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/commit/c703d8f0e4809dc9f0d545460a9a1d50f9efff65) · [CI ✓](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/actions/runs/52811140269)
 

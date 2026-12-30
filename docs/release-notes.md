@@ -1,6 +1,16 @@
-# Atelier 2D 0.27.0-alpha.7
+# Atelier 2D 0.27.0-alpha.8
 
 Public development alpha for Godot 4.7.2. [Test results and remaining work](manual-qa.md)
+
+### Alpha.8 · Library import, Warp keys and Layers
+
+- **Library → Assets → Project files → Add files to Library…** copies SVG, PNG or JPEG files into a project folder you choose. Existing names and files already in the project are skipped. A report lists omissions and errors. Inserting a drawing remains a separate scene action.
+- **Remove Warp** and **Inspector → Influences…** now identify a member that still owns a strength channel. This protects shared grids even when another member is selected. In **Motion → Group key**, you can unlink a detached channel from its parameter with Undo and Redo.
+- **Layers** search matches the visible editor translation and the original F2 name. Edit reuses a fill mesh only for identical posed rings and winding. Selection rejects distant mesh hits early. Moving a frame avoids a redundant redraw.
+
+**По-русски.** В библиотеке появилась команда добавления SVG, PNG и JPEG в выбранную папку проекта. Занятые имена пропускаются. Снятие Warp учитывает ключи всех участников. Оставшееся без решётки свойство можно снять через параметры. Поиск понимает «Вверх» и исходное имя `Up`. В сценах со сложными заливками быстрее работают выбор и перенос рамки.
+
+**Limits / Ограничения.** A raw desktop drop can still overwrite a project file through Godot. Use the [Library command](add-file.md#add-files-to-library). Перетаскивание из ОС в окно Godot по-прежнему может заменить файл. Ctrl+Z в сцене его не вернёт. Large scenes still show measurable input delay. [Targeted checks and timings / Проверки и замеры](manual-qa.md#library-import-warp-keys-and-layers) used simulated input. Ручная приёмка художником впереди.
 
 ### Alpha.7 · Selection fixes
 

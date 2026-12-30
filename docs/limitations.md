@@ -6,7 +6,9 @@
 
 | Symptom | What to do |
 | --- | --- |
-| Dropping an external SVG can overwrite a project file of the same name | Copy uniquely named files into the project in File Explorer, then use Library. Scene Undo cannot restore the overwritten file. [Alpha.7 workarounds](manual-qa.md#library-layers-and-warp) |
+| An external drop on Godot can overwrite a project file of the same name | Use [Add files to Library…](add-file.md#add-files-to-library) for SVG, PNG and JPEG. For other formats, use your file manager to copy uniquely named files to a project folder. Scene Undo cannot recover files. |
+| Remove Warp is disabled | Check the named drawing, including unselected members. Open **Motion → Group key** for its parameter and choose **Warp strength → Remove property** if you want to discard those keys. The same action clears a detached channel in an older scene. |
+| Picking a drawing low in a large stack still lags | [Alpha.8 timings](manual-qa.md#edit-timings) improved for compound fills. Two canvas draws per click were still observed in the test. |
 | The Tie stripe is visible but the stitch check reports `invalid result` | The solver kept the original geometry. Compare with the untouched scene. Check the direction and four endpoints on a copy. The exact failing segment remains unresolved. |
 | The Mole has overlapping eyes before playback | Click the ruler on frame 13 and then 19. Keep the variants under `Голова/Глаза`. |
 | Studio cannot be copied as a library template | Use **Save Scene As…**. The template validator rejects the embedded audio and can also flag an external SVG reference. |

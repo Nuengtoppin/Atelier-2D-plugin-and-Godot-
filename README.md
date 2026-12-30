@@ -1,6 +1,6 @@
 # Atelier 2D for Godot
 
-**Public alpha (0.27.0-alpha.7)** · Editable 2D artwork, rigging and animation inside Godot.
+**Public alpha (0.27.0-alpha.8)** · Editable 2D artwork, rigging and animation inside Godot.
 Atelier adds an artist workspace called **Edit** without replacing Godot's native 2D editor. It is an independent plugin under active development, not a finished replacement for a full animation suite.
 
 [Download current development source (ZIP)](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/archive/refs/heads/main.zip) · [Earlier releases](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/releases) · [Artist guide](docs/README.md) · [Русский](#русский)
@@ -51,6 +51,12 @@ This public alpha is newer than the Beta 2 release ZIPs. Expect workflow changes
 - [Known limits and workarounds](docs/limitations.md)
 - [Contribution guide](CONTRIBUTING.md) · [Report an issue](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/issues)
 
+### Alpha.8 — import files and protect Warp keys
+
+Choose **Library → Assets → Project files → Add files to Library…** for SVG, PNG or JPEG. Select a destination folder. Occupied names are skipped. **Avoid dragging from the desktop into Godot.** A raw drop can still replace a file, and scene Undo cannot recover it.
+
+Both removal commands protect Warp strength keys on every member. Layers search accepts both F2 names and translated labels. Selecting and moving drawings with holes is faster in the [measured scenes](docs/manual-qa.md#edit-timings), though large stacks still lag. [Targeted QA and steps to try](docs/manual-qa.md#library-import-warp-keys-and-layers) · [Release notes](docs/release-notes.md). Artist review is pending.
+
 ### Alpha.7 — keep your selection
 
 - In **Edit**, select a group, set the selection target to **Curve** and right-click overlapping curves inside its frame. **Under cursor** lists the visible choices. The group stays selected until you choose one.
@@ -84,7 +90,7 @@ This public alpha is newer than the Beta 2 release ZIPs. Expect workflow changes
 - Drag with **Line**, press **V** and pull the middle of the segment to bend it. Drag the first Pen anchor when closing to set the tangent. Small pointer movements keep a corner.
 - Press **I** in Select to sample a fill, stroke or visible image pixel. Click a target to apply the color and alpha. Shift-click transfers directly. With **Bucket** active, the top color picker changes the next fill and leaves the previous outline intact.
 - Select a drawing in Layers to move its frame after editing paths. Deformer rows reopen an existing Warp and identify the drawings it affects. Seams use ordered source and target selection.
-- **Library.** Project SVG and PNG files can be inserted as independent copies. Linked Animate symbols share edits. A shared catalog of external folders is planned. [Avoid overwriting project files when importing](docs/manual-qa.md#library-layers-and-warp).
+- **Library.** Project SVG, PNG and JPEG files can be inserted as independent copies. Linked Animate symbols share edits. A shared catalog of external folders is planned. [Import without overwriting project files](docs/add-file.md#add-files-to-library).
 
 Check imported holes, pivots and tweened motion against the source. Missing bitmap files can leave artwork incomplete. SWF is unsupported. See [import scope](docs/open-artwork.md), [QA and open issues](docs/manual-qa.md) and [release notes](docs/release-notes.md).
 
@@ -96,7 +102,7 @@ The public [v0.26.0-beta.2 prerelease](https://github.com/Nuengtoppin/Atelier-2D
 
 ## Русский
 
-**Atelier 2D — публичная альфа 0.27.0-alpha.7.** Независимый плагин для Godot: рисование кривых, сборка фигуры, риггинг, деформации и подготовка интерактивной анимации для игры. В Godot появляется рабочая вкладка **Edit**; обычный редактор 2D остаётся доступен.
+**Atelier 2D — публичная альфа 0.27.0-alpha.8.** Независимый плагин для Godot: рисование кривых, сборка фигуры, риггинг, деформации и подготовка интерактивной анимации для игры. В Godot появляется рабочая вкладка **Edit**; обычный редактор 2D остаётся доступен.
 
 [Скачать текущий исходный проект (ZIP)](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/archive/refs/heads/main.zip) · [Предыдущие релизы](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/releases)
 
@@ -106,6 +112,12 @@ The public [v0.26.0-beta.2 prerelease](https://github.com/Nuengtoppin/Atelier-2D
 2. Откройте [Workshop](Workshop.tscn) для пустого рисунка или одну из учебных сцен.
 3. Нажмите **Edit** возле вкладок 2D/3D. Слева постоянные инструменты по семействам, стрелки раскрывают подгруппы; сверху параметры выбранного инструмента. Пресеты «Рисунок», «Риг», «Деформация», «Движение» не запускают инструменты автоматически.
 4. **F6** запускает открытую сцену, **F5** — основную игровую сцену с кротами, **F8** останавливает запуск.
+
+### Альфа.8 — добавление файлов и защита ключей Warp
+
+Откройте **Библиотека → Заготовки → Файлы проекта → Добавить файлы в библиотеку…**. Выберите SVG, PNG или JPEG и папку назначения. Занятые имена пропускаются. **Не перетаскивайте файлы из Проводника в окно Godot.** Редактор может заменить одноимённый файл, и отмена в сцене его не восстановит.
+
+Обе команды снятия Warp проверяют ключи силы всех участников. Поиск слоёв понимает и `Up`, и «Вверх». В [тестовых сценах](docs/manual-qa.md#edit-timings) ускорились выбор и перенос фигур с отверстиями, но на больших сценах задержка остаётся. [Что проверено и что попробовать](docs/manual-qa.md#library-import-warp-keys-and-layers) · [Изменения](docs/release-notes.md). Ручной приёмки художником ещё не было.
 
 ### Альфа.7 — сохранение выделения
 
@@ -133,7 +145,7 @@ The public [v0.26.0-beta.2 prerelease](https://github.com/Nuengtoppin/Atelier-2D
 - **Новое в alpha.4.** Первый изгиб прямой через **V** строится по квадратичной кривой. При диагональной тяге конец линии больше не загибается назад. **N** показывает узлы. Перо работает по-прежнему.
 - **Обводка и Warp.** У простых полупрозрачных круглых штрихов исчезло потемнение на изгибе. При очень сильном изгибе возможен один тёмный пиксель на краю. В Warp 2×2 на основе из 3×3 узлов правка ручки больше не меняет отклик опоры. Существующие смещения сохранены.
 - **Рисование.** Проведите линию, нажмите **V** и потяните середину для изгиба. В режиме выбора нажмите **I**, возьмите цвет и щёлкните по цели. Цвет в верхней панели при активной заливке применяется к следующей области.
-- **Библиотека.** SVG и PNG из проекта можно вставлять как независимые копии. Связанные символы Animate получают правки оригинала. Общая библиотека внешних папок в планах. [Как избежать перезаписи файлов при импорте](docs/manual-qa.md#library-layers-and-warp).
+- **Библиотека.** SVG, PNG и JPEG из проекта можно вставлять как независимые копии. Связанные символы Animate получают правки оригинала. Общая библиотека внешних папок в планах. [Как добавить файлы без перезаписи](docs/add-file.md#add-files-to-library).
 - **Статус.** Публичная альфа. [Проверки и дальнейшие задачи](docs/manual-qa.md), [история изменений](docs/release-notes.md).
 
 ### Руководство

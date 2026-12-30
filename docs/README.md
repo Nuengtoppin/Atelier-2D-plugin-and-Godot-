@@ -4,11 +4,11 @@
 
 **Earlier Edit preview** · [Sprout from a blank Workshop to playback](../examples/Sprout/README.md) · [Changes and known issues / Что работает и что осталось](edit-preview.md)
 
-**Public alpha (0.27.0-alpha.7)** · Open the test project directly in Godot 4.7.2 Standard or .NET. The plugin is enabled. No Python installation is needed. [Scene locations and upgrades](structure.md)
+**Public alpha (0.27.0-alpha.8)** · Open the test project directly in Godot 4.7.2 Standard or .NET. The plugin is enabled. No Python installation is needed. [Scene locations and upgrades](structure.md)
 
 [Overview](../README.md) · [Tools and keys](tools.md) · [Beta tests](beta-tests.md) · [Troubleshooting](limitations.md)
 
-[Selection fixes / Исправления выделения](manual-qa.md#selection-fixes) · [Mesh brushes and keyforms](manual-qa.md#mesh-and-inspector) · [Кисть и ключ сетки](deform-gestures.md#кисть-и-ключ-сетки) · [Release notes](release-notes.md)
+[Library, Warp and Layers / Библиотека, Warp и слои](manual-qa.md#library-import-warp-keys-and-layers) · [Selection fixes / Исправления выделения](manual-qa.md#selection-fixes) · [Mesh brushes and keyforms](manual-qa.md#mesh-and-inspector) · [Кисть и ключ сетки](deform-gestures.md#кисть-и-ключ-сетки) · [Release notes](release-notes.md)
 
 ## From drawing to game
 
@@ -76,7 +76,9 @@ For a sliding link, right-click the linked anchor in **Nodes** and choose **Link
 
 ## Reuse artwork from the Library
 
-Use **Add File…** for new material and **Open File…** for a separate tab.
+To copy external SVG, PNG or JPEG files into the project, use **[Add files to Library…](add-file.md#add-files-to-library)**. The command skips occupied names. Direct desktop drops into Godot can overwrite files.
+
+Use **Add File…** to insert artwork and **Open File…** for a separate tab.
 In **Library**, choose a folder in Layers first and check **Into** before inserting.
 Scene drawings and symbols live in the current scene. A drawing copy is independent.
 To share vector shapes, select an original on the canvas, choose **⋯ → Create symbol**

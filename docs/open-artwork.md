@@ -6,7 +6,7 @@ Enable Atelier 2D in Godot 4.7.2, switch to **Edit** and open the **File** menu 
 | --- | --- |
 | **Open File…** | Converts one file to an editable document in a new tab. Atelier saves the new scene under `res://Atelier/Documents/`, selects the artwork and fits the view. |
 | **Open as Project…** | Choose a source file, review any warnings, then choose a parent directory outside other Godot projects. Atelier creates a new subdirectory and launches the same Godot editor with the artwork open in Edit. |
-| **Add File…** | [Insert artwork](add-file.md) into the current scene. You can also drop files on the canvas or a group in Atelier Layers. |
+| **Add File…** | [Insert artwork](add-file.md) into the current scene. Drag project files from FileSystem to the canvas or a group. For external images use [Library](add-file.md#add-files-to-library). |
 | **Export PNG…** | Saves the visible frame with a transparent background. Pick a pixel scale before saving. Guides, editor overlays and non-Atelier game nodes stay out of the result. |
 | **Flatten to One Layer · New Copy…** | Opens the rendered frame as a separate document with one embedded image. The original layers remain editable in their own tab. |
 
@@ -52,7 +52,7 @@ In **Rig**, use **Bone chain** or **Joints** to snap to nearby Marker2D nodes. H
 
 - **Открыть файл…** создаёт документ в новой вкладке. **Ctrl+S** сохраняет правки в сцене. Чтобы продолжить работу, откройте сохранённую сцену **.tscn** из `res://Atelier/Documents/`. Повторный выбор исходника создаст ещё одну копию.
 - **Открыть как проект…** создаёт самостоятельный проект. Выберите исходный файл и папку вне других проектов Godot. Внутри появится новая папка с **project.godot**, плагином и рисунком. Откроется новое окно редактора. **F5** запускает рисунок. При нескольких сценах Animate первой откроется начальная сцена, остальные сохранятся рядом.
-- **Добавить файл…** вставляет слои в текущую сцену. Можно перетащить файл на холст или в группу.
+- **Добавить файл…** вставляет слои в текущую сцену. Из FileSystem можно перетащить ресурс на холст или в группу. Внешние изображения добавляйте через [библиотеку](add-file.md#add-files-to-library).
 - **Экспорт PNG…** сохраняет видимые слои текущего кадра с прозрачным фоном. **Свести в один слой · новая копия…** создаёт отдельную вкладку с одним изображением.
 
 Для SVG с предупреждениями выберите **Редактируемые контуры с указанными потерями**, чтобы получить дерево слоёв. **Весь рисунок · слой изображения** создаёт одну текстуру. Векторный импорт сохраняет поддерживаемые группы, контуры и градиенты. Сложные эффекты и SVG-анимация могут потребовать другого способа переноса. Для растеризации сложных SVG нужен Inkscape. Для Animate подходят ZIP-версии FLA и распакованные XFL. Старые бинарные FLA нужно пересохранить в XFL.
