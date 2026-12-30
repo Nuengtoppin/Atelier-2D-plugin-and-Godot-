@@ -123,6 +123,16 @@ func check_fill_cache():
 	assert(cache.lookup(0, large) == null)
 	assert(cache.lookup(0, polygon) != null)
 	assert(cache._point_count == polygon.size() * Art.FillCache.SLOT_LIMIT)
+	var compound := Art.FillCache.new()
+	var paths := [polygon.duplicate(), polygon.duplicate()]
+	var rings := compound.lookup(0, polygon, paths)
+	assert(compound._point_count == 3 * polygon.size() and rings.indices.is_empty())
+	assert(compound.lookup(0, polygon, paths.duplicate(true)) == rings)
+	paths[1][2].x += 0.00001
+	assert(compound.lookup(0, polygon, paths) != rings)
+	assert(compound.lookup(0, polygon, [large]) == null and compound._point_count == 0)
+	assert(compound.lookup(0, polygon).indices == first.indices)
+	print("PASS edit fill cache compares every subpath and counts all rings against the point budget")
 	var layer := Art.new()
 	layer._edit_fills = cache
 	layer.document = {"shapes": []}

@@ -543,9 +543,10 @@ func _draw():
 		rendered_ids.append(a.get_instance_id())
 		if a.overlay_ready:
 			rendered_hover[a]=host.picking.hover_stamp(a)
-	# A held node preview can be painted before the next scene poll. Record
-	# exactly that view so the poll still catches later external changes.
-	if held and screen.mode == "nodes" and host.nodes.drag != null:
+	# Held node and transform previews can paint before the scene poll.
+	# Remember only the view just drawn. Later pose changes still invalidate it.
+	if held and ((screen.mode == "nodes" and host.nodes.drag != null)
+			or (screen.mode == "pick" and host.picking.dragging_frame)):
 		last_stamp = _view_stamp(items)
 	draw_set_transform_matrix(Transform2D.IDENTITY)
 	draw_guides(contrast)

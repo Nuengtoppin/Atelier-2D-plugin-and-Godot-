@@ -909,8 +909,8 @@ func subpaths(shape:Shape)->Array:
 	return paths
 
 func compound_ink(shape:Shape,points:PackedVector2Array,more:Array,saved:FillCache.Entry=null)->Dictionary:
-	# Only the single-contour fallback has an exact cache entry. A compound
-	# owner can change independently of its holes.
+	# The cache key includes all posed rings. Fill rule can change even
+	# when the geometry stays identical. Color and gradients are painted live.
 	if saved and saved.mesh and saved.even_odd==shape.even_odd:
 		return saved.mesh
 	var ink=SvgFill.tessellate([points]+more,shape.even_odd)
@@ -921,6 +921,8 @@ func compound_ink(shape:Shape,points:PackedVector2Array,more:Array,saved:FillCac
 
 func draw_compound(sink,shape:Shape,points:PackedVector2Array,more:Array,shape_index:int,record_overlay:bool,saved:FillCache.Entry=null):
 	if shape.fill.a>0:
+		if not saved and record_overlay and Engine.is_editor_hint() and sink is ScreenRenderer:
+			saved=fill_entry(shape_index,points,more)
 		var ink=compound_ink(shape,points,more,saved)
 		if not ink.is_empty():
 			if sink.has_method("paint_mesh"):sink.paint_mesh(ink,shape.fill,shape.fill_gradient,paint_bounds(ink.points))
@@ -1185,10 +1187,10 @@ func static_fill(shape: Shape) -> bool:
 		and not seam_rules and not seam_preview and not branch_rules and not branch_preview
 		and not patch_rule and not patch_preview and not patch_mask and not patch_masks)
 
-func fill_entry(index: int, polygon: PackedVector2Array) -> FillCache.Entry:
+func fill_entry(index: int, polygon: PackedVector2Array, more: Array = []) -> FillCache.Entry:
 	if not _edit_fills:
 		_edit_fills = FillCache.new()
-	return _edit_fills.lookup(index, polygon)
+	return _edit_fills.lookup(index, polygon, more)
 
 func winding_fill(shape: Shape, polygon: PackedVector2Array, triangles: PackedInt32Array, saved: FillCache.Entry) -> bool:
 	if triangles.is_empty():

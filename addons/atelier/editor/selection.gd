@@ -454,7 +454,7 @@ func geometry(art,include_unfilled=false):
 		if s.compound_owner!="" or not s.compound_curves.is_empty():
 			var more=art.subpaths(s)
 			if s.fill.a>0 or (include_unfilled and s.closed):
-				var ink=art.compound_ink(s,points,more)
+				var ink=art.compound_ink(s,points,more,art.fill_entry(i,points,more))
 				if not ink.is_empty():paths.append([xf*points,true,0.0,i,screen_ink(xf,ink)])
 			if s.stroke.a>0 and s.width>0:
 				for run in more:
@@ -517,6 +517,12 @@ func finish_repaint():
 
 func touches_ink(ink,p,poly):
 	var v=ink.points
+	# Use the actual screen mesh, including moved holes and stroke tips.
+	# A point outside cannot hit a triangle. Marquee keeps its full tests.
+	if poly.is_empty() and v.size()>=12:
+		var box=Rect2(v[0],Vector2.ZERO)
+		for point in v:box=box.expand(point)
+		if not box.grow(1.0).has_point(p):return false
 	for i in range(0,ink.indices.size(),3):
 		var tri=PackedVector2Array([v[ink.indices[i]],v[ink.indices[i+1]],v[ink.indices[i+2]]])
 		if poly.is_empty():

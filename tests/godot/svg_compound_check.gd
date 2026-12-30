@@ -125,6 +125,19 @@ func static_checks():
 	check(art.winding_fill(s,lap,cached.indices,cached) and art.compound_ink(s,lap,[],cached).is_empty(),"Evenodd cancels a double trace")
 	s.even_odd=false
 	check(mesh_area(art.compound_ink(s,lap,[],cached))==10000.0,"Nonzero re-evaluates the same cached geometry")
+	var outer=PackedVector2Array([a,b,c,d])
+	var holes=[PackedVector2Array([Vector2(20,20),Vector2(60,20),Vector2(60,60),Vector2(20,60)])]
+	var rings=art.fill_entry(0,outer,holes)
+	s.even_odd=true
+	var punched=art.compound_ink(s,outer,holes,rings)
+	check(mesh_area(punched)==8400 and is_same(punched,art.compound_ink(s,outer,holes,art.fill_entry(0,outer,holes))),"Same posed contours reuse the editor mesh")
+	s.even_odd=false
+	check(mesh_area(art.compound_ink(s,outer,holes,rings))==10000,"Winding change invalidates the compound fill")
+	s.even_odd=true
+	holes[0][1].x=80
+	var moved=art.fill_entry(0,outer,holes)
+	check(moved!=rings and mesh_area(art.compound_ink(s,outer,holes,moved))==8000,"Moving only a hole replaces the fill mesh")
+	s.even_odd=false
 	var plain=FillSink.new()
 	art._draw_fill(plain,s,PackedVector2Array([a,b,c,d]),[],0,true)
 	check(plain.simple and plain.mesh.is_empty(),"Unfolded path resumes native fill")
