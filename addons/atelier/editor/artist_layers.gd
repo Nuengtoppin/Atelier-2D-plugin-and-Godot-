@@ -1243,12 +1243,15 @@ func effective_locked(n):
 	return false
 
 func protected(n,descendants=false):
-	if not is_instance_valid(n):return false
-	if SceneLink.root(n,EditorInterface.get_edited_scene_root()) or effective_locked(n) or (n is CanvasItem and not n.is_visible_in_tree()):return true
+	return protection_source(n,descendants)!=null
+
+func protection_source(n,descendants=false):
+	if not is_instance_valid(n):return null
+	if SceneLink.root(n,EditorInterface.get_edited_scene_root()) or effective_locked(n) or (n is CanvasItem and not n.is_visible_in_tree()):return n
 	if descendants:
 		for child in n.find_children("*","Node2D",true,false):
-			if SceneLink.root(child,EditorInterface.get_edited_scene_root()) or ((child is Layer or child.has_meta("atelier_group") or child is Bone2D) and effective_locked(child)):return true
-	return false
+			if SceneLink.root(child,EditorInterface.get_edited_scene_root()) or ((child is Layer or child.has_meta("atelier_group") or child is Bone2D) and effective_locked(child)):return child
+	return null
 
 func closed_shape(n):
 	if not is_instance_valid(n) or not n is Art or host.pen.style_owner()!=n or host.pen.editing_line_key():return null

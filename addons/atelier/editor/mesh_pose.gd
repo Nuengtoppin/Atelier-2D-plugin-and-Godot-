@@ -14,9 +14,76 @@ var handles=preload("deform_handles.gd").new()
 var origin:PackedVector2Array
 var last_cursor=Vector2.INF
 var clipped=false
+enum { DRAG, EXPAND, CONTRACT }
+var brush := OptionButton.new()
+var interior := false
+var brush_mode := DRAG
+var brush_radius := 0.0
+var minimum_radius := false
+var radial := PackedVector2Array()
+var overshoot := 0.0
+var press_xf := Transform2D.IDENTITY
+var hover := Vector2.INF
+
+func setup(w):
+	for title in [L10n.pair("Сдвиг","Drag"), L10n.pair("Расширить","Expand"), L10n.pair("Сжать","Contract")]:
+		brush.add_item(title)
+	brush.tooltip_text=L10n.pair("Тяните внутри треугольника. Расстояние задаёт величину изгиба. Shift — выделение.", "Drag inside a triangle. Distance controls the amount. Shift selects handles.")
+	handles.bar.add_child(brush)
+	handles.bar.move_child(brush,1)
+	handles.level.item_selected.connect(func(i):
+		brush.disabled = i == handles.FRAME
+		hover = Vector2.INF)
+	handles.radius.tooltip_text=L10n.pair("Радиус в % длинной стороны. Между узлами круг автоматически захватывает ближайший узел. При 0 за узел тянется только выделение.", "Radius as % of longest side. Inside a face the circle reaches at least one vertex. At 0, dragging a vertex moves only the selection.")
+	handles.strength.tooltip_text=L10n.pair("Влияние кисти внутри грани и на соседей. Выделенные узлы следуют за указателем.", "Interior brush and neighbour strength. Selected vertices follow the pointer.")
+	brush.item_selected.connect(func(_i):w.host.redraw_atelier())
+
+# Use the same screen-space metric as the existing vertex falloff. If the
+# circle misses every handle, keep the nearest one inside its active range.
+func radius_for(pts: PackedVector2Array, center: Vector2) -> float:
+	var bounds := Rect2(pts[0],Vector2.ZERO)
+	var nearest := INF
+	for point in pts:
+		bounds = bounds.expand(point)
+		nearest = minf(nearest, point.distance_squared_to(center))
+	var requested: float = maxf(bounds.size.x,bounds.size.y) * handles.radius.value * 0.01
+	minimum_radius = nearest >= requested * requested
+	return maxf(1.0, sqrt(nearest) * 1.75) if minimum_radius else requested
+
+func grab_face(w,m,pts: PackedVector2Array,pos: Vector2):
+	var xf: Transform2D = w.xf()
+	if absf(xf.determinant()) < 0.000001:return
+	var inv := xf.affine_inverse()
+	if m.locate(inv*pos,m.posed,false).is_empty():return
+	interior = true
+	brush_mode = brush.selected
+	press_xf = xf
+	brush_radius = radius_for(pts,pos)
+	handles.influence.resize(pts.size())
+	radial.resize(pts.size())
+	for i in pts.size():
+		var ray := pts[i] - pos
+		var strength: float = handles.brush_weight(ray.length(),brush_radius)
+		handles.influence[i] = strength
+		if brush_mode != DRAG:
+			radial[i] = inv.basis_xform(ray.normalized()) * strength * (-1.0 if brush_mode == CONTRACT else 1.0)
+	begin(w,m,-1,pos)
+	w.report()
+
+func changes(p: Vector2,xf: Transform2D) -> PackedVector2Array:
+	if not interior:return handles.changes(p,xf)
+	if brush_mode == DRAG:return handles.changes(p,press_xf)
+	var distance := p.distance_to(handles.start)
+	# Discard travel beyond the first fold. The first inward pixel must
+	# move the mesh back, even after a large outward overshoot.
+	overshoot = minf(overshoot,distance)
+	distance -= overshoot
+	var result := radial.duplicate()
+	for i in result.size():result[i] *= distance
+	return result
 
 func active():
-	return index>=0 and is_instance_valid(owner) and owner.field==mesh
+	return (index>=0 or interior) and is_instance_valid(owner) and owner.field==mesh
 
 func stop(w):
 	handles.cancel()
@@ -24,6 +91,8 @@ func stop(w):
 		mesh.set_pose_offsets(offsets)
 		owner.update_skin(true)
 	index=-1
+	interior=false
+	hover=Vector2.INF
 	owner=null
 	mesh=null
 	before={}
@@ -71,8 +140,12 @@ func drag(w,p):
 	var xf=w.xf()
 	if absf(xf.determinant())<0.000001 or p==last_cursor:return
 	last_cursor=p
-	var change=handles.changes(p,xf)
-	var amount=translation_limit(change) if handles.mode==handles.MOVE else 1.0
+	var change=changes(p,xf)
+	var amount=1.0
+	if interior and brush_mode!=DRAG:
+		amount=mesh.motion_limit(origin,change,mesh.triangles).amount
+	elif handles.mode==handles.MOVE:
+		amount=translation_limit(change)
 	clipped=amount<1
 	if not positive(amount,change):
 		clipped=true
@@ -82,6 +155,8 @@ func drag(w,p):
 			var mid=(amount+hi)*0.5
 			if positive(mid,change):amount=mid
 			else:hi=mid
+	if interior and brush_mode!=DRAG and clipped:
+		overshoot+=(p.distance_to(handles.start)-overshoot)*(1.0-amount)
 	var next=offsets.duplicate()
 	for i in next.size():next[i]+=change[i]*amount
 	if next!=accepted and mesh.set_pose_offsets(next):
@@ -125,10 +200,14 @@ func input(w,e):
 			return true
 		if e.is_command_or_control_pressed() and e.keycode==KEY_Z:stop(w)
 		return false
-	if e is InputEventMouseMotion and active():
-		if not (e.button_mask&MOUSE_BUTTON_MASK_LEFT):stop(w)
-		else:drag(w,e.position)
-		return true
+	if e is InputEventMouseMotion:
+		if active():
+			if not (e.button_mask&MOUSE_BUTTON_MASK_LEFT):stop(w)
+			else:drag(w,e.position)
+			return true
+		hover=e.position if not e.shift_pressed else Vector2.INF
+		if not w.host.edit_screen.active:w.host.redraw_atelier()
+		return false
 	if not e is InputEventMouseButton:return false
 	if e.button_index==MOUSE_BUTTON_RIGHT and e.pressed:
 		if active() or handles.boxing:stop(w)
@@ -153,8 +232,10 @@ func input(w,e):
 		if d<best:
 			best=d
 			at=i
+	var face_allowed=at<0 and not e.shift_pressed and handles.level.selected!=handles.FRAME
 	at=handles.press(e,pts,[],at)
 	if at<0:
+		if face_allowed:grab_face(w,m,pts,e.position)
 		w.host.redraw_atelier()
 		return true
 	begin(w,m,at,e.position)
@@ -178,6 +259,7 @@ func begin(w,m,at,pos):
 	offsets=m.pose_offsets.duplicate()
 	accepted=offsets.duplicate()
 	origin=m.posed.duplicate()
+	overshoot=0.0
 	last_cursor=pos
 
 func draw(w,overlay,pts):
@@ -189,3 +271,24 @@ func draw(w,overlay,pts):
 		overlay.draw_circle(pts[i],3,Color("13243a"))
 		overlay.draw_circle(pts[i],2.1,Color("ffcb6b") if active() and i==index else Color("86e6cf"))
 	handles.draw(overlay,pts)
+	if handles.boxing or handles.level.selected==handles.FRAME:return
+	var center:Vector2=handles.start if interior else hover
+	var r:=brush_radius
+	if not interior:
+		if active() or not center.is_finite():return
+		var xf:Transform2D=w.xf()
+		if absf(xf.determinant())<0.000001 or m.locate(xf.affine_inverse()*center,m.posed,false).is_empty():return
+		for i in handles.available:
+			if pts[i].distance_to(center)<8.0*handles.Giz.scale_ui():return
+		r=radius_for(pts,center)
+	var ink:=Color("ffb453") if clipped else Color("93ecff")
+	overlay.draw_arc(center,r,0,TAU,64,Color("152339"),3.0,true)
+	overlay.draw_arc(center,r,0,TAU,64,ink,1.4,true)
+	if interior:overlay.draw_dashed_line(center,last_cursor,ink,1.5,5)
+	if minimum_radius:
+		var font=overlay.get_theme_default_font()
+		var px:=roundi(13*handles.Giz.scale_ui())
+		var label=L10n.pair("Мин. радиус %d пкс","Min radius %d px")%roundi(r)
+		var pos:=center+Vector2(10,-10)
+		overlay.draw_string_outline(font,pos,label,HORIZONTAL_ALIGNMENT_LEFT,-1,px,4,Color("152339"))
+		overlay.draw_string(font,pos,label,HORIZONTAL_ALIGNMENT_LEFT,-1,px,ink)

@@ -61,7 +61,7 @@ static func check(h):
 	var a = h.weights
 	var handles = a.cage_pose.handles
 	var native := {}
-	for item in [a.exact.mode, handles.level, handles.radius, handles.strength, handles.falloff,
+	for item in [a.name_tag, a.cage_pose.brush, a.exact.mode, handles.level, handles.radius, handles.strength, handles.falloff,
 			h.surface.amount, h.surface.sx, h.surface.view, h.joins.priority, h.patch_tool.length_box]:
 		native[item] = [item.get_parent(), item.get_index(), item.custom_minimum_size]
 	EditorInterface.set_main_screen_editor("Edit")
@@ -82,6 +82,8 @@ static func check(h):
 		assert(modes.filter(func(b): return b.button_pressed) == [tool])
 		assert(h.brush_quick.bar.is_visible_in_tree() == (tool == a.paint))
 		assert(not a.radius.is_visible_in_tree() and not a.power.is_visible_in_tree())
+		assert(a.name_tag.is_visible_in_tree() and a.name_tag.text==stem.name)
+		assert(a.cage_pose.brush.is_visible_in_tree()==(tool==a.cage_pose.button))
 		assert(handles.level.is_visible_in_tree() == (tool == a.cage_pose.button))
 		assert(a.exact.panel.is_visible_in_tree() == (tool == a.exact.mode))
 		assert(not h.workspace.bottom_view.is_visible_in_tree())

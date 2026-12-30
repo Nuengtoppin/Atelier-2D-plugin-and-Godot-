@@ -89,7 +89,7 @@ func setup(plugin):
 	button(row,L10n.t("В исходную"),reset_pose)
 	var tools=HFlowContainer.new()
 	panel.add_child(tools)
-	paint.text=L10n.t("Кисть")
+	paint.text=L10n.pair("Веса · кисть","Weights · brush")
 	paint.toggle_mode=true
 	paint.toggled.connect(toggle)
 	points.button.text=L10n.pair("Основа · узлы","Rest · nodes")
@@ -106,10 +106,8 @@ func setup(plugin):
 			report()
 		else:stop()
 		host.redraw_atelier())
-	points.button.tooltip_text=L10n.t("Топология основы: изменить/добавить/удалить вершину. Это не деформация рисунка.")
 	tools.add_child(points.button)
 	cage_pose.button.text=L10n.pair("Поза · изгиб","Pose · bend")
-	cage_pose.button.tooltip_text=L10n.t("Одна силуэтная сетка для всех рисунков группы: тяните вершины позы, не меняя основу, ключи или веса.")
 	cage_pose.button.toggle_mode=true
 	cage_pose.button.disabled=true
 	cage_pose.button.toggled.connect(func(on):
@@ -123,6 +121,7 @@ func setup(plugin):
 		host.redraw_atelier())
 	tools.add_child(cage_pose.button)
 	cage_pose.handles.setup(panel,host)
+	cage_pose.setup(self)
 	cage_pose.handles.move_button.pressed.connect(cage_pose.numeric_move.bind(self))
 	cage_pose.handles.bar.hide()
 	cage_pose.button.toggled.connect(func(_on):cage_pose.handles.bar.visible=cage_pose.button.button_pressed)
@@ -219,6 +218,12 @@ func prepare_selection():
 func available():
 	return not host.group_keys.active and is_instance_valid(target) and target.is_inside_tree() and not host.workspace.layers.protected(target,true) and is_instance_valid(host.rig.root) and host.rig.root.is_ancestor_of(target)
 
+func mesh_lock_reason(node) -> String:
+	var blocker=host.workspace.layers.protection_source(node,true)
+	if blocker:
+		return L10n.pair("Сетка защищена · %s","Mesh protected · %s") % blocker.name
+	return ""
+
 func sync():
 	var root=host.rig.root
 	var selected=host.chosen
@@ -243,6 +248,9 @@ func sync():
 	var key=str(current.map(func(b):return [b.get_instance_id(),b.name,b.get_meta(ID,"")]))
 	if available() and target.field:key+=str([target.field.maps.keys(),target.field.cells])
 	if available() and target.field:key+=str([target.field.rings.size(),target.field.rest.size(),target.skin_data.has("pose_offsets")])
+	var lock=mesh_lock_reason(target)
+	if is_instance_valid(target):key+=str(target.name)
+	key+=lock
 	if key==last_key and prepared:
 		exact.describe(self)
 		if points.button.button_pressed:report()
@@ -252,7 +260,8 @@ func sync():
 	bones=current
 	menu.clear()
 	channel.clear()
-	name_tag.text=str(target.name) if available() else L10n.t("Нет рисунка")
+	name_tag.text=str(target.name) if is_instance_valid(target) else L10n.t("Нет рисунка")
+	name_tag.tooltip_text=(L10n.pair("Владелец сетки · %s","Mesh owner · %s")%name_tag.text) if lock.is_empty() else lock
 	var mesh=target.field if available() else null
 	if mesh:density.value=maxi(mesh.cells.x,mesh.cells.y)
 	for i in bones.size():
@@ -267,6 +276,9 @@ func sync():
 			if active_id==id:channel.select(channel.item_count-1)
 	paint.disabled=not mesh or channel.item_count<2
 	exact.mode.disabled=paint.disabled
+	paint.tooltip_text=lock if lock else (L10n.pair("Назначьте сетке хотя бы две кости.","Assign at least two bones to the mesh.") if paint.disabled else L10n.pair("Распределить веса между костями","Paint bone weights"))
+	points.button.tooltip_text=lock if lock else (L10n.pair("Сначала сбросьте изгиб сетки.","Reset the mesh pose first.") if mesh and target.skin_data.has("pose_offsets") else L10n.t("Топология основы: изменить/добавить/удалить вершину. Это не деформация рисунка."))
+	cage_pose.button.tooltip_text=lock if lock else (L10n.pair("Сначала создайте силуэтную сетку.","Create a silhouette mesh first.") if not mesh or mesh.rings.is_empty() else L10n.pair("Тяните узлы или место внутри треугольника.","Drag a vertex or a point inside a triangle."))
 	if exact.mode.disabled:exact.stop()
 	active_id=selected_id()
 	points.button.disabled=not mesh or mesh.rings.is_empty() or target.skin_data.has("pose_offsets")
@@ -277,7 +289,8 @@ func sync():
 	if points.button.button_pressed or cage_pose.button.button_pressed:
 		report()
 		return
-	if not available():hint.text=L10n.t("Выберите импортированный SVG, папку или векторный рисунок в дереве.")
+	if lock:hint.text=lock
+	elif not available():hint.text=L10n.t("Выберите импортированный SVG, папку или векторный рисунок в дереве.")
 	elif mesh and channel.item_count<mesh.maps.size():hint.text=L10n.t("Не найдена кость. Проверьте назначение и перестройте сетку.")
 	elif bones.is_empty():hint.text=L10n.t("Можно создать сетку без костей. Затем выберите «Новая цепь», нарисуйте кости и нажмите «Сетка» ещё раз.")
 	elif mesh and mesh.maps.is_empty():hint.text=L10n.t("Сетка готова. Отметьте кости и нажмите «Сетка» для назначения.")
@@ -294,8 +307,8 @@ func report():
 		hint.text=status+L10n.pair("Щелчок или рамка выделяет вершины. Shift меняет выбор. Золотые вершины защищены.","Click or drag a box to select vertices. Shift toggles selection. Gold vertices are protected.")
 		return
 	if cage_pose.button.button_pressed:
-		hint.text=status+L10n.t("Позой сетки управляет один общий набор вершин. ЛКМ — тянуть, ПКМ/Esc — отменить; складки блокируются.")
-		if cage_pose.clipped:hint.text+=L10n.pair(" Достигнут предел изгиба. Увеличьте радиус."," Bend limit reached. Increase radius.")
+		hint.text=status+L10n.pair("Тяните узел или внутри грани · Shift — выделить · ПКМ/Esc — отменить","Drag a vertex or inside a face · Shift selects · RMB/Esc cancels")
+		if cage_pose.clipped:hint.text=L10n.pair("Предел изгиба · треугольник складывается. Потяните назад или увеличьте радиус.","Bend limit · triangle would fold. Drag back or increase radius.")
 		return
 	if points.button.button_pressed:
 		hint.text=status+L10n.t("ЛКМ внутри или на краю — добавить · тянуть — двигать · ПКМ — удалить · Esc — отменить")+L10n.pair(" · Ctrl+ЛКМ — поменять внутреннее ребро"," · Ctrl+LMB flips a diagonal")

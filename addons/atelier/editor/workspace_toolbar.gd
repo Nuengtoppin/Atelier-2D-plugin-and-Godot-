@@ -482,11 +482,12 @@ func _mount_operations(host):
 	pose_shortcut_visible = weights.pose_button.visible
 	brush_title_visible = host.brush_quick.title.visible
 	weights.pose_button.hide() # FK already has its own entry in Bones.
-	for control in [weights.points.button, weights.cage_pose.button, weights.paint, weights.exact.mode, weights.heat, weights.grid]:
+	for control in [weights.name_tag, weights.points.button, weights.cage_pose.button, weights.paint, weights.exact.mode, weights.heat, weights.grid]:
 		borrow(control, sections.weights)
 	sections.weights.move_child(mesh_handles, -1)
 	var handles = weights.cage_pose.handles
 	borrow(handles.level, mesh_handles)
+	borrow(weights.cage_pose.brush, mesh_handles)
 	_borrow_falloff(handles, mesh_handles)
 	for control in [joins.mode_button, joins.edge_pick, joins.pick, joins.sources, joins.guides, joins.flip, joins.branch_pick]:
 		borrow(control, sections.joins)

@@ -20,6 +20,66 @@ static func source_state(owner):
 		if a is Art:state[str(owner.get_path_to(a))]=[a.document.duplicate(true),a.transform]
 	return state
 
+static func face_brush(host,owner,history):
+	var w=host.weights
+	var pose=w.cage_pose
+	var original=owner.skin_data.duplicate(true)
+	var start=history.get_current_action()
+	var points=w.xf()*owner.field.posed
+	var center=(points[0]+points[2])*0.5
+	var step=Vector2(4,2)
+	pose.button.button_pressed=true
+	pose.handles.radius.value=0
+	pose.handles.strength.value=0
+	assert(Check.mouse(host,center,true) and pose.interior and pose.minimum_radius)
+	assert(Check.motion(host,center+step) and Check.mouse(host,center+step,false))
+	assert(history.get_current_action()==start and owner.skin_data==original)
+	assert(Check.mouse(host,points[0]-Vector2(500,500),true) and not pose.active())
+	assert(Check.mouse(host,points[0]-Vector2(500,500),false))
+	pose.handles.strength.value=100
+	assert(Check.mouse(host,center,true) and pose.interior)
+	assert(Check.motion(host,center+step) and owner.skin_data==original)
+	var moved=owner.field.posed.duplicate()
+	assert(moved!=original.vertices)
+	assert(Check.mouse(host,center+step,false))
+	var after=owner.skin_data.duplicate(true)
+	assert(history.get_current_action()==start+1 and owner.field.posed==moved)
+	after.erase("pose_offsets")
+	assert(after==original)
+	history.undo()
+	assert(owner.skin_data==original)
+	history.redo()
+	assert(owner.field.posed==moved)
+	history.undo()
+	print("PASS interior brush: shared diagonal, minimum radius, zero strength, outside, one history action")
+	for mode in [pose.EXPAND,pose.CONTRACT]:
+		pose.brush.select(mode)
+		for samples in [1,8]:
+			assert(Check.mouse(host,center,true) and pose.interior)
+			for k in samples:assert(Check.motion(host,center+step*float(k+1)/samples))
+			var d=center.distance_to(w.xf()*owner.field.posed[0])-center.distance_to(points[0])
+			assert(d>0 if mode==pose.EXPAND else d<0)
+			if samples==1:moved=owner.field.posed.duplicate()
+			else:assert(owner.field.posed==moved)
+			if mode==pose.CONTRACT:
+				assert(Check.motion(host,center+step*3000) and pose.clipped and owner.field.safety==1.0)
+				var limit=owner.field.posed.duplicate()
+				assert(Check.motion(host,center+step*2999) and not pose.clipped and owner.field.posed!=limit)
+				assert(Check.motion(host,center) and owner.field.posed==original.vertices)
+				assert(Check.motion(host,center+step) and owner.field.posed==moved)
+			if samples==1:assert(Check.key(host,KEY_ESCAPE))
+			else:assert(Check.mouse(host,center,true,false,false,false,false,MOUSE_BUTTON_RIGHT))
+			assert(not pose.active() and owner.skin_data==original and owner.field.posed==original.vertices)
+	pose.brush.select(pose.DRAG)
+	assert(Check.mouse(host,center,true) and Check.motion(host,center+step))
+	var lost=InputEventMouseMotion.new()
+	lost.position=center+step
+	assert(host._forward_canvas_gui_input(lost) and not pose.active())
+	assert(owner.skin_data==original and history.get_current_action()==start)
+	var folded=owner.field.motion_limit(PackedVector2Array([Vector2.ZERO,Vector2.RIGHT,Vector2.DOWN]),PackedVector2Array([Vector2.ZERO,Vector2(-3,0),Vector2(0,-1.5)]),PackedInt32Array([0,1,2]))
+	assert(folded.face==0 and folded.amount>0.3 and folded.amount<1.0/3.0)
+	print("PASS radial brush: sample independence, safe prefix, reversal, Esc/RMB and lost capture")
+
 static func check(host):
 	var tree=host.get_tree()
 	for f in 600:
@@ -74,6 +134,7 @@ static func check(host):
 	assert(owner.skin_data==before_flip)
 	flip_history.redo()
 	assert(owner.skin_data==after_flip)
+	face_brush(host,owner,flip_history)
 	wt.clear_mesh()
 	assert(not owner.field)
 	wt.draft_button.button_pressed=true

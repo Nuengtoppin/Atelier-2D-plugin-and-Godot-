@@ -194,10 +194,14 @@ func weights_for(pts,blocked):
 		elif r>0:
 			var distance=r
 			for j in selected:distance=minf(distance,pts[i].distance_to(pts[j]))
-			var weight=1.0-smoothstep(0.0,r,distance)
-			if falloff.selected==1:weight=1.0-distance/r
-			elif falloff.selected==2:weight*=weight
-			influence[i]=weight*strength.value*0.01
+			influence[i]=brush_weight(distance,r)
+
+func brush_weight(distance: float, r: float) -> float:
+	if r <= 0.0 or distance >= r:return 0.0
+	var weight := 1.0 - smoothstep(0.0, r, distance)
+	if falloff.selected == 1:weight = 1.0 - distance / r
+	elif falloff.selected == 2:weight *= weight
+	return weight * strength.value * 0.01
 
 func box_event(e):
 	if not boxing:return false

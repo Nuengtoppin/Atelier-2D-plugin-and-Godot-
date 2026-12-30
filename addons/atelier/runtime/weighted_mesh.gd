@@ -31,6 +31,39 @@ var row_scale=0.0
 var pose_offsets=PackedVector2Array()
 var pose_active:=false
 
+# Along p(t) = start + t * delta, each signed double area is quadratic.
+# Find the first unsafe interval, even when both endpoints look valid.
+static func motion_limit(start: PackedVector2Array, delta: PackedVector2Array, faces: PackedInt32Array, margin := 0.015) -> Dictionary:
+	var limit := 1.0
+	var face := -1
+	for i in range(0, faces.size(), 3):
+		var a := faces[i]
+		var b := faces[i+1]
+		var c := faces[i+2]
+		var x := start[b] - start[a]
+		var y := start[c] - start[a]
+		var dx := delta[b] - delta[a]
+		var dy := delta[c] - delta[a]
+		var area := x.cross(y)
+		var gap := area - maxf(0.000004, area * margin)
+		if gap <= 0.0:return {"amount":0.0, "face":i/3}
+		var linear := dx.cross(y) + x.cross(dy)
+		var quadratic := dx.cross(dy)
+		var end := limit
+		if quadratic > 0.0:
+			if linear >= 0.0:continue
+			end = minf(end, -linear / (2.0 * quadratic))
+		if gap + end * (linear + quadratic * end) > 0.0:continue
+		# Only bisect a face that can shorten the current safe prefix.
+		var lo := 0.0
+		for step in 24:
+			var mid := (lo + end) * 0.5
+			if gap + mid * (linear + quadratic * mid) > 0.0:lo = mid
+			else:end = mid
+		limit = lo
+		face = i / 3
+	return {"amount":limit, "face":face}
+
 func row(y:float)->int:
 	return clampi(floori((y-bounds.position.y)*row_scale),0,ROWS-1)
 
