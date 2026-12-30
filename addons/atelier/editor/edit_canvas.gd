@@ -580,18 +580,6 @@ func _draw():
 		screen.strip.draw_handles()
 
 # Inspect only the selected, rejected fill, using the renderer's posed samples.
-# Edge i ends at vertex i (including the closing edge at zero).
-static func first_crossing(p:PackedVector2Array):
-	var edges=Art.Patch.EdgeBins.new(p)
-	for i in p.size():
-		var lo=edges.lows[i]
-		var hi=edges.highs[i]
-		for j in edges.candidates(lo,hi):
-			if j<=i+1 or (i==0 and j==p.size()-1) or not edges.overlaps(j,lo,hi):continue
-			var hit=Geometry2D.segment_intersects_segment(p[i-1],p[i],p[j-1],p[j])
-			if hit!=null:return hit
-	return null
-
 func selected_fill_issue():
 	var art=host.chosen
 	if not is_instance_valid(art) or not art is Art or not rendered_ids.has(art.get_instance_id()):return {}
@@ -603,7 +591,7 @@ func selected_fill_issue():
 	var s=art.document.shapes[index]
 	var polygon=art.overlay_failed_fills[index]
 	var xf=camera()*art.global_transform*s.matrix
-	var hit=first_crossing(polygon)
+	var hit=Art.first_crossing(polygon)
 	var message=L10n.pair("Нет заливки · не удалось выполнить триангуляцию. В «Узлах» проверьте точки и ручки.",
 		"No fill · triangulation failed. Check points and handles in Nodes.")
 	if hit!=null:

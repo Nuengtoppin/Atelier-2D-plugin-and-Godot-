@@ -81,7 +81,64 @@ func falloff_checks():
 	paint.stops.add_point(0.25,Color.BLACK)
 	check(paint.ramp().offsets.count(0.25)==2 and paint.sample(0.25)==paint.stops.sample(0.25),"Coincident stops do not divide by zero")
 
+# Exercise the real fill dispatch, including the case where native triangles
+# exist but overlap. Sum absolute areas to catch duplicate translucent passes.
+class FillSink:
+	var mesh={}
+	var simple=false
+	func paint_mesh(ink,_color,_gradient,_bounds):mesh=ink
+	func draw_colored_polygon(_points,_color):simple=true
+
+func mesh_area(ink)->float:
+	var area=0.0
+	if ink.is_empty():return area
+	for i in range(0,ink.indices.size(),3):
+		var a=ink.points[ink.indices[i]]
+		var b=ink.points[ink.indices[i+1]]
+		var c=ink.points[ink.indices[i+2]]
+		area+=absf((b-a).cross(c-a))*0.5
+	return area
+
+func static_checks():
+	var art=Art.new()
+	var s=Art.Shape.new()
+	s.closed=true
+	s.fill=Color(1,0,0,0.5)
+	var a=Vector2.ZERO
+	var b=Vector2(100,0)
+	var c=Vector2(100,100)
+	var d=Vector2(0,100)
+	var loop=PackedVector2Array([a,c,b,d])
+	for row in [
+		[loop,5000.0,"opposite winding lobes"],
+		[[a,b,c,d,a,b,c,d],10000.0,"double trace paints once"],
+		[[a,b,c,d,a,-b,-c,-d],20000.0,"corner contact"],
+		[[a,b,c,d,a,Vector2(100,0.001),Vector2(100,100.001),Vector2(0,100.001)],10000.1,"near coincidence"]
+	]:
+		var sink=FillSink.new()
+		var poly=PackedVector2Array(row[0])
+		art._draw_fill(sink,s,poly,[],0,true)
+		check(not sink.simple and absf(mesh_area(sink.mesh)-row[1])<0.02,"Static fill: "+row[2]+" area="+str(mesh_area(sink.mesh)))
+	var lap=PackedVector2Array([a,b,c,d,a,b,c,d])
+	var cached=art.fill_entry(0,lap)
+	s.even_odd=true
+	check(art.winding_fill(s,lap,cached.indices,cached) and art.compound_ink(s,lap,[],cached).is_empty(),"Evenodd cancels a double trace")
+	s.even_odd=false
+	check(mesh_area(art.compound_ink(s,lap,[],cached))==10000.0,"Nonzero re-evaluates the same cached geometry")
+	var plain=FillSink.new()
+	art._draw_fill(plain,s,PackedVector2Array([a,b,c,d]),[],0,true)
+	check(plain.simple and plain.mesh.is_empty(),"Unfolded path resumes native fill")
+	var bone=Bone2D.new()
+	art.driver=bone
+	var guarded=FillSink.new()
+	art._draw_fill(guarded,s,loop,[],0,true)
+	check(guarded.mesh.is_empty() and art.overlay_failed_fills.has(0),"Bound path retains the failed-fill guard")
+	art.driver=null
+	bone.free()
+	art.free()
+
 func run():
+	static_checks()
 	falloff_checks()
 	var reader=Reader.new()
 	var path=write_svg("independent",'<path id="parts" fill="#3499aa" d="M 5 5 L 20 5 L 20 20 L 5 20 Z M 50 50 L 65 50 L 65 65 L 50 65 Z"/>')

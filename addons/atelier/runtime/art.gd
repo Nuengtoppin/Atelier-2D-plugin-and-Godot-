@@ -908,12 +908,20 @@ func subpaths(shape:Shape)->Array:
 		paths.append(project_path(shape,sub))
 	return paths
 
-func compound_ink(shape:Shape,points:PackedVector2Array,more:Array)->Dictionary:
-	return SvgFill.tessellate([points]+more,shape.even_odd)
+func compound_ink(shape:Shape,points:PackedVector2Array,more:Array,saved:FillCache.Entry=null)->Dictionary:
+	# Only the single-contour fallback has an exact cache entry. A compound
+	# owner can change independently of its holes.
+	if saved and saved.mesh and saved.even_odd==shape.even_odd:
+		return saved.mesh
+	var ink=SvgFill.tessellate([points]+more,shape.even_odd)
+	if saved and ink and ink.points.size()<=4096:
+		saved.mesh=ink
+		saved.even_odd=shape.even_odd
+	return ink
 
-func draw_compound(sink,shape:Shape,points:PackedVector2Array,more:Array,shape_index:int,record_overlay:bool):
+func draw_compound(sink,shape:Shape,points:PackedVector2Array,more:Array,shape_index:int,record_overlay:bool,saved:FillCache.Entry=null):
 	if shape.fill.a>0:
-		var ink=compound_ink(shape,points,more)
+		var ink=compound_ink(shape,points,more,saved)
 		if not ink.is_empty():
 			if sink.has_method("paint_mesh"):sink.paint_mesh(ink,shape.fill,shape.fill_gradient,paint_bounds(ink.points))
 			elif sink.has_method("shade_triangles"):
@@ -1153,22 +1161,65 @@ func _draw_image(sink, shape: Shape):
 const FillCache = preload("fill_cache.gd")
 var _edit_fills: FillCache
 
+# Edge i ends at vertex i (including the closing edge at zero).
+static func first_crossing(p:PackedVector2Array):
+	var edges=Patch.EdgeBins.new(p)
+	for i in p.size():
+		var lo=edges.lows[i]
+		var hi=edges.highs[i]
+		for j in edges.candidates(lo,hi):
+			if j<=i+1 or (i==0 and j==p.size()-1) or not edges.overlaps(j,lo,hi):continue
+			var hit=Geometry2D.segment_intersects_segment(p[i-1],p[i],p[j-1],p[j])
+			if hit!=null:return hit
+	return null
+
+# Native ear clipping sometimes succeeds on overlapping loops. An indexed
+# draw would then apply translucent paint twice. Only inspect static contours,
+# and cache the geometric decision, never the eligibility of a moving layer.
+func static_fill(shape: Shape) -> bool:
+	return (shape.closed and not driver and not upstream() and not skin_owner()
+		and not skin_data and not warp and not warp_space and not slide_guide
+		and not parameters and not preview_key and not preview_channels
+		and not pose_corrections and not pose_draft and not soft_settings and not effects
+		and not surface_target and not relief and not relief_preview
+		and not seam_rules and not seam_preview and not branch_rules and not branch_preview
+		and not patch_rule and not patch_preview and not patch_mask and not patch_masks)
+
+func fill_entry(index: int, polygon: PackedVector2Array) -> FillCache.Entry:
+	if not _edit_fills:
+		_edit_fills = FillCache.new()
+	return _edit_fills.lookup(index, polygon)
+
+func winding_fill(shape: Shape, polygon: PackedVector2Array, triangles: PackedInt32Array, saved: FillCache.Entry) -> bool:
+	if triangles.is_empty():
+		return shape.has_meta("svg_fill_rule") or static_fill(shape)
+	if polygon.size() < 4 or (saved and saved.crossing_checked and not saved.crossed):
+		return false
+	if not static_fill(shape):
+		return false
+	if saved and saved.crossing_checked:
+		return saved.crossed
+	var crossed := first_crossing(polygon) != null
+	if saved:
+		saved.crossed = crossed
+		saved.crossing_checked = true
+	return crossed
+
 func _draw_fill(sink, shape: Shape, points: PackedVector2Array, plan: Array, index: int, record_overlay: bool):
 	var polygon := points.duplicate()
 	if polygon[0] == polygon[-1]:
 		polygon.resize(polygon.size() - 1)
 	var saved: FillCache.Entry
 	if record_overlay and Engine.is_editor_hint() and sink is ScreenRenderer:
-		if not _edit_fills:
-			_edit_fills = FillCache.new()
-		saved = _edit_fills.lookup(index, polygon)
+		saved = fill_entry(index, polygon)
 	var triangles := PackedInt32Array()
 	if polygon.size() >= 3:
 		triangles = saved.indices if saved else Geometry2D.triangulate_polygon(polygon)
+	if winding_fill(shape, polygon, triangles, saved):
+		draw_compound(sink, shape, points, [], index, record_overlay, saved)
+		return
 	if triangles.is_empty():
-		if shape.has_meta("svg_fill_rule"):
-			draw_compound(sink, shape, points, [], index, record_overlay)
-		elif record_overlay:
+		if record_overlay:
 			overlay_failed_fills[index] = polygon
 		return
 

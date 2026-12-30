@@ -463,12 +463,14 @@ func geometry(art,include_unfilled=false):
 		elif (s.fill.a>0 or (include_unfilled and s.closed)) and points.size()>=3:
 			var polygon=points.duplicate()
 			if polygon[0]==polygon[-1]:polygon.resize(polygon.size()-1)
-			if polygon.size()>=3 and not Geometry2D.triangulate_polygon(polygon).is_empty():
+			var saved=art.fill_entry(i,polygon)
+			var triangles=saved.indices if saved else Geometry2D.triangulate_polygon(polygon)
+			if art.winding_fill(s,polygon,triangles,saved):
+				var ink=art.compound_ink(s,points,[],saved)
+				if not ink.is_empty():paths.append([xf*points,true,0.0,i,screen_ink(xf,ink)])
+			elif not triangles.is_empty():
 				var pieces=art.clip_patches(polygon,plan).pieces
 				for piece in pieces:paths.append([xf*piece,true,0.0,i])
-			elif s.has_meta("svg_fill_rule"):
-				var ink=art.compound_ink(s,points,[])
-				if not ink.is_empty():paths.append([xf*points,true,0.0,i,screen_ink(xf,ink)])
 		if s.stroke.a<=0 or s.width<=0:continue
 		if s.closed and points[0]!=points[-1]:points.append(points[0])
 		var runs=[points]

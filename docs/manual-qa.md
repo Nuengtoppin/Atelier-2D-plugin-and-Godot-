@@ -75,6 +75,12 @@ Godot 4.7.2 on Windows. The curve work recorded 239 PASS across 18 focused runs 
 
 ## Future work / META
 
+### Статическая восьмёрка / Static self-intersection · local review
+
+- **Баг, исправлено локально.** В Edit замкнуть путь с перекрестием, выбрать Nodes и перетащить узел через противоположное ребро. Раньше оставался только контур. Теперь обе петли принадлежат одной заливке, Bucket по любой петле меняет её целиком. При устранении пересечения возвращается обычная триангуляция. Новых узлов, разрезов и ID нет.
+- **Проверено.** Godot 4.7.2, GPU Edit, программный ввод, одна активная тестовая сцена. Выбор обеих петель, Bucket и отмена, движение узла, Undo/Redo, сверка ID и ручек, линейный градиент, сохранение и повторное открытие. F6 на прозрачном фоне показал разные цвета и альфу 0,502 в обеих петлях, 0 снаружи. Headless: `svg_compound_check` 43/43 (включая двойной обход, касание, почти совпадающие рёбра и отверстия), `scissors_geometry_check` 5/5, `scissors_animate_check` 3/3. Один запуск с двумя одновременно управлявшими Edit тестовыми скриптами завершился аварийно после ошибки выбора неактивного узла. С одним скриптом не повторилось. Ручная мышь и перо не проверены.
+- **Scope.** [SVG winding](https://www.w3.org/TR/SVG2/painting.html#FillRuleProperty) uses nonzero by default and parity for existing evenodd shapes. Rendering and picking share the bounded SVG mesh. [Animate Merge Drawing](https://helpx.adobe.com/se/animate/desktop/multimedia-and-video/drawing.html) can split geometry into editable segments. Atelier keeps one editable path. Documentation comparison only, no live Animate result. Rig, seams, keys, live deformation and masks remain outside the new fallback. Scissors and Shift+Bucket retain their own restrictions. Empty or over-budget meshes can still show a fill warning.
+
 ### Рисование / Drawing review
 
 Локально после alpha.4, на ревью. Для ручной приёмки откройте пустую сцену. Нарисуйте карандашом линию и сохраните кисть в Библиотеке. На одном слое сделайте градиент, на другом вырежьте круг из одноцветной фигуры. Переключите фон и сетку. Перенесите оба слоя за общую рамку, отмените и повторите перенос. Сохраните, откройте заново и сравните с F6.
@@ -90,7 +96,7 @@ Godot 4.7.2 on Windows. The curve work recorded 239 PASS across 18 focused runs 
 
 [Future concepts / Идеи для обсуждения](future-concepts.md) covers optional research outside the beta criteria.
 
-C1 smoothing across Warp patches and broader support for self-intersecting fills are deferred. Library storage for external files and folders with repeated placement of independent copies is under review and has not been manually verified. Automated import and linked-symbol checks cover a different workflow.
+C1 smoothing across Warp patches and self-intersecting live deformations are deferred. Library storage for external files and folders with repeated placement of independent copies is under review and has not been manually verified. Automated import and linked-symbol checks cover a different workflow.
 
 ## Alpha.3 — focused regression and manual QA
 
@@ -111,7 +117,7 @@ A single-window GPU editor smoke used synthetic pointer and keyboard events with
 | Selection and layers | Individual path selection and F2 rename confirmed. Independent path transform is incomplete; group nesting drag needs review. Choosing content inside a selected group should be explicit and predictable. | PASS / Incomplete / Observation |
 | Frame movement | New ordinary drawing layers sometimes show a transform frame but cannot be dragged; later the tester reported wider loss of drag input. Reproduce after tool transitions and Warp/Fill/Library actions. | Bug report, Major |
 | Curves | Basic drawing and snapping passed. Reconsider default Line/Open Path before Pen/Pencil and whether Closed Path duplicates Pen. Make primitives easier to find. | PASS / Usability |
-| Fill and outline | Self-intersecting figure-eight correctly produces an explicit unsupported-fill warning; future fill rules need stable triangulation without losing points or bindings. Fill on open paths reportedly removed the outline; selecting a new bucket color changed previous paint. Reproduce; separate committed bucket fill from live property editing. | Temporary limit / Observation |
+| Fill and outline | Static figure-eight covered in local review above. Live deformations remain deferred. Fill on open paths reportedly removed the outline; selecting a new bucket color changed previous paint. Reproduce; separate committed bucket fill from live property editing. | Temporary limit / Observation |
 | Width and joins | Global width/alpha profile useful; discuss local width points anywhere along a path (initial 0–200% range), independent from anchors, and optional per-side control. Examine angular/sliced stroke joins and spiky selection overlays at thick corners. | Observation |
 | Bézier Warp | Basic deformation and retained result on Done/reentry confirmed. Some input delay; check transactional Done/Cancel/Exit/reset and editable old versus new cages, move/rotate handles. | PASS / Observation |
 | Performance | A short system sampling session did not show machine-wide CPU, GPU or memory saturation; the actual hitch was not captured. Profile input, geometry, overlay and redraw separately, before/after Warp. | Observation, cause unconfirmed |
@@ -124,7 +130,7 @@ A single-window GPU editor smoke used synthetic pointer and keyboard events with
 - **Баг, Major:** рамка обычных новых слоёв перестаёт принимать перетаскивание; воспроизвести после последовательности инструментов.
 - **Недоработка:** независимое перемещение выбранного Path; вложенность групп проверить, не считать заранее багом.
 - **Неудобства:** узнаваемость примитивов, порядок инструментов Open Path → Pen → Pencil, контраст подсветки костей и поворота.
-- **Наблюдения:** временное ограничение самопересечений (восьмёрка), угловатость соединений обводки, локальные точки ширины/альфы, разрывы подсветки толстых линий, заливка без потери контура и с отдельным цветом следующего применения; сеанс Warp с подтверждением/отменой, движение и поворот решётки.
+- **Наблюдения:** ограничение самопересечений при живой деформации, угловатость соединений обводки, локальные точки ширины/альфы, разрывы подсветки толстых линий, заливка без потери контура и с отдельным цветом следующего применения; сеанс Warp с подтверждением/отменой, движение и поворот решётки.
 - **Производительность:** небольшие просадки после длительной ручной работы; перегрузку ПК при замере не зафиксировали, причина пока неизвестна.
 - **META — Library.** Хранение внешних файлов и папок и повторная вставка независимых копий запланированы для будущего патча. Статус QA — на ревью, вручную не проверено. Автоматические проверки импорта и связанных символов не подтверждают этот сценарий.
 - **Не проверено вручную:** швы, Surface, параметры XY/1D и ключи. Магнит, базовые кривые и Warp проверены положительно.
@@ -139,7 +145,7 @@ Baseline e1b9d57 on Godot 4.7.2 / Windows 11. This section tracks a local candid
 - **Usability:** Open Path precedes Pen/Pencil, primitive choices show distinct icons, drag/bone feedback uses contrasting orange, Warp/Surface commit and exit labels clarify existing per-gesture Undo. Same-figure folder drop and Undo preserve transforms and children. No new cross-Figure move behavior.
 - **Verification:** 53 passing assertions across six targeted editor checks for the behavioral candidate; 79 passing assertions from the independent baseline QA (including seams, Surface, XY/1D and keys). These are not new manual acceptance passes.
 - **Performance baseline:** 40 events per phase in a complex neutral test scene: natural frame time p50 24.24 / 28.65 / 25.29 ms (before / during / after Warp), p95 43.00 / 50.10 / 45.04 ms. Visible artwork render p50 18.50 / 18.92 / 18.86 ms; mouse processing p50 1.21 / 2.20 / 1.17 ms. Simple Workshop frame p50 about 6.7–8.3 ms. Independent before/after results follow; no claim that long-session lag is completely resolved.
-- **Still under design:** whole-session Warp rollback / fresh-cage semantics, local width and alpha points, robust self-intersection fill, and future library intake. These are not marked as fixed.
+- **Still under design:** whole-session Warp rollback / fresh-cage semantics, local width and alpha points, self-intersection under deformation, and future library intake. These are not marked as fixed.
 
 ### MAN-16 — measured hover fix and independent comparison
 

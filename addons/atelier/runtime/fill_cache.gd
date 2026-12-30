@@ -9,6 +9,10 @@ const SLOT_LIMIT = 128
 class Entry:
 	var points: PackedVector2Array
 	var indices: PackedInt32Array
+	var crossing_checked := false
+	var crossed := false
+	var mesh: Dictionary
+	var even_odd := false
 	var view: Transform2D
 	var tint: Color
 	var ring: Dictionary
