@@ -1428,7 +1428,8 @@ func canvas_input(e):
 	if not e.alt_pressed and pick.frame_allowed() and (pick.roots.size()>1 or not pick.roots[0] is Art or overlap.is_empty()):
 		var f=pick.active_frame()
 		if f.contains(f.layout(pick.subject()),e.position):
-			show_context()
+			# Keep the frame selection and offer the rendered hits under it.
+			show_context(overlap,e.position,e.alt_pressed)
 			return true
 	if overlap.is_empty():
 		# After an area selection, RMB on a blank point opens commands

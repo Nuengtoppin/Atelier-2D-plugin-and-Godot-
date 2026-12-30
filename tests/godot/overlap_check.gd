@@ -146,7 +146,9 @@ static func check(host):
 	host.change(stripe,"document",original,Contour.replace(original,shape),"QA coincident paths")
 	for i in 3:await tree.process_frame
 	mode(host,1)
+	assert(host.picking.roots==[blade] and host.picking.frame_allowed())
 	menu=open_menu(host,p)
+	assert(host.picking.roots==[blade])
 	var indices=[]
 	for row in host.picking.overlap_rows:
 		if row.node==stripe:indices.append(row.hit[1])
