@@ -1,6 +1,6 @@
 # Atelier 2D for Godot
 
-**Public alpha (0.27.0-alpha.5)** · Editable 2D artwork, rigging and animation inside Godot.
+**Public alpha (0.27.0-alpha.6)** · Editable 2D artwork, rigging and animation inside Godot.
 Atelier adds an artist workspace called **Edit** without replacing Godot's native 2D editor. It is an independent plugin under active development, not a finished replacement for a full animation suite.
 
 [Download current development source (ZIP)](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/archive/refs/heads/main.zip) · [Earlier releases](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/releases) · [Artist guide](docs/README.md) · [Русский](#русский)
@@ -44,12 +44,20 @@ Editable SVG imports cover supported shapes, groups, compound paths and gradient
 
 ## Status and contribution
 
-This public alpha is newer than the Beta 2 release ZIPs. Expect workflow changes, unfinished tools and bugs. The old beta tags are historical snapshots, not a maturity guarantee. Windows checks use Godot 4.7.2 Standard and the Compatibility renderer; earlier .NET checks are documented separately. Automated results do not guarantee that the tools are intuitive for every artist, work on all devices, or hold 60 FPS in every scene.
+This public alpha is newer than the Beta 2 release ZIPs. Expect workflow changes, unfinished tools and bugs. The old beta tags are historical snapshots, not a maturity guarantee. Windows checks use Godot 4.7.2 Standard and .NET. The alpha.6 Mesh review used .NET with the Compatibility renderer. Automated results do not guarantee that the tools are intuitive for every artist, work on all devices, or hold 60 FPS in every scene.
 
 - [Workspace checks](docs/workspace-checks.md)
 - [Engineering checks and performance](docs/engineering-checks.md)
 - [Known limits and workarounds](docs/limitations.md)
 - [Contribution guide](CONTRIBUTING.md) · [Report an issue](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/issues)
+
+### Alpha.6 — shape a shared mesh
+
+- In **Deform → Mesh and weights → Pose · bend**, drag inside a triangle to bend a sleeve. Try **Expand** or **Contract**. The brush radius stays the same when you rotate the mesh owner.
+- Open **Inspector → Influences…** to see which drawings share the mesh, what drives them and why a control is locked.
+- Choose **Key** and an existing Figure parameter. Move the slider off neutral and drag to save a pose. The mesh checks for folds between keys and as bones move.
+
+[Mesh checks and manual review](docs/manual-qa.md#mesh-and-inspector) · [Release notes](docs/release-notes.md). Physical mouse and pen testing is still pending.
 
 ### Alpha.5 — cutting, painting and moving artwork
 
@@ -81,7 +89,7 @@ The public [v0.26.0-beta.2 prerelease](https://github.com/Nuengtoppin/Atelier-2D
 
 ## Русский
 
-**Atelier 2D — публичная альфа 0.27.0-alpha.5.** Независимый плагин для Godot: рисование кривых, сборка фигуры, риггинг, деформации и подготовка интерактивной анимации для игры. В Godot появляется рабочая вкладка **Edit**; обычный редактор 2D остаётся доступен.
+**Atelier 2D — публичная альфа 0.27.0-alpha.6.** Независимый плагин для Godot: рисование кривых, сборка фигуры, риггинг, деформации и подготовка интерактивной анимации для игры. В Godot появляется рабочая вкладка **Edit**; обычный редактор 2D остаётся доступен.
 
 [Скачать текущий исходный проект (ZIP)](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/archive/refs/heads/main.zip) · [Предыдущие релизы](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/releases)
 
@@ -92,7 +100,15 @@ The public [v0.26.0-beta.2 prerelease](https://github.com/Nuengtoppin/Atelier-2D
 3. Нажмите **Edit** возле вкладок 2D/3D. Слева постоянные инструменты по семействам, стрелки раскрывают подгруппы; сверху параметры выбранного инструмента. Пресеты «Рисунок», «Риг», «Деформация», «Движение» не запускают инструменты автоматически.
 4. **F6** запускает открытую сцену, **F5** — основную игровую сцену с кротами, **F8** останавливает запуск.
 
-### Альфа.2 — обновление и планы (29.12.2026)
+### Альфа.6 — общая сетка и ключи
+
+- В **Деформация → Сетка и веса → Поза · изгиб** потяните внутри треугольника. Кисти «Расширить» и «Сжать» меняют форму вокруг места нажатия. При повороте владельца сетки радиус сохраняется.
+- В **Inspector → Влияния…** видны участники общей сетки, источники воздействий и причины блокировки.
+- Выберите «Ключ» с именем существующего параметра Figure, сдвиньте ползунок от нейтрали и потяните сетку. При переходе между ключами и движении костей действует защита от складывания треугольников.
+
+[Как попробовать](docs/deform-gestures.md#кисть-и-ключ-сетки) · [Результаты проверок](docs/manual-qa.md#mesh-and-inspector). Срез ожидает ручной приёмки с мышью и пером.
+
+### Рисование, риг и планы
 
 - **Опубликовано:** общие параметры рисования, Pen и правка кривых, заливки, рамка трансформации, нейтральные слои, привязка костей, швы, Bézier Warp/Surface, линейки, зеркальный вид, размещение и прозрачность 1D/XY.
 - **Новое в alpha.5.** Кисти карандаша можно сохранить в Библиотеке проекта. У градиентов заливки и обводки есть линейный, мягкий и гауссов спад. У статической восьмёрки обе петли имеют одну общую заливку. **Shift + Ведро** выбирает ограниченную область между отдельными открытыми штрихами одного редактируемого слоя.
@@ -104,7 +120,7 @@ The public [v0.26.0-beta.2 prerelease](https://github.com/Nuengtoppin/Atelier-2D
 - **Обводка и Warp.** У простых полупрозрачных круглых штрихов исчезло потемнение на изгибе. При очень сильном изгибе возможен один тёмный пиксель на краю. В Warp 2×2 на основе из 3×3 узлов правка ручки больше не меняет отклик опоры. Существующие смещения сохранены.
 - **Рисование.** Проведите линию, нажмите **V** и потяните середину для изгиба. В режиме выбора нажмите **I**, возьмите цвет и щёлкните по цели. Цвет в верхней панели при активной заливке применяется к следующей области.
 - **Library.** В план будущего патча входят хранение внешних файлов и папок и повторная вставка независимых копий. Статус QA — на ревью, вручную не проверено.
-- **Статус.** Публичная альфа. [Результаты ручного QA и дальнейшие задачи](docs/manual-qa.md), [история изменений](docs/release-notes.md).
+- **Статус.** Публичная альфа. [Проверки и дальнейшие задачи](docs/manual-qa.md), [история изменений](docs/release-notes.md).
 
 ### Руководство
 

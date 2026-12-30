@@ -1,6 +1,19 @@
-# Atelier 2D 0.27.0-alpha.5
+# Atelier 2D 0.27.0-alpha.6
 
 Public development alpha for Godot 4.7.2. [Test results and remaining work](manual-qa.md)
+
+### Alpha.6 · Mesh brushes, Inspector and keyforms
+
+- **Pose · bend** accepts a press inside a triangle. Drag, expand or contract from that point. The circle shows the falloff radius and grows to reach a vertex on a sparse mesh. Rotating the owner keeps the radius stable. Esc or right-click cancels. One completed change takes one Undo.
+- **Inspector → Influences…** shows the current owner, members, sources and lock reasons. An inactive effect and a zero Warp mask have distinct states. Edit opens the existing assignment. Switching to 2D after removing a PNG from the mesh no longer follows a stale row.
+- **Mesh keys** use one existing Figure parameter per mesh. Keys store vertex offsets relative to the base pose. Neutral adds zero. Playback shares the resulting mesh with the drawings and seam anchors, leaving the saved pose and triangulation intact. A missing or ambiguous source, mismatched topology or invalid sample falls back to the base pose.
+- A triangle can turn inside out between two valid keys. Atelier checks the interval, identifies the face and limits the contribution before collapse. Moving bones trigger a new check. Distant parts can still overlap. Driving one mesh with multiple parameters remains a [concept](future-concepts.md#p3).
+
+**QA tools.** Added the missing ruler test UID and updated the canvas profiler to measure the layer walk with hover setup in place.
+
+**Review.** The focused regression recorded 169 PASS, 0 FAIL and 0 skips across 22 headless runs. Separate GPU checks used synthetic input in Edit, saved and reopened the scene and compared it with F6. On the GTX 1070 sleeve test with two bones, a seam and Warp, p95 from injected motion to frame completion was 34.09 ms in the initial run and 39.63 ms in the release smoke. Physical mouse, pen and live Cubism checks are pending. [Test conditions and limits](manual-qa.md#mesh-and-inspector)
+
+**По-русски.** В режиме «Поза · изгиб» можно тянуть внутри грани, расширять и сжимать сетку. В Inspector видны реальные назначения и причины блокировки. Ключи сетки записываются на одном параметре Figure. Защита от складывания работает между ключами и при движении костей. [Инструкция](deform-gestures.md#кисть-и-ключ-сетки) · [QA и ограничения](manual-qa.md#mesh-and-inspector). Ручная приёмка впереди.
 
 ### Alpha.5 · Drawing, Rig and seams
 
