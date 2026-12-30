@@ -12,18 +12,18 @@ An isolated group could optionally hold two drawings with a shared pivot and par
 
 ## 2. Каталог эффектов / Finding and editing effects
 
-Сейчас есть [Surface](effects-travel-surface.md), [Warp](bezier-warp.md), [Mesh](artwork-layers.md) и [упругие линии с температурой](temperature-b2.md). Каталог мог бы показывать доступные инструменты, а список на слое или группе — уже применённые эффекты. Оба открывали бы существующие редакторы.
+Сейчас есть [Surface](effects-travel-surface.md), [Warp](bezier-warp.md), [Mesh](artwork-layers.md) и [упругие линии с температурой](temperature-b2.md). Каталог мог бы показывать доступные инструменты, а список на слое или группе — уже применённые эффекты. В **Layers** можно было бы видеть связи и управлять видимостью, а в **Inspector** — настраивать применённые эффекты, их порядок и приоритет. Для хранения и повторного применения данных и пресетов эффектов в **Library** можно развить существующие механизмы работы с клипами и [материалами Figure](c03.md).
 
 - Деформация и физика. Можно ли настройками получить ткань, мягкое тело или «живой объём»? Разрыв остаётся гипотезой.
 - Внешний вид. Светофильтры, цвет, прозрачность и режимы смешивания. «ПФО» — рабочее название.
 
-Following the [After Effects catalog](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effects-animation-presets-overview.html), browse available effects separately from those applied to a layer or group. Reuse existing tools. Could cloth, soft bodies and volume response be presets? Tearing is speculative. Light filters, color, alpha and blend modes belong in a visual category. “ПФО” is a working label only.
+Following the [After Effects catalog](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effects-animation-presets-overview.html), browse available effects separately from those applied to a layer or group. **Layers** could show links and visibility controls. **Inspector** could hold applied effect settings, order and priority. **Library** could extend existing clip and [Figure material](c03.md) workflows to store and reuse effect data and presets. Could cloth, soft bodies and volume response be presets? Tearing is speculative. Light filters, color, alpha and blend modes belong in a visual category. “ПФО” is a working label only.
 
 ## 3. Карта влияния / Influence map
 
-Например, у рукава можно оставить манжету жёсткой, плавно усиливая движение к локтю. Маска или градиент задаёт локальный вес от 0 до 1. Форма — линейная или радиальная. Спад — линейный, мягкий или гауссов. Вес отвечает за силу воздействия. Порядок и приоритет костей, Warp, физики и Surface требуют отдельного решения. Смешивание цветов остаётся отдельной операцией.
+В Mesh уже есть карты весов костей по вершинам. Общую карту влияния можно развить на этой основе. Например, у рукава можно оставить манжету жёсткой, плавно усиливая движение к локтю. Маска или градиент задаёт локальный вес от 0 до 1. Форма — линейная или радиальная. Спад — линейный, мягкий или гауссов. Вес отвечает за силу воздействия. Как сочетать кости, Warp, физику и Surface при пересечении масок? Смешивание цветов остаётся отдельной операцией.
 
-Compare [Blender vertex groups and modifier masks](https://docs.blender.org/manual/en/latest/modeling/modifiers/common_options.html) with [Live2D physics inputs and outputs](https://docs.live2d.com/en/cubism-editor-manual/physical-operation-setting/). A linear or radial gradient could use linear, smooth or Gaussian falloff. A local weight of 0–1 describes strength. How should bones, Warp, physics and Surface combine when their masks overlap? Keep evaluation order and priority separate from spatial weights and color blending.
+Mesh already stores per-vertex bone weights. A shared influence map could extend that same weighting logic. Compare [Blender vertex groups and modifier masks](https://docs.blender.org/manual/en/latest/modeling/modifiers/common_options.html) with [Live2D physics inputs and outputs](https://docs.live2d.com/en/cubism-editor-manual/physical-operation-setting/). A linear or radial gradient could use linear, smooth or Gaussian falloff. A local weight of 0–1 describes strength. How should bones, Warp, physics and Surface combine when their masks overlap? Keep evaluation order and priority separate from spatial weights and color blending.
 
 ## 4. Сборка для Godot / Game resources
 
