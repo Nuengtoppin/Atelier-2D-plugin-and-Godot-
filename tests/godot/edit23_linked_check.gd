@@ -26,6 +26,16 @@ static func read_data(path):
 
 static func width(fig):return S.drawing(fig,"Panel").document.shapes[0].width
 
+static func authored_curves(fig):
+	var result={}
+	for art in S.art_list(fig):
+		for s in art.document.shapes:
+			var points=PackedVector2Array()
+			for i in s.curve.point_count:
+				points.append_array([s.curve.get_point_position(i),s.curve.get_point_in(i),s.curve.get_point_out(i)])
+			result[s.svg_id]=points
+	return result
+
 static func change_width(h,fig,delta):
 	var a=S.drawing(fig,"Panel")
 	var shape=a.document.shapes[0].duplicate(true)
@@ -60,6 +70,7 @@ static func check(h):
 	var asset_sha=FileAccess.get_sha256(ASSET)
 	var initial_width=width(fig)
 	var initial=S.snapshot(fig)
+	var curves=authored_curves(fig)
 	var root=Node2D.new()
 	root.name="LinkedHost"
 	var packed=PackedScene.new()
@@ -103,6 +114,9 @@ static func check(h):
 	S.assert_snap(initial,S.snapshot(a))
 	S.assert_snap(initial,S.snapshot(b))
 	S.assert_snap(initial,S.snapshot(c))
+	assert(authored_curves(c)==curves)
+	var independent_bone=c.get_node("Skeleton2D/Bone_1/Bone_2")
+	var original_pose=independent_bone.transform
 	print("PASS Edit23: native PackedScene ownership, two linked + independent, actual non-neutral placement and geometry")
 	var history=h.get_undo_redo().get_history_undo_redo(h.get_undo_redo().get_object_history_id(scene))
 	history.undo()
@@ -113,6 +127,11 @@ static func check(h):
 	history.redo()
 	assert(scene.get_child_count()==3)
 	assert_link(b,scene)
+	# Bone2D can re-decompose its cached transform on tree re-entry.
+	# Check the actual Redo pose first, then author the same 20° as Edit22.
+	# A one-ULP rotation difference changes a generated Warp crossing on Button.
+	assert(independent_bone.transform.is_equal_approx(original_pose))
+	independent_bone.rotation=independent_bone.rest.get_rotation()+deg_to_rad(20)
 	h.focus(b)
 	for i in 12:await tree.process_frame
 	h.workspace.layers.refresh()
@@ -154,6 +173,8 @@ static func check(h):
 	var transform=b.transform
 	var names=scene.get_children().map(func(n):return str(n.name))
 	var initial_c=S.snapshot(c)
+	assert(independent_bone.transform.is_equal_approx(original_pose) and authored_curves(c)==curves)
+	S.assert_snap(initial,initial_c)
 	h.focus(a)
 	lib.update_state()
 	assert(lib.open_linked_button.visible)
@@ -161,7 +182,7 @@ static func check(h):
 	var asset=await E.wait_scene(tree,ASSET)
 	change_width(h,asset,2)
 	assert(width(asset)==initial_width+2 and FileAccess.get_sha256(ASSET)!=asset_sha)
-	write_data(RECORD,{"source_sha":src_sha,"initial_asset_sha":asset_sha,"asset_sha":FileAccess.get_sha256(ASSET),"initial_width":initial_width,"transform":transform,"names":names,"independent":initial_c})
+	write_data(RECORD,{"source_sha":src_sha,"initial_asset_sha":asset_sha,"asset_sha":FileAccess.get_sha256(ASSET),"initial_width":initial_width,"transform":transform,"names":names,"independent":initial_c,"pose":original_pose,"curves":curves})
 	assert(FileAccess.get_sha256(SOURCE)==src_sha)
 	print("PASS Edit23: source diff ignores linked-provenance duplicates; host saved with native external instances; source opened separately and updated")
 	tree.quit()
@@ -176,6 +197,8 @@ static func reopen(h):
 	assert_link(a,scene)
 	assert_link(b,scene)
 	assert(width(a)==data.initial_width+2 and width(b)==data.initial_width+2 and width(c)==data.initial_width)
+	assert(c.get_node("Skeleton2D/Bone_1/Bone_2").transform.is_equal_approx(data.pose))
+	assert(authored_curves(c)==data.curves)
 	S.assert_snap(data.independent,S.snapshot(c))
 	assert(b.transform.is_equal_approx(data.transform))
 	print("PASS Edit23 reopen: fresh editor loaded both linked source edits, independent copy stayed unchanged")
