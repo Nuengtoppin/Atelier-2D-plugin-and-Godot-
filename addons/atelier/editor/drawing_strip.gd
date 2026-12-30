@@ -9,6 +9,10 @@ var pen
 var width_policy=OptionButton.new()
 var canvas
 var bg=ColorPickerButton.new()
+enum Paper { WHITE, CHECKER, GODOT, CUSTOM }
+var backdrop:=Button.new()
+var paper_mode:=Paper.WHITE
+var checker:=TextureRect.new()
 var grid=CheckButton.new()
 var step=SpinBox.new()
 var channel=OptionButton.new()
@@ -46,13 +50,33 @@ func setup(w):
 	paper.add_child(menu)
 	var popup=menu.get_popup()
 	for label in [L.pair("Белый","White"),L.pair("Серый","Gray"),L.pair("Тёмный","Dark")]:popup.add_item(label)
-	popup.index_pressed.connect(func(k):set_paper([Color.WHITE,Color("a6a8af"),Color("232a35")][k]))
+	popup.index_pressed.connect(func(k):set_paper([Color.WHITE,Color("a6a8af"),Color("232a35"),bg.color][k]))
 	paper.add_child(bg)
 	bg.custom_minimum_size.x=32
 	bg.edit_alpha=false
 	bg.color=canvas.paper
 	bg.tooltip_text=menu.tooltip_text
 	bg.color_changed.connect(set_paper)
+	popup.add_item(L.pair("Сохранённый цвет","Saved color"))
+	var tabs=canvas.ruler_button.get_parent()
+	tabs.add_child(backdrop)
+	tabs.move_child(backdrop,canvas.ruler_button.get_index()+1)
+	backdrop.focus_mode=FOCUS_NONE
+	backdrop.tooltip_text=L.pair("Фон редактора · Белый → Шахматка → Без фона (Godot)","Editor background · White → Checkerboard → Godot")
+	backdrop.pressed.connect(func():_show_paper((paper_mode+1)%3 if paper_mode!=Paper.CUSTOM else Paper.WHITE))
+	var paper_tile:=Image.create(24,24,false,Image.FORMAT_RGB8)
+	paper_tile.fill(Color("f4f4f4"))
+	for offset in [0,12]:paper_tile.fill_rect(Rect2i(offset,offset,12,12),Color("dcdcdc"))
+	checker.texture=ImageTexture.create_from_image(paper_tile)
+	checker.stretch_mode=TextureRect.STRETCH_TILE
+	checker.texture_repeat=CanvasItem.TEXTURE_REPEAT_ENABLED
+	checker.texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
+	checker.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	checker.show_behind_parent=true
+	canvas.add_child(checker)
+	checker.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var fallback:=Paper.WHITE if bg.color==Color.WHITE else Paper.CUSTOM
+	_show_paper(settings.get_project_metadata(PREF,"paper_mode",fallback),false)
 	paper.add_child(grid)
 	grid.text=L.pair("Сетка","Grid")
 	grid.tooltip_text=L.pair("Показать сетку независимо от привязки","Show grid independently of snapping")
@@ -169,9 +193,19 @@ func resize_palette():
 	for tile in colors:tile.custom_minimum_size=Vector2(17,16)*scale if compact else Vector2(21,27)*scale
 
 func set_paper(color):
-	canvas.paper=Color(color,1)
-	bg.color=canvas.paper
-	EditorInterface.get_editor_settings().set_project_metadata(PREF,"paper",canvas.paper)
+	bg.color=Color(color,1)
+	EditorInterface.get_editor_settings().set_project_metadata(PREF,"paper",bg.color)
+	_show_paper(Paper.WHITE if bg.color==Color.WHITE else Paper.CUSTOM)
+
+func _show_paper(mode:int,save:=true):
+	paper_mode=clampi(mode,Paper.WHITE,Paper.CUSTOM)
+	backdrop.text=[L.pair("Белый","White"),L.pair("Шахматка","Checkerboard"),"Godot",L.pair("Свой цвет","Custom")][paper_mode]
+	checker.visible=paper_mode==Paper.CHECKER
+	canvas.paint_paper=paper_mode==Paper.WHITE or paper_mode==Paper.CUSTOM
+	# Only contrast guides need a reference color when the editor shows through.
+	canvas.paper=bg.color if paper_mode==Paper.CUSTOM else Color.WHITE
+	if paper_mode==Paper.GODOT:canvas.paper=EditorInterface.get_base_control().get_theme_color("base_color","Editor")
+	if save:EditorInterface.get_editor_settings().set_project_metadata(PREF,"paper_mode",paper_mode)
 	canvas.queue_redraw()
 
 func _choose_channel(index:int):

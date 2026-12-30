@@ -29,6 +29,7 @@ var held := false
 var press_camera=Transform2D.IDENTITY
 var routing=false
 var paper=Color.WHITE
+var paint_paper:=true
 var show_grid=false
 var spacing=32
 var guides={"frame":true,"rulers":true,"axes":false,"safe":false,"shade":false,"camera":false}
@@ -507,7 +508,7 @@ func redraw_area_trace(event):
 func _draw():
 	area_trace_overlay.queue_redraw()
 	ruler_overlay.queue_redraw()
-	draw_rect(Rect2(Vector2.ZERO,size),paper)
+	if paint_paper:draw_rect(Rect2(Vector2.ZERO,size),paper)
 	var contrast=Color.BLACK if paper.get_luminance()>0.45 else Color.WHITE
 	if show_grid:
 		var step=spacing*zoom
