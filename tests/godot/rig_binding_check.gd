@@ -71,6 +71,52 @@ static func bone_row(item, bone):
 	return null
 
 
+# A native link may already carry scale, shear, a reflection or a pose
+# offset. Editing the shared elbow must not replace either basis by a unit one.
+static func check_native_joint(h, history):
+	var w = h.edit_screen
+	var rig = h.rig
+	var clean = rig.snapshot()
+	var parent = rig.bones()[0]
+	var child = rig.bones()[1]
+	var sibling = rig.bones()[2]
+	var version = history.get_version()
+	var target = JOINT + Vector2(18, -22)
+	var tree = h.get_tree()
+	# A degenerate child must block the whole edit before updating the parent.
+	sibling.rest = Transform2D(Vector2.ZERO, Vector2.DOWN, sibling.position)
+	UI.drag(tree, at(h, JOINT), at(h, target))
+	assert(history.get_version() == version and rig.end(parent).distance_to(JOINT) < 0.01)
+	sibling.rest = clean.bones[sibling][1]
+	parent.transform = Transform2D(parent.rotation, Vector2(1.25, 0.75), 0.17, parent.position)
+	parent.rest = parent.transform
+	parent.set_length(parent.get_length() / 1.25)
+	for link in [child, sibling]:
+		link.position = Vector2(parent.get_length(), 0)
+		link.rest = link.transform
+	child.transform = Transform2D(child.rotation, Vector2(1.1, -0.8), -0.08, child.position)
+	child.rest = Transform2D(child.rotation - 0.23, Vector2(0.85, -1.06), 0.11, child.position + Vector2(0, 2))
+	var start = rig.snapshot()
+	UI.drag(tree, at(h, JOINT), at(h, target))
+	assert(rig.end(parent).distance_to(target) < 0.01)
+	for link in [child, sibling]:
+		assert(rig.root.to_local(link.global_position).distance_to(target) < 0.01)
+		assert(rig.end(link).distance_to(start.bones[link][4]) < 0.01)
+	for link in [parent, child, sibling]:
+		var old = start.bones[link]
+		var delta = Transform2D(link.rotation - old[0].get_rotation(), Vector2.ZERO)
+		for pair in [[link.transform, old[0]], [link.rest, old[1]]]:
+			assert(pair[0].x.distance_to(delta * pair[1].x) < 0.00001)
+			assert(pair[0].y.distance_to(delta * pair[1].y) < 0.00001)
+		assert((link.rest.origin - link.position).is_equal_approx(old[1].origin - old[0].origin))
+	var edited = rig.snapshot()
+	assert(History.native(w) and rig.snapshot() == start)
+	assert(History.native(w, true) and rig.snapshot() == edited)
+	assert(History.native(w) and history.get_version() == version)
+	rig.restore(clean)
+	print("PASS Rig native shared joint preserves scale, skew, reflection and pose offset with Undo/Redo")
+
+
 static func check(h):
 	var tree = h.get_tree()
 	var w = h.edit_screen
@@ -124,6 +170,7 @@ static func check(h):
 	assert(History.native(w, true) and r.end(parent).distance_to(JOINT) < 0.01)
 	await shot(tree, "joint")
 	print("PASS Rig chain and branch from picker, shared joint, fixed tips and native Undo/Redo")
+	check_native_joint(h, history)
 	await direct_bind(h, parts, history)
 	var native = await foreign_axis(h, b, history, upper)
 	var retained = await weighted_bind(h, b, history, native)

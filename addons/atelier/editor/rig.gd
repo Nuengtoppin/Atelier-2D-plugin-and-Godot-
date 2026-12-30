@@ -370,6 +370,10 @@ func _joint_blocker(b: Bone2D, at_tip: bool) -> String:
 		var why = _axis_blocker(bone)
 		if not why.is_empty():
 			return why
+		for frame in [bone.transform, bone.rest, bone.get_parent().global_transform]:
+			if not frame.is_finite() or absf(frame.determinant()) < 0.000001:
+				return L10n.pair("%s · проверьте масштаб и основу в Bone2D",
+						"%s · check scale and rest in Bone2D") % bone.name
 	return ""
 
 
@@ -722,10 +726,16 @@ func joint(p):
 			return
 		var inv:Transform2D=b.get_parent().global_transform.affine_inverse()*root.global_transform
 		var v:=inv.basis_xform(z-a)
-		var delta:float=angle_difference(r[1].get_rotation(),r[0].get_rotation())
-		b.transform=Transform2D(v.angle(),inv*a)
-		b.rest=Transform2D(v.angle()-delta,inv*a)
-		b.set_length(v.length())
+		# Rotate both original bases by the same delta. Rebuilding from just
+		# the angle discards a native bone's scale, skew and handedness.
+		var turn: float = r[0].x.angle_to(v)
+		var pose: Transform2D = r[0].rotated(turn)
+		var rest: Transform2D = r[1].rotated(turn)
+		pose.origin = inv * a
+		rest.origin = pose.origin + (r[1].origin - r[0].origin)
+		b.transform = pose
+		b.rest = rest
+		b.set_length(v.length() / r[0].x.length())
 	for node in prior.layers:node.rebase()
 
 func edit_preview_mode():
