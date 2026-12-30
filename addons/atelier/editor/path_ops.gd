@@ -90,6 +90,7 @@ static func flip(s):
 		var i=s.point_ids.find(p.anchor)
 		p.anchor=result.point_ids[(s.curve.point_count-2-i)%s.curve.point_count]
 		p.u=1.0-p.u
+		if p.has("smooth_at"):p.smooth_at=1.0-p.smooth_at
 		var left=p.left
 		p.left=p.right
 		p.right=left
@@ -180,7 +181,7 @@ static func piece(s,first,last,new_id="",duplicate_start=false):
 				var t=j%n if s.closed else j
 				var endpoint=0 if j==first else last-first
 				if not profile.any(func(pin):return is_equal_approx(Profile.position(out,pin),float(endpoint))):
-					profile.append(Profile.new_pin(out,endpoint,Profile.sample(source_profile,t)))
+					profile.append(Profile.cut_pin(out,endpoint,source_profile,t))
 		style.profile=profile
 	if style.get("dash",0.0)>0 and first>0:
 		style.phase=style.get("phase",0.0)+Profile.lengths(s)[first]

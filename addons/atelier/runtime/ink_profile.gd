@@ -120,11 +120,16 @@ static func prepare(s) -> Dictionary:
 	var lengths_map=lengths(s)
 	var total=lengths_map[-1]
 	var controls={}
+	var start_u:=0.0
+	var end_u:=1.0
 	for pin in pins(s,lengths_map):
 		var t=position(s,pin)
 		if t<0.0:continue
 		var d=arc(lengths_map,t)
 		if s.closed and d>=total-EPS:d=0.0
+		if not s.closed and pin.has("smooth_at"):
+			if d==0.0:start_u=clampf(pin.smooth_at,0,1)
+			elif d==total:end_u=clampf(pin.smooth_at,0,1)
 		controls[d]=Vector3(clampf(pin.get("left",1.0),0,64),clampf(pin.get("right",1.0),0,64),clampf(pin.get("alpha",1.0),0,1))
 	if not s.closed:
 		if not controls.has(0.0):controls[0.0]=DEFAULT
@@ -141,14 +146,37 @@ static func prepare(s) -> Dictionary:
 		distances.push_front(last-total)
 		distances.append(first+total)
 	var resource=s.line_style.get("preset")
-	return {"source":lengths_map,"distances":distances,"controls":controls,"smooth":resource.smooth if resource is Preset else s.line_style.get("smooth",true)}
+	return {"source":lengths_map,"distances":distances,"controls":controls,"start_u":start_u,"end_u":end_u,
+		"smooth":resource.smooth if resource is Preset else s.line_style.get("smooth",true)}
+
+# Splitting an eased span must not restart smoothstep at the new endpoint.
+# Keep the original interpolation parameter only on the two new edge pins.
+static func cut_pin(s,endpoint:float,profile:Dictionary,t:float)->Dictionary:
+	var pin=new_pin(s,endpoint,sample(profile,t))
+	if not profile.smooth:return pin
+	var d=arc(profile.source,t)
+	var xs=profile.distances
+	var i=clampi(xs.bsearch(d)-1,0,xs.size()-2)
+	if d<=xs[i]+EPS or d>=xs[i+1]-EPS:return pin
+	var lo:float=profile.start_u if i==0 else 0.0
+	var hi:float=profile.end_u if i==xs.size()-2 else 1.0
+	pin.smooth_at=lerpf(lo,hi,(d-xs[i])/(xs[i+1]-xs[i]))
+	return pin
 
 static func sample(profile:Dictionary,t:float) -> Vector3:
 	var d=arc(profile.source,t)
 	var xs=profile.distances
 	var i=clampi(xs.bsearch(d)-1,0,xs.size()-2)
 	var u=clampf((d-xs[i])/maxf(EPS,xs[i+1]-xs[i]),0,1)
-	if profile.smooth:u=smoothstep(0.0,1.0,u)
+	if profile.smooth:
+		var lo:float=profile.start_u if i==0 else 0.0
+		var hi:float=profile.end_u if i==xs.size()-2 else 1.0
+		if (lo==0.0 and hi==1.0) or hi<=lo:
+			u=smoothstep(0.0,1.0,u)
+		else:
+			var a:=smoothstep(0.0,1.0,lo)
+			var b:=smoothstep(0.0,1.0,hi)
+			if b>a:u=(smoothstep(0.0,1.0,lerpf(lo,hi,u))-a)/(b-a)
 	return profile.controls[xs[i]].lerp(profile.controls[xs[i+1]],u)
 
 static func transition(end:Dictionary,dist:float) -> Vector2:
