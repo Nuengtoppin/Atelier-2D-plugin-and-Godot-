@@ -2,6 +2,7 @@
 extends RefCounted
 const L10n = preload("../localization.gd")
 const S=preload("source.gd")
+const Difference = preload("../path_difference.gd")
 const Shape=preload("../../runtime/shape.gd")
 var token=RegEx.new()
 var selection=RegEx.create_from_string("S[1-7](?=[!|\\[\\]/\\s]|$)")
@@ -108,10 +109,12 @@ func build(n):
 	var edges=S.children(n,"edges")
 	var painted=edges.filter(func(item):return item.a.has("edges"))
 	if not edges.is_empty() and painted.is_empty():src.warn(L10n.t("Неподдерживаемая запись Edge"))
+	var complete := true
 	for edge in painted:
 		var a=edge.a
 		var parts=segments(a.get("edges",""))
 		if not parts:
+			complete = false
 			src.warn(L10n.t("Неподдерживаемая запись Edge"))
 			continue
 		var sides=[a.get("fillStyle0","0"),a.get("fillStyle1","0")]
@@ -127,6 +130,7 @@ func build(n):
 			if not bins.has(key):bins[key]=[]
 			bins[key].append_array(parts)
 	var shapes=[]
+	var budget := [0]
 	for key in bins:
 		var fill=fills.get(key.get_slice(":",0),Color.TRANSPARENT)
 		var pen=strokes.get(key.get_slice(":",1),[Color.TRANSPARENT,0.0])
@@ -134,7 +138,8 @@ func build(n):
 		for e in bins[key]:
 			if not starts.has(e[0]):starts[e[0]]=[]
 			starts[e[0]].append(e)
-		var paths=0
+		var paths := []
+		var closed_bin := complete
 		for start in starts:
 			while starts[start]:
 				var c=Curve2D.new()
@@ -154,12 +159,52 @@ func build(n):
 				s.fill=fill if s.closed else Color.TRANSPARENT
 				if s.closed:s.fill_gradient=gradients.get(key.get_slice(":",0))
 				if fill.a and not s.closed:src.warn(L10n.t("Незамкнутая заливка пропущена"))
-				if paths>0 and fill.a:src.warn(L10n.t("Составные области разделены. Проверьте отверстия."))
-				paths+=1
+				if fill.a and not s.closed:closed_bin = false
+				if s.fill.a:paths.append(s)
 				s.stroke=pen[0]
 				s.width=pen[1]
 				s.curve=c
 				s.svg_id="Path_"+str(shapes.size()+1)
 				s.ensure_ids()
 				if s.fill.a or s.stroke.a:shapes.append(s)
+		if paths.size()>1 and (not closed_bin or not _nested_fill(paths, budget)):
+			src.warn(L10n.t("Составные области разделены. Проверьте отверстия."))
 	return shapes
+
+# fillStyle0 was reversed above. A Punch hole therefore winds opposite
+# to its parent even when Animate serializes the inner contour first.
+# Validate the whole paint bin before assigning any owners. Keep separate
+# strokes and disjoint painted components in their original draw order.
+static func _nested_fill(paths: Array, budget: Array) -> bool:
+	if paths.size() > 32 or paths[0].fill_gradient:
+		return false
+	var loops := []
+	var parents := []
+	for s in paths:
+		var outline := Difference.loop(s, budget)
+		if outline.is_empty():
+			return false
+		loops.append(outline)
+		parents.append([])
+	for i in loops.size():
+		for j in i:
+			var a = loops[i]
+			var b = loops[j]
+			if not Difference.separate(a, b):
+				return false
+			if Geometry2D.is_point_in_polygon(a.poly[0], b.poly):
+				parents[i].append(j)
+			elif Geometry2D.is_point_in_polygon(b.poly[0], a.poly):
+				parents[j].append(i)
+	var owners := {}
+	for i in loops.size():
+		for j in parents[i]:
+			if parents[j].is_empty():
+				owners[i] = j
+			if parents[j].size()+1 == parents[i].size() and Geometry2D.is_polygon_clockwise(loops[i].poly) == Geometry2D.is_polygon_clockwise(loops[j].poly):
+				return false
+	for i in owners:
+		var outer = paths[owners[i]]
+		outer.compound_owner = outer.svg_id
+		paths[i].compound_owner = outer.svg_id
+	return true
