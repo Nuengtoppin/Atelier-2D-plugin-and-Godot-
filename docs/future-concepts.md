@@ -38,3 +38,11 @@ The existing Figure → Actor workflow and animation publishing remain available
 [Составные контуры SVG](svg-editable.md) сохраняют отверстия. [Shift+Bucket](artwork-layers.md) поддерживает одно однозначно вложенное отверстие. При импорте FLA некоторые отверстия могут заполниться. Можно ли распознавать внутреннюю границу и вычитать её из заливки, сохраняя оба контура редактируемыми?
 
 SVG compound fills preserve holes, and Shift+Bucket supports one unambiguous nested hole. Some FLA imports fill the opening. Could we reuse compound paths and subtract the inner area where the boundary is clear? Ambiguous cases still need investigation.
+
+## 6. Кисть из символа / Symbol brush
+
+Можно ли выбрать любой символ как штамп и повторять его вдоль свободного штриха? Например, для ветки с листьями задавать шаг, разброс размера и угла. Сохранённое начальное значение (seed) позволило бы повторить раскладку. Падение листьев могло бы стать отдельным эффектом. Ещё одна идея — вести статическую или анимированную текстуру вдоль деформируемой кривой, сохраняя исходный путь редактируемым.
+
+An artist could stamp a chosen symbol along a freehand path, vary leaf size and rotation with a seed and later add a falling effect. Could a static or animated texture follow a deforming curve while the original path stays editable? For repeated symbols, keep spacing and seeded variation reproducible when reopening a scene. These experiments are separate from basic Pencil presets.
+
+Compare the [Animate Brush tool](https://helpx.adobe.com/animate/desktop/animation/custom-brushes.html) for drawing and smoothing, [Photoshop Brush Settings](https://helpx.adobe.com/photoshop/desktop/apply-painting-techniques/brushes-presets/display-brush-panel-brush-options.html) for organizing controls, and [Texture and Dual Brush](https://helpx.adobe.com/photoshop/desktop/apply-painting-techniques/brushes-presets/textured-and-dual-brush-settings.html) for texture experiments.

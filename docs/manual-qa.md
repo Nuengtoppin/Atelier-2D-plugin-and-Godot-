@@ -26,6 +26,20 @@ Godot 4.7.2 on Windows. The curve work recorded 239 PASS across 18 focused runs 
 
 ## Future work / META
 
+### Ближайшая работа / Next drawing checks
+
+Scope under review from `d5420c0`. These are acceptance checks for separate candidates. Integration is pending.
+
+| Область | Уже доступно / Current | Ближайшая проверка / Next check |
+| --- | --- | --- |
+| Градиент / Gradient | [Linear and radial paint](README.md) with stops and canvas handles | Compare linear, smooth and Gaussian falloff at the same stops. Verify alpha, Undo and reload. Shared influence fields remain a [separate idea](future-concepts.md). |
+| Ножницы и отверстия / Scissors and holes | Nodes can split a segment. SVG compound fills and one unambiguous nested hole in Shift+Bucket are supported. | Test splitting a path into independent pieces and subtracting a circle or rectangle. Check compound holes after save and FLA conversion. Some imported openings still fill in. |
+| Базовая кисть / Pencil | Freehand strokes, cap and join choices, solid RGBA, width, smoothing and optional pressure. Brush fill uses a round tip and constant width. Profiles edit existing lines. | In Library, save and recall settings for the next gesture. Verify previous paths and history stay intact, then restart the editor and draw again. Test project-local presets separately from portable assets. |
+
+Ближайшие проверки — спад градиента, разделение кривой и вычитание фигур с сохранением отверстий, полка кистей для следующего штриха. Проверить на копии с отменой и повторным открытием. Статус каждого пакета уточняется после интеграции. Ручная проверка пером остаётся открытой.
+
+### Longer-term ideas
+
 [Future concepts / Идеи для обсуждения](future-concepts.md) covers optional research outside the beta criteria.
 
 C1 smoothing across Warp patches and broader support for self-intersecting fills are deferred. Library storage for external files and folders with repeated placement of independent copies is under review and has not been manually verified. Automated import and linked-symbol checks cover a different workflow.
