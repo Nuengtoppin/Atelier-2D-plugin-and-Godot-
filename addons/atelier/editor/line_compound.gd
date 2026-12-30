@@ -70,6 +70,11 @@ func compose():
 	if s.fill.a<=0:
 		owner.feedback(L.pair("Сначала включи заливку внешнего контура.","Enable the outer path fill first."))
 		return
+	var parts=compose_parts(s,other)
+	var doc=C.replace(C.replace(art.document,parts[0]),parts[1])
+	commit(art,doc,add.text)
+
+static func compose_parts(s,other)->Array:
 	var main=C.copy_shape(s)
 	if not main.has_meta(META):main.set_meta(META,main.even_odd)
 	main.compound_owner=main.svg_id
@@ -77,8 +82,7 @@ func compose():
 	var sub=C.copy_shape(other)
 	sub.set_meta(META,sub.even_odd)
 	sub.compound_owner=s.svg_id
-	var doc=C.replace(C.replace(art.document,main),sub)
-	commit(art,doc,add.text)
+	return [main,sub]
 
 func separate():
 	if not owner.editable_shape() or owner.host.line_keys.arm.button_pressed:return

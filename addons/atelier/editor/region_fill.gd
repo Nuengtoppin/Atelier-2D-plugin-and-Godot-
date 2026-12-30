@@ -154,7 +154,7 @@ static func _point_distance(p: Vector2, a: Vector2, b: Vector2) -> float:
 # control onto the chord is monotone, the subcurve cannot loop back on
 # itself. A flat leaf stays in the chord's error capsule. These bounds let
 # us refuse near intersections instead of trusting a coarse display mesh.
-static func _flatten(c: PackedVector2Array, depth: int, leaves: Array, budget: Array) -> bool:
+static func _flatten(c: PackedVector2Array, depth: int, leaves: Array, budget: Array, tolerance := FLATNESS) -> bool:
 	var a := c[0]
 	var d := c[3]
 	var chord := d-a
@@ -162,7 +162,7 @@ static func _flatten(c: PackedVector2Array, depth: int, leaves: Array, budget: A
 	var p := (c[1]-a).dot(chord)
 	var q := (c[2]-a).dot(chord)
 	var error := maxf(_point_distance(c[1],a,d),_point_distance(c[2],a,d))
-	if length_sq>0.0 and p>=0.0 and q>=p and q<=length_sq and error<=FLATNESS:
+	if length_sq>0.0 and p>=0.0 and q>=p and q<=length_sq and error<=tolerance:
 		if budget[0]>=MAX_LEAVES:return false
 		budget[0]+=1
 		leaves.append({"controls":c,"error":error})
@@ -174,7 +174,7 @@ static func _flatten(c: PackedVector2Array, depth: int, leaves: Array, budget: A
 	var abc := (ab+bc)*0.5
 	var bcd := (bc+cd)*0.5
 	var mid := (abc+bcd)*0.5
-	return _flatten(PackedVector2Array([a,ab,abc,mid]),depth+1,leaves,budget) and _flatten(PackedVector2Array([mid,bcd,cd,d]),depth+1,leaves,budget)
+	return _flatten(PackedVector2Array([a,ab,abc,mid]),depth+1,leaves,budget,tolerance) and _flatten(PackedVector2Array([mid,bcd,cd,d]),depth+1,leaves,budget,tolerance)
 
 static func _reverse(c: PackedVector2Array) -> PackedVector2Array:
 	return PackedVector2Array([c[3],c[2],c[1],c[0]])
@@ -366,7 +366,9 @@ static func _cut(c:PackedVector2Array,t:float)->Array:
 static func _portion(c:PackedVector2Array,l:float,r:float)->PackedVector2Array:
 	if c[0]==c[1] and c[2]==c[3]:
 		var a:=c[0].lerp(c[3],l)
-		var b:=c[0].lerp(c[3],r)
+		# lerp at 1 can lose an ulp across the origin. A surviving knot
+		# must still match the start of the next span exactly.
+		var b:=c[3] if r==1.0 else c[0].lerp(c[3],r)
 		return PackedVector2Array([a,a,b,b])
 	var left:PackedVector2Array=c if r==1.0 else _cut(c,r)[0]
 	return left if l==0.0 else _cut(left,l/r)[1]
