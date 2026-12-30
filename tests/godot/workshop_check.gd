@@ -168,13 +168,6 @@ static func check(host):
 			var q=visible.get_center()
 			var local_row=l.list.get_global_transform_with_canvas().affine_inverse()*q
 			assert(l.list.get_item_at_position(local_row)==l.items[item])
-			if viewport.x==1920 and item==first:
-				# Test RMB after the dock has laid out and scrolled this row into view.
-				assert(l.items[first].is_selected(0) and l.items[second].is_selected(0))
-				l.list.item_mouse_selected.emit(local_row,MOUSE_BUTTON_RIGHT)
-				assert(host.picking.roots.has(first) and host.picking.roots.has(second) and l.commands.has("warp"))
-				l.context.hide()
-				print("PASS workshop QA: Tree RMB on already selected item preserves multi-selection (signal callback)")
 			var e=InputEventMouseButton.new()
 			e.position=q
 			e.button_index=MOUSE_BUTTON_LEFT
@@ -190,9 +183,29 @@ static func check(host):
 			assert(dock_scroll.scroll_horizontal==0)
 			var sel=EditorInterface.get_selection().get_selected_nodes()
 			assert((sel.size()==1 and first in sel) if item==first else (sel.size()==2 and first in sel and second in sel))
+			if item==second:
+				# Right-click the selected second row through the viewport. Layers
+				# consumes gui_input even when Tree emits no item_mouse_selected.
+				assert(l.items[first].is_selected(0) and l.items[second].is_selected(0))
+				assert(not l.context.visible and l.list.get_item_at_position(local_row)==l.items[second])
+				var right=InputEventMouseButton.new()
+				right.position=q
+				right.button_index=MOUSE_BUTTON_RIGHT
+				right.button_mask=MOUSE_BUTTON_MASK_RIGHT
+				right.pressed=true
+				tree.root.push_input(right,true)
+				await tree.process_frame
+				right.pressed=false
+				right.button_mask=0
+				tree.root.push_input(right,true)
+				assert(l.context.visible and l.context_from_layers and l.commands.has("warp"))
+				assert(host.picking.roots.has(first) and host.picking.roots.has(second))
+				l.context.hide()
+				await tree.process_frame
 		print("LAYOUT Layers tree ",viewport," viewport ",dock_scroll.size," tree ",l.list.size)
 	tree.root.size=prior_window
 	for f in 10:await tree.process_frame
+	print("PASS workshop QA: RMB on a selected Tree row opens Layers commands and preserves both layers")
 	print("PASS workshop QA: native viewport Tree click/Ctrl-click synchronizes multi-selection in clipped dock")
 	host.picking.select_nodes([swatch])
 	w.run("nodes")
