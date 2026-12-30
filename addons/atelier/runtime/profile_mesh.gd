@@ -8,6 +8,41 @@ const Profile=preload("ink_profile.gd")
 const EPS=0.00001
 const MAX_DASHES=8192
 
+# A split records only the local IDs of the new flat tips. The other
+# half can move, disappear or change material independently. Never keep a
+# reference to another path, and never suppress AA on a free endpoint.
+const CUT_TIPS = &"_atelier_cut_tips"
+
+static func cut_caps(shapes: Array, index: int) -> Dictionary:
+	var caps := {}
+	for i in [index-1, index]:
+		if i < 0 or i+1 >= shapes.size():
+			continue
+		var a = shapes[i]
+		var b = shapes[i+1]
+		if not _flat_tip(a, -1, "end") or not _flat_tip(b, 0, "start"):
+			continue
+		var last: int = a.curve.point_count - 1
+		if a.matrix != b.matrix or a.stroke != b.stroke or a.curve.get_point_position(last) != b.curve.get_point_position(0):
+			continue
+		var u: Vector2 = -a.curve.get_point_in(last).normalized()
+		var v: Vector2 = b.curve.get_point_out(0).normalized()
+		if u.dot(v) < 0.999999 or not _tip_ink(a,last).is_equal_approx(_tip_ink(b,0)):
+			continue
+		caps["end" if i == index else "start"] = {"cut_axis": (u+v).normalized()}
+	return caps
+
+static func _flat_tip(s, index: int, side: String) -> bool:
+	return (s.has_meta(CUT_TIPS) and not s.closed and s.ink_visible and s.curve and s.curve.point_count >= 2
+		and s.point_ids.size() == s.curve.point_count and s.point_ids[index] in s.get_meta(CUT_TIPS)
+		and not s.stroke_gradient and s.stroke.a > 0 and s.width > 0 and s.curve_smoothing.is_empty()
+		and s.line_style.get(side,{}).is_empty() and s.line_style.get("dash",0.0) == 0.0)
+
+static func _tip_ink(s, at: int) -> Vector3:
+	var level := Profile.sample(Profile.prepare(s), at)
+	var width: float = Profile.legacy_width(s, at)
+	return Vector3(level.x*width, level.y*width, level.z)
+
 class Sample:
 	var center: Vector2
 	var left: float
@@ -45,6 +80,7 @@ var gap:float
 var loop:bool
 var overlap=false
 var reflected=false
+var contact := {}
 
 func build(s,path,material,cut:Dictionary) -> Dictionary:
 	if path.size()<2 or not s.curve or s.point_ids.size()!=s.curve.point_count:return {}
@@ -137,6 +173,7 @@ func build(s,path,material,cut:Dictionary) -> Dictionary:
 	# A turn that folds through its own width can cover the same pixel twice.
 	# Union the positively oriented triangles only for this exceptional case.
 	if overlap and indices.size()<=1536:return _union_fold(ink)
+	if contact:ink.contact=contact
 	return ink
 
 func _plain_round_line() -> bool:
@@ -340,6 +377,7 @@ func _corner(v: Sample, incoming: Vector2, outgoing: Vector2, room: float) -> Ar
 
 func _cap(v: Sample, direction: Vector2, end: Dictionary, at_front: bool) -> Vector2i:
 	var cap=end.get("cap","butt")
+	if end.has("cut_axis"):direction=end.cut_axis
 	var normal=direction.orthogonal()
 	var radius=(v.left+v.right)*0.5
 	var extension=radius
@@ -347,6 +385,9 @@ func _cap(v: Sample, direction: Vector2, end: Dictionary, at_front: bool) -> Vec
 	var bias=direction*(-1.0 if at_front else 1.0)*extension
 	var p=v.center+bias if cap=="square" else v.center
 	var pair=_pair(p+normal*v.left,p-normal*v.right,v.color)
+	if end.has("cut_axis") and pair.x!=pair.y:
+		contact[pair.x]=pair.y
+		contact[pair.y]=pair.x
 	if cap!="round" or radius<=EPS:return pair
 	var center=v.center+normal*(v.left-v.right)*0.5
 	var steps=clampi(ceili(PI*sqrt(maxf(2,radius)*2)),8,100)

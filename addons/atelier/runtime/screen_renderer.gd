@@ -431,6 +431,7 @@ func profile_fringe(ink: Dictionary, outlines: Array, paint, bounds: Rect2):
 
 	var xy: PackedVector2Array = xf * ink.points
 	var source: PackedColorArray = ink.colors
+	var contact: Dictionary = ink.get("contact", {})
 	var orientation: float = ink.get("coverage_sign", 0.0) * signf(xf.determinant())
 	var signs := _boundary_signs(xy, ink.indices, starts) if orientation == 0 else {}
 	var vertices := PackedVector2Array()
@@ -457,7 +458,12 @@ func profile_fringe(ink: Dictionary, outlines: Array, paint, bounds: Rect2):
 				m = n1
 			var j := start + i * 2
 			vertices[j] = p
-			vertices[j + 1] = p + m * FRINGE / maxf(0.5, m.dot(n1))
+			# Continue side coverage to the cut plane, never across it.
+			# The two triangles across a touching cap have zero area.
+			if contact.has(idx):
+				vertices[j + 1] = p + (p - xy[contact[idx]]).normalized() * FRINGE
+			else:
+				vertices[j + 1] = p + m * FRINGE / maxf(0.5, m.dot(n1))
 			var col := source[idx] * tint
 			colors[j] = col
 			colors[j + 1] = Color(col, 0.0)

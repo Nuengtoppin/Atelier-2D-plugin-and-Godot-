@@ -16,7 +16,7 @@ static func custom(s,run_style:Dictionary) -> bool:
 	# profiles, masks and seam-contact styles remain on the profiled path.
 	for side in ["start","end"]:
 		var cap=run_style.get(side,{})
-		if cap.get("cap","butt")!="butt" or cap.get("alpha",false) or cap.has("tip"):return true
+		if cap.get("cap","butt")!="butt" or cap.get("alpha",false) or cap.has("tip") or cap.has("cut_axis"):return true
 	return false
 
 static func mesh(s,path,marks,run_style:Dictionary={}):

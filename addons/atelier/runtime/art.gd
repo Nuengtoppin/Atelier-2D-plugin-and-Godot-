@@ -1131,6 +1131,14 @@ func _render_shape(sink, material: Shape, index: int, record_overlay: bool, allo
 		_draw_fill(sink, shape, points, plan, index, record_overlay)
 	# Rejected fills still have fully editable outlines.
 	if shape.stroke.a > 0 and shape.width > 0:
+		# Only co-planar tips on plain, unposed paths can share coverage.
+		if (shape.has_meta(&"_atelier_cut_tips") and allow_refine and not preserve_stroke_width
+				and not plan and not parameters and not pose_corrections and not pen_preview
+				and preview_layer == "" and not live_branches()):
+			var caps := VariableStroke.ProfileMesh.cut_caps(document.shapes, index)
+			if caps:
+				emit_stroke(sink, shape, points, marks, index, record_overlay, caps)
+				return
 		_draw_outline(sink, shape, points, marks, plan, index, record_overlay)
 
 func _draw_image(sink, shape: Shape):

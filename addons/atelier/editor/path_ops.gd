@@ -206,6 +206,14 @@ static func cut(host,art,s,at,t=-1.0):
 	elif at>0 and at<n:
 		parts.append(piece(source,0,at))
 		parts.append(piece(source,at,n,C.fresh(art.document).svg_id,true))
+		if t >= 0.0:
+			# Local tip IDs only. Neither piece owns or drives the other.
+			for i in 2:
+				var part = parts[i]
+				var tips := PackedStringArray([part.point_ids[-1 if i==0 else 0]])
+				var other = part.point_ids[0 if i==0 else -1]
+				if other in s.get_meta(&"_atelier_cut_tips", []):tips.append(other)
+				part.set_meta(&"_atelier_cut_tips", tips)
 	else:return L.pair("Выберите внутренний узел или участок.","Select an interior anchor or segment.")
 	return save(host,art,s,parts,L.pair("Разрезать путь","Cut path"))
 
