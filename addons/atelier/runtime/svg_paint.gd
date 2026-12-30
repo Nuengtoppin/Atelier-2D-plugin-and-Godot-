@@ -2,6 +2,7 @@
 extends Resource
 ## Editable SVG paint server. Coordinates stay in the source path's local
 ## space. Texture caches belong to the renderer and never enter a scene.
+const Falloff=preload("paint_falloff.gd")
 enum Kind { LINEAR, RADIAL }
 enum Spread { PAD, REFLECT, REPEAT }
 @export var stops:Gradient:
@@ -41,15 +42,82 @@ enum Spread { PAD, REFLECT, REPEAT }
 		spread=value
 		invalidate()
 
+## Easing is local to each interval, independent of geometry and color space.
+@export var falloff:Falloff.Mode=Falloff.Mode.LINEAR:
+	set(value):
+		falloff=value
+		invalidate()
+## Gaussian standard deviation, as a fraction of the interval.
+@export_range(0.1,1.0,0.01) var sigma:float=Falloff.DEFAULT_SIGMA:
+	set(value):
+		sigma=Falloff.width(value)
+		invalidate()
+
 var textures:Dictionary={}
+var _ramp:Gradient
 
 func invalidate():
+	_ramp=null
 	textures.clear()
 	emit_changed()
 
 func signature()->Array:
-	return [kind,object_bounds,transform,start,end,radius,spread,
-		Array(stops.offsets),Array(stops.colors),stops.interpolation_mode,stops.interpolation_color_space] if stops else []
+	if not stops:return []
+	var result=[kind,object_bounds,transform,start,end,radius,spread,
+		Array(stops.offsets),Array(stops.colors),stops.interpolation_mode,stops.interpolation_color_space]
+	# Keep signatures of existing SVG imports byte-for-byte compatible.
+	if falloff!=Falloff.Mode.LINEAR:result.append(falloff)
+	if falloff==Falloff.Mode.GAUSSIAN:result.append(sigma)
+	return result
+
+func sample(t:float)->Color:
+	if falloff!=Falloff.Mode.LINEAR:
+		var i=stops.offsets.bsearch(t)
+		if i>0 and i<stops.get_point_count():
+			var lo=stops.get_offset(i-1)
+			var hi=stops.get_offset(i)
+			if lo<t and t<hi:
+				t=lerpf(lo,hi,Falloff.weight((t-lo)/(hi-lo),falloff,sigma))
+	# Native interpolation preserves the chosen color space and straight alpha.
+	return stops.sample(t)
+
+# Keep the approximation error under 0.002 in normalized progress.
+func _steps()->int:
+	return 24 if falloff==Falloff.Mode.SMOOTH else maxi(24,ceili(10.0/sigma))
+
+# Check SVG limits and untrusted metadata before allocating the dense ramp.
+func ramp_size()->int:
+	var count=stops.get_point_count()
+	if falloff==Falloff.Mode.LINEAR:return count
+	var extra=_steps()-1
+	for i in range(1,count):
+		if stops.get_offset(i)>stops.get_offset(i-1):count+=extra
+	return count
+
+# The native gradient textures, toolbar and standard SVG stops share this
+# piecewise-linear approximation. Never bake it back into the editable stops.
+func ramp()->Gradient:
+	if falloff==Falloff.Mode.LINEAR or stops.get_point_count()<2:return stops
+	if _ramp:return _ramp
+	var steps=_steps()
+	var offsets=PackedFloat32Array()
+	var colors=PackedColorArray()
+	for i in stops.get_point_count():
+		var hi=stops.get_offset(i)
+		if i>0:
+			var lo=stops.get_offset(i-1)
+			if hi>lo:
+				for j in range(1,steps):
+					var u=float(j)/steps
+					offsets.append(lerpf(lo,hi,u))
+					colors.append(stops.sample(lerpf(lo,hi,Falloff.weight(u,falloff,sigma))))
+		offsets.append(hi)
+		colors.append(stops.get_color(i))
+	_ramp=Gradient.new()
+	_ramp.offsets=offsets
+	_ramp.colors=colors
+	_ramp.interpolation_color_space=stops.interpolation_color_space
+	return _ramp
 
 func mapping(bounds:Rect2)->Transform2D:
 	var frame=transform
@@ -77,10 +145,11 @@ func texture(span:int)->Texture2D:
 	# while CanvasItem commands refer to its RID, including antialias strips.
 	if textures.has(span):return textures[span]
 	var cache:Texture2D
+	var colors=ramp()
 	if kind==Kind.LINEAR and spread==Spread.PAD:
 		var linear=GradientTexture1D.new()
 		linear.width=1024
-		linear.gradient=stops
+		linear.gradient=colors
 		cache=linear
 	elif kind==Kind.LINEAR or start==end or radius<=0.0:
 		var field=GradientTexture2D.new()
@@ -91,7 +160,7 @@ func texture(span:int)->Texture2D:
 		field.fill_to=field.fill_from+Vector2(0.5/float(span),0)
 		if spread==Spread.REFLECT:field.repeat=GradientTexture2D.REPEAT_MIRROR
 		elif spread==Spread.REPEAT:field.repeat=GradientTexture2D.REPEAT
-		field.gradient=stops
+		field.gradient=colors
 		cache=field
 	else:
 		var focus=((end-start)/radius).limit_length(0.99999)
@@ -103,7 +172,7 @@ func texture(span:int)->Texture2D:
 				var t=radial_t(p,focus)
 				if spread==Spread.REFLECT:t=pingpong(t,1.0)
 				elif spread==Spread.REPEAT:t=fposmod(t,1.0)
-				field.set_pixel(x,y,stops.sample(clampf(t,0.0,1.0)))
+				field.set_pixel(x,y,colors.sample(clampf(t,0.0,1.0)))
 		cache=ImageTexture.create_from_image(field)
 	textures[span]=cache
 	return cache

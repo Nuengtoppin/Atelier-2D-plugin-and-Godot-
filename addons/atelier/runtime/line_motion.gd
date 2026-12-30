@@ -4,6 +4,7 @@ extends RefCounted
 # A key stores paint, not geometry. The curve, IDs, driver and simulation stay
 # on the authoring Shape. Signed branches meet at the unmodified rest style.
 const Profile=preload("ink_profile.gd")
+const Falloff=preload("paint_falloff.gd")
 const Fields=["width","stroke","fill","ink_visible","line_style","width_profile","fill_gradient","stroke_gradient"]
 
 static func snapshot(s):
@@ -21,7 +22,8 @@ static func owner(art,id):
 	return ""
 
 static func paint(a,b,t):
-	if a==b:return a
+	if a==b or t<=0.0:return a
+	if t>=1.0:return b
 	if not a or not b or a.kind!=b.kind or not a.stops or not b.stops:return a if t<0.5 else b
 	var result=a.duplicate(false)
 	result.transform=a.transform.interpolate_with(b.transform,t)
@@ -31,15 +33,20 @@ static func paint(a,b,t):
 	var offsets=PackedFloat32Array()
 	var colors=PackedColorArray()
 	if a.stops.get_point_count()==b.stops.get_point_count():
+		result.falloff=a.falloff if t<0.5 else b.falloff
+		result.sigma=lerpf(a.sigma,b.sigma,t)
 		for i in a.stops.get_point_count():
 			offsets.append(lerpf(a.stops.get_offset(i),b.stops.get_offset(i),t))
 			colors.append(a.stops.get_color(i).lerp(b.stops.get_color(i),t))
 	else:
+		# The sampled colors already include the falloff of each key.
+		result.falloff=Falloff.Mode.LINEAR
 		for i in 33:
 			var u=float(i)/32.0
 			offsets.append(u)
-			colors.append(a.stops.sample(u).lerp(b.stops.sample(u),t))
+			colors.append(a.sample(u).lerp(b.sample(u),t))
 	var gradient=Gradient.new()
+	gradient.interpolation_color_space=a.stops.interpolation_color_space if t<0.5 else b.stops.interpolation_color_space
 	gradient.offsets=offsets
 	gradient.colors=colors
 	result.stops=gradient

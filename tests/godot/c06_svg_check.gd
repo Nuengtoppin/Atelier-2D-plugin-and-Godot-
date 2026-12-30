@@ -15,7 +15,10 @@ static func grad(radial):
 	g.stops=Gradient.new()
 	g.stops.colors=PackedColorArray([Color("fe8638"),Color("30bbd2")])
 	g.stops.add_point(0.45,Color(0.4,0.8,0.3,0.5))
+	g.falloff=Paint.Falloff.Mode.GAUSSIAN if radial else Paint.Falloff.Mode.SMOOTH
 	if radial:
+		g.sigma=0.27
+		g.stops.interpolation_color_space=Gradient.GRADIENT_COLOR_SPACE_LINEAR_SRGB
 		g.start=Vector2(0.5,0.5)
 		g.end=Vector2(0.6,0.5)
 		g.kind=Paint.Kind.RADIAL
@@ -109,6 +112,11 @@ static func check(h):
 	assert(shapes[0].curve.get_point_in(0)==Vector2(-20,10) and shapes[0].curve.get_point_out(2)==Vector2(12,-5))
 	assert(is_equal_approx(shapes[0].stroke.a,0.8) and is_equal_approx(shapes[0].width,7.25))
 	assert(shapes[0].stroke_gradient.stops.get_point_count()==3 and shapes[1].fill_gradient.kind==Paint.Kind.RADIAL)
+	assert(shapes[0].stroke_gradient.falloff==Paint.Falloff.Mode.SMOOTH and text.count("<stop ")>6)
+	var radial=shapes[1].fill_gradient
+	assert(radial.falloff==Paint.Falloff.Mode.GAUSSIAN and is_equal_approx(radial.sigma,0.27))
+	assert(radial.stops.get_point_count()==3 and radial.stops.get_color(1).a==0.5 and radial.stops.interpolation_color_space==Gradient.GRADIENT_COLOR_SPACE_LINEAR_SRGB)
+	print("PASS C06 standard SVG samples and editable Smooth / Gaussian anchor metadata")
 	assert(shapes[1].closed and shapes[1].even_odd and shapes[1].matrix.determinant()<0)
 	group.free()
 	print("PASS C06 strict import restores editable IDs, labels, curves, gradient stops, caps, joins, opacity and reflected transform")

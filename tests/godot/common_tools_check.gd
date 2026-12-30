@@ -219,7 +219,7 @@ static func pen_dropper_channels(h,tree,w,history,source_art):
 	await UI.frames(tree)
 	var source_shape=source_art.document.shapes[0]
 	assert(source_shape.stroke==source_stroke and source_shape.width==12.0)
-	await Buttons.click_button(tree,w.strip.channel,w.toolbar_view.palette)
+	await Buttons.click_button(tree,w.strip.channel,w.toolbar_view.scroll)
 	await Buttons.select_item(tree,w.strip.channel.get_popup(),0)
 	assert(w.strip.channel.selected==0)
 	h.workspace.layers.show()
@@ -313,7 +313,7 @@ static func pen_dropper_channels(h,tree,w,history,source_art):
 	assert(painted.fill.is_equal_approx(pixel_color) and painted.stroke==fixed_stroke and painted.width==original.width)
 	assert(History.native(w) and art.document.shapes[0].fill==source_stroke)
 	assert(History.native(w,true) and art.document.shapes[0].fill.is_equal_approx(pixel_color))
-	await Buttons.click_button(tree,w.strip.channel,w.toolbar_view.palette)
+	await Buttons.click_button(tree,w.strip.channel,w.toolbar_view.scroll)
 	await Buttons.select_item(tree,w.strip.channel.get_popup(),1)
 	await Buttons.click_button(tree,w.dropper,w.palette_scroll)
 	assert(w.notice.text.contains(w.strip.channel.get_item_text(1)) and w.dropper.button_pressed)

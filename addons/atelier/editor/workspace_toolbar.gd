@@ -831,9 +831,9 @@ func fit():
 	screen.tangent.fit_to_longest_item = false
 
 	screen.strip.channel.fit_to_longest_item = false
-	screen.strip.channel.custom_minimum_size.x = (97 if compact else 130) * scale
+	screen.strip.channel.custom_minimum_size.x = (100 if compact else 114) * scale
 	screen.strip.kind.fit_to_longest_item = false
-	screen.strip.kind.custom_minimum_size.x = (98 if compact else 134) * scale
+	screen.strip.kind.custom_minimum_size.x = 130 * scale
 	screen.view_label.visible = not tiny
 	more.text = L.pair("Ещё", "More")
 	if screen.mode == "weights":

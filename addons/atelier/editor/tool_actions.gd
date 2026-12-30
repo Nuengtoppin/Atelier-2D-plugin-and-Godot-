@@ -172,12 +172,12 @@ func paint_channel(index: int):
 	var strip = screen.strip
 	strip.channel.select(index)
 	strip.channel.item_selected.emit(index)
-	screen.toolbar_view.palette.ensure_control_visible(strip.channel)
+	screen.toolbar_view.scroll.ensure_control_visible(strip.channel)
 	screen.canvas.grab_focus()
 
 
 func open_gradient():
-	_reveal_picker(screen.strip.kind, screen.toolbar_view.palette)
+	_reveal_picker(screen.strip.kind, screen.toolbar_view.scroll)
 
 
 func _reveal_picker(picker: OptionButton, scroll: ScrollContainer) -> bool:

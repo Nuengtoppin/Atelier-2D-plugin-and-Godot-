@@ -163,7 +163,7 @@ Runtime 'MeshRuntime' 'mesh_cage_runtime_check.gd' 1
 Editor 'MeshAnchor' '--mesh-anchor-check' 7
 Runtime 'MeshAnchorRuntime' 'mesh_anchor_runtime_check.gd' 1
 Editor 'Import' '--import06-check' 5
-Runtime 'EditableSVG' 'svg_compound_check.gd' 24
+Runtime 'EditableSVG' 'svg_compound_check.gd' 35
 Runtime 'RasterSVG' 'svg_raster_check.gd' 4
 Editor 'OpenArtwork' '--artwork-entry-check' 3 900 0 'res://examples/Willow/Studio.tscn' $false
 Editor 'OpenFile' '--open-file-check' 8 1500
@@ -312,7 +312,8 @@ Editor 'Q12Reopen' '--q12-editor-check' 1 800 0 'res://tests/proof/Q12Document.t
 Runtime 'Q12Runtime' 'q12_runtime_check.gd' 1
 Editor 'Q12Library' '--q12-library-check' 2 1500 0 'res://Workshop.tscn' $false
 Runtime 'Q12LibraryReopen' 'q12_library_runtime.gd' 1
-Editor 'C06Svg' '--c06-svg-check' 3 1000
+Editor 'C06Svg' '--c06-svg-check' 4 1000
+Editor 'GradientFalloff' '--gradient-falloff-check' 8 1800 0 'res://Workshop.tscn' $false
 Editor 'LiveInk' '--live-ink-check' 4 1100 0 'res://Workshop.tscn' $false
 Editor 'LiveReopen' '--live-reopen-check' 5 1000 0 'res://examples/Willow/Studio.tscn' $false
 Runtime 'Willow' 'live_ink_runtime.gd' 5

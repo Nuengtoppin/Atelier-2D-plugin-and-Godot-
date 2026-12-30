@@ -123,8 +123,9 @@ static func draw(node:Node2D,parent:Transform2D,alpha:float,paths:PackedStringAr
 				area[0]=Rect2(q,Vector2.ZERO) if area[0]==null else area[0].expand(q)
 				points.append("%.3f,%.3f"%[q.x,q.y])
 			var fill:Color=shape.fill
-			if shape.fill_gradient:fill=shape.fill_gradient.stops.sample(0.5)
+			if shape.fill_gradient:fill*=shape.fill_gradient.sample(0.5)
 			var stroke:Color=shape.stroke
+			if shape.stroke_gradient:stroke*=shape.stroke_gradient.sample(0.5)
 			var width:float=shape.width*sqrt(absf(xf.determinant()))
 			paths.append('<path d="M%s%s" fill="#%s" fill-opacity="%f" stroke="#%s" stroke-opacity="%f" stroke-width="%f"/>'%[" L".join(points)," Z" if shape.closed else "",fill.to_html(false),fill.a*alpha,stroke.to_html(false),stroke.a*alpha,width])
 	for child in node.get_children():

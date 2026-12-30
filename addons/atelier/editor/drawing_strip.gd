@@ -29,6 +29,11 @@ var ramp=TextureRect.new()
 var stops=OptionButton.new()
 var stop_color=ColorPickerButton.new()
 var location=SpinBox.new()
+var falloff=OptionButton.new()
+var sigma=SpinBox.new()
+var opacity=SpinBox.new()
+var add_stop:Button
+var remove_stop:Button
 var handles=Button.new()
 var drag={}
 var cached=[]
@@ -123,13 +128,13 @@ func setup(w):
 	layers.get_popup().about_to_popup.connect(refresh_layers)
 	paper.add_child(layers)
 	paper.add_child(VSeparator.new())
-	add_child(channel)
+	screen.toolbar_view.fields.add_child(channel)
 	channel.add_item(L.t("Заливка"))
 	channel.add_item(L.t("Штрих"))
 	channel.allow_reselect=true
 	channel.tooltip_text=L.pair("Канал палитры и пипетки с Shift. Обычная пипетка берёт заливку или штрих по месту щелчка.","Palette and Shift-eyedropper channel. A plain sample follows the clicked fill or stroke.")
 	channel.item_selected.connect(_choose_channel)
-	add_child(kind)
+	screen.toolbar_view.fields.add_child(kind)
 	width_policy.add_item(L.pair("Масштабировать штрих","Scale stroke"))
 	width_policy.add_item(L.pair("Сохранять толщину","Preserve width"))
 	width_policy.tooltip_text=L.pair("Толщина всех контуров рисунка при трансформации. Масштаб холста не влияет на выбор.","All strokes in this drawing. Preserve width uses scene units, independent of canvas zoom.")
@@ -161,37 +166,70 @@ func setup(w):
 		tile.pressed.connect(func():swatch(color))
 		colors.append(tile)
 		tiles.add_child(tile)
-	# Keep the paint channel and the swatches first at narrow widths.
-	for control in [kind,tiles,channel]:move_child(control,0)
+	# Keep the swatches first at narrow widths.
+	move_child(tiles,0)
 	resize_palette()
 	for text in [L.pair("Цвет","Solid"),L.pair("Линейный","Linear"),L.pair("Радиальный","Radial")]:kind.add_item(text)
-	kind.tooltip_text=L.pair("Градиент выбранного пути","Selected path gradient")
+	kind.tooltip_text=L.pair("Геометрия заливки или штриха","Fill or stroke geometry")
+	kind.allow_reselect=true
 	kind.item_selected.connect(change_kind)
 	screen.context_row(bar)
+	bar.add_child(falloff)
+	falloff.fit_to_longest_item=false
+	falloff.custom_minimum_size.x=116*EditorInterface.get_editor_scale()
+	for text in [L.pair("Равномерно","Linear fade"),L.pair("Плавно","Smooth"),L.pair("По Гауссу","Gaussian")]:falloff.add_item(text)
+	falloff.tooltip_text=L.pair("Переход цвета и альфа-канала между соседними точками","Color and alpha transition between adjacent stops")
+	falloff.item_selected.connect(func(i):change_profile("falloff",i))
+	bar.add_child(sigma)
+	sigma.min_value=10
+	sigma.prefix="σ"
+	sigma.tooltip_text=L.pair("Ширина спада в процентах от расстояния между точками. Меньше — быстрее.","Gaussian width as a percentage of the stop interval. Smaller fades faster.")
+	sigma.value_changed.connect(func(v):change_profile("sigma",v*0.01))
 	bar.add_child(ramp)
-	ramp.custom_minimum_size.x=115
+	ramp.custom_minimum_size.x=115*EditorInterface.get_editor_scale()
 	ramp.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
 	bar.add_child(stops)
+	stops.fit_to_longest_item=false
+	stops.custom_minimum_size.x=96*EditorInterface.get_editor_scale()
 	stops.item_selected.connect(func(i):stop_index=i;sync())
 	bar.add_child(stop_color)
-	stop_color.custom_minimum_size.x=50
+	stop_color.custom_minimum_size.x=42*EditorInterface.get_editor_scale()
+	stop_color.tooltip_text=L.pair("Цвет и непрозрачность точки","Stop color and opacity")
 	stop_color.get_popup().about_to_popup.connect(start_preview)
 	stop_color.color_changed.connect(func(color):
-		if pen.preview and paint(pen.preview.shape):
-			var g=paint(pen.preview.shape)
-			g.stops.set_color(stop_index,color)
-			show_draft())
+		if not pen.preview:return
+		var g=paint(pen.preview.shape)
+		var source=paint(pen.preview.source)
+		if not g or not source or g==source:return
+		# Native RGB sliders return all four channels rounded to bytes.
+		# Keep the original precision for components the picker did not move.
+		var original=source.stops.get_color(stop_index)
+		var bytes=Color.hex(original.to_rgba32())
+		for i in 4:
+			if color[i]==bytes[i]:color[i]=original[i]
+		g.stops.set_color(stop_index,color)
+		opacity.set_value_no_signal(100*color.a)
+		ramp.texture.gradient=g.ramp()
+		show_draft())
 	stop_color.popup_closed.connect(commit_preview)
+	bar.add_child(opacity)
+	opacity.prefix="α"
+	opacity.tooltip_text=L.pair("Непрозрачность точки. Цвет сохраняется.","Stop opacity. Keeps the stop RGB.")
+	opacity.value_changed.connect(func(v):change_stop(2,v*0.01))
 	bar.add_child(location)
-	location.max_value=100
-	location.step=0.1
-	location.suffix="%"
-	# Reserve space for the complete end stop (100.0 %) and the arrow buttons.
-	location.custom_minimum_size.x=116*EditorInterface.get_editor_scale()
+	location.prefix=L.pair("Поз.","Pos.")
+	location.tooltip_text=L.pair("Положение точки между началом и концом градиента","Stop position along the gradient")
+	for field in [sigma,opacity,location]:
+		field.max_value=100
+		field.suffix="%"
+		field.step=0.1 if field!=sigma else 1.0
+		field.custom_minimum_size.x=(115 if field==opacity else (130 if field==location else 98))*EditorInterface.get_editor_scale()
 	location.value_changed.connect(func(v):change_stop(0,v*0.01))
-	screen.button(bar,"+",func():change_stop(1))
-	screen.button(bar,"−",func():change_stop(-1))
-	handles.text=L.pair("Ручки на холсте","Canvas handles")
+	add_stop=screen.button(bar,"+",func():change_stop(1))
+	add_stop.tooltip_text=L.pair("Добавить точку в самый длинный интервал","Add a stop in the widest interval")
+	remove_stop=screen.button(bar,"−",func():change_stop(-1))
+	remove_stop.tooltip_text=L.pair("Удалить выбранную точку","Remove the selected stop")
+	handles.text=L.pair("Ручки","Handles")
 	handles.toggle_mode=true
 	handles.tooltip_text=L.pair("Тяните начало и конец. Для фокуса в центре удерживайте Alt.","Drag endpoints. Alt-drag a centered radial focus.")
 	handles.toggled.connect(func(on):
@@ -227,6 +265,20 @@ func _choose_channel(index:int):
 	stop_index=0
 	sync()
 	if screen.color_tools.sampling:screen.refresh()
+	if bar.visible:reveal_gradient()
+
+func reveal_gradient():
+	# Wait for the optional sigma field and tint captions to take their space.
+	var scroll=screen.toolbar_view.scroll
+	var before=scroll.scroll_horizontal
+	await screen.get_tree().process_frame
+	if not bar.is_visible_in_tree():return
+	# Leave room for the entire Handles button in either locale. At narrow
+	# widths keep the preview legible and let the existing row scroll.
+	var scale=EditorInterface.get_editor_scale()
+	var fixed=handles.get_global_rect().end.x-channel.global_position.x-ramp.size.x
+	ramp.custom_minimum_size.x=clampf(floorf(scroll.size.x-fixed),80*scale,180*scale)
+	if scroll.scroll_horizontal==before:scroll.scroll_horizontal=int(channel.position.x)
 
 func paint(s):
 	return (s.fill_gradient if channel.selected==0 else s.stroke_gradient) if s else null
@@ -268,6 +320,8 @@ func sync():
 	if not visible:
 		handles.button_pressed=false
 		bar.hide()
+		channel.hide()
+		kind.hide()
 		return
 	var owner=pen.style_owner()
 	var shape=pen.style_target()
@@ -281,6 +335,7 @@ func sync():
 	var caption=pen.stroke_caption()
 	if channel.get_item_text(1)!=caption:channel.set_item_text(1,caption)
 	forced_channel=int(screen.color_tools.stroke_bucket) if bucket else (1 if stroke_only else -1)
+	channel.visible=screen.style_slot.visible or screen.color_tools.sampling
 	channel.disabled=screen.mode=="pencil" or bucket
 	channel.set_item_disabled(0,not bucket and stroke_only)
 	channel.select(forced_channel if forced_channel>=0 else channel_intent)
@@ -289,87 +344,134 @@ func sync():
 	width_policy.visible=shape!=null and channel.selected==1
 	width_policy.disabled=disabled or not owner or screen.gesture_active()
 	if width_policy.visible and owner:width_policy.select(int(owner.preserve_stroke_width))
+	kind.visible=screen.style_slot.visible and shape!=null
 	kind.disabled=disabled or not shape
 	var g=paint(shape)
 	kind.select(1+g.kind if g else 0)
-	bar.visible=visible and not kind.disabled and g!=null and g.stops!=null
+	bar.visible=visible and not kind.disabled and g!=null and g.stops!=null and g.stops.get_point_count()>0
 	bar.get_parent().visible=bar.visible
 	if not bar.visible:
 		handles.button_pressed=false
 		return
 	if drag and (owner!=drag.owner or shape!=drag.source):cancel()
 	if drag or pen.preview:return
-	var signature=[g,stop_index,g.stops.colors,g.stops.offsets]
+	var signature=[g,stop_index,g.signature()]
 	if cached==signature:return
 	cached=signature
 	var texture=GradientTexture1D.new()
-	texture.gradient=g.stops
+	texture.gradient=g.ramp()
+	falloff.select(g.falloff)
+	sigma.visible=g.falloff==Paint.Falloff.Mode.GAUSSIAN
+	sigma.set_value_no_signal(100*g.sigma)
 	ramp.texture=texture
 	stops.clear()
 	for i in g.stops.get_point_count():stops.add_item("%s %d"%[L.pair("Точка","Stop"),i+1])
 	stop_index=clampi(stop_index,0,stops.item_count-1)
 	stops.select(stop_index)
+	remove_stop.disabled=stops.item_count<=2
 	stop_color.color=g.stops.get_color(stop_index)
+	opacity.set_value_no_signal(100*stop_color.color.a)
 	location.set_value_no_signal(100*g.stops.get_offset(stop_index))
 
 func change_kind(k,color=null):
 	var s=pen.style_target()
-	if not s or kind.disabled:return
+	if not s or kind.disabled or pen.preview:return
+	var current=paint(s)
+	if color==null and k==(1+current.kind if current else 0):
+		if current:
+			handles.button_pressed=true
+			reveal_gradient()
+		return
 	var next=C.copy_shape(s)
-	var old=paint(s)
-	var field="fill" if channel.selected==0 else "stroke"
-	var tint=s.get(field)
-	if k==0:
-		if color==null:color=old.stops.sample(0.5)*tint if old else tint
-		next.set(field,color)
-		next.set(field+"_gradient",null)
-	else:
-		var g=Paint.new()
-		g.kind=k-1
-		g.stops=old.stops.duplicate() if old else Gradient.new()
-		if not old:
-			g.stops.colors=PackedColorArray([tint if tint.a>0 else Color.BLACK,Color.BLACK if tint.get_luminance()>0.8 and tint.a>0 else Color.WHITE])
-			next.set(field,Color.WHITE)
-		g.start=Vector2(0,0.5) if k==1 else Vector2(0.5,0.5)
-		g.end=Vector2(1,0.5) if k==1 else g.start
-		# Horizontal and vertical open strokes have a singular object box.
-		var owner=pen.style_owner()
-		var path=owner.contour(s)
-		if path.size()>1:
-			var bounds=owner.paint_bounds(path)
-			if is_zero_approx(bounds.get_area()):
-				g.object_bounds=false
-				g.start=bounds.position if k==1 else bounds.get_center()
-				g.end=bounds.end if k==1 else g.start
-				g.radius=maxf(0.001,bounds.size.length()*0.5)
-		next.set(field+"_gradient",g)
+	set_kind(next,"fill" if channel.selected==0 else "stroke",k,pen.style_owner(),s,color)
 	pen._save_style(s,next)
 	sync()
 	handles.button_pressed=k!=0
+	if k!=0:reveal_gradient()
+
+# Both the top row and the line panel edit a private copy of the selected
+# channel. An imported transform, spread and nonlinear ramp survive conversion.
+func set_kind(s,field,k,owner,source,color=null):
+	var old=s.get(field+"_gradient")
+	var tint=s.get(field)
+	if k==0:
+		if color==null:color=old.sample(0.5)*tint if old and old.stops else tint
+		s.set(field,color)
+		s.set(field+"_gradient",null)
+		return
+	if old and old.kind==k-1:return
+	var g=old.duplicate(true) if old else Paint.new()
+	if not g.stops:
+		g.stops=Gradient.new()
+		g.stops.colors=PackedColorArray([Color(tint,1.0) if tint.a>0 else Color.BLACK,Color.BLACK if tint.get_luminance()>0.8 and tint.a>0 else Color.WHITE])
+		s.set(field,Color(Color.WHITE,tint.a) if tint.a>0 else Color.WHITE)
+	var center=Vector2(0.5,0.5)
+	var axis=Vector2.RIGHT
+	var path=owner.contour(source)
+	if path.size()>1:
+		var bounds=owner.paint_bounds(path)
+		# A horizontal or vertical open stroke has a singular object box.
+		if is_zero_approx(bounds.get_area()):
+			if is_zero_approx(bounds.size.x):axis=Vector2.DOWN
+			if not old:
+				g.object_bounds=false
+				center=bounds.get_center()
+				g.radius=maxf(0.001,bounds.size.length()*0.5)
+	if old:
+		center=old.start
+		if old.kind==Paint.Kind.LINEAR:
+			center=old.start.lerp(old.end,0.5)
+			g.radius=maxf(0.001,old.start.distance_to(old.end)*0.5)
+	g.kind=k-1
+	g.start=center-axis*g.radius if k==1 else center
+	g.end=center+axis*g.radius if k==1 else center
+	s.set(field+"_gradient",g)
+
+func change_profile(field,value):
+	var s=pen.style_target()
+	var old=paint(s)
+	if kind.disabled or pen.preview or not old or old.get(field)==value:return
+	var next=C.copy_shape(s)
+	var g=old.duplicate(true)
+	g.set(field,value)
+	next.set("fill_gradient" if channel.selected==0 else "stroke_gradient",g)
+	pen._save_style(s,next)
+	sync()
+	if field=="falloff":reveal_gradient()
 
 func change_stop(op,value=0.0):
 	var s=pen.style_target()
-	if kind.disabled or not paint(s):return
+	if kind.disabled or pen.preview or not paint(s):return
 	var next=C.copy_shape(s)
 	var g=paint(s).duplicate(true)
 	var gradient=g.stops
 	if op==1:
 		var pos=0.5
 		var gap=0.0
+		if gradient.get_point_count()==1:stop_index=int(gradient.get_offset(0)<pos)
 		for i in gradient.get_point_count()-1:
 			var d=gradient.get_offset(i+1)-gradient.get_offset(i)
 			if d>gap:
 				gap=d
 				pos=gradient.get_offset(i)+d*0.5
 				stop_index=i+1
-		gradient.add_point(pos,gradient.sample(pos))
+		gradient.add_point(pos,g.sample(pos))
+	elif op==2:
+		var color=gradient.get_color(stop_index)
+		if is_equal_approx(color.a,value):return
+		color.a=value
+		gradient.set_color(stop_index,color)
 	elif op==-1:
 		if gradient.get_point_count()<=2:return
 		gradient.remove_point(stop_index)
 	else:
 		var lo=gradient.get_offset(stop_index-1) if stop_index>0 else 0.0
 		var hi=gradient.get_offset(stop_index+1) if stop_index+1<gradient.get_point_count() else 1.0
-		gradient.set_offset(stop_index,clampf(value,lo,hi))
+		var position_value=clampf(value,lo,hi)
+		if is_equal_approx(gradient.get_offset(stop_index),position_value):
+			location.set_value_no_signal(100*gradient.get_offset(stop_index))
+			return
+		gradient.set_offset(stop_index,position_value)
 	next.set("fill_gradient" if channel.selected==0 else "stroke_gradient",g)
 	pen._save_style(s,next)
 	sync()
@@ -390,7 +492,12 @@ func commit_preview():
 	if not state:return
 	var valid=state.owner==pen.style_owner() and state.source==pen.style_target() and state.owner.pen_preview==state.shape
 	pen.finish_preview(false)
-	if valid and screen.host.workspace.layers.guard("fill"):
+	cached=[]
+	# ColorPickerButton can emit the original color when dismissed with Esc.
+	var original=paint(state.source)
+	var draft=paint(state.shape)
+	var changed=original and draft and original.signature()!=draft.signature()
+	if valid and changed and screen.host.workspace.layers.guard("fill"):
 		pen._save_style(state.source,state.shape)
 	sync()
 

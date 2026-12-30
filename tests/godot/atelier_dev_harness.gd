@@ -30,6 +30,7 @@ const CHECKS={
 	"--c03-travel-bench-check":"res://tests/godot/c03_travel_bench.gd",
 	"--live-ink-check":"res://tests/godot/live_ink_check.gd",
 	"--c06-svg-check":"res://tests/godot/c06_svg_check.gd",
+	"--gradient-falloff-check":"res://tests/godot/gradient_falloff_check.gd",
 	"--live-reopen-check":"res://tests/godot/live_reopen_check.gd",
 	"--common-tools-check":"res://tests/godot/common_tools_check.gd",
 	"--pencil-check":"res://tests/godot/pencil_check.gd",

@@ -137,7 +137,7 @@ static func paint_path(h, art, history: UndoRedo):
 	assert(h.picking.path_primary().id == original[2][0] and h.pen.style_target() == art.document.shapes[2])
 	var defaults = h.pen.brush.duplicate(true)
 	var action: int = history.get_current_action()
-	await option(h, w.strip.channel, 0, w.toolbar_view.palette)
+	await option(h, w.strip.channel, 0, w.toolbar_view.scroll)
 	await UI.click_button(tree, w.strip.colors[5], w.toolbar_view.palette)
 	assert(art.document.shapes[2].fill == Color("ce3548") and history.get_current_action() == action + 1)
 	await tool(h, "stroke")

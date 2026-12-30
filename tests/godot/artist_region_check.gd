@@ -258,7 +258,7 @@ static func check(h):
 	assert(swatch!=art and swatch.document.shapes[0].closed)
 	assert(swatch.document.shapes[0].line_style=={"join":"round"})
 	await Actions.tool(h,"pick")
-	if w.strip.channel.selected!=0:await Actions.option(h,w.strip.channel,0,w.toolbar_view.palette)
+	if w.strip.channel.selected!=0:await Actions.option(h,w.strip.channel,0,w.toolbar_view.scroll)
 	await UI.click_button(tree,w.strip.colors[5],w.toolbar_view.palette)
 	await UI.frames(tree,5)
 	assert(swatch.document.shapes[0].fill!=color)

@@ -49,6 +49,7 @@ static func read(reader,value:String,viewport:Vector2,current:String):
 	gradient.colors=colors
 	if attrs.get("color-interpolation","sRGB")=="linearRGB":gradient.interpolation_color_space=Gradient.GRADIENT_COLOR_SPACE_LINEAR_SRGB
 	paint.stops=gradient
+	if attrs.has("data-atelier-falloff"):restore_profile(paint,attrs,children)
 	paint.resource_name=match_ref.get_string(1)
 	if attrs.get("gradientUnits","objectBoundingBox") not in ["objectBoundingBox","userSpaceOnUse"]:
 		reader.error="gradientUnits · "+value
@@ -75,6 +76,40 @@ static func read(reader,value:String,viewport:Vector2,current:String):
 	if not paint.start.is_finite() or not paint.end.is_finite() or not is_finite(paint.radius):
 		reader.error=L10n.pair("Координата градиента вне диапазона","Gradient coordinate out of range")+" · "+value
 	return paint if reader.error=="" else null
+
+# Keep all standard stops if metadata is missing, stale or malformed. An
+# external edit to even an intermediate SVG sample must not be discarded.
+static func restore_profile(paint,attrs,children):
+	var profile=attrs.get("data-atelier-falloff")
+	if profile not in ["smooth","gaussian"]:return
+	var candidate=Paint.new()
+	candidate.falloff=Paint.Falloff.Mode.SMOOTH
+	if profile=="gaussian":
+		var raw=attrs.get("data-atelier-sigma","")
+		if not raw.is_valid_float() or raw.to_float()<0.1 or raw.to_float()>1.0:return
+		candidate.falloff=Paint.Falloff.Mode.GAUSSIAN
+		candidate.sigma=raw.to_float()
+	var offsets=PackedFloat32Array()
+	var colors=PackedColorArray()
+	for i in children.size():
+		if children[i].attrs.get("data-atelier-anchor","")!="1":continue
+		offsets.append(paint.stops.get_offset(i))
+		colors.append(paint.stops.get_color(i))
+	if offsets.size()<2:return
+	candidate.stops=Gradient.new()
+	candidate.stops.offsets=offsets
+	candidate.stops.colors=colors
+	candidate.stops.interpolation_color_space=paint.stops.interpolation_color_space
+	if candidate.ramp_size()!=children.size():return
+	var standard=candidate.ramp()
+	for i in children.size():
+		if not is_equal_approx(standard.get_offset(i),paint.stops.get_offset(i)):return
+		var a=standard.get_color(i)
+		var b=paint.stops.get_color(i)
+		if a.to_html(false)!=b.to_html(false) or not is_equal_approx(a.a,b.a):return
+	paint.stops=candidate.stops
+	paint.falloff=candidate.falloff
+	paint.sigma=candidate.sigma
 
 static func point(reader,x:String,y:String,basis:Vector2,relative:bool)->Vector2:
 	return Vector2(distance(reader,x,basis.x,relative),distance(reader,y,basis.y,relative))

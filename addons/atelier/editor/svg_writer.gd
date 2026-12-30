@@ -10,6 +10,7 @@ const Stroke=preload("../runtime/variable_stroke.gd")
 const Shape=preload("../runtime/shape.gd")
 const Paint=preload("../runtime/svg_paint.gd")
 var definitions=PackedStringArray()
+var paint_ids={}
 var rows=PackedStringArray()
 var names={}
 var expected=[]
@@ -80,6 +81,11 @@ func paint(channel,color,g,tint):
 	var rgba:Color=color*tint
 	var value="#"+rgba.to_html(false)
 	if g:
+		# One SVG server per shared resource and RGB tint. Channel opacity
+		# remains on the path and independent copies must stay independent.
+		var key=[g,Color(rgba,1.0)]
+		if paint_ids.has(key):
+			return '%s="url(#%s)" %s-opacity="%s"'%[channel,paint_ids[key],channel,f(rgba.a)]
 		var id=unique("paint_"+str(definitions.size()+1))
 		if not g.stops or g.stops.get_point_count()<2 or g.stops.interpolation_mode!=Gradient.GRADIENT_INTERPOLATE_LINEAR or g.stops.interpolation_color_space==Gradient.GRADIENT_COLOR_SPACE_OKLAB:
 			reject(L.pair("Интерполяция градиента не поддерживается SVG","Unsupported SVG gradient interpolation"))
@@ -91,11 +97,33 @@ func paint(channel,color,g,tint):
 			attrs+=' x1="%s" y1="%s" x2="%s" y2="%s"'%[f(g.start.x),f(g.start.y),f(g.end.x),f(g.end.y)]
 		else:
 			attrs+=' cx="%s" cy="%s" fx="%s" fy="%s" r="%s"'%[f(g.start.x),f(g.start.y),f(g.end.x),f(g.end.y),f(g.radius)]
+		var gradient=g.stops
+		var nonlinear=g.falloff!=Paint.Falloff.Mode.LINEAR
+		if nonlinear:
+			# SVG only has linear segments. Sample the same ramp from the
+			# actual 8-bit anchors, so the reader can validate the extension.
+			if g.ramp_size()>1024:
+				reject(L.pair("Более 1024 точек после расчёта перехода","Falloff requires more than 1024 SVG stops"))
+				return ""
+			var server=g.duplicate(true)
+			for i in gradient.get_point_count():
+				var c=gradient.get_color(i)
+				server.stops.set_color(i,Color(Color((c*rgba).to_html(false)),c.a))
+			gradient=server.ramp()
+			attrs+=' data-atelier-falloff="%s"'%("smooth" if g.falloff==Paint.Falloff.Mode.SMOOTH else "gaussian")
+			if g.falloff==Paint.Falloff.Mode.GAUSSIAN:attrs+=' data-atelier-sigma="%s"'%f(g.sigma)
 		definitions.append('<%s id="%s" %s>'%[tag,id,attrs])
-		for i in g.stops.get_point_count():
-			var stop=g.stops.get_color(i)*rgba
-			definitions.append('<stop offset="%s" stop-color="#%s" stop-opacity="%s"/>'%[f(g.stops.get_offset(i)),stop.to_html(false),f(g.stops.get_color(i).a)])
+		var anchor=0
+		for i in gradient.get_point_count():
+			var stop=gradient.get_color(i)
+			var mark=""
+			if not nonlinear:stop*=Color(rgba,1.0)
+			elif anchor<g.stops.get_point_count() and gradient.get_offset(i)==g.stops.get_offset(anchor):
+				mark=' data-atelier-anchor="1"'
+				anchor+=1
+			definitions.append('<stop offset="%s" stop-color="#%s" stop-opacity="%s"%s/>'%[f(gradient.get_offset(i)),stop.to_html(false),f(stop.a),mark])
 		definitions.append("</"+tag+">")
+		paint_ids[key]=id
 		value="url(#"+id+")"
 	return '%s="%s" %s-opacity="%s"'%[channel,value,channel,f(rgba.a)]
 
@@ -267,6 +295,8 @@ static func same_paint(s,loaded,field,tint):
 	var b=loaded.get(field+"_gradient")
 	if not a:return not b and same_rgb(rgba,color)
 	if not b or a.kind!=b.kind or a.spread!=b.spread or a.object_bounds!=b.object_bounds:return false
+	if a.falloff!=b.falloff:return false
+	if a.falloff==Paint.Falloff.Mode.GAUSSIAN and not is_equal_approx(a.sigma,b.sigma):return false
 	if not a.transform.is_equal_approx(b.transform) or not a.start.is_equal_approx(b.start) or not a.end.is_equal_approx(b.end):return false
 	if a.kind==Paint.Kind.RADIAL and not is_equal_approx(a.radius,b.radius):return false
 	var g=a.stops

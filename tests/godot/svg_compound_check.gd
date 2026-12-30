@@ -2,6 +2,8 @@ extends SceneTree
 const Art=preload("res://addons/atelier/runtime/art.gd")
 const Manifest=preload("res://addons/atelier/editor/svg_manifest.gd")
 const Reader=preload("res://addons/atelier/editor/importer.gd")
+const Paint=preload("res://addons/atelier/runtime/svg_paint.gd")
+const Falloff=preload("res://addons/atelier/runtime/paint_falloff.gd")
 var checks:=0
 var failures:=0
 func check(ok:bool,msg:String):
@@ -27,7 +29,60 @@ func covered(s,at:Vector2)->bool:
 		if Geometry2D.is_point_in_polygon(at,tri):return true
 	return false
 
+func falloff_checks():
+	var ok=true
+	for mode in Falloff.Mode.values():
+		for sigma in [0.1,0.4,1.0]:
+			var prev=Falloff.weight(-1.0,mode,sigma)
+			ok=ok and prev==0.0
+			for i in range(1,101):
+				var w=Falloff.weight(i*0.01,mode,sigma)
+				ok=ok and w>=prev and w<=1.0
+				prev=w
+			ok=ok and prev==1.0
+	check(ok and is_equal_approx(Falloff.weight(0.25,Falloff.Mode.SMOOTH),0.15625) and is_equal_approx(Falloff.weight(0.5,Falloff.Mode.GAUSSIAN,0.5),0.45505423),"Normalized, monotone falloff with exact endpoints")
+	var src=write_svg("shared",'<defs><linearGradient id="g"><stop offset="0" stop-color="#f00" stop-opacity="0"/><stop offset=".25" stop-color="#00f"/><stop offset="1" stop-color="#0f0" stop-opacity=".25"/></linearGradient></defs><rect width="30" height="30" fill="url(#g)" stroke="url(#g)"/>')
+	var s=Reader.new().read(src).shapes[0]
+	var paint=s.fill_gradient
+	var old=paint.signature()
+	check(paint==s.stroke_gradient and paint.ramp()==paint.stops and old.size()==11,"Ordinary SVG keeps shared paint, native ramp and legacy signature")
+	paint.falloff=Falloff.Mode.GAUSSIAN
+	paint.sigma=0.5
+	var ramp=paint.ramp()
+	var first=paint.sample(0.125)
+	var second=paint.sample(0.625)
+	check(old!=paint.signature() and paint.sample(0.25)==Color.BLUE and is_equal_approx(first.b,0.45505423) and is_equal_approx(first.a,first.b) and is_equal_approx(second.g,first.b) and is_equal_approx(second.a,1-0.75*first.b),"Nonuniform gaps preserve the anchor and interpolate straight RGB and alpha")
+	paint.sigma=0.1
+	var unique=paint.duplicate(true)
+	unique.stops.set_color(1,Color.WHITE)
+	check(paint.ramp()!=ramp and s.stroke_gradient.sigma==0.1 and paint.sample(0.25)==Color.BLUE and unique.sample(0.25)==Color.WHITE,"Profile invalidation, shared edits and independent copies")
+	var error=0.0
+	for i in 1001:
+		var u=i/1000.0
+		var c=paint.sample(u)-paint.ramp().sample(u)
+		error=maxf(error,maxf(maxf(absf(c.r),absf(c.b)),maxf(absf(c.g),absf(c.a))))
+	check(error<0.002 and paint.stops.get_point_count()==3,"Dense ramp follows narrow Gaussian without baking editable stops")
+	var motion=preload("res://addons/atelier/runtime/line_motion.gd")
+	unique.sigma=0.7
+	var tween=motion.paint(paint,unique,0.5)
+	check(tween.falloff==Falloff.Mode.GAUSSIAN and is_equal_approx(tween.sigma,0.4),"Line keys interpolate Gaussian width")
+	unique.stops.add_point(0.7,Color.GREEN)
+	tween=motion.paint(paint,unique,0.5)
+	check(tween.falloff==Falloff.Mode.LINEAR and tween.sample(0.125).is_equal_approx(paint.sample(0.125).lerp(unique.sample(0.125),0.5)),"Unequal stop counts include both keyed profiles exactly once")
+	var writer=preload("res://addons/atelier/editor/svg_writer.gd").new()
+	var fill=writer.paint("fill",Color.WHITE,paint,Color.WHITE)
+	var stroke=writer.paint("stroke",Color(Color.WHITE,0.7),paint,Color.WHITE)
+	var rect='</defs><rect width="30" height="30" '+fill+" "+stroke+'/>'
+	var shared=Reader.new().read(write_svg("server","<defs>"+"".join(writer.definitions)+rect)).shapes[0]
+	check(shared.fill_gradient==shared.stroke_gradient and shared.fill_gradient.stops.get_point_count()==3 and is_equal_approx(shared.stroke.a,0.7),"SVG roundtrip keeps shared servers and separate channel opacities")
+	writer.definitions[2]='<stop offset="%s" stop-color="#ff00ff"/>'%paint.ramp().get_offset(1)
+	var external=Reader.new().read(write_svg("external","<defs>"+"".join(writer.definitions)+rect)).shapes[0].fill_gradient
+	check(external.falloff==Falloff.Mode.LINEAR and external.stops.get_color(1)==Color.MAGENTA,"External SVG sample edits take precedence over stale metadata")
+	paint.stops.add_point(0.25,Color.BLACK)
+	check(paint.ramp().offsets.count(0.25)==2 and paint.sample(0.25)==paint.stops.sample(0.25),"Coincident stops do not divide by zero")
+
 func run():
+	falloff_checks()
 	var reader=Reader.new()
 	var path=write_svg("independent",'<path id="parts" fill="#3499aa" d="M 5 5 L 20 5 L 20 20 L 5 20 Z M 50 50 L 65 50 L 65 65 L 50 65 Z"/>')
 	var doc=reader.read(path)

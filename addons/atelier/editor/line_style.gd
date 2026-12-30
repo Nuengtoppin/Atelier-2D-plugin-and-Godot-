@@ -11,7 +11,6 @@ const P=preload("../runtime/ink_profile.gd")
 const Graph=preload("width_graph.gd")
 const Handles = preload("line_handles.gd")
 const LineDrag = preload("line_drag.gd")
-const Paint=preload("../runtime/svg_paint.gd")
 const PRESETS=&"_atelier_line_presets"
 const CAPS=["butt","square","round","taper"]
 const JOINS=["miter","bevel","round"]
@@ -704,31 +703,10 @@ func _change_end(style: Dictionary, key: String, value: Variant):
 
 func gradient(s,key,which):
 	var channel=key.trim_suffix("_gradient")
-	host.edit_screen.strip.channel.select(int(channel=="stroke"))
-	host.edit_screen.strip.stop_index=0
-	var old=s.get(key)
-	var tint=s.get(channel)
-	if which==0:
-		if old and old.stops:s.set(channel,old.stops.sample(0.5)*tint)
-		s.set(key,null)
-		return
-	var paint=Paint.new()
-	paint.kind=which-1
-	paint.stops=old.stops.duplicate() if old and old.stops else Gradient.new()
-	if not old:
-		paint.stops.colors=PackedColorArray([tint if tint.a>0 else Color.BLACK,Color.BLACK if tint.get_luminance()>0.8 else Color.WHITE])
-		s.set(channel,Color.WHITE)
-	paint.start=Vector2(0,0.5) if which==1 else Vector2(0.5,0.5)
-	paint.end=Vector2(1,0.5) if which==1 else paint.start
-	var path=host.nodes.art.contour(target)
-	if path.size()>1:
-		var b=host.nodes.art.paint_bounds(path)
-		if is_zero_approx(b.get_area()):
-			paint.object_bounds=false
-			paint.start=b.position if which==1 else b.get_center()
-			paint.end=b.end if which==1 else paint.start
-			paint.radius=maxf(0.001,b.size.length()*0.5)
-	s.set(key,paint)
+	var strip=host.edit_screen.strip
+	strip.channel.select(int(channel=="stroke"))
+	strip.stop_index=0
+	strip.set_kind(s,channel,which,host.nodes.art,target)
 
 func collides(s,t,moving=true):
 	for pin in s.line_style.get("profile",[]):

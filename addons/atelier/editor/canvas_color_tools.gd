@@ -318,7 +318,7 @@ func sample(w,art,s,fill,point,direct=false):
 			t=Paint.radial_t(uv,((gradient.end-gradient.start)/gradient.radius).limit_length(0.99999))
 		if gradient.spread==Paint.Spread.REPEAT:t=fposmod(t,1.0)
 		elif gradient.spread==Paint.Spread.REFLECT:t=pingpong(t,1.0)
-		color*=gradient.stops.sample(clampf(t,0,1))
+		color*=gradient.sample(clampf(t,0,1))
 	return pick_color(w,color,0 if fill else 1,direct,s.width if not fill else 0.0)
 
 # Ordinary Pick never edits the previous selection. Shift explicitly transfers
