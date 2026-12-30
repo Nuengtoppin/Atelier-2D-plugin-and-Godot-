@@ -94,6 +94,12 @@ Godot 4.7.2 on Windows. The curve work recorded 239 PASS across 18 focused runs 
 | Pencil | Library stores project-local presets for subsequent strokes. Brush fill retains its round, constant-width tip. | Check pressure on hardware. Symbol stamps, texture and portable packs remain future work. |
 | View | Grid display and frame snapping are independent. A shared pivot keeps layers together. | Try custom pivots, narrow docks and display scaling with a physical mouse. |
 
+### Mesh and Inspector
+
+**План, дизайн предварительный.** В alpha.5 есть общая силуэтная сетка без обязательных костей, правка основы, одна поза, веса и список «Влияния». [ТЗ](contributor-tasks.md#mesh-and-inspector) разделяет P1 на мягкий захват внутри треугольника и обзор назначений в Inspector. P2 охватывает ключевые формы сетки на одном параметре. Эти изменения ещё не реализованы. [P3](future-concepts.md#p3) остаётся темой для обсуждения.
+
+**Proposed, design open.** Alpha.5 supports a shared silhouette mesh with optional bones, rest editing, one base pose, weights and an Influences view. Two [P1 tasks](contributor-tasks.md#mesh-and-inspector) cover dragging inside triangles and reviewing assignments in Inspector. P2 covers mesh keyforms on one parameter. Implementation is pending. [P3](future-concepts.md#p3) is exploratory.
+
 ### Longer-term ideas
 
 [Future concepts / Идеи для обсуждения](future-concepts.md) covers optional research outside the beta criteria.

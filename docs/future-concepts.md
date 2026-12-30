@@ -12,18 +12,26 @@ An isolated group could optionally hold two drawings with a shared pivot and par
 
 ## 2. Каталог эффектов / Finding and editing effects
 
-Сейчас есть [Surface](effects-travel-surface.md), [Warp](bezier-warp.md), [Mesh](artwork-layers.md) и [упругие линии с температурой](temperature-b2.md). Каталог мог бы показывать доступные инструменты, а список на слое или группе — уже применённые эффекты. В **Layers** можно было бы видеть связи и управлять видимостью, а в **Inspector** — настраивать применённые эффекты, их порядок и приоритет. Для хранения и повторного применения данных и пресетов эффектов в **Library** можно развить существующие механизмы работы с клипами и [материалами Figure](c03.md).
+Сейчас есть [Surface](effects-travel-surface.md), [Warp](bezier-warp.md), [Mesh](artwork-layers.md) и [упругие линии с температурой](temperature-b2.md). Каталог мог бы показывать доступные инструменты, а список на слое или группе — уже применённые эффекты. В [Layers](deformer-layers-qa.md) уже видны участники деформеров. В [плане для Inspector](contributor-tasks.md#mesh-and-inspector) порядок стадий фиксирован. Приоритет доступен только там, где его поддерживает эффект. Для хранения и повторного применения данных и пресетов эффектов в **Library** можно развить существующие механизмы работы с клипами и [материалами Figure](c03.md).
 
 - Деформация и физика. Можно ли настройками получить ткань, мягкое тело или «живой объём»? Разрыв остаётся гипотезой.
 - Внешний вид. Светофильтры, цвет, прозрачность и режимы смешивания. «ПФО» — рабочее название.
 
-Following the [After Effects catalog](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effects-animation-presets-overview.html), browse available effects separately from those applied to a layer or group. **Layers** could show links and visibility controls. **Inspector** could hold applied effect settings, order and priority. **Library** could extend existing clip and [Figure material](c03.md) workflows to store and reuse effect data and presets. Could cloth, soft bodies and volume response be presets? Tearing is speculative. Light filters, color, alpha and blend modes belong in a visual category. “ПФО” is a working label only.
+Following the [After Effects catalog](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effects-animation-presets-overview.html), browse available effects separately from those applied to a layer or group. [Layers](deformer-layers-qa.md) already shows deformer members. The [Inspector proposal](contributor-tasks.md#mesh-and-inspector) keeps stage order fixed and exposes priority only where supported. **Library** could extend existing clip and [Figure material](c03.md) workflows to store and reuse effect data and presets. Could cloth, soft bodies and volume response be presets? Tearing is speculative. Light filters, color, alpha and blend modes belong in a visual category. “ПФО” is a working label only.
 
 ## 3. Карта влияния / Influence map
 
 В Mesh уже есть карты весов костей по вершинам. Общую карту влияния можно развить на этой основе. Например, у рукава можно оставить манжету жёсткой, плавно усиливая движение к локтю. Маска или градиент задаёт локальный вес от 0 до 1. Форма — линейная или радиальная. Спад — линейный, мягкий или гауссов. Вес отвечает за силу воздействия. Как сочетать кости, Warp, физику и Surface при пересечении масок? Смешивание цветов остаётся отдельной операцией.
 
 Mesh already stores per-vertex bone weights. A shared influence map could extend that same weighting logic. Compare [Blender vertex groups and modifier masks](https://docs.blender.org/manual/en/latest/modeling/modifiers/common_options.html) with [Live2D physics inputs and outputs](https://docs.live2d.com/en/cubism-editor-manual/physical-operation-setting/). A linear or radial gradient could use linear, smooth or Gaussian falloff. A local weight of 0–1 describes strength. How should bones, Warp, physics and Surface combine when their masks overlap? Keep evaluation order and priority separate from spatial weights and color blending.
+
+### P3
+
+**После [одного параметра](contributor-tasks.md#mesh-and-inspector), только для обсуждения.** У рукава одновременно сгибается локоть и надувается ткань. Допустимы ли обе формы вместе? Сравнить сумму смещений с ограничением вкладов только в зоне пересечения. Проверять треугольники и жёсткую манжету. Отдельно выяснить, стоит ли повторно использовать карту между эффектами с разными координатами и добавить направляющую вдоль рукава. Сохранить отдельные роли Mesh, Warp, Surface и швов.
+
+**Beyond [one parameter](contributor-tasks.md#mesh-and-inspector), for discussion only.** A sleeve bends and billows at once. Can two individually safe shapes fold a triangle together? Compare adding offsets with limiting contributions only where they overlap. Check the cuff stays rigid. Could effects in different coordinate spaces share a mask? Would a guide down the sleeve help? Keep Mesh, Warp, Surface and seams distinct.
+
+Ориентиры для интерфейса / Cubism UX references · [Blend shape weight limits](https://docs.live2d.com/en/cubism-editor-manual/limit-settings-for-blend-shape-weights/) · [Deform Paths](https://docs.live2d.com/en/cubism-editor-manual/deformpath/)
 
 ## 4. Сборка для Godot / Game resources
 
