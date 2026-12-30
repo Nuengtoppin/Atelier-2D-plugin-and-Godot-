@@ -54,7 +54,9 @@ Select a layer in **Layers**. With multiple layers selected the Inspector shows 
 
 For a gradient, choose the fill or stroke channel and change **Solid** to **Linear** or **Radial**. Choose a stop to adjust its color or percentage. Use **+** or **−** to add or remove a stop. Enable **Canvas handles** to drag the start and end or the center and radius. Hold **Alt** while dragging a centered radial focus. A plain swatch replaces the selected gradient with a solid color.
 
-The **Canvas** menu sets a white, gray or dark background. The adjacent color well accepts a custom color. Use **Grid** for the display interval and **Snap** for magnetism. View settings are local to the editor. They stay out of saved artwork, exports and playback.
+Beside the ruler, cycle **White → Checkerboard → Godot**. Godot shows the editor panel beneath the drawing. **More** retains gray, dark and custom colors. **Grid** shows guides. **Grid Snap** moves the selected frame by its pivot even with guides hidden. Set the interval in **More** with either switch on. At low zoom the effective interval doubles until lines are at least 10 px apart. The point and contour magnet has separate targets. View settings stay out of saved artwork, exports and playback.
+
+With **Pencil** active, use **Library → Brushes** to recall a project-local preset for the next stroke. Use **+** to save and **−** to remove one. For cutting and openings, see [Scissors](scissors.md).
 
 ## Read the workspace
 

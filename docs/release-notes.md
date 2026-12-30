@@ -2,7 +2,15 @@
 
 Public development alpha for Godot 4.7.2. [Test results and remaining work](manual-qa.md)
 
-### First bend with Select
+### Local review after alpha.4 · unpublished
+
+- Recall a Pencil or Brush fill preset from Library for the next gesture. The shelf is local to the project.
+- Cycle White, Checkerboard and Godot beside the ruler. Toggle **Grid** and **Grid Snap** independently. The curve magnet keeps its own targets.
+- Choose linear, smooth or Gaussian falloff independently for fill and stroke gradients. Adjust opacity at each color stop.
+- Open **Select → Scissors** to split a stroke or cut a simple solid fill. [Supported targets and import limits](scissors.md) apply. Ambiguous Animate openings still need inspection.
+- The Russian style target now reads **Выделено** beside **Выбор**. See the [combined review](manual-qa.md).
+
+### Published alpha.4 · First bend with Select
 
 Press **V** and pull a straight segment. Atelier builds a quadratic arc and stores it as a cubic Bézier. A diagonal pull no longer creates a hook at the end. The Nodes label now shows **N**. Pen gestures are unchanged.
 

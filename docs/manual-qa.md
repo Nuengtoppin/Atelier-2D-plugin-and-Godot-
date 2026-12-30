@@ -1,5 +1,18 @@
 # Alpha.4 — focused regression and manual QA
 
+## Local combined drawing review after alpha.4
+
+Windows, Godot 4.7.2, isolated project from `8d4f91f`. The final UI checks include the Russian target label correction in `1970e26`. The selected runs produced **89 PASS**. Earlier package totals and reruns are excluded.
+
+- EN headless — Pencil 25, Q05 seams 12, Edit10 Rig 8, shipped assets 2 (47 scenes and 5 resources), Select palette 7 (11 families and 53 commands), cut geometry 5 and Animate Punch fixtures 3.
+- RU headless — gradient 8, including independent fill and stroke, stop alpha, native picker events, Undo/Redo and reload.
+- Single-window OpenGL — RU Scissors 8, EN runtime 5, RU combined scene 4 and restart 2. Input went through Edit controls using synthetic events and neutral color fixtures. The cut left the gradient untouched. A solid shape acquired an editable hole. Native history, point IDs, saved gradients, Library recall, child-process F6 and F8 were checked. The checkerboard stayed out of playback.
+- Separately, EN GPU frame moves passed **6/6**, each with one Undo. Tested all four Grid / Grid Snap combinations, a custom pivot, group and shared selection, a rotated and scaled parent, mirrored view, zoom and both magnet states. Atelier has no independent camera rotation control.
+
+The first palette run started in Workshop and failed the Sleeve scene assertion. It passed on the specified fixture. One grid expectation assumed a doubled interval even at 10.56 px. Doubling starts below 10 px. The repeat used the actual zoom and crossed that threshold. A temporary scene script reloaded during save and another attempt logged no checks. Only the clean run with a retained probe and confirmed F6 receipt counts.
+
+Reference scope follows [Photoshop brush options](https://helpx.adobe.com/photoshop/desktop/apply-painting-techniques/brushes-presets/display-brush-panel-brush-options.html), [Photoshop gradients](https://helpx.adobe.com/photoshop/desktop/adjust-color/color-effects-techniques/apply-gradient-fill.html), [Animate paint](https://helpx.adobe.com/animate/desktop/multimedia-and-video/strokes-fills-gradients.html), [Animate Punch and Godot Geometry2D](scissors.md) and [Godot editor history](https://docs.godotengine.org/en/4.7/classes/class_editorundoredomanager.html). Gaussian falloff is an Atelier option. No live Adobe comparison, physical mouse, tablet, separate-window acceptance or full regression in this pass.
+
 ## Local Scissors review
 
 [Scissors, editable holes and Animate Punch](scissors.md) covers the Select menu, cut tips, compound fills, exact curve spans, protected layers, save and reload, and GPU transparency. Use an isolated Workshop. The editor test feeds Window events through Godot Input and uses native history. Physical mouse and tablet checks remain open.
@@ -30,17 +43,16 @@ Godot 4.7.2 on Windows. The curve work recorded 239 PASS across 18 focused runs 
 
 ## Future work / META
 
-### Ближайшая работа / Next drawing checks
+### Рисование / Drawing review
 
-Scope under review from `d5420c0`. These are acceptance checks for separate candidates. Integration is pending.
+Локально после alpha.4, на ревью. Для ручной приёмки откройте пустую сцену. Нарисуйте карандашом линию и сохраните кисть в Библиотеке. На одном слое сделайте градиент, на другом вырежьте круг из одноцветной фигуры. Переключите фон и сетку. Перенесите оба слоя за общую рамку, отмените и повторите перенос. Сохраните, откройте заново и сравните с F6.
 
-| Область | Уже доступно / Current | Ближайшая проверка / Next check |
+| Area | Available locally | Still to review |
 | --- | --- | --- |
-| Градиент / Gradient | [Linear and radial paint](README.md) with stops and canvas handles | Compare linear, smooth and Gaussian falloff at the same stops. Verify alpha, Undo and reload. Shared influence fields remain a [separate idea](future-concepts.md). |
-| Ножницы и отверстия / Scissors and holes | Nodes can split a segment. SVG compound fills and one unambiguous nested hole in Shift+Bucket are supported. | Test splitting a path into independent pieces and subtracting a circle or rectangle. Check compound holes after save and FLA conversion. Some imported openings still fill in. |
-| Базовая кисть / Pencil | Freehand strokes, cap and join choices, solid RGBA, width, smoothing and optional pressure. Brush fill uses a round tip and constant width. Profiles edit existing lines. | In Library, save and recall settings for the next gesture. Verify previous paths and history stay intact, then restart the editor and draw again. Test project-local presets separately from portable assets. |
-
-Ближайшие проверки — спад градиента, разделение кривой и вычитание фигур с сохранением отверстий, полка кистей для следующего штриха. Проверить на копии с отменой и повторным открытием. Статус каждого пакета уточняется после интеграции. Ручная проверка пером остаётся открытой.
+| Gradient | Linear and radial Fill and Stroke each offer linear, smooth and Gaussian falloff. Color and opacity share stop positions. | Judge handle placement and scrolling on artists’ displays. Shared influence fields are [separate](future-concepts.md). |
+| [Scissors](scissors.md) | Split an open stroke or subtract a rectangle or ellipse from a simple solid fill. Preserve editable boundaries. | Check real imported openings. Ambiguous FLA regions can still fill in. Keep bound, animated, locked and gradient targets protected. |
+| Pencil | Library stores project-local presets for subsequent strokes. Brush fill retains its round, constant-width tip. | Check pressure on hardware. Symbol stamps, texture and portable packs remain future work. |
+| View | Grid display and frame snapping are independent. A shared pivot keeps layers together. | Try custom pivots, narrow docks and display scaling with a physical mouse. |
 
 ### Longer-term ideas
 

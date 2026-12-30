@@ -35,9 +35,9 @@ The existing Figure → Actor workflow and animation publishing remain available
 
 ## 5. Отверстия / Holes
 
-[Составные контуры SVG](svg-editable.md) сохраняют отверстия. [Shift+Bucket](artwork-layers.md) поддерживает одно однозначно вложенное отверстие. При импорте FLA некоторые отверстия могут заполниться. Можно ли распознавать внутреннюю границу и вычитать её из заливки, сохраняя оба контура редактируемыми?
+[Составные контуры SVG](svg-editable.md) сохраняют отверстия. [Shift+Bucket](artwork-layers.md) поддерживает одно однозначно вложенное отверстие. При импорте FLA некоторые отверстия могут заполниться. В локальной ревизии [Ножницы](scissors.md) уже вычитают простые фигуры. Импорт распознаёт однозначную вложенность Animate Punch. Сложные пересечения и неоднозначные границы остаются открытым вопросом.
 
-SVG compound fills preserve holes, and Shift+Bucket supports one unambiguous nested hole. Some FLA imports fill the opening. Could we reuse compound paths and subtract the inner area where the boundary is clear? Ambiguous cases still need investigation.
+SVG compound fills preserve holes, and Shift+Bucket supports one unambiguous nested hole. Some FLA imports fill the opening. The local [Scissors](scissors.md) revision supports simple cutouts and unambiguous nested Animate Punch contours. Intersections and ambiguous boundaries still need investigation.
 
 ## 6. Кисть из символа / Symbol brush
 
