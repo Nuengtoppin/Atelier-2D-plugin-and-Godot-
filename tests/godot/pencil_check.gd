@@ -5,6 +5,55 @@ const Buttons=preload("edit20_palette_check.gd")
 const History=preload("native_history_check_helper.gd")
 const Drawing=preload("drawing_hierarchy_check.gd")
 
+static func brush_shelf(h, history, art):
+	var tree = h.get_tree()
+	var lib = h.workspace.library
+	var settings = EditorInterface.get_editor_settings()
+	var old = lib.brush_list()
+	settings.set_project_metadata("atelier_pen", lib.BRUSH_KEY, [])
+	var version = history.get_version()
+	var doc = art.document
+	var ink = h.workspace.layers.pencil_options
+	lib.dock.make_visible()
+	await UI.frames(tree, 6)
+	assert(lib.brush_row.is_visible_in_tree())
+	h.pen.stroke.color = Color("427ed080")
+	h.pen.stroke.color_changed.emit(h.pen.stroke.color)
+	h.pen.width.value = 6.5
+	h.pen.brush_cap = "square"
+	h.pen.brush_join = "bevel"
+	ink.quick_preset(1)
+	ink.smoothing = 63
+	ink.simplicity = 1.25
+	await Buttons.click_button(tree, lib.save_brush)
+	assert(lib.brush_list().size() == 1)
+	await Buttons.click_button(tree, lib.save_brush)
+	assert(lib.brush_list().size() == 1)
+	ink.quick_preset(0)
+	ink.draw_fill = true
+	h.pen.stroke.color = Color.ORANGE_RED
+	h.pen.stroke.color_changed.emit(h.pen.stroke.color)
+	h.pen.width.value = 17
+	h.pen.brush_cap = "round"
+	h.pen.brush_join = "round"
+	await Buttons.click_button(tree, lib.save_brush)
+	assert(lib.brush_list().size() == 2)
+	await Buttons.click_button(tree, lib.brushes)
+	await Buttons.select_item(tree, lib.brushes.get_popup(), 0)
+	assert(not ink.draw_fill and ink.smoothing == 63 and ink.simplicity == 1.25)
+	await Buttons.click_button(tree, lib.brushes)
+	await Buttons.select_item(tree, lib.brushes.get_popup(), 1)
+	assert(ink.draw_fill and ink.preset == 0 and h.pen.width.value == 17)
+	await Buttons.click_button(tree, lib.remove_brush)
+	await Buttons.select_item(tree, lib.remove_brush.get_popup(), 1)
+	assert(lib.brush_list().size() == 1)
+	await Buttons.click_button(tree, lib.brushes)
+	await Buttons.select_item(tree, lib.brushes.get_popup(), 0)
+	assert(h.pen.stroke.color.is_equal_approx(Color("427ed080")) and h.pen.width.value == 6.5)
+	assert(is_same(art.document,doc) and history.get_version() == version)
+	settings.set_project_metadata("atelier_pen", lib.BRUSH_KEY, old)
+	print("PASS Library saves, selects and removes Pencil and Brush fill presets without changing existing artwork or Undo")
+
 static func check(h):
 	var tree=h.get_tree()
 	for i in 300:
@@ -77,6 +126,7 @@ static func check(h):
 	print("PASS Pencil simplifies a drag and preserves release, stroke, IDs and a single native Undo for Figure")
 	h.focus(art)
 	if w.mode!="pencil":await Buttons.click_button(tree,w.draw_buttons.pencil,w.palette_scroll)
+	await brush_shelf(h, history, art)
 	var start=a+Vector2(0,110)
 	var world=c.camera().affine_inverse()*(start-c.global_position)
 	UI.mouse(tree,start,true)
@@ -99,6 +149,9 @@ static func check(h):
 	await UI.frames(tree)
 	assert(art.document.shapes.size()==2 and first.point_ids==ids)
 	var second=art.document.shapes[1]
+	assert(second.stroke.is_equal_approx(Color("427ed080")) and second.width==6.5)
+	assert(second.line_style.start.cap=="square" and second.line_style.join=="bevel")
+	print("PASS Library brush restores color, alpha, width, caps, joins and smoothing on the next freehand path")
 	assert(second.svg_id!=first.svg_id and second.curve.get_point_position(0).distance_to(world)<0.01)
 	assert((c.camera()*second.curve.get_point_position(second.curve.point_count-1)).distance_to(end-c.global_position)<0.01)
 	assert(History.native(w) and art.document.shapes.size()==1)

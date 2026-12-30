@@ -20,6 +20,9 @@ var pending_smooth := Vector2.ZERO
 
 func _init():
 	var config=EditorInterface.get_editor_settings().get_project_metadata("atelier_pen","pencil_options",{})
+	load_options(config)
+
+func load_options(config):
 	preset=clampi(config.get("preset",preset),0,2)
 	simplicity=clampf(config.get("tolerance",simplicity),0,12)
 	smoothing=clampf(config.get("amount",smoothing),0,100)
@@ -93,8 +96,12 @@ func accept():
 	smooth_values = Vector2(simplicity, smoothing) if preset == 1 else pending_smooth
 	preserve=corners.button_pressed
 	pressure_enabled=pressure.button_pressed
-	EditorInterface.get_editor_settings().set_project_metadata("atelier_pen","pencil_options",{
-		"preset":preset,"tolerance":simplicity,"amount":smoothing,"smooth":smooth_values,"corners":preserve,"pressure":pressure_enabled})
+	EditorInterface.get_editor_settings().set_project_metadata("atelier_pen","pencil_options",snapshot())
+
+func snapshot() -> Dictionary:
+	var smooth = Vector2(simplicity, smoothing) if preset == 1 else smooth_values
+	return {
+		"preset":preset,"tolerance":simplicity,"amount":smoothing,"smooth":smooth,"corners":preserve,"pressure":pressure_enabled}
 
 # Iterative Douglas-Peucker in the original press view. A later zoom does
 # not change the distance threshold or either endpoint.

@@ -11,6 +11,11 @@ const Bank=preload("../runtime/motion/motor_bank.gd")
 const CLIPS=4
 const PRESETS=5
 const ANIMATE=6
+const BRUSH_KEY = "pencil_shelf_v1"
+var brush_row := HBoxContainer.new()
+var brushes := MenuButton.new()
+var save_brush := Button.new()
+var remove_brush := MenuButton.new()
 var folder_source=-1
 var folder_dirty=true
 var target_label=Label.new()
@@ -69,6 +74,21 @@ func setup(plugin,ui):
 	dock.default_slot=EditorDock.DOCK_SLOT_LEFT_BR
 	var box=VBoxContainer.new()
 	host.workspace.wrap_dock(dock,box)
+	box.add_child(brush_row)
+	brush_row.hide()
+	refresh_brush_count()
+	brushes.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	brushes.tooltip_text = L10n.pair("Выбрать кисть для следующего штриха", "Choose a brush for the next stroke")
+	save_brush.text = "+"
+	save_brush.tooltip_text = L10n.pair("Сохранить текущую кисть в этом проекте", "Save current brush in this project")
+	remove_brush.text = "−"
+	remove_brush.tooltip_text = L10n.pair("Выбрать кисть для удаления", "Choose a brush to remove")
+	for b in [brushes, save_brush, remove_brush]:
+		brush_row.add_child(b)
+	save_brush.pressed.connect(store_brush)
+	for b in [brushes, remove_brush]:
+		b.about_to_popup.connect(brush_menu.bind(b))
+		b.get_popup().id_pressed.connect(choose_brush.bind(b == remove_brush))
 	var families=HBoxContainer.new()
 	box.add_child(families)
 	for label in [L10n.pair("Заготовки","Assets"),L10n.pair("Движения","Motion")]:
@@ -211,6 +231,80 @@ func setup(plugin,ui):
 	EditorInterface.get_resource_filesystem().filesystem_changed.connect(scan)
 	scan()
 	
+# Editor-local per-project snapshots. Never attach a preset to a path or its history.
+func brush_list() -> Array:
+	return EditorInterface.get_editor_settings().get_project_metadata("atelier_pen", BRUSH_KEY, []).duplicate(true)
+
+func refresh_brush_count():
+	var count := brush_list().size()
+	brushes.text = L10n.pair("Кисти", "Brushes") + " (%d)" % count
+	remove_brush.disabled = count == 0
+
+func brush_menu(button: MenuButton):
+	var menu := button.get_popup()
+	menu.clear()
+	var saved := brush_list()
+	if saved.is_empty():
+		menu.add_item(L10n.pair("Сохраните кисть через +", "Use + to save a brush"))
+		menu.set_item_disabled(0, true)
+	for i in saved.size():
+		var item: Dictionary = saved[i]
+		var kind = L10n.pair("Заливка", "Fill") if item.fill else L10n.pair("Штрих", "Stroke")
+		var fit = host.edit_screen.toolbar_view.ink_fit.get_item_text(item.options.preset)
+		var label = "%s · %s px · %d%% · %s" % [kind, item.width, roundi(item.color.a * 100), fit]
+		if not item.fill:
+			var caps = L10n.pair("Плоские,Квадратные,Круглые", "Butt,Square,Round").split(",")
+			var joins = L10n.pair("Острые,Со скосом,Скруглённые", "Miter,Bevel,Round").split(",")
+			label += " · %s/%s" % [caps[host.line_style.CAPS.find(item.cap)], joins[host.line_style.JOINS.find(item.join)]]
+			if item.options.pressure:label += L10n.pair(" · нажим", " · pressure")
+		if item.options.preset == 1:
+			label += " · %s%%" % item.options.amount
+		var swatch := Image.create(18, 18, false, Image.FORMAT_RGBA8)
+		swatch.fill(Color(item.color, 1.0))
+		menu.add_icon_item(ImageTexture.create_from_image(swatch), label, i)
+		menu.set_item_tooltip(i, "#" + item.color.to_html())
+
+func brush_ready() -> bool:
+	var w = host.edit_screen
+	var layers = host.workspace.layers
+	return w.active and w.mode == "pencil" and layers.primitive_mode == "pencil" and layers.pencil_options != null and not w.locked and not w.gesture_active() and w.color_tools.active == ""
+
+func store_brush():
+	if not brush_ready():return
+	var pen = host.pen
+	if pen.stroke.color.a <= 0 or pen.width.value <= 0:return
+	var ink = host.workspace.layers.pencil_options
+	var saved := brush_list()
+	var item = {"color":pen.stroke.color, "width":pen.width.value, "cap":pen.brush_cap,
+		"join":pen.brush_join, "fill":ink.draw_fill, "options":ink.snapshot()}
+	if item not in saved:
+		saved.append(item)
+		EditorInterface.get_editor_settings().set_project_metadata("atelier_pen", BRUSH_KEY, saved)
+		refresh_brush_count()
+	host.edit_screen.canvas.grab_focus()
+
+func choose_brush(index: int, remove: bool):
+	if not brush_ready():return
+	var saved := brush_list()
+	if index < 0 or index >= saved.size():return
+	if remove:
+		saved.remove_at(index)
+		EditorInterface.get_editor_settings().set_project_metadata("atelier_pen", BRUSH_KEY, saved)
+		refresh_brush_count()
+	else:
+		var item: Dictionary = saved[index]
+		var ink = host.workspace.layers.pencil_options
+		ink.load_options(item.options)
+		ink.draw_fill = item.fill
+		var pen = host.pen
+		pen.remember(1, item.color)
+		pen.remember(2, item.width)
+		pen.brush_cap = item.cap
+		pen.brush_join = item.join
+		pen.use_brush(true)
+		host.edit_screen.refresh()
+	host.edit_screen.canvas.grab_focus()
+
 func collection_of(index:int)->int:
 	return 1 if index in [CLIPS,PRESETS] else 0
 

@@ -1405,6 +1405,7 @@ func _sync_commands(state: ToolAvailability):
 	exit_scroll.visible = mode == "pen" or host.group_keys.active or done_button.visible or end_motion_button.visible or end_key_button.visible or resume_key_button.visible
 	actions_button.disabled=locked or preview or host.picking.roots.is_empty() or mode not in ["pick","marquee","lasso"]
 	create_figure.disabled=locked or preview
+	host.workspace.library.brush_row.visible = mode == "pencil"
 	var library_reason=host.workspace.library.placement_reason()
 	svg_button.disabled=locked or preview or not library_reason.is_empty()
 	folder_button.disabled=svg_button.disabled
