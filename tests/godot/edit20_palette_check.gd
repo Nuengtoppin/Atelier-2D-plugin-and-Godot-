@@ -201,7 +201,7 @@ static func check(h):
 	for exit in [w.end_key_button, w.resume_key_button, w.end_motion_button]:
 		assert(w.exit_scroll.is_ancestor_of(exit))
 	var expected = [
-		"pick", "marquee", "lasso", "frame", "parent", "outer", "pen", "pencil", "line", "outline", "form",
+		"pick", "marquee", "lasso", "frame", "scissors", "parent", "outer", "pen", "pencil", "line", "outline", "form",
 		"nodes", "width", "taper", "rectangle", "ellipse", "bucket", "dropper", "fill", "stroke", "gradient",
 		"erase_path", "chain", "joint", "bind", "pose", "branch", "create_figure", "bones", "warp", "weights",
 		"surface", "fx", "soft", "heat", "joins", "stitch_points", "stitch_edges", "stitch_fork", "slide",
@@ -219,7 +219,8 @@ static func check(h):
 	for i in shape_popup.item_count:assert(shape_popup.get_item_icon(i)!=null)
 	check_groups(w)
 	assert(w.mode_caption.is_visible_in_tree() and undo.get_version() == version)
-	print("PASS Edit20: one rail with 11 families, 52 distinct commands, labelled icons and live disabled reasons")
+	assert(w.commands.scissors.family == "select" and w.commands.scissors.icon != null)
+	print("PASS Edit20: one rail with 11 families, %d distinct commands, labelled icons and live disabled reasons" % expected.size())
 	var prior_layout=EditorInterface.distraction_free_mode
 	c.view_command(15)
 	await frames(tree,12)

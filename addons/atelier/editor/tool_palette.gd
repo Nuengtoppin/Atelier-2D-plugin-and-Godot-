@@ -119,6 +119,7 @@ func _selection():
 	_add(group, "frame", "transform-point", L.pair("Трансформация", "Transform"), Role.MODE, Callable(), "Alt+G")
 	_add(group, "marquee", "marquee-2", L.pair("Рамка выбора", "Box select"), Role.MODE, Callable(), "Alt+R")
 	_add(group, "lasso", "lasso", L.pair("Лассо", "Lasso"), Role.MODE, Callable(), "Alt+L")
+	_add(group, "scissors", "scissors", L.pair("Ножницы · разрезать штрих или вырезать из заливки", "Scissors · split stroke or cut out of fill"))
 	_add(group, "parent", "corner-down-left", L.pair("На уровень выше", "Select parent"), Role.ACTION,
 		screen.host.picking.parent_choice, "Alt+↑")
 	_add(group, "outer", "arrows-maximize", L.pair("Внешняя группа", "Outermost group"), Role.ACTION,
@@ -297,6 +298,8 @@ func remember(id: String):
 
 func _describe(item: Command, reason: String) -> String:
 	var hint := item.accessibility_description if item.id == "fill" else item.hint
+	if item.id == "scissors":
+		hint += L.pair("\nЩелчок по линии · прямоугольник на заливке · Ctrl — овал · Shift — квадрат или круг", "\nClick a stroke · drag on a fill · Ctrl for ellipse · Shift for square or circle")
 	if item.id == "pick":
 		hint += L.pair("\nТяните середину линии для изгиба · Alt+G — трансформация", "\nDrag the middle of a line to bend · Alt+G to transform")
 	if item.id == "erase_path" and reason.is_empty():

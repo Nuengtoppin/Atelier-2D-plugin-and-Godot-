@@ -7,7 +7,7 @@ const Art=preload("../runtime/art.gd")
 const Contour = preload("contour.gd")
 const ImageLayer=preload("../runtime/image_layer.gd")
 const Layer=preload("../runtime/layer.gd")
-const VECTOR_TOOLS=["pencil","erase_path","pen","nodes","fill","fx","slide","joins","patch","seam","linewarp","linebone","physics","surface","keys","group_keys"]
+const VECTOR_TOOLS=["pencil","erase_path","scissors","pen","nodes","fill","fx","slide","joins","patch","seam","linewarp","linebone","physics","surface","keys","group_keys"]
 var host
 var files
 var dock=EditorDock.new()
@@ -1658,7 +1658,7 @@ func image_warning():
 # Group creation and grouped keys share pose protection. A single-key
 # edit still checks layer locks while working away from the neutral pose.
 const BASE_AND_LAYER_TOOLS = [
-	"pencil", "erase_path", "rectangle", "ellipse", "line", "outline", "form", "fill", "new",
+	"pencil", "erase_path", "scissors", "rectangle", "ellipse", "line", "outline", "form", "fill", "new",
 	"folder", "svg", "warp", "pen", "nodes", "joins", "surface", "import", "patch", "weights",
 	"mesh", "fx", "slide", "seam", "linewarp", "linebone", "physics", "chain", "joint", "bind",
 	"pose", "frame", "document", "clips", "motors", "xy",

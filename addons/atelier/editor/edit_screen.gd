@@ -868,7 +868,7 @@ func unavailable(id: String, state: ToolAvailability = null) -> String:
 	if locked:
 		return notice.text
 	var busy: bool = state.gesture if state else (gesture_active() or _stitch_preview())
-	if busy and id in ["hand", "fit", "zoom", "stroke", "fill", "gradient", "parameters", "width", "join", "taper", "parent", "outer", "create_figure", "erase_path"]:
+	if busy and id in ["hand", "fit", "zoom", "stroke", "fill", "gradient", "parameters", "width", "join", "taper", "parent", "outer", "create_figure", "erase_path", "scissors"]:
 		return L10n.pair("Завершите текущий жест", "Finish the current gesture")
 	var hint: String = tool_palette.actions.disabled_hint(id)
 	if not hint.is_empty():
@@ -912,7 +912,7 @@ func report_unavailable(reason: String):
 	notice.tooltip_text = reason
 
 func supports(id):
-	return id in ["pick","marquee","lasso","frame","nodes","fill","parent","outer","effects_context","group","folder","svg","import","document","library_insert","linked_open","linked_unique","pen","new","line","outline","form","pencil","erase_path","rectangle","ellipse","chain","joint","bind","pose","warp","weights","mesh","fx","slide","joins","patch","seam","linewarp","linebone","physics","surface","keys","group_keys","motors","clips","xy"]
+	return id in ["pick","marquee","lasso","frame","scissors","nodes","fill","parent","outer","effects_context","group","folder","svg","import","document","library_insert","linked_open","linked_unique","pen","new","line","outline","form","pencil","erase_path","rectangle","ellipse","chain","joint","bind","pose","warp","weights","mesh","fx","slide","joins","patch","seam","linewarp","linebone","physics","surface","keys","group_keys","motors","clips","xy"]
 
 func set_active(on):
 	if on==active:return
@@ -1319,6 +1319,7 @@ func _sync_modes(state: ToolAvailability):
 		control.disabled = preview or unavailable_now
 	if not chosen is Art:
 		modes.pen.disabled = locked or preview or state.protected_layer
+	modes.scissors.disabled = preview or state.gesture or not state.can_edit or state.protected_layer
 	modes.frame.disabled = locked or preview or not host.picking.frame_allowed()
 	transform_button.disabled = modes.frame.disabled or mode not in ["pick", "frame"]
 	document_button.disabled = locked or preview or not state.rigged
@@ -1383,8 +1384,8 @@ func _resolve_mode():
 	elif host.nodes.toggle.button_pressed:mode="nodes"
 	elif host.pen.enabled.button_pressed:mode="pen"
 	elif host.workspace.layers.primitive_mode!="":mode=host.workspace.layers.primitive_mode
-	elif host.picking.mode in ["pick","marquee","lasso","frame"]:mode=host.picking.mode
-	elif mode in RIG_MODES or mode in ["frame","pen","pencil","rectangle","ellipse","warp","weights"]+FX_MODES+KEY_MODES+MOTION_MODES:
+	elif host.picking.mode in ["pick","marquee","lasso","frame","scissors"]:mode=host.picking.mode
+	elif mode in RIG_MODES or mode in ["scissors","frame","pen","pencil","rectangle","ellipse","warp","weights"]+FX_MODES+KEY_MODES+MOTION_MODES:
 		mode="pick"
 		host.picking.mode="pick"
 	if mode=="nodes" and (not host.chosen is Art or not host.nodes.toggle.button_pressed):mode="pick"
@@ -1525,6 +1526,7 @@ func _status_text(state: ToolAvailability) -> String:
 	if state.preview:
 		return L10n.pair("FK · Enter/Esc/ПКМ, сохранение и выход — сброс",
 				"FK · Enter/Esc/RMB, save or exit resets preview")
+	if mode == "scissors":return host.picking.scissors.hint(host)
 	return L10n.pair("Масштаб · колесо    Панорама · Пробел + ЛКМ или СКМ", "Zoom · wheel    Pan · Space + drag or MMB")
 
 func _sync_feedback(state: ToolAvailability):
@@ -1657,6 +1659,8 @@ func route(event: InputEvent) -> bool:
 		return _route_rig(event, motion)
 	if mode == "nodes" and host.nodes.toggle.button_pressed:
 		return _route_nodes(event, motion)
+	if mode == "scissors":
+		return _sync_after_input(host.picking.scissors.input(host, event), not motion)
 	if mode != "frame" and host.workspace.layers.canvas_input(event):
 		refresh()
 		return true
@@ -1716,7 +1720,7 @@ func _tool_shortcut(event: InputEventKey) -> bool:
 			if event.keycode == KEY_N or code == KEY_N:
 				invoke("nodes")
 				return true
-			if mode in ["pick", "frame", "lasso", "marquee", "pen", "nodes", "pencil", "rectangle", "ellipse"]:
+			if mode in ["pick", "frame", "lasso", "marquee", "scissors", "pen", "nodes", "pencil", "rectangle", "ellipse"]:
 				if code == KEY_V or event.keycode == KEY_V: return invoke("pick")
 				if code == KEY_I or event.keycode == KEY_I: return invoke("dropper")
 	if not event.alt_pressed or event.is_command_or_control_pressed() or event.shift_pressed:

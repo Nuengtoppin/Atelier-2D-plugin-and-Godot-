@@ -130,6 +130,7 @@ const CHECKS={
 	"--edit17-library-check": "res://tests/godot/edit17_library_check.gd",
 	"--edit18-polish-check": "res://tests/godot/edit18_polish_check.gd",
 	"--edit19-layout-check": "res://tests/godot/edit19_layout_check.gd",
+	"--scissors-check": "res://tests/godot/scissors_check.gd",
 	"--edit20-palette-check": "res://tests/godot/edit20_palette_check.gd",
 	"--edit21-inspector-check": "res://tests/godot/edit21_inspector_check.gd",
 	"--atelier-gizmos-check": "res://tests/godot/atelier_gizmos_check.gd",

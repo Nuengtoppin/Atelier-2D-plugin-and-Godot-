@@ -1,5 +1,9 @@
 # Alpha.4 — focused regression and manual QA
 
+## Local Scissors review
+
+[Scissors, editable holes and Animate Punch](scissors.md) covers the Select menu, cut tips, compound fills, exact curve spans, protected layers, save and reload, and GPU transparency. Use an isolated Workshop. The editor test feeds Window events through Godot Input and uses native history. Physical mouse and tablet checks remain open.
+
 ## Local review after Alpha.4 — Rig and seams
 
 **Локально, на ревью. Ручная проверка мышью и пером не проводилась.** Godot 4.7.2 on Windows, code at `1057ada`. Tests used a separate project and synthetic input.

@@ -10,6 +10,7 @@ const Layer=preload("../runtime/layer.gd")
 const Multi=preload("multi_frame.gd")
 var host
 var mode=""
+var scissors=preload("scissors.gd").new()
 var target_kind=0 # Artwork, curve, fill, stroke, parent
 # Explicit contour selection is independent of native node selection. A layer
 # may contain several contours; editor-only refs survive document copies and
@@ -106,6 +107,7 @@ func area_mode():
 	return mode in ["lasso","marquee"]
 
 func clear():
+	scissors.cancel()
 	area_selection=false
 	overlap_rows.clear()
 	overlap_hover=-1
@@ -860,8 +862,9 @@ func paint(overlay,include_area_trace=true,rendered_hover:Dictionary={}):
 					outline(overlay,path,Color(Giz.SELECTED,0.5) if drawing.overlay_failed_fills.has(path[3]) else Giz.SELECTED)
 					previous=path[0]+PackedVector2Array([path[0][0]]) if path[1] else null
 		var pointer_available=not host.edit_screen.active or (host.edit_screen.color_tools.active=="" and not host.edit_screen.color_tools.sampling and not host.edit_screen.hand_tool.button_pressed)
-		var handles=not area_mode() and frame_allowed() and pointer_available
+		var handles=mode!="scissors" and not area_mode() and frame_allowed() and pointer_available
 		if handles or combined:active_frame().paint(overlay,subject(),handles,selection_color())
+	if mode=="scissors" and host.edit_screen.active:scissors.paint(host,overlay)
 	if bend_hint.is_finite():
 		var unit=Giz.scale_ui()
 		var center=bend_hint+Vector2(14,8)*unit
@@ -1162,9 +1165,10 @@ func handle(e):
 	return true
 
 func gesture_active() -> bool:
-	return dragging_frame or not pending_frame.is_empty() or not trace.is_empty()
+	return dragging_frame or not pending_frame.is_empty() or not trace.is_empty() or not scissors.drag.is_empty()
 
 func cancel_interaction():
+	scissors.cancel()
 	if dragging_frame:
 		clear_drag()
 	pending_frame = {}

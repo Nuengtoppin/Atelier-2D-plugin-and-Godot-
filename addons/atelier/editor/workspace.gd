@@ -428,8 +428,9 @@ func run(id,existing_warp=false):
 			host.picking.clear_path_targets()
 			host.picking.outside()
 			if pages.is_visible_in_tree():host.hide_bottom_panel()
-		"pick","lasso","marquee":
+		"pick","lasso","marquee","scissors":
 			host.picking.mode=id
+			if id=="scissors":layers.status.text=host.picking.scissors.hint(host)
 			if pages.is_visible_in_tree():host.hide_bottom_panel()
 			# All selection gestures require a native forwarding anchor when
 			# Godot's tree selection is empty. Do not silently switch to Pick.
