@@ -1,5 +1,19 @@
 # Alpha.4 — focused regression and manual QA
 
+## Local review after Alpha.4 — Rig and seams
+
+**Локально, на ревью. Ручная проверка мышью и пером не проводилась.** Godot 4.7.2 on Windows, code at `1057ada`. Tests used a separate project and synthetic input.
+
+- **Rig** — Moving a shared rest joint preserves native Bone2D scale, skew, reflection and pose offsets. A contrasting outline identifies the selected bone over similar fills.
+- **Seams** — After picking B, the panel and canvas identify the selected endpoints. A Travel channel blocks detaching, replacing the guide or switching to a mode without Travel. Select **Seam travel → Remove property** in Parameters first. This also exposes a stranded channel in older scenes for explicit removal. Attraction still moves A toward B and leaves B fixed.
+- **Combined checks** — 48 PASS in EN. Headless Q05 passed 12 editor, 2 reopen and 3 runtime checks. Warp passed 16 editor and 4 runtime checks. Single-window OpenGL Rig passed 11 checks including save, reopen, F6 in a child process and F8.
+- **Separate windows** — The first GPU Rig run had 6 PASS and three failed assertions. The synthetic pointer missed the Auto weights hover check in the popup, then the weight and binding checks failed. Single-window passed with the same assertions. Native popup input remains open.
+- **Earlier audit limits** — Two experimental frame captures in the separate seam audit crashed. Standard captures completed on OpenGL and Vulkan. The crash cause remains unknown.
+
+The comparisons used official [Godot Bone2D](https://docs.godotengine.org/en/4.7/classes/class_bone2d.html) and [Skeleton2D](https://docs.godotengine.org/en/4.7/classes/class_skeleton2d.html) references, [Moho Bone Tools](https://www.lostmarble.com/moho/manual/bone_tools.html) and [binding tutorial](https://www.lostmarble.com/moho/manual/tut03/01/index.html), and the Live2D Cubism [Glue](https://docs.live2d.com/en/cubism-editor-manual/glue/) and [mesh editing](https://docs.live2d.com/en/cubism-editor-manual/mesh-edit-manual/) manuals. The tests exercised Atelier only. Bidirectional weights, gradient fields and an effects catalog remain proposals.
+
+## Alpha.4 published checks
+
 Godot 4.7.2 on Windows. The curve work recorded 239 PASS across 18 focused runs (178 headless EN and 61 OpenGL). The integrated Warp and curve code at `7708873` recorded 71 PASS headless EN (16 Warp editor, 4 runtime, 15 drawing targets and region fill, 15 EditInput, 21 CurveUX). These sets overlap. The largest measured runtime seam gap was 0.0000153 units against a 0.01 tolerance.
 
 **GPU coverage.** In a separate RU GPU run on the Alpha.3 base with the Warp patch, the new anchor test passed. Three assertions failed both with and without the patch. The first failed after a synthetic Layers button click while the native pointer was outside the button. The complete GPU Warp sequence remains unverified. See [Warp details](bezier-warp.md) and [curve measurements](#first-bend-with-select-after-alpha3).
