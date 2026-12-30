@@ -8,6 +8,22 @@
 
 **Preflight.** The alpha.5 tree lacked a UID for the ruler test, and the canvas profiler expected the layer loop to follow `visible_art()` immediately. The test now carries its generated UID. The profiler accounts for hover setup without moving the start of timing or relaxing the check for the render loop. The layout check and all 13 runner tests passed locally. The instrumented Simple and Travel scenes each redrew 240/240 frames. These checks are independent of the Mesh regression.
 
+## CI alpha.6 · локальная проверка / local checks
+
+[GitHub Actions on `5387a25`](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/actions/runs/52786107730) reported 11 failing suites and 7 blocked suites per language. Ten suites also failed on alpha.5 on Windows, where RevisionEffectsRig reached the obsolete bone caption. The selection loss in that suite first appeared on alpha.6.
+
+| Scope | Reproduction and fix |
+|---|---|
+| Overlap07 | Right-click coincident curves inside a selected group frame. The menu now lists the hits and keeps the group selected. |
+| RevisionEffectsRig | Reopen a shared Warp from the Inspector. Layers now preserves the selected members or exact contour. The check waits for deferred dispatch and verifies direct assignments and driven drawings. |
+| Core, Polish, OpenArtwork, XYMultiReopen | Release the closing Pen click and explicitly select smooth continuation. At 100% UI scale, toggling rulers moves the migrated card from x=16 to 12 and back without changing its saved x=12, the second card or the pose. |
+| Edit12Deform, Q07Ribbon, Q09Wave, LiveInk and LiveReopen | Replaced six obsolete calls with verified path selections. Click the middle of Plain in Nodes because both ends lie within the selected leaf’s edge hit area. |
+| Edit23Reopen | [Also reproduced on alpha.1](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/actions/runs/52431882367). After Redo, Bone2D saved an angle one float32 step lower with Ubuntu glibc 2.39. Button retained 419 pre-Warp samples but reloaded with 441 generated points instead of 440 (about 0.000061 px difference). The fixture checks the Redo transform, sets the same 20° as Edit22 before saving, then compares the loaded pose, Bézier controls and strict contour counts. Both linked widths changed from 4 to 6. The independent copy stayed at 4. |
+
+**Локально на `b5758b2`.** Godot Standard 4.7.2 headless, Windows и Linux x86-64 (Debian 13 с загрузчиком и библиотеками Ubuntu 24.04). В каждом из четырёх прогонов RU/EN по 129 PASS, 0 FAIL, 0 SKIP. Проверены все 18 затронутых наборов, XYMulti, Edit23Linked, BlockASelection и Edit21Inspector. Отдельно на Linux EN прошли 37 проверок BezierWarp, WindowMesh и Edit14Surface.
+
+В `b8063cb` тест Core отправляет ПКМ через окно Godot по второй выбранной строке Layers при 1920×1080 и 1024×600. Повторные 16 PASS в каждой конфигурации в сумму не добавляли. Математика Warp и копирование ресурсов не менялись. Полный прогон GitHub Actions и ручная приёмка остаются открытыми.
+
 ## Alpha.5 release smoke
 
 Release smoke on Godot 4.7.2 .NET, RU OpenGL, isolated profile. Plugin code from `febad9b` with version `0.27.0-alpha.5`. Edit reopened the neutral gradient figure eight with its fill and stroke. F6 launched the scene in a child process. Alpha was 0.502 in both lobes and 0 outside. Synthetic input only. The targeted runs below overlap and should not be added together.
