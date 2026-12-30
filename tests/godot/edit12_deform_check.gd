@@ -46,7 +46,8 @@ static func check(h):
 	var initial=M.art_state(owner)
 	# An individual contour must never implicitly receive a shared whole-layer cage.
 	h.focus(silk)
-	h.picking.select_shape([silk,0])
+	assert(h.picking.select_path_targets([h.picking.path_ref([silk,0])]))
+	assert(h.picking.path_primary().art==silk and h.picking.path_primary().index==0)
 	assert(h.picking.path_intent() and h.picking.selected_paths().size()==1)
 	var before_scope=h.get_undo_redo().get_history_undo_redo(h.get_undo_redo().get_object_history_id(root)).get_version()
 	assert(h.workspace.path_scope_reason("warp")!="" and h.workspace.path_scope_reason("weights")!="" and h.workspace.path_scope_reason("bind")!="")

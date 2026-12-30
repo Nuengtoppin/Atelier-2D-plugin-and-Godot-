@@ -202,7 +202,8 @@ static func warp(h,folder,cloth,hem,thread):
 
 static func insert_at(h,a,i,j,t):
 	select(h,a,"nodes")
-	h.picking.select_shape([a,i])
+	assert(h.picking.select_path_targets([h.picking.path_ref([a,i])]))
+	assert(h.picking.path_primary().art==a and h.picking.path_primary().index==i)
 	await UI.frames(h.get_tree(),5)
 	var node=h.nodes
 	assert(node.usable() and node.art==a and node.active==i)
@@ -231,7 +232,8 @@ static func key_ribbon(h,figure,cloth,thread):
 	axis.set_meta(Ink.Param.ID,"ribbon-wave")
 	h.add_tree(figure,axis,"Wave")
 	w.choose("nodes")
-	h.picking.select_shape([cloth,1])
+	assert(h.picking.select_path_targets([h.picking.path_ref([cloth,1])]))
+	assert(h.picking.path_primary().art==cloth and h.picking.path_primary().index==1)
 	await UI.frames(h.get_tree(),5)
 	var key=h.line_keys
 	var style=h.line_style

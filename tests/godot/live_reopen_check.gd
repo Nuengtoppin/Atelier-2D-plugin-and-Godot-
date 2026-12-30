@@ -42,9 +42,16 @@ static func check(h):
 	var ctx=h.effect_context
 	for k in [1,2,0]:
 		var s=silk.document.shapes[k]
-		I.click(c,h.canvas_for(silk)*s.curve.get_point_position(0))
+		var at=s.curve.get_point_position(0)
+		# Both ends of Plain are within the active leaf's edge-drag radius.
+		# Click the exposed middle of this straight line while still in Nodes.
+		if k==2:at=at.lerp(s.curve.get_point_position(1),0.5)
+		var pos=h.canvas_for(silk)*at
+		var hit=h.picking.detail(pos)
+		assert(hit and hit[0]==silk and hit[1]==k,s.contour_name)
+		I.click(c,pos)
 		await UI.frames(tree,5)
-		assert(ctx.art==silk and ctx.shape==s,"Wrong path selected: "+s.contour_name)
+		assert(h.nodes.active==k and ctx.art==silk and ctx.shape==s,"Wrong path selected: "+s.contour_name)
 		assert(ctx.data.any(func(row):return row.action=="soft")==(k!=2),s.contour_name)
 	await Live.shot(h,"06-reopen")
 	var entries=ctx.effects

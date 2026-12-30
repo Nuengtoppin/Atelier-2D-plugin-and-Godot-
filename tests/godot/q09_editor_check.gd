@@ -48,7 +48,8 @@ static func style_key(h,art,y):
 	var tree=h.get_tree()
 	var w=h.edit_screen
 	await Buttons.click_button(tree,w.modes.nodes,w.palette_scroll)
-	h.picking.select_shape([art,0])
+	assert(h.picking.select_path_targets([h.picking.path_ref([art,0])]))
+	assert(h.picking.path_primary().art==art and h.picking.path_primary().index==0)
 	var line=h.line_style
 	line.open()
 	line.show_page(3)
@@ -211,7 +212,8 @@ static func check(h):
 	assert(art.document.shapes.size()==1)
 	var s=art.document.shapes[0]
 	assert(s.curve.point_count==3 and not s.closed and s.curve.get_point_out(1).length()>50)
-	h.picking.select_shape([art,0])
+	assert(h.picking.select_path_targets([h.picking.path_ref([art,0])]))
+	assert(h.picking.path_primary().art==art and h.picking.path_primary().index==0)
 	await UI.frames(tree)
 	h.pen.width.value=WIDTH
 	h.pen.stroke.color=COLOR

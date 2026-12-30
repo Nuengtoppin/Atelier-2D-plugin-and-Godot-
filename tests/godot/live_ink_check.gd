@@ -220,7 +220,8 @@ static func check(h):
 	h.add_tree(fig,axis,"Wind")
 	h.focus(tree_art)
 	w.choose("nodes")
-	h.picking.select_shape([tree_art,0])
+	assert(h.picking.select_path_targets([h.picking.path_ref([tree_art,0])]))
+	assert(h.picking.path_primary().art==tree_art and h.picking.path_primary().index==0)
 	await UI.frames(tree,4)
 	var lk=h.line_keys
 	var ui=h.line_style
