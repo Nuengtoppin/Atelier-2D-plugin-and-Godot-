@@ -168,6 +168,41 @@ static func double_click_path(h,a,history):
 	await UI.frames(tree,6)
 	print("PASS Layers: double-click targets the exact path in Nodes and Tree, guards Warp/Mesh/Bind at all four depths")
 
+static func translated_names(h,a,peer,history):
+	var tree=h.get_tree()
+	var layers=h.workspace.layers
+	var version=history.get_version()
+	var path=a.get_path()
+	var original=a.document.shapes[0]
+	var visible=str(layers.list.tr("Up"))
+	for use_path in [false,true]:
+		if use_path:await tree_path_click(h,a,"Left")
+		else:await layer_click(h,a)
+		Events.key(KEY_F2)
+		await UI.frames(tree,6)
+		assert(layers.rename_dialog.visible and layers.rename_target==a)
+		assert(layers.rename_path==("Left" if use_path else ""))
+		layers.rename_field.text="Up"
+		layers.rename_dialog.confirmed.emit()
+		await UI.frames(tree,8)
+		assert(not layers.rename_dialog.visible and history.get_version()==version+1,layers.rename_error.text)
+		await layer_click(h,peer) # the current selection is always kept visible
+		var row=layers.ink_rows.paths[a]["Left"] if use_path else layers.items[a]
+		assert(row.get_text(0)=="Up")
+		for query in ["no-match-738",visible.to_upper(),"up",""]:
+			layers.layer_filter.text=query
+			layers.layer_filter.text_changed.emit(query)
+			assert(layers.items[a].visible==(query!="no-match-738"),query)
+			if use_path and query!="no-match-738" and query!="":assert(not layers.items[a].collapsed)
+			assert(h.picking.roots==[peer] and history.get_version()==version+1)
+		assert(a.document.shapes[0].svg_id=="Left" and a.document.shapes[0].point_ids==original.point_ids)
+		if use_path:assert(a.get_path()==path and a.document.shapes[0].contour_name=="Up")
+		else:assert(a.name=="Up")
+		history.undo()
+		await UI.frames(tree,8)
+		assert(history.get_version()==version and a.get_path()==path and a.document.shapes[0]==original)
+	print("PASS Layers: F2 layer and path search by authored Up and visible ",visible,", names and IDs restored by Undo")
+
 static func new_names(h,ink,history):
 	var tree=h.get_tree()
 	var l=h.workspace.layers
@@ -297,6 +332,7 @@ static func check(h):
 	var manager=h.get_undo_redo()
 	var history=manager.get_history_undo_redo(manager.get_object_history_id(scene))
 	var version=history.get_version()
+	await translated_names(h,a,peer,history)
 	await sibling_order(h,a,peer,history)
 	await access_undo(h,a,part,history)
 	await double_click_path(h,a,history)

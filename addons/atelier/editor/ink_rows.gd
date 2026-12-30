@@ -48,11 +48,19 @@ func selected_targets(layers)->Array:
 func caption(s,i):
 	return s.contour_name if s.contour_name!="" else L.pair("Контур %d","Path %d")%(i+1)
 
+# Tree translates row labels using its editor domain. The TreeItem itself
+# keeps the authored text for F2 and has no editor translation domain.
+func matches_label(item:TreeItem,query:String)->bool:
+	var label=item.get_text(0)
+	return label.to_lower().contains(query) or item.get_tree().tr(label).to_lower().contains(query)
+
 func matches(a,query):
 	var shapes=a.document.get("shapes",[])
 	for i in shapes.size():
 		var s=shapes[i]
 		if (caption(s,i)+" "+s.svg_id).to_lower().contains(query):return true
+		var row=paths.get(a,{}).get(s.svg_id)
+		if row and matches_label(row,query):return true
 	return false
 
 func update(layers,a):

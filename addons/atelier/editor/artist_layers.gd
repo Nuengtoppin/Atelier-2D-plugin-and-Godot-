@@ -858,7 +858,7 @@ func apply_filter():
 			if scope and not host.picking.inside(n):continue
 			var child_match=not query.is_empty() and n is Art and ink_rows.matches(n,query)
 			if child_match:expanded[n]=true
-			matched[n]=query.is_empty() or child_match or items[n].get_text(0).to_lower().contains(query) or str(n.name).to_lower().contains(query) or matched.get(parent,false) or (not is_folder(n) and relations.matches(n,query))
+			matched[n]=query.is_empty() or child_match or ink_rows.matches_label(items[n],query) or str(n.name).to_lower().contains(query) or matched.get(parent,false) or (not is_folder(n) and relations.matches(n,query))
 			shown[n]=matched[n] or n in selection or n==scope
 		for i in range(rows.size()-1,-1,-1):
 			var n=rows[i][0]
