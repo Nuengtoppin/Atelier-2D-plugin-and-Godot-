@@ -6,22 +6,22 @@ const EPS=0.001
 
 func _initialize():run.call_deferred()
 
-func mouse(at:Vector2,down:bool):
+func mouse(at:Vector2,down:bool,local_coords:bool=true):
 	var event=InputEventMouseButton.new()
 	event.position=at
 	event.global_position=at
 	event.button_index=MOUSE_BUTTON_LEFT
 	event.button_mask=MOUSE_BUTTON_MASK_LEFT if down else 0
 	event.pressed=down
-	root.push_input(event,true)
+	root.push_input(event,local_coords)
 
-func drag(at,prev):
+func drag(at,prev,local_coords:bool=true):
 	var event=InputEventMouseMotion.new()
 	event.position=at
 	event.relative=at-prev
 	event.global_position=at
 	event.button_mask=MOUSE_BUTTON_MASK_LEFT
-	root.push_input(event,true)
+	root.push_input(event,local_coords)
 
 func capture(tag):
 	if DisplayServer.get_name()=="headless":return
@@ -88,6 +88,42 @@ func check_directions(stage,art,leaf):
 				body.reset()
 	assert(max_error<0.05 and count==3168)
 	print("PASS Q08 8 directions, 3 distances, 4 zooms, ",count," boundary samples, relative area error ",max_error)
+
+func check_window_stretch(stage:Node2D,art:Node2D):
+	# Godot localizes raw window events before they reach _unhandled_input.
+	root.content_scale_size=Vector2i(960,640)
+	root.content_scale_mode=Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+	root.content_scale_aspect=Window.CONTENT_SCALE_ASPECT_KEEP
+	stage.scale=Vector2(0.8,0.8)
+	stage.position=Vector2(-130,-40)
+	root.canvas_transform=Transform2D(0.0,Vector2(37,19))
+	var shape=art.document.shapes[0]
+	var rope=art.body_for(shape)
+	for size in [Vector2i(960,640),Vector2i(720,480),Vector2i(1440,960),Vector2i(1120,640),Vector2i(960,800)]:
+		root.size=size
+		await process_frame
+		await process_frame
+		assert(root.size==size)
+		rope.reset()
+		var window_xf=root.get_final_transform()
+		var xf=window_xf*root.canvas_transform*art.global_transform*shape.matrix
+		var start=xf*rope.rest[-1]
+		if size==Vector2i(720,480):
+			# A second application of the stretch used to grab empty space.
+			var miss=window_xf*start
+			mouse(miss,true,false)
+			assert(rope.held==-1,str(["empty hit",size,miss,rope.held]))
+			mouse(miss,false,false)
+		mouse(start,true,false)
+		assert(rope.held==rope.p.size()-1,str(["free end",size,rope.held]))
+		var end=start+Vector2(-12,-26)
+		drag(end,start,false)
+		assert((xf*rope.goal).distance_to(end)<EPS)
+		rope.advance(1.0/60)
+		assert(rope.p[0]==rope.rest[0] and rope.p[-1]!=rope.rest[-1])
+		mouse(end,false,false)
+		assert(rope.held==-1)
+	print("PASS Q08 window stretch, letterbox offsets, empty hit and free-end drag with a pinned end")
 
 func run():
 	root.size=Vector2i(960,640)
@@ -159,4 +195,5 @@ func run():
 	print("PASS Q08 sampled knots, both neighbors, release and Esc reset without edits to the source")
 	check_compression()
 	check_directions(scene,silk,leaf)
+	await check_window_stretch(scene,silk)
 	quit()

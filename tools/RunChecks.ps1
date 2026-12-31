@@ -300,7 +300,7 @@ Runtime 'Q05Runtime' 'q05_runtime_check.gd' 3 400
 Editor 'Q07Ribbon' '--q07-editor-check' 9 1500
 Editor 'Q07Reopen' '--q07-editor-check' 3 1500 0 'res://tests/proof/Q07Ribbon.tscn'
 Runtime 'Q07Runtime' 'q07_runtime_check.gd' 2 400
-Runtime 'Q08Boundary' 'q08_boundary_check.gd' 4 400
+Runtime 'Q08Boundary' 'q08_boundary_check.gd' 5 400
 Runtime 'FreeRope' 'free_rope_check.gd' 3 1500
 Editor 'Q09Wave' '--q09-editor-check' 5 1300 0 'res://Workshop.tscn' $false
 Editor 'Q09Reopen' '--q09-editor-check' 2 850 0 'res://tests/proof/Q09Wave.tscn' $false

@@ -66,7 +66,8 @@ func pull(s,e,canvas=null):
 	var body=bodies.get(s.svg_id)
 	if body==null or (e is InputEventMouseButton and e.pressed and e.button_index==1):body=body_for(s)
 	if body==null:return false
-	var screen=canvas if canvas!=null else get_viewport_transform()*global_transform
+	# Runtime events are already in viewport coordinates, with window stretch removed.
+	var screen=canvas if canvas!=null else get_global_transform_with_canvas()
 	if not body.pointer(e,screen*s.matrix):return false
 	motion_version+=1
 	queue_redraw()
