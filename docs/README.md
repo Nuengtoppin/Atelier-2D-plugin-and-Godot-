@@ -4,11 +4,11 @@
 
 **Earlier Edit preview** · [Sprout from a blank Workshop to playback](../examples/Sprout/README.md) · [Changes and known issues / Что работает и что осталось](edit-preview.md)
 
-**Public alpha (0.27.0-alpha.8)** · Open the test project directly in Godot 4.7.2 Standard or .NET. The plugin is enabled. No Python installation is needed. [Scene locations and upgrades](structure.md)
+**Public alpha (0.27.0-alpha.9)** · Open the test project directly in Godot 4.7.2 Standard or .NET. The plugin is enabled. No Python installation is needed. [Scene locations and upgrades](structure.md)
 
 [Overview](../README.md) · [Tools and keys](tools.md) · [Beta tests](beta-tests.md) · [Troubleshooting](limitations.md)
 
-[Library, Warp and Layers / Библиотека, Warp и слои](manual-qa.md#library-import-warp-keys-and-layers) · [Selection fixes / Исправления выделения](manual-qa.md#selection-fixes) · [Mesh brushes and keyforms](manual-qa.md#mesh-and-inspector) · [Кисть и ключ сетки](deform-gestures.md#кисть-и-ключ-сетки) · [Release notes](release-notes.md)
+[Elastic path input / Захват эластичной линии](manual-qa.md#elastic-path-input) · [Library, Warp and Layers / Библиотека, Warp и слои](manual-qa.md#library-import-warp-keys-and-layers) · [Selection fixes / Исправления выделения](manual-qa.md#selection-fixes) · [Mesh brushes and keyforms](manual-qa.md#mesh-and-inspector) · [Кисть и ключ сетки](deform-gestures.md#кисть-и-ключ-сетки) · [Release notes](release-notes.md)
 
 ## From drawing to game
 

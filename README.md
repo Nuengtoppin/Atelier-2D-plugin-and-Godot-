@@ -1,6 +1,6 @@
 # Atelier 2D for Godot
 
-**Public alpha (0.27.0-alpha.8)** · Editable 2D artwork, rigging and animation inside Godot.
+**Public alpha (0.27.0-alpha.9)** · Editable 2D artwork, rigging and animation inside Godot.
 Atelier adds an artist workspace called **Edit** without replacing Godot's native 2D editor. It is an independent plugin under active development, not a finished replacement for a full animation suite.
 
 [Download current development source (ZIP)](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/archive/refs/heads/main.zip) · [Earlier releases](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/releases) · [Artist guide](docs/README.md) · [Русский](#русский)
@@ -50,6 +50,10 @@ This public alpha is newer than the Beta 2 release ZIPs. Expect workflow changes
 - [Engineering checks and performance](docs/engineering-checks.md)
 - [Known limits and workarounds](docs/limitations.md)
 - [Contribution guide](CONTRIBUTING.md) · [Report an issue](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/issues)
+
+### Alpha.9 — drag elastic lines in a resized game window
+
+Grab the visible end of a soft line after resizing the game window, including when the image has margins. [Automated checks and steps to try](docs/manual-qa.md#elastic-path-input) · [Release notes](docs/release-notes.md). Physical mouse and tablet review is pending.
 
 ### Alpha.8 — import files and protect Warp keys
 
@@ -102,7 +106,7 @@ The public [v0.26.0-beta.2 prerelease](https://github.com/Nuengtoppin/Atelier-2D
 
 ## Русский
 
-**Atelier 2D — публичная альфа 0.27.0-alpha.8.** Независимый плагин для Godot: рисование кривых, сборка фигуры, риггинг, деформации и подготовка интерактивной анимации для игры. В Godot появляется рабочая вкладка **Edit**; обычный редактор 2D остаётся доступен.
+**Atelier 2D — публичная альфа 0.27.0-alpha.9.** Независимый плагин для Godot: рисование кривых, сборка фигуры, риггинг, деформации и подготовка интерактивной анимации для игры. В Godot появляется рабочая вкладка **Edit**; обычный редактор 2D остаётся доступен.
 
 [Скачать текущий исходный проект (ZIP)](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/archive/refs/heads/main.zip) · [Предыдущие релизы](https://github.com/Nuengtoppin/Atelier-2D-plugin-and-Godot-/releases)
 
@@ -112,6 +116,10 @@ The public [v0.26.0-beta.2 prerelease](https://github.com/Nuengtoppin/Atelier-2D
 2. Откройте [Workshop](Workshop.tscn) для пустого рисунка или одну из учебных сцен.
 3. Нажмите **Edit** возле вкладок 2D/3D. Слева постоянные инструменты по семействам, стрелки раскрывают подгруппы; сверху параметры выбранного инструмента. Пресеты «Рисунок», «Риг», «Деформация», «Движение» не запускают инструменты автоматически.
 4. **F6** запускает открытую сцену, **F5** — основную игровую сцену с кротами, **F8** останавливает запуск.
+
+### Альфа.9 — захват эластичной линии в игре
+
+После изменения размера окна потяните линию за видимый конец. Захват работает и с полями по краям изображения. [Что проверено и как повторить](docs/manual-qa.md#elastic-path-input) · [Изменения](docs/release-notes.md). Физическую мышь и перо ещё не проверяли.
 
 ### Альфа.8 — добавление файлов и защита ключей Warp
 

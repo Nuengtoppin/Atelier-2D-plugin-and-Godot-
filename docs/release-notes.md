@@ -1,6 +1,14 @@
-# Atelier 2D 0.27.0-alpha.8
+# Atelier 2D 0.27.0-alpha.9
 
 Public development alpha for Godot 4.7.2. [Test results and remaining work](manual-qa.md)
+
+### Alpha.9 · Elastic paths in resized game windows
+
+Dragging a soft line now picks up its visible end when the game window is scaled or has margins. At 75% scale, clicking empty space could previously grab the line. The fix keeps the existing Edit controls, physics and saved scenes unchanged.
+
+**По-русски.** После изменения размера окна игры эластичную линию снова можно взять за видимый конец. При масштабе 75% она больше не захватывается за пустое место. Настройки физики и формат сцен прежние.
+
+[Targeted checks / Проверка захвата](manual-qa.md#elastic-path-input) · Automated input only. Ручная приёмка с мышью и пером впереди.
 
 ### Alpha.8 · Library import, Warp keys and Layers
 

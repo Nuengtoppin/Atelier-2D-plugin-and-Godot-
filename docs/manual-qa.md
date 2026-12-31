@@ -1,4 +1,19 @@
-# Alpha.8 — focused regression and manual QA
+# Alpha.9 — focused regression and manual QA
+
+## Elastic path input
+
+**0.27.0-alpha.9 · 31 December 2026 · Windows · Godot 4.7.2 Standard and .NET.** Automated input in real Godot windows. Physical mouse and tablet acceptance is pending.
+
+**Проверить вручную.** В отдельной копии проекта задайте для базового окна 960×640 режим растяжения `canvas_items` и сохранение пропорций `keep`. Откройте [Willow](../examples/Willow/Studio.tscn) и запустите F6 в отдельном окне. Потяните за свободный конец **Silk → Elastic**. Попробуйте 720×480, 960×640, 1440×960, затем широкое и высокое окно с полями. Конец должен следовать за указателем, крепление оставаться на месте. Отпустите кнопку и потяните за пустое место вдали от линии. Захвата быть не должно.
+
+**Результат.** В отдельной игровой сцене два пути ввода дали 2 из 12 правильных результатов до правки и 12 из 12 после неё. При 75% пропал ложный захват в пустой области. Дрейф закреплённого конца равен нулю. В восьми штатных запусках получено 50 PASS, 0 FAIL, 0 SKIP. Проверки в игровой сцене посчитаны отдельно. Физической мышью и пером пока не проверяли.
+
+**Reproduction.** In a disposable project copy, set the 960×640 base window to `canvas_items` stretch and `keep` aspect. Run Willow with F6 in a separate window. Pull the free end of **Silk → Elastic** at the sizes above, including a window with side or top margins. Release and try dragging empty space. The visible end should follow the pointer while its anchor stays fixed. Empty space should leave the line alone.
+
+**Evidence.** Godot already removes window stretch and margins from incoming events. [Art.pull](../addons/atelier/runtime/art.gd) now maps the path into those same viewport coordinates. Edit still supplies its own transform. The [Q08Boundary regression](../tests/godot/q08_boundary_check.gd) sends raw window positions with a translated canvas and a scaled drawing. It failed on the old runtime and passed with the fix.
+
+- **Game window.** `Window.push_input` and `Input.parse_input_event` each exercised five visible grabs at 720×480, 960×640, 1440×960, 1120×640 and 960×800, plus one empty click at 75%. Pixel checks accounted for margins outside the rendered texture. Correct outcomes rose from 2/12 to 12/12. Both entry points also passed on a separate transformed line with Escape or right-click cancellation.
+- **Editor and runtime.** Eight runs recorded 50 PASS, 0 FAIL and 0 SKIP. Q08Boundary contributed 5 each in EN headless and RU GPU. FreeRope, Willow, WholePath, WholePathRuntime, Edit13Links and PlayWillow contributed 3, 5, 9, 4, 16 and 3. GPU F5/F6 launched Mole and Willow at 960×640. A separate 1440×960 check launched a game and its editable Figure. F8 stopped each child. The separate game and line probes are excluded from the suite total.
 
 ## Library import, Warp keys and Layers
 

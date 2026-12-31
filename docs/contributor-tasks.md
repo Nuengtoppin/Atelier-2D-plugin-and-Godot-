@@ -28,7 +28,7 @@ Performance work that changes file formats, replaces the solver or adds a native
 
 [Roadmap](manual-qa.md#mesh-and-inspector) · [Current gestures](deform-gestures.md) · [Later ideas](future-concepts.md#p3)
 
-**Alpha.8 · artist review pending.** Test the [Warp key protections](manual-qa.md#library-import-warp-keys-and-layers) and [selection fixes](manual-qa.md#selection-fixes) alongside the existing Mesh workflow. P1-M, P1-I and P2-K extend the shared silhouette mesh and Influences view. See the [automated checks and measurements](manual-qa.md#mesh-and-inspector) for the scenarios below. P3 remains a concept.
+**Alpha.9 · artist review pending.** Try the [elastic path check](manual-qa.md#elastic-path-input) in a resized game window. Test the [Warp key protections](manual-qa.md#library-import-warp-keys-and-layers) and [selection fixes](manual-qa.md#selection-fixes) alongside the existing Mesh workflow. P1-M, P1-I and P2-K extend the shared silhouette mesh and Influences view. See the [automated checks and measurements](manual-qa.md#mesh-and-inspector) for the scenarios below. P3 remains a concept.
 
 Use a clean Figure with two sleeve drawings A and B on one group mesh and an independent C. Start without bones. Repeat with two bones, a seam anchored to the mesh and zero Warp influence at the cuff. Lock B to check that the editor names the blocker and protects the shared mesh.
 
